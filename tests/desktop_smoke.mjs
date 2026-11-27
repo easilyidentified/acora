@@ -141,7 +141,8 @@ try {
   p.close(); await quitApp(app, env1, '없음');
 
   // 1b) 설치 버튼 (가짜 설치 프로그램): 다른 설치 기다림 → 진행 표시·잠금 → 두 번째 누름 무시 → 새로 고쳐도 이어 보임 → 잠김 3번 재시도 후 안내 → 다시 시도 → 성공 → 로그인 단계 → 시간 초과
-  {
+  // 설치본(ACORA_EXE)은 시험용 설치 명령이 꺼져 있음(공개 전 점검 H) → 진짜 설치가 돌지 않게 건너뜀
+  if (!process.env.ACORA_EXE) {
     fs.writeFileSync(PLAN, 'lock lock lock lock'); fs.writeFileSync(RUNS, ''); fs.writeFileSync(STATE, 'out');
     fs.mkdirSync(path.join(HOME, '.claude'), { recursive: true }); fs.writeFileSync(path.join(HOME, '.claude', 'keep.txt'), 'keep');
     const envI = envFor(INST_BIN, { ACORA_HIDDEN: '1', ACORA_TEST_INSTALL_CMD: FAKE_INST, ACORA_TEST_RETRY_DELAYS: '300,300,300', ACORA_TEST_INSTALL_TIMEOUT_MS: '25000',
