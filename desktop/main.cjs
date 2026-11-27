@@ -1,6 +1,10 @@
 // Acora 바탕화면 앱: 서버(server.mjs)를 자식 프로세스로 띄우고 창을 엶. 창을 닫으면 트레이로 숨음(예약 Workflow 계속)
 // Claude 준비가 안 됐으면 첫 실행 안내(onboarding.html)를 먼저 보여 줌
 const { app, BrowserWindow, Tray, Menu, ipcMain, safeStorage, shell, nativeImage, session, net: enet, powerSaveBlocker } = require('electron');
+// 11-27 공개 전 점검 H: 설치본에서는 개발·시험용 환경변수를 맨 처음 한 곳에서 지움 (권한 모드 강제·가짜 claude·가짜 서버 주소 등이 설치본에서 먹히지 않게)
+// 남기는 것: ACORA_DATA_DIR(데이터 폴더) · ACORA_PORT · ACORA_HIDDEN(시작 프로그램)
+const DEV_ENV = /^(ACORA_TEST_|ACORA_SUPABASE_|ACORA_COMMUNITY_|WORKFLOW_|WFCHAT_|AGENT_|FAKE_CLAUDE|LLM_)|^(DIST_DIR|ACORA_RELEASES_REPO|CLAUDE_BIN|APP_AUTO_EXIT_MS|ACORA_UI_SECRET|ACORA_API_TOKEN|ACORA_DESKTOP|ACORA_ANTHROPIC_API_KEY|PORT|ELECTRON_RUN_AS_NODE)$/;
+if (app.isPackaged) for (const k of Object.keys(process.env)) if (DEV_ENV.test(k)) delete process.env[k];
 const { fork, execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -24,6 +28,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0); // 두 번째 실행은 기�
 
 // 화면 비밀값: 실행마다 새로. 서버에는 환경변수로만(명령줄 X — 다른 프로세스가 명령줄을 읽을 수 있음), 화면에는 preload(IPC)로만. 명령 단계 승인 경계 (server/uisecret.mjs)
 const UI_SECRET = crypto.randomBytes(32).toString('hex');
+const API_TOKEN = crypto.randomBytes(32).toString('hex'); // API 출입증 (공개 전 점검 G, server/uisecret.mjs): 화면은 쿠키로, 메인 프로세스는 머리로
 let win = null, tray = null, server = null, origin = '', serverEnvSig = '', quitting = false, stopped = false, restarts = 0, claudeBin = null;
 
 // ---------- 서버 ----------
@@ -36,7 +41,7 @@ function readKey() {
 function serverEnv() {
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', ACORA_DATA_DIR: DATA, ACORA_DESKTOP: '1' }; // ACORA_DESKTOP: 서버가 artifact_check를 켬 (IPC 대상이 이 앱임)
   delete env.APP_AUTO_EXIT_MS; delete env.ACORA_ANTHROPIC_API_KEY;
-  env.ACORA_UI_SECRET = UI_SECRET;
+  env.ACORA_UI_SECRET = UI_SECRET; env.ACORA_API_TOKEN = API_TOKEN;
   if (claudeBin) env.CLAUDE_BIN = claudeBin;
   const key = readKey();
   if (key) env.ACORA_ANTHROPIC_API_KEY = key; // 서버가 받아 claude 프로세스에만 ANTHROPIC_API_KEY로 넘김
@@ -59,8 +64,9 @@ async function startServer() {
   });
   child.on('message', (m) => onServerMessage(child, m));
   origin = `http://127.0.0.1:${port}`;
+  await session.defaultSession.cookies.set({ url: origin, name: 'acora_t', value: API_TOKEN, httpOnly: true, sameSite: 'strict' }).catch((e) => console.error('[Acora] 출입증 쿠키 실패', e));
   for (let i = 0; i < 120; i++) { // 최대 30초
-    try { if ((await fetch(origin + '/api/canvases')).ok) { restarts = 0; return true; } } catch {}
+    try { if ((await fetch(origin + '/api/canvases', { headers: { 'X-Acora-Token': API_TOKEN } })).ok) { restarts = 0; return true; } } catch {}
     if (server !== child) return false;
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -191,13 +197,18 @@ function createWindow() {
     if (appDir(e.initiator?.url)) { e.preventDefault(); return; } // 앱 iframe이 시킨 최상위 이동 거부 (sandbox도 막음, 한 번 더)
     if (!allowed(url)) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); }
   });
-  // 앱 iframe(/api/apps/<id>/<버전>/…)이 스스로 다른 곳으로 이동·새 하위 창을 다른 곳으로 여는 것 거부 (앱 규격 3·6절). 호스트 화면(맨 위 틀)이 연 것은 그대로
+  // 하위 틀(iframe) 이동 규칙 (11-27 공개 전 점검 F: 앱 안 내용이 주소에 데이터를 실어 밖으로 나가는 길을 한 규칙으로 막음)
+  //   - 호스트 화면(맨 위 틀)이 연 것은 그대로 (주소 아티팩트·보드 칸 등 사람이 넣은 외부 주소)
+  //   - 앱 iframe(/api/apps/<id>/<버전>/…)은 자기 폴더 안으로만 (앱 규격 3·6절)
+  //   - 앱 서버 문서·srcdoc·빈 틀(= AI 아티팩트·블록·앱)은 앱 서버 밖으로 못 감. 이미 외부 사이트인 틀(주소 아티팩트)은 그 안에서 자유 (우리 데이터가 없음)
+  const local = (u) => { const x = String(u || ''); return !x || /^(about:|data:|blob:)/i.test(x) || allowed(x); };
   win.webContents.on('will-frame-navigate', (e) => {
     if (e.isMainFrame) return;
     const mf = win.webContents.mainFrame, by = e.initiator;
     if (by && by.processId === mf.processId && by.routingId === mf.routingId) return;
     const dir = appDir(e.frame?.url) || appDir(by?.url);
-    if (dir && !String(e.url || '').startsWith(dir)) e.preventDefault();
+    if (dir) { if (!String(e.url || '').startsWith(dir)) e.preventDefault(); return; }
+    if (!local(e.url) && (local(e.frame?.url) || local(by?.url))) e.preventDefault();
   });
   win.webContents.on('will-redirect', (e, url) => { if (!allowed(url)) e.preventDefault(); });
   win.webContents.on('will-attach-webview', (e) => e.preventDefault());
@@ -269,6 +280,7 @@ ipcMain.handle('acora:app:openArtifact', (e, url) => {
   const port = origin ? new URL(origin).port : '';
   if (u.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(u.hostname) || !port || u.port !== port || u.username || u.password || u.hash
     || !/^\/api\/dashboards\/[\w.-]{1,80}\/raw$/.test(u.pathname)) throw new Error('BAD_URL');
+  u.searchParams.set('k', crypto.createHmac('sha256', API_TOKEN).update(u.pathname).digest('hex')); // API 출입증 대신 이 아티팩트만 열리는 열쇠 (server/uisecret.mjs rawKey)
   return shell.openExternal(u.href).then(() => true);
 });
 ipcMain.handle('acora:app:openClaudeSetup', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); setLastTheme(t); showOnboarding(true, getTheme()); return true; });

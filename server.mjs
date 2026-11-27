@@ -24,7 +24,7 @@ import { createMedia } from './server/media.mjs';
 import { createApps } from './server/apps.mjs';
 import { createPlugins } from './server/plugins.mjs';
 import { createClaudeInfo } from './server/claudeinfo.mjs';
-import { APP_HEADER } from './server/uisecret.mjs';
+import { APP_HEADER, apiAllowed } from './server/uisecret.mjs';
 
 let registry = null; // 사람·프로젝트(agent) 등록, 프로세스 상한
 const claudeInfo = createClaudeInfo();
@@ -256,6 +256,9 @@ export function createAppServer() {
 
     // DNS 리바인딩 막기: Host가 이 PC 주소가 아니면 거절 (GET·SSE 포함)
     if (req.headers.host !== `127.0.0.1:${PORT}` && req.headers.host !== `localhost:${PORT}`) { sendJson(res, 403, { ok: false, error: 'BAD_HOST' }); return; }
+
+    // API 출입증 (공개 전 점검 G): 바탕화면 앱이면 /api 전체에 실행마다 새로 만든 출입증 필요 (Acora 화면·서버 안 도구만 가짐)
+    if (url.pathname.startsWith('/api/') && !apiAllowed(req, url)) { sendJson(res, 401, { ok: false, error: 'NO_TOKEN' }); return; }
 
     // 쓰기 요청 위조 막기: 다른 사이트·샌드박스 iframe(Origin: null)의 글 보내기 차단. 앱 화면·내부 도구는 모두 같은 주소 + JSON
     if (url.pathname.startsWith('/api/') && req.method !== 'GET' && req.method !== 'HEAD') {

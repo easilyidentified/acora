@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { MEDIA_RATE } from '../media.mjs';
+import { internalHeaders } from '../uisecret.mjs';
 
 const HELP_FILE = path.join(import.meta.dirname, 'acora-help.md'); // Acora 화면 사용 안내 (11-27 H2, app_help). 화면을 바꾸면 같이 고침
 // app_help: 주제 없음 → 머리말 + 주제 목록 · 주제 → 그 절 (이름 일부만 맞아도). 못 찾으면 목록
@@ -89,7 +90,7 @@ const TOOLS = [
 // ctx: { loadDomainStore, port: () => number, projects(메모리·대시보드 함수, projects.mjs) }
 export function createAppTools({ loadDomainStore, port, projects, media = null, ui = () => ({ viz: 'normal', photos: true }), dataDir = '', propose = null }) {
   const api = async (method, p, body, agentId) => {
-    const r = await fetch(`http://127.0.0.1:${port()}${p}`, { method, headers: { 'Content-Type': 'application/json', 'X-Origin-Id': 'app-tools', ...(agentId ? { 'X-Agent-Id': agentId } : {}) }, body: body && JSON.stringify(body) });
+    const r = await fetch(`http://127.0.0.1:${port()}${p}`, { method, headers: { 'Content-Type': 'application/json', ...internalHeaders(), 'X-Origin-Id': 'app-tools', ...(agentId ? { 'X-Agent-Id': agentId } : {}) }, body: body && JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(`실패 (${r.status}): ${j.error || ''}${j.reason ? ` — ${j.reason}` : ''}`); // 이유(reason)까지 AI에게 (고쳐서 다시 부르게)
     return j;

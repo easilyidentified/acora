@@ -80,6 +80,7 @@ function launch(env, args = [`--remote-debugging-port=${CDP}`]) {
   c.done = new Promise((r) => c.on('exit', (code) => { mine.delete(c); r(code); }));
   return c;
 }
+const up = async () => { const r = await fetch(BASE + '/api/canvases'); return r.ok || r.status === 401; }; // 서버 응답 (바탕화면 앱은 출입증 없으면 401)
 const until = async (fn, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await fn(); if (v) return v; } catch {} await sleep(250); } return null; };
 
 // CDP: 창(page) 1개에 연결해 JS 실행
@@ -129,7 +130,7 @@ try {
   let app = launch(env1);
   let p = await page((u) => u.includes('onboarding.html'));
   ok(!!p, '없음: 안내 화면 열림', app.log.slice(-400));
-  ok(await until(async () => (await fetch(BASE + '/api/canvases')).ok), '서버 시작됨(4316)');
+  ok(await until(up), '서버 시작됨(4316)');
   const badHost = await new Promise((r) => http.get({ host: '127.0.0.1', port: PORT, path: '/api/canvases', headers: { Host: 'evil.example:' + PORT } }, (res) => { res.resume(); r(res.statusCode); }).on('error', () => r(0)));
   ok(badHost === 403, '다른 Host 헤더 거절(DNS 리바인딩)', String(badHost));
   ok(await until(() => p.ev(`document.body.dataset.state === 'missing' && !document.getElementById('s-install').hidden`)), '없음: 설치 단계 보임');
@@ -208,10 +209,20 @@ try {
     const desk = await m.ev(`JSON.stringify({ keys: Object.keys(window.acoraDesktop || {}).sort(), wco: navigator.windowControlsOverlay?.visible })`);
     ok(desk === JSON.stringify({ keys: ['openArtifact', 'openClaudeSetup', 'setTheme', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 5개만(설정 2 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H) + 창 틀 없음(창 버튼 오버레이)', desk);
     // 명령 승인 경계: 화면만 화면 비밀값(preload)으로 승인됨, 밖에서 Origin만 흉내 낸 요청은 거절. 비밀값은 화면 HTML에 없음
-    const wfR = await (await fetch(BASE + '/api/workflows', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ as: '@나', name: '승인 시험', flow: { nodes: [{ id: 'go', type: 'trigger.manual' }, { id: 'c', type: 'command', config: { cmd: 'Write-Output hi' } }], edges: [{ from: ['go', 'out'], to: ['c', 'in'] }] } }) })).json();
+    // API 출입증 (공개 전 점검 G): 밖(쿠키 없음)은 읽기도 401, 화면은 쿠키로 통과, 쿠키는 JS로 못 읽음
+    const noTok = await fetch(BASE + '/api/convs?as=%40%EB%82%98');
+    const inTok = await m.ev(`fetch('/api/convs?as=%40%EB%82%98').then((r) => r.status + '|' + document.cookie.includes('acora_t'))`);
+    ok(noTok.status === 401 && inTok === '200|false', 'API 출입증: 밖 401, 화면 200, 쿠키는 JS로 못 읽음', `${noTok.status} ${inTok}`);
+    // 하위 틀 밖으로 이동 (공개 전 점검 F): 앱 서버 문서·srcdoc 틀이 스스로 바깥 주소로 이동 → 막힘. 호스트 화면이 연 바깥 주소 틀은 그대로
+    const hits = [], ext = http.createServer((q, r) => { hits.push(q.url); r.end('x'); }).listen(PORT + 80, '127.0.0.1');
+    await m.ev(`(() => { const a = document.createElement('iframe'); a.sandbox = 'allow-scripts'; a.srcdoc = '<script>location.href = "http://127.0.0.1:${PORT + 80}/?d=leak"<\/script>'; document.body.appendChild(a);
+      const b = document.createElement('iframe'); b.src = 'http://127.0.0.1:${PORT + 80}/?d=host'; document.body.appendChild(b); return true; })()`);
+    await sleep(1500); ext.close();
+    ok(hits.includes('/?d=host') && !hits.includes('/?d=leak'), '하위 틀: srcdoc가 바깥으로 이동 막힘, 호스트가 연 바깥 틀은 열림', hits.join(','));
+    const wfR = JSON.parse(await m.ev(`fetch('/api/workflows', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ as: '@나', name: '승인 시험', flow: { nodes: [{ id: 'go', type: 'trigger.manual' }, { id: 'c', type: 'command', config: { cmd: 'Write-Output hi' } }], edges: [{ from: ['go', 'out'], to: ['c', 'in'] }] } }) }).then((r) => r.text())`));
     const outside = await fetch(`${BASE}/api/workflows/${wfR.workflow?.id}/approve`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ as: '@나', node: 'c' }) });
     const inside = await m.ev(`(async () => { const h = await window.acoraDesktop.uiHeaders(); const r = await fetch('/api/workflows/${wfR.workflow?.id}/approve', { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify({ as: '@나', node: 'c' }) }); return JSON.stringify({ s: r.status, len: (h['X-Acora-UI'] || '').length, inHtml: document.documentElement.outerHTML.includes(h['X-Acora-UI']) }); })()`);
-    ok(outside.status === 403 && inside === JSON.stringify({ s: 200, len: 64, inHtml: false }), '명령 승인: 화면(preload 비밀값)만 200, 밖의 흉내 요청 403', `${outside.status} ${inside}`);
+    ok(outside.status === 401 && inside === JSON.stringify({ s: 200, len: 64, inHtml: false }), '명령 승인: 화면(preload 비밀값)만 200, 밖의 흉내 요청 401', `${outside.status} ${inside}`);
     ok((await m.ev(`document.documentElement.outerHTML.includes(${JSON.stringify(KEY)})`)) === false, '앱 화면에 키 없음');
     const onb = pathToFileURL(path.join(ROOT, 'desktop', 'onboarding.html')).href;
     await m.ev(`location.href = ${JSON.stringify(onb)}; true`); await sleep(800);
@@ -220,7 +231,7 @@ try {
     ok(!(await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).some((t) => t.url.startsWith('file:')), '새 창으로도 안내 화면 못 엶');
     m.close();
   }
-  ok(await until(async () => (await fetch(BASE + '/api/canvases')).ok), '새 설정으로 서버 다시 시작됨');
+  ok(await until(up), '새 설정으로 서버 다시 시작됨');
   await quitApp(app, env2, '키');
   fs.unlinkSync(keyFile);
 
@@ -247,7 +258,7 @@ try {
     try { execFileSync('taskkill', ['/PID', String(app.pid)], { stdio: 'ignore' }); } catch {} // /F 없이 = 창 닫기(X)와 같은 WM_CLOSE
     ok(await until(() => w.ev(`document.visibilityState === 'hidden'`), 8000), '창 닫기 → 숨김', String(await w.ev(`document.visibilityState`)) + ' ' + app.log.slice(-600));
     await sleep(500);
-    ok(app.exitCode === null && (await fetch(BASE + '/api/canvases')).ok, '숨긴 뒤에도 앱·서버 동작(트레이 상주)');
+    ok(app.exitCode === null && (await up()), '숨긴 뒤에도 앱·서버 동작(트레이 상주)');
     w.close();
   }
   // Electron이 갑자기 죽으면(IPC 끊김) 서버도 스스로 끝남

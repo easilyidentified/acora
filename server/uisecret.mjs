@@ -7,6 +7,30 @@ import crypto from 'node:crypto';
 const SECRET = process.env.ACORA_UI_SECRET || '';
 delete process.env.ACORA_UI_SECRET;
 const DIGEST = SECRET ? crypto.createHash('sha256').update(SECRET).digest() : null;
+// API 출입증 (11-27 공개 전 점검 G): 바탕화면 앱이 실행마다 새로 만들어 넘김. 있으면 /api 전체가 출입증을 요구
+//   - 화면: 메인 프로세스가 넣어 둔 쿠키(HttpOnly·SameSite=Strict) → 같은 출처 요청에 브라우저가 자동으로 붙임 (JS로 못 읽음)
+//   - 서버 안 도구(apptools)·메인 프로세스: 머리 X-Acora-Token
+//   - 같은 PC의 다른 프로그램·AI가 실행한 명령(curl 등)은 값을 모름 → 401. 자식 프로세스에는 childEnv가 빼서 안 넘김
+//   - 예외: 설치 앱·블록의 정적 파일(GET /api/apps|blocks/<id>/<버전>/<파일>) = 공개 코드. 격리 iframe(출처 없음)이 불러서 쿠키가 안 붙음
+const TOKEN = process.env.ACORA_API_TOKEN || '';
+delete process.env.ACORA_API_TOKEN;
+const TOKEN_DIGEST = TOKEN ? crypto.createHash('sha256').update(TOKEN).digest() : null;
+export const API_COOKIE = 'acora_t';
+export const internalHeaders = () => (TOKEN ? { 'X-Acora-Token': TOKEN } : {});
+const same = (v) => typeof v === 'string' && !!v && crypto.timingSafeEqual(crypto.createHash('sha256').update(v).digest(), TOKEN_DIGEST);
+const cookieOf = (req) => { const m = String(req.headers.cookie || '').match(/(?:^|;\s*)acora_t=([^;]*)/); return m ? m[1] : ''; };
+const STATIC = /^\/api\/(apps\/(?!_\/)[^/]+|blocks\/[^/]+)\/[^/]+\/(?!adapter(\/|$)).+$/;
+// 기본 앱(브라우저)에서 아티팩트 보기: 쿠키가 없으니 메인 프로세스가 주소에 k = HMAC(출입증, 경로)를 붙여 엶 (그 아티팩트·이번 실행만)
+export const rawKey = (token, pathname) => crypto.createHmac('sha256', token).update(pathname).digest('hex');
+export function apiAllowed(req, url) {
+  if (!TOKEN_DIGEST) return true; // 일반 서버 모드(npm start·시험)
+  const get = req.method === 'GET' || req.method === 'HEAD', pathname = url.pathname;
+  if (get && STATIC.test(pathname)) return true;
+  const k = url.searchParams.get('k');
+  if (get && k && /^\/api\/dashboards\/[\w.-]{1,80}\/raw$/.test(pathname) && k.length === 64
+    && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(rawKey(TOKEN, pathname)))) return true;
+  return same(req.headers['x-acora-token']) || same(cookieOf(req));
+}
 
 export const UI_HEADER = 'x-acora-ui';
 // 앱 요청 표시 (앱 규격 4절): 호스트(src/apps/host.js)가 앱 대신 /api/app-rpc에 보낼 때만 붙임. 붙은 요청은 사람 전용 API에서 무조건 거절
@@ -41,7 +65,7 @@ export function uiCaller(req, { desktop = false } = {}) {
   if (DIGEST && !secretOk(req)) throw Object.assign(new Error('HUMAN_ONLY'), { statusCode: 403, reason: 'Acora 화면에서만 할 수 있어요.' });
 }
 // 자식 프로세스 환경: 비밀값·API 키 원본 이름은 빼고 복사 (extra는 그 뒤에 덮음)
-const DROP = ['ACORA_UI_SECRET', 'ACORA_ANTHROPIC_API_KEY'];
+const DROP = ['ACORA_UI_SECRET', 'ACORA_API_TOKEN', 'ACORA_ANTHROPIC_API_KEY'];
 export function childEnv(extra = {}) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (DROP.includes(k.toUpperCase())) delete env[k];
