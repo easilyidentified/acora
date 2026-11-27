@@ -1,0 +1,104 @@
+// 생성형 UI 서버·순수 함수 시험 (docs/specs/generative-ui-v0.md). 서버·진짜 claude 없음
+// U1 ```ui 읽기: 묶음 4종 펼침 · 허용 목록 · 사진 주소 · 링크 · 크기·형식 오류 · 사진 끔 · 시각화 끔 글
+// U2 AI 지시문: 단계별 (끔·보통·많이 · 사진 끔)
+// U3 사진 경로: 그림 판정(SVG·가짜 거절) · 허용 폴더 밖 파일 거절 · 내 PC 주소 받기 거절 · 화면 주소(형식·nosniff·info) · 대화 지우면 사진도 지움
+// U4 image_fetch 도구: 사진 끔이면 거절 · 경로 등록 → media:번호 · 세션마다 개수 상한
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseUi, uiPlainText } from '../src/genui/expand.js';
+import { genuiNote } from '../server/genui.mjs';
+import { createMedia, sniffImage, MEDIA_RATE } from '../server/media.mjs';
+import { createAppTools } from '../server/agents/apptools.mjs';
+
+const results = [];
+const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${ok ? '' : detail}`); };
+const P = (o, opt) => parseUi(JSON.stringify(o), opt);
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4b80000000049454e44ae426082', 'hex');
+
+// U1
+const ppl = P({ bundle: 'people', rows: [{ photo: 'media:mabc1234', name: '김민준', org: '서울대', note: 'AI' }, { photo: 'https://x.test/a.jpg', name: '이서연', org: 'KAIST' }] });
+const root = ppl.components?.[0], imgs = (ppl.components || []).filter((c) => c.component === 'Image');
+const mt = P({ bundle: 'media-text', photo: 'media:mabc1234', title: '폴드8', text: '얇음', side: 'right' });
+const gal = P({ bundle: 'gallery', columns: 9, items: [{ photo: 'media:mabc1234', caption: 'a' }, { photo: 'media:mabc1235', caption: 'b' }] });
+const cmp = P({ bundle: 'compare', items: [{ title: 'A', rows: [['가격', '1']] }, { title: 'B', rows: [['가격', '2']] }] });
+const bad = [P({ components: [{ id: 'root', component: 'TextField', label: '비밀번호' }] }), P({ components: [{ id: 'x', component: 'Text', text: 'a' }] }),
+  P({ components: [{ id: 'root', component: 'Link', title: 't', url: 'javascript:alert(1)' }] }), parseUi('{bad'), parseUi('"' + 'x'.repeat(17000) + '"'), P({ bundle: 'compare', items: [{ title: 'A' }] }), P({ bundle: 'nope' })];
+const ext = P({ components: [{ id: 'root', component: 'Image', url: 'https://evil.test/a.png', description: '외부' }] });
+const off = P({ bundle: 'people', rows: [{ photo: 'media:mabc1234', name: '김', org: '서울대' }] }, { photos: false });
+const a2 = parseUi(JSON.stringify([{ version: '1.0', createSurface: { surfaceId: 's', catalogId: 'x', theme: { primaryColor: '#f00' }, components: [{ id: 'root', component: 'Text', text: 'hi' }] } }]));
+log('U1 묶음 펼침', root?.component === 'Table' && root.columns === 4 && root.header.join() === '사진,이름,소속,메모' && imgs.length === 1 && imgs[0].url === '/api/media/mabc1234' && imgs[0].variant === 'avatar'
+  && mt.components[0].component === 'Card' && mt.components.find((c) => c.component === 'Row').children.at(-1).startsWith('img') && gal.components[0].columns === 4 && cmp.components[0].component === 'Row',
+  JSON.stringify({ root, imgs, gal: gal.components?.[0] }));
+log('U1 거절 (허용 목록 밖·root 없음·위험 링크·JSON·16KB·비교 1개·모르는 묶음)', bad.every((x) => x.error), bad.map((x) => x.error).join(' | '));
+log('U1 인터넷 사진 → 설명 글 · 사진 끔 → 사진 칸 없음 · A2UI 메시지 그대로(테마 버림)', ext.components?.[0].component === 'Text' && ext.components[0].text === '(사진: 외부)' && !('url' in ext.components[0])
+  && off.components[0].header.join() === '이름,소속' && !off.components.some((c) => c.component === 'Image') && a2.components?.length === 1 && !JSON.stringify(a2).includes('#f00'), JSON.stringify({ ext, off: off.components?.[0], a2 }));
+const plain = uiPlainText(ppl.components);
+log('U1 시각화 끔 글', /김민준/.test(plain) && /서울대/.test(plain) && !/사진/.test(plain), plain);
+
+// U5 (G7) 묶음 4개 더: 숫자 묶음·단계·강조 상자·차트
+const g7m = P({ bundle: 'metrics', items: [{ label: '조회', value: '193', delta: '+17%' }, { label: '글', value: '412' }] });
+const g7s = P({ bundle: 'steps', items: [{ date: '1/6', title: '개막', text: '라스베가스' }, { title: '폐막', photo: 'media:mabc1234' }] });
+const g7c = P({ bundle: 'callout', tone: 'warn', title: '주의', text: '시트 권한 없음' });
+const g7h = P({ bundle: 'chart', kind: 'bar', title: '매출', labels: ['1월', '2월'], series: [{ name: '매출', values: [3, '5', 'x'] }] });
+log('U5 G7 묶음', g7m.components?.[0].component === 'Row' && g7m.components.filter((c) => c.component === 'Metric').length === 2 && P({ bundle: 'metrics', items: [{ label: 'a', value: '1' }] }).error
+  && g7s.components?.[0].component === 'Column' && g7s.components.some((c) => c.component === 'Image') && g7c.components?.[0].tone === 'warn' && g7h.components?.[0].series[0].values.join() === '3,5'
+  && /시트 권한 없음/.test(uiPlainText(g7c.components)) && /매출 3·5/.test(uiPlainText(g7h.components)), JSON.stringify({ g7m: g7m.components?.[0], g7s: g7s.components?.[0], g7h: g7h.components?.[0] }));
+
+// U6 (H2) 양식: 펼침·기본값·보내기 버튼 · 피싱 칸 거절 · 비밀 입력칸 거절 · 함수 호출 버튼 거절 · 양식 끈 곳(보드)에서는 거절
+const fm = P({ bundle: 'form', title: '검색 조건', fields: [{ key: 'q', label: '검색어', value: 'CES' }, { key: 'k', label: '분야', type: 'choice', options: ['AI', '로봇'] }, { key: 'm', label: '사진 포함', type: 'check', value: true }], submit: '검색' });
+const btn = fm.components?.find((c) => c.component === 'Button');
+const phish = [P({ bundle: 'form', fields: [{ label: '카드 번호' }] }), P({ bundle: 'form', fields: [{ label: '인증번호 6자리' }] }), P({ components: [{ id: 'root', component: 'TextField', label: '이름', value: 'x', variant: 'obscured' }] }),
+  P({ components: [{ id: 'root', component: 'TextField', label: '로그인', placeholder: 'password 입력', value: 'x' }] }), P({ components: [{ id: 'root', component: 'Button', child: 't', action: { functionCall: { call: 'openUrl' } } }, { id: 't', component: 'Text', text: 'a' }] })];
+const noForm = parseUi(JSON.stringify({ bundle: 'form', fields: [{ label: '검색어' }] }), { forms: false });
+log('U6 H2 양식', fm.components?.[0].component === 'Card' && fm.dataModel?.form?.q === 'CES' && Array.isArray(fm.dataModel.form.k) && fm.dataModel.form.m === true && btn?.action?.event?.name === 'submit'
+  && btn.action.event.context['검색어']?.['@path'] === '/form/q' && phish.every((x) => /비밀번호|보내기/.test(x.error || '')) && /양식/.test(noForm.error || ''),
+  JSON.stringify({ fm: fm.dataModel, btn: btn?.action, phish: phish.map((x) => x.error), noForm }));
+
+// U2
+const n0 = genuiNote({ viz: 'off' }), n1 = genuiNote({ viz: 'normal', photos: true }), n2 = genuiNote({ viz: 'more', photos: true }), n3 = genuiNote({ viz: 'normal', photos: false });
+log('U2 지시문 단계', /끔/.test(n0) && !/```ui 안/.test(n0) && /보통/.test(n1) && /image_fetch\(\{url, page\}\)/.test(n1) && /"bundle":"people"/.test(n1) && /"bundle":"metrics"/.test(n1) && /"bundle":"chart"/.test(n1) && /"bundle":"form"/.test(n1) && /비밀번호·결제·카드/.test(n1) && /display="panel"/.test(n1)
+  && /많이/.test(n2) && /사진 포함: 꺼짐/.test(n3) && !/image_fetch\(\{url, page\}\)/.test(n3), [n0, n2.slice(0, 40), n3.slice(-80)].join(' | '));
+
+// U3
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-genui-')), work = path.join(DIR, 'agent_work', 'AG-1'); fs.mkdirSync(work, { recursive: true });
+const media = createMedia({ dataDir: DIR });
+fs.writeFileSync(path.join(work, 'face.png'), PNG); fs.writeFileSync(path.join(work, 'fake.png'), '<svg onload=alert(1)>'); fs.writeFileSync(path.join(DIR, 'secret.png'), PNG);
+const tryErr = async (f) => { try { await f(); return null; } catch (e) { return e.message; } };
+const id1 = media.fromFile(path.join(work, 'face.png'), [path.join(DIR, 'agent_work')], { convId: 'CONV-1', page: 'https://site.test/p' });
+const eFake = await tryErr(() => media.fromFile(path.join(work, 'fake.png'), [path.join(DIR, 'agent_work')]));
+const eOut = await tryErr(() => media.fromFile(path.join(DIR, 'secret.png'), [path.join(DIR, 'agent_work')]));
+const eDot = await tryErr(() => media.fromFile(path.join(work, '..', '..', 'secret.png'), [path.join(DIR, 'agent_work')]));
+const eLocal = await tryErr(() => media.fetchUrl('http://127.0.0.1:4310/api/media/x'));
+const eFile = await tryErr(() => media.fetchUrl('file:///C:/Windows/win.ini'));
+log('U3 그림 판정·허용 폴더·내 PC 주소', /^m[0-9a-z]+$/.test(id1) && sniffImage(PNG) === 'png' && sniffImage(Buffer.from('<svg></svg>xxxxxxxx')) === null && eFake === 'NOT_IMAGE' && eOut === 'FILE_OUTSIDE' && eDot === 'FILE_OUTSIDE'
+  && eLocal === 'INVALID_URL' && eFile === 'INVALID_URL', JSON.stringify({ id1, eFake, eOut, eDot, eLocal, eFile }));
+const fakeRes = () => { const r = { status: 0, headers: {}, body: null, writeHead(s, h) { r.status = s; r.headers = h; }, end(b) { r.body = b; } }; return r; };
+const sendJson = (res, s, o) => { res.status = s; res.body = o; };
+const r1 = fakeRes(); await media.route({ method: 'GET' }, r1, new URL(`http://x/api/media/${id1}`), { sendJson });
+const r2 = fakeRes(); await media.route({ method: 'GET' }, r2, new URL(`http://x/api/media/${id1}/info`), { sendJson });
+const r3 = fakeRes(); await media.route({ method: 'GET' }, r3, new URL('http://x/api/media/..%2Fsettings'), { sendJson });
+log('U3 화면 주소', r1.status === 200 && r1.headers['Content-Type'] === 'image/png' && r1.headers['X-Content-Type-Options'] === 'nosniff' && /default-src 'none'/.test(r1.headers['Content-Security-Policy'])
+  && r2.body?.page === 'https://site.test/p' && r3.status === 404, JSON.stringify({ s1: r1.status, h: r1.headers, info: r2.body, s3: r3.status }));
+const dropped = media.dropConvs(['CONV-1']);
+const r4 = fakeRes(); await media.route({ method: 'GET' }, r4, new URL(`http://x/api/media/${id1}`), { sendJson });
+log('U3 대화 지우면 사진도', dropped === 1 && r4.status === 404 && !fs.existsSync(path.join(DIR, 'media', `${id1}.png`)), `${dropped} ${r4.status}`);
+
+// U4 (MCP 처리기를 직접 부름)
+let uiPrefs = { viz: 'normal', photos: false };
+const tools = createAppTools({ loadDomainStore: async () => ({}), port: () => 0, projects: {}, media, ui: () => uiPrefs, dataDir: DIR });
+const mcp = tools({ id: 'AG-1', owner: '@나' }, { convId: 'CONV-2' });
+const callTool = async (args) => { const r = await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'image_fetch', arguments: args } }); return r.result; };
+const list = await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+const t0 = await callTool({ path: path.join(work, 'face.png') });
+uiPrefs = { viz: 'normal', photos: true };
+const t1 = await callTool({ path: path.join(work, 'face.png'), page: 'https://site.test/p' });
+const got = String(t1?.content?.[0]?.text || '').match(/media:(m[0-9a-z]+)/)?.[1];
+let lastErr = null; for (let i = 1; i < MEDIA_RATE.n + 1; i++) { const t = await callTool({ path: path.join(work, 'face.png') }); if (t.isError) { lastErr = t.content[0].text; break; } }
+log('U4 image_fetch', list.result.tools.some((t) => t.name === 'image_fetch') && t0.isError && /사진 포함이 꺼져/.test(t0.content[0].text) && !t1.isError && !!got && media.has(got) && /10분에 24장/.test(lastErr || ''),
+  JSON.stringify({ t0, t1, lastErr }));
+
+fs.rmSync(DIR, { recursive: true, force: true });
+const pass = results.filter(Boolean).length;
+console.log(`\n${pass}/${results.length} ${pass === results.length ? '통과' : '실패'}`);
+process.exit(pass === results.length ? 0 : 1);

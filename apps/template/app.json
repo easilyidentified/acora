@@ -1,0 +1,16 @@
+{
+  "id": "me.myapp",
+  "name": "내 앱",
+  "version": "0.1.0",
+  "description": "이 앱이 무엇을 하는지 한 줄",
+  "author": "내 이름",
+  "license": "MIT",
+  "entry": "index.html",
+  "minAcora": "0.1.0",
+  "permissions": [
+    { "name": "agent.list", "why": "말을 걸 agent 고르기" },
+    { "name": "agent.talk", "why": "고른 agent에게 질문하고 답 받기" }
+  ],
+  "style": "짧게 답함. 한두 문장",
+  "network": { "allow": [] }
+}

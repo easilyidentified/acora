@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>채팅</title>
+<link rel="stylesheet" href="assets/chat.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="rail" id="rail" aria-label="대화 목록">
+    <div class="convs" id="convs" role="list"></div>
+  </aside>
+  <main class="main">
+    <header class="top">
+      <button class="ib" id="railBtn" type="button" title="대화 목록" aria-label="대화 목록">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+      </button>
+      <div class="pick">
+        <button class="agent-btn" id="agentBtn" type="button" title="agent 바꾸기" aria-haspopup="listbox" aria-expanded="false" data-agent-btn>
+          <span class="av" id="agentAv"></span><span class="agent-name" id="agentName"></span>
+          <svg class="chev" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="menu" id="agentMenu" role="listbox" hidden></div>
+      </div>
+      <span class="grow"></span>
+      <button class="ib" id="new" type="button" title="새 대화" aria-label="새 대화">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </header>
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="foot">
+      <div class="wait" id="wait" data-wait hidden>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>승인을 기다리는 중</span>
+      </div>
+      <div class="err" id="err" role="alert" hidden></div>
+      <div class="composer">
+        <textarea id="input" rows="1" placeholder="메시지" autocomplete="off" spellcheck="false" aria-label="메시지"></textarea>
+        <button class="send stop" id="stop" type="button" title="멈추기" aria-label="멈추기" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="send" id="send" type="button" title="보내기 (Enter)" aria-label="보내기" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="assets/chat.js"></script>
+</body>
+</html>

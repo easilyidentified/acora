@@ -1,0 +1,16 @@
+/* 만들기 전 질문 카드 (QuestionCard: 대화 · 아티팩트 패널 공용). 시안 v2 토큰 (src/shell.css). 모서리: 카드 12 · 보기·입력 8 */
+.qc { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface); font-size: 13px; color: var(--text); }
+.qc-q { display: flex; flex-direction: column; gap: 6px; }
+.qc-h { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.qc-ic { display: inline-flex; color: var(--accent, var(--text)); }
+.qc-t { font-size: 14px; line-height: 1.5; word-break: break-word; }
+.qc-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.qc-opt { padding: 6px 12px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.qc-opt:hover:not(:disabled) { border-color: var(--text); }
+.qc-opt.rec { border-style: dashed; }
+.qc-opt.on { border-style: solid; border-color: var(--accent, var(--text)); background: var(--surface-2, var(--surface)); font-weight: 600; }
+.qc-opt:disabled { opacity: .6; cursor: default; }
+.qc-in { padding: 7px 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; }
+.qc-acts { display: flex; justify-content: flex-end; }
+.qc.done { gap: 8px; }
+.qc-a { display: flex; align-items: center; gap: 6px; color: var(--muted); }

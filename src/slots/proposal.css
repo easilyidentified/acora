@@ -1,0 +1,10 @@
+/* 설정 제안 카드 (11-27 보안 규칙 2, ProposalCard.jsx) */
+.prop { max-width: 560px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.prop-h { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.prop-h b { font-size: 14px; }
+.prop-l { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: flex; flex-direction: column; gap: 3px; word-break: break-word; }
+.prop-b { display: flex; justify-content: flex-end; gap: 6px; }
+.prop-s { align-self: flex-end; font-size: 12px; color: var(--faint); }
+.prop.applied .prop-s { color: var(--ok); }
+.prop.failed .prop-s, .prop-err { color: var(--err); font-size: 12px; }
+.prop.rejected, .prop.applied { opacity: .85; }

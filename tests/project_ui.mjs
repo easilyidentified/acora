@@ -1,0 +1,245 @@
+// agent 탭(2x2)·아티팩트 탭·공유 화면 시험 (CDP, headless Edge). 계약 docs/CONTRACT_project_dashboard_1121.md 4·5절
+// 실서버(4200)에 쓰지 말 것: 시험 서버 + 시험 창을 먼저 띄운 뒤 실행
+//   저장소: 임시 폴더의 store.json에 사람 @나·@동료 (tests/run.mjs가 만듦)
+//   빌드:   npx vite build
+//   서버:   PORT=4315 ACORA_DATA_DIR=<임시 폴더> DIST_DIR=<임시 dist> CLAUDE_BIN=<없는 경로> node server.mjs
+//   창:     msedge --headless=new --remote-debugging-port=9338 --user-data-dir=<임시> --window-size=1500,950 about:blank
+//   실행:   BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/project] node tests/project_ui.mjs
+import fs from 'node:fs';
+const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
+if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
+const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
+const ws = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r));
+let n = 0; const wait = new Map();
+ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } });
+const call = (method, params = {}) => new Promise((r) => { const id = ++n; wait.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+const ev = async (js) => { const r = await call('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) console.log('JS 오류', r.result.exceptionDetails.exception?.description); return r.result.result?.value; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (js, ms = 8000) => { for (let t = 0; t < ms; t += 200) { const v = await ev(js); if (v) return v; await sleep(200); } return ev(js); };
+const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const r = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${SHOTS}/${name}`, Buffer.from(r.result.data, 'base64')); };
+const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); const j = await r.json().catch(() => ({})); return Array.isArray(j) ? j : { status: r.status, ...j }; };
+await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false }); // headless 창 크기 고정
+const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
+const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
+const type = (sel, text) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); const proto = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(e, ${JSON.stringify(text)}); e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+const enter = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+const r = {};
+
+// 준비: 시험 프로젝트 + @동료 공유 + html 대시보드
+const name = 'UI시험' + Date.now().toString(36).slice(-4);
+const pj = (await api('POST', '/api/agents', { as: '@나', name, role: '화면 시험', visibility: 'public' })).agent;
+const sh = await api('PUT', `/api/projects/${pj.id}/share`, { as: '@나', members: ['@동료'] });
+const html = '<!doctype html><meta charset="utf-8"><body style="font:16px sans-serif;padding:20px"><h2>매출 현황</h2><table border="1" cellpadding="6"><tr><th>월</th><th>매출</th></tr><tr><td>10월</td><td>1,200만</td></tr><tr><td>11월</td><td>1,540만</td></tr></table><p id="js"></p><script>document.getElementById("js").textContent="스크립트 실행됨"</script>';
+const hd = (await api('POST', `/api/projects/${pj.id}/dashboards`, { as: '@나', kind: 'html', title: '매출 현황', html })).dashboard;
+r.준비 = !!pj && sh.status === 200 && !!hd;
+if (!r.준비) { console.log({ pj, sh, hd }); process.exit(1); }
+
+// 1. 주인: 프로젝트 클릭 → project 탭 (그룹 칩 포함)
+await go(`${BASE}/?mode=agent`);
+await ev(`localStorage.removeItem('acora.tabs.v2'); true`);
+await go(`${BASE}/?mode=agent`);
+await until(`!!document.querySelector('.aw-side [data-project="${pj.id}"]')`);
+await click(`.aw-side [data-project="${pj.id}"]`);
+const pane = `[data-pane="project:${pj.id}"]`;
+r.프로젝트탭 = !!(await until(`(() => { const p = document.querySelector('${pane}'); return p && p.style.display === 'flex' && !!p.querySelector('.pp-new') && !!p.querySelector('.ag-grid'); })()`))
+  && (await ev(`document.querySelector('.aw-tab.on')?.dataset.tab === 'project:${pj.id}'`));
+await sleep(500);
+await shot('1_project_owner.png');
+
+// 1b. 2x2 칸: [대화 | Workflow] / [아티팩트 | 보드], 네 칸 같은 고정 높이, 머리 = 아이콘 + 한 단어 (+ 버튼)
+const boxes = () => ev(`[...document.querySelectorAll('${pane} .ag-grid > .ag-box')].map((b) => { const r = b.getBoundingClientRect(); return { k: b.dataset.box, x: Math.round(r.left), y: Math.round(r.top), h: Math.round(r.height), cap: b.querySelector('.ag-cap').textContent.trim() }; })`);
+const b0 = await boxes();
+const pageH0 = await ev(`document.querySelector('${pane} .pp-center').scrollHeight`);
+r.칸_2x2 = b0.length === 4 && b0.map((b) => b.k).join() === 'conv,wf,artifact,board' && b0.map((b) => b.cap).join() === '대화,Automation,아티팩트,보드'
+  && b0[0].y === b0[1].y && b0[2].y === b0[3].y && b0[0].x === b0[2].x && b0[1].x > b0[0].x && b0[2].y > b0[0].y
+  && b0.every((b) => Math.abs(b.h - b0[0].h) <= 1 && b.h >= 200)
+  && !!(await ev(`!!document.querySelector('${pane} [data-box="wf"] .ag-cap .ag-newwf') && !!document.querySelector('${pane} [data-box="board"] .ag-cap .ag-newboard') && !!document.querySelector('${pane} [data-box="artifact"] .ag-cap .ag-adddash[title="주소로 추가"]')`));
+if (!r.칸_2x2) console.log('2x2', b0);
+// 1b-2. 미니멀: 칸 테두리·배경 없음 (여백 + 제목 + 가운데 얇은 구분선 = 격자의 ::before/::after 1px)
+const flat = await ev(`(() => { const bx = [...document.querySelectorAll('${pane} .ag-grid > .ag-box')], g = document.querySelector('${pane} .ag-grid');
+  const noBox = bx.every((b) => { const cs = getComputedStyle(b); return ['Top', 'Right', 'Bottom', 'Left'].every((s) => cs['border' + s + 'Width'] === '0px') && /rgba\\(0, 0, 0, 0\\)|transparent/.test(cs.backgroundColor); });
+  const line = (p) => { const cs = getComputedStyle(g, p); return cs.content !== 'none' && (cs.width === '1px' || cs.height === '1px'); };
+  return { noBox, lines: line('::before') && getComputedStyle(g, '::after').content === 'none', tabJoin: (() => { const t = document.querySelector('.aw-tab.on'), p = document.querySelector('.aw-pane:not([hidden]), .aw-main'); return !!t && getComputedStyle(t).backgroundColor === getComputedStyle(document.body).getPropertyValue('--bg') || (t && getComputedStyle(t).backgroundColor !== getComputedStyle(document.querySelector('.aw-top')).backgroundColor); })() }; })()`);
+r.칸_테두리배경없음 = !!flat && flat.noBox && flat.lines; r.탭_본문이어짐 = !!flat?.tabJoin;
+if (!r.칸_테두리배경없음) console.log('칸 미니멀', flat);
+// 1c. 목록이 넘쳐도 칸·페이지 높이 그대로, 칸 안에서 스크롤
+for (let i = 0; i < 30; i++) await api('POST', '/api/convs', { as: '@나', projectId: pj.id });
+await until(`document.querySelectorAll('${pane} [data-box="conv"] .pp-conv').length >= 20`);
+const b1 = await boxes();
+const scroll = await ev(`(() => { const l = document.querySelector('${pane} [data-box="conv"] .ag-list'); const cs = getComputedStyle(l); return { sh: l.scrollHeight, ch: l.clientHeight, ov: cs.overflowY }; })()`);
+const pageH1 = await ev(`document.querySelector('${pane} .pp-center').scrollHeight`);
+r.칸_고정높이_안쪽스크롤 = b1.length === 4 && b1.every((b, i) => Math.abs(b.h - b0[i].h) <= 1) && scroll.sh > scroll.ch && /auto|scroll/.test(scroll.ov) && pageH1 === pageH0;
+if (!r.칸_고정높이_안쪽스크롤) console.log({ b0, b1, scroll, pageH0, pageH1 });
+// 1d. 좁은 창(900px 미만): 1열, 칸마다 같은 고정 높이
+await call('Emulation.setDeviceMetricsOverride', { width: 860, height: 950, deviceScaleFactor: 1, mobile: false });
+await sleep(400);
+const bn = await boxes();
+r.좁은창_1열 = bn.length === 4 && bn.every((b) => b.x === bn[0].x && Math.abs(b.h - bn[0].h) <= 1) && bn[1].y > bn[0].y;
+if (!r.좁은창_1열) console.log('narrow', bn);
+await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await sleep(300);
+// 1e. 이름: 화면에 '대시보드' 글자 없음 (agent 페이지·탭 띠·툴팁)
+const noDash = (sel) => ev(`(() => { const p = document.querySelector(${JSON.stringify(sel)}); if (!p) return false;
+  const t = (p.innerText || '') + [...p.querySelectorAll('[title],[aria-label],[placeholder]')].map((e) => (e.title || '') + (e.getAttribute('aria-label') || '') + (e.getAttribute('placeholder') || '')).join(' ') + (document.querySelector('.aw-tabs')?.innerText || '');
+  return !t.includes('대시보드'); })()`);
+r.이름_아티팩트_agent = !!(await noDash(pane));
+
+// 2. 새 대화: 입력 + Enter → 대화 생성 + 첫 글 + conv 탭(같은 그룹)
+const before = (await api('GET', `/api/projects/${pj.id}?as=%40나`)).convs.length;
+await type(`${pane} .pp-new textarea`, '이번 주 매출 정리해줘');
+await enter(`${pane} .pp-new textarea`);
+const convTab = await until(`(() => { const t = [...document.querySelectorAll('.aw-tabs [data-tab^="conv:"]')]; const on = t.find((e) => e.classList.contains('on')); return on && on.dataset.tab; })()`);
+const cid = convTab && convTab.slice(5);
+// 대화 탭은 첫 글 저장(POST)이 끝나기 전에 열림 → 대화 목록·첫 글을 최대 5초 기다려 읽음
+let after = [], msgs = [];
+for (let t = 0; t <= 5000; t += 200) {
+  after = (await api('GET', `/api/projects/${pj.id}?as=%40나`)).convs;
+  msgs = cid ? (await api('GET', `/api/convs/${cid}/messages?as=%40나`)).messages || [] : [];
+  if (after.length === before + 1 && msgs.some((m) => m.text === '이번 주 매출 정리해줘')) break;
+  await sleep(200);
+}
+r.새대화 = after.length === before + 1 && after.some((c) => c.id === cid) && msgs.some((m) => m.text === '이번 주 매출 정리해줘');
+// 2b. 화면 규칙(시안 v2): 대화 화면 오른쪽 agent 정보 패널 없음(머리 crumb은 있음) · 화면 글자에 이모지 없음 · 모서리는 0·6·8·12px만 (상태 점·아바타·숫자 배지는 원형/알약 허용)
+const rules = () => ev(`(() => {
+  const emoji = [], round = [];
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let t; (t = w.nextNode());) if (/\\p{Extended_Pictographic}/u.test(t.nodeValue)) emoji.push(t.nodeValue.trim().slice(0, 30));
+  for (const e of document.querySelectorAll('.aw-btn, .aw-newbtn, .aw-row, .aw-tab, .aw-composer, .aw-send, .ag-box, .ag-act, .pp-new, .cm-live, .cm-steps-h, .aw-plus, .gb-tile, .fe-node, .fe-ic, .aw-badge, .aw-me, input, textarea, select, button')) {
+    if (!e.getClientRects().length || e.closest('.aw-dot, .aw-avatar')) continue;
+    const pill = e.matches('.aw-badge');
+    const cs = getComputedStyle(e), rr = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomLeftRadius, cs.borderBottomRightRadius].map(parseFloat);
+    if (rr.some((x) => ![0, 6, 8, 12].includes(x) && !(pill && x >= e.offsetHeight / 2))) round.push(e.className || e.tagName);
+  }
+  return { emoji, round: [...new Set(round)].slice(0, 8), n: document.querySelectorAll('.aw-btn, .aw-row, .aw-tab').length };
+})()`);
+const convRules = convTab && await until(`!!document.querySelector('[data-pane="${convTab}"] .aw-composer')`) && await rules();
+r.화면규칙_대화 = !!convRules && !convRules.emoji.length && !convRules.round.length && convRules.n > 3;
+r.대화_오른쪽패널없음 = !!convTab && !(await ev(`!!document.querySelector('[data-pane="${convTab}"] .aw-info, [data-pane="${convTab}"] aside')`))
+  && !!(await until(`!!document.querySelector('[data-pane="${convTab}"] .aw-crumb')`, 5000)) // 대화를 불러온 뒤에 생김 (서버가 바쁘면 늦음)
+  && (await ev(`(() => { const c = document.querySelector('[data-pane="${convTab}"] .aw-chat').getBoundingClientRect(), p = document.querySelector('[data-pane="${convTab}"]').getBoundingClientRect(); return Math.abs(c.right - p.right) <= 1; })()`));
+if (!r.화면규칙_대화) console.log('화면규칙', convRules);
+// 프로젝트 탭 대화 목록에도 보임
+await click(`.aw-side [data-project="${pj.id}"]`); // 11-27: 지금 탭에서 agent 페이지로 (탭이 하나씩만 남을 수 있음)
+r.대화목록 = !!(await until(`document.querySelectorAll('${pane} [data-box="conv"] .pp-conv').length === ${after.length}`));
+
+// 3. html 대시보드 → dash 탭 iframe (sandbox = allow-scripts 만)
+await click(`${pane} .pp-dashrow`);
+const dpane = `[data-pane="dash:${hd.id}"]`;
+const fr = await until(`(() => { const f = document.querySelector('${dpane} iframe'); return f && { sb: f.getAttribute('sandbox'), src: f.getAttribute('src') }; })()`);
+r.html대시보드 = !!fr && fr.sb === 'allow-scripts' && fr.src.includes(`/api/dashboards/${hd.id}/raw`) && (await until(`!!document.querySelector('${dpane} [data-av-panel]') && !!document.querySelector('${dpane} [data-open-out]') && !document.querySelector('${dpane} [data-ver]')`));
+await sleep(1200);
+r.이름_아티팩트_탭 = !!(await noDash(dpane)) && (await ev(`document.querySelector('.aw-tabs [data-tab="dash:${hd.id}"] .k')?.textContent`)) === '아티팩트'
+  && !!(await ev(`!!document.querySelector('${dpane} [data-open-out][title="기본 앱에서 보기"]') && !document.querySelector('${dpane} .db-export')`));
+// 3b. 버전 기록 없음: agent 화면 아티팩트 줄에 'v숫자'·'조회' 글 없음
+r.조회수 = ((await api('GET', `/api/projects/${pj.id}/dashboards?as=%40나`)).find((x) => x.id === hd.id)?.views || 0) >= 1;
+await shot('2_dash_html.png');
+
+// 4. 주소 대시보드 추가 (화면) → dash 탭 (iframe 또는 새 창 안내)
+await click(`.aw-side [data-project="${pj.id}"]`); // 11-27: 지금 탭에서 agent 페이지로 (탭이 하나씩만 남을 수 있음)
+await until(`!!document.querySelector('${pane} .ag-adddash') && document.querySelectorAll('${pane} .pp-dashrow').length > 0`);
+r.아티팩트줄_버전글없음 = await ev(`(() => { const rows = [...document.querySelectorAll('${pane} .pp-dashrow')]; return rows.length > 0 && rows.every((e) => !/\\bv\\d+\\b/.test(e.textContent) && !e.textContent.includes('조회')); })()`);
+await click(`${pane} .ag-adddash`);
+await type(`${pane} .pp-form input`, 'https://example.com');
+await ev(`document.querySelector('${pane} .pp-form button.pri').click()`);
+const urlTab = await until(`(() => { const t = [...document.querySelectorAll('[data-tab^="dash:"]')].find((e) => e.dataset.tab !== 'dash:${hd.id}'); return t && t.dataset.tab; })()`);
+const urlOk = urlTab && await until(`(() => { const p = document.querySelector('[data-pane="${urlTab}"]'); return p && (!!p.querySelector('iframe') || p.textContent.includes('새 창으로 열기')); })()`, 12000);
+r.주소대시보드 = !!urlOk;
+if (!r.주소대시보드) console.log('주소', { urlTab, form: await ev(`!!document.querySelector('${pane} .pp-form')`), tabs: await ev(`[...document.querySelectorAll('[data-tab]')].map((e) => e.dataset.tab).join()`), on: await ev(`document.querySelector('.aw-tab.on')?.dataset.tab`) });
+
+// 5. SSE: API로 대시보드 추가 → 열린 프로젝트 탭 목록이 새로고침 없이 늘어남
+await click(`.aw-side [data-project="${pj.id}"]`); // 11-27: 지금 탭에서 agent 페이지로 (탭이 하나씩만 남을 수 있음)
+await until(`document.querySelectorAll('${pane} .ag-dashsec .pp-dashrow').length >= 2`); // 지금 탭에서 다시 그려질 때까지
+const cnt0 = await ev(`document.querySelectorAll('${pane} .ag-dashsec .pp-dashrow').length`);
+await api('POST', `/api/projects/${pj.id}/dashboards`, { as: '@나', kind: 'html', title: 'SSE 시험', html: '<p>sse</p>' });
+r.SSE_목록갱신 = !!(await until(`document.querySelectorAll('${pane} .ag-dashsec .pp-dashrow').length === ${cnt0 + 1}`));
+
+// 6. 탭 범위: agent를 보면 그 agent 탭만, agent 없는 대화를 보면 agent 탭은 안 보임 (보드는 agent 소속이라 agent 밖 탭은 대화)
+const shown = () => ev(`[...document.querySelectorAll('.aw-tabs [data-tab]')].map((e) => e.dataset.tab)`);
+const inProj = await shown();
+const freeConv = (await api('POST', '/api/convs', { as: '@나' })).conv;
+await until(`!!document.querySelector('.aw-side [data-conv="${freeConv.id}"]')`);
+await ev(`document.querySelector('.aw-side [data-conv="${freeConv.id}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })), true`); // Ctrl+클릭 = 새 탭
+await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${freeConv.id}'`);
+const outProj = await shown();
+await click(`.aw-side [data-project="${pj.id}"]`); await sleep(300);
+const back = await shown();
+r.탭범위 = inProj.length >= 1 && !inProj.some((k) => k.startsWith('canvas:')) && inProj.includes(`project:${pj.id}`)
+  && outProj.includes(`conv:${freeConv.id}`) && !outProj.some((k) => k.startsWith('project:') || k.startsWith('dash:'))
+  && back.join() === inProj.join() && (await ev(`document.querySelector('.aw-tab.on')?.dataset.tab`)) === `project:${pj.id}`;
+if (!r.탭범위) console.log({ inProj, outProj, back });
+
+// 7. 새로고침 → 탭·활성 탭 복원
+await ev(`document.querySelector('.aw-side [data-project="${pj.id}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })), true`); await sleep(300);
+await until(`!!document.querySelector('${pane} .pp-dashrow')`); await click(`${pane} .pp-dashrow`); await until(`document.querySelector('.aw-tab.on')?.dataset.tab?.startsWith('dash:')`); // agent 페이지 → 아티팩트 (지금 탭)
+const tabsBefore = await ev(`[...document.querySelectorAll('[data-tab]')].map((e) => e.dataset.tab).join(',')`);
+const onBefore = await ev(`document.querySelector('.aw-tab.on')?.dataset.tab`);
+await go(`${BASE}/?mode=agent`);
+await until(`document.querySelectorAll('[data-tab]').length > 1`);
+const tabsAfter = await ev(`[...document.querySelectorAll('[data-tab]')].map((e) => e.dataset.tab).join(',')`);
+r.탭복원 = tabsBefore === tabsAfter && (await ev(`document.querySelector('.aw-tab.on')?.dataset.tab`)) === onBefore && onBefore?.startsWith('dash:')
+  && !!(await until(`!!document.querySelector('[data-pane="${onBefore}"] iframe[sandbox="allow-scripts"]')`));
+if (!r.탭복원) console.log({ tabsBefore, tabsAfter, on: await ev(`document.querySelector('.aw-tab.on')?.dataset.tab`), fr: await ev(`document.querySelector('${dpane} iframe')?.getAttribute('sandbox')`) });
+
+// 7b. (U3) 저장된 탭 값이 깨져 있어도 화면이 뜨고, 다시 저장됨 (기본 보드가 없으니 열린 탭이 0개일 수 있음)
+const saveWorks = async () => { await click(`.aw-side [data-project="${pj.id}"]`); await sleep(500);
+  return ev(`(() => { try { const s = JSON.parse(localStorage.getItem('acora.tabs.v2'))['@나']; return Array.isArray(s.tabs) && s.tabs.some((t) => t.kind === 'project' && t.id === '${pj.id}'); } catch { return false; } })()`); };
+await ev(`localStorage.setItem('acora.tabs.v2', '{깨진 JSON'); true`);
+await go(`${BASE}/?mode=agent`);
+const broken1 = !!(await until(`!!document.querySelector('.aw-side [data-project="${pj.id}"]') && !!document.querySelector('.aw-main')`)) && (await saveWorks());
+await ev(`localStorage.setItem('acora.tabs.v2', JSON.stringify({ '@나': { tabs: [null, { kind: 'zzz', id: 'x' }, { kind: 'conv', id: 5 }, 'x'], active: 7 } })); true`);
+await go(`${BASE}/?mode=agent`);
+const broken2 = !!(await until(`!!document.querySelector('.aw-side [data-project="${pj.id}"]') && !!document.querySelector('.aw-main')`)) && (await saveWorks());
+r.깨진저장값 = broken1 && broken2;
+if (!r.깨진저장값) console.log({ broken1, broken2 });
+
+// 7c. 대화 → 프로젝트로 만들기: 프로젝트 없는 대화 머리의 버튼 → 이름 입력 → 새 프로젝트 탭 + 대화 탭이 그 그룹에
+const pcv = (await api('POST', '/api/convs', { as: '@나' })).conv;
+const pname = '승격' + Date.now().toString(36).slice(-4);
+await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: '${pcv.id}' } })); true`);
+const pPane = `[data-pane="conv:${pcv.id}"]`;
+// 11-25: [agent로 만들기] 따로 없음 → [agent 할당] 목록 맨 아래 '새로 만들기'
+const hasBtn = !!(await until(`!!document.querySelector('${pPane} [data-assign]') && !document.querySelector('${pPane} [data-promote]')`));
+const noBtnOnProj = !(await ev(`!!document.querySelector('[data-pane="${convTab}"] [data-assign]')`));
+await click(`${pPane} [data-assign]`);
+await until(`!!document.querySelector('${pPane} [data-promote]')`); await shot('2b_assign_menu.png');
+await click(`${pPane} [data-promote]`);
+await type(`${pPane} [data-promote-name]`, pname);
+await click(`${pPane} [data-promote-ok]`);
+const newProj = await until(`(() => { const t = [...document.querySelectorAll('.aw-tabs [data-tab^="project:"]')]; return t.length && t[0].dataset.tab; })()`);
+const gone = await until(`!document.querySelector('${pPane} [data-assign]') && !!document.querySelector('.aw-tabs [data-tab="conv:${pcv.id}"]')`);
+const after2 = (await api('GET', `/api/convs?as=%40나`)).convs.find((c) => c.id === pcv.id);
+r.프로젝트로만들기 = hasBtn && noBtnOnProj && !!newProj && !!gone && !!after2?.projectId && `project:${after2.projectId}` === newProj;
+if (!r.프로젝트로만들기) console.log({ hasBtn, noBtnOnProj, newProj, gone, after2 });
+
+// 7d. agent 할당: agent 없는 대화 머리의 [agent 할당] → 내 agent 목록 → 고르면 그 agent 대화가 됨 (버튼 사라지고 머리에 agent 이름)
+const acv = (await api('POST', '/api/convs', { as: '@나' })).conv;
+await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: '${acv.id}' } })); true`);
+const aPane = `[data-pane="conv:${acv.id}"]`;
+const asgBtn = !!(await until(`!!document.querySelector('${aPane} [data-assign]')`));
+await click(`${aPane} [data-assign]`);
+const asgList = await until(`document.querySelectorAll('${aPane} [data-assign-to]').length`);
+await click(`${aPane} [data-assign-to="${pj.id}"]`);
+const asgDone = await until(`!document.querySelector('${aPane} [data-assign]') && (document.querySelector('${aPane} .aw-crumb')?.textContent || '').length > 0`);
+const asgAfter = (await api('GET', `/api/convs?as=%40나`)).convs.find((c) => c.id === acv.id);
+r.agent할당 = asgBtn && asgList >= 1 && !!asgDone && asgAfter?.projectId === pj.id;
+if (!r.agent할당) console.log({ asgBtn, asgList, asgDone, asgAfter });
+
+// 8. 멤버(@동료): 공유 agent → 아티팩트만, 대화·Workflow·보드 칸 없음, AI 패널·메모 없음
+await go(`${BASE}/?mode=agent&as=@동료`);
+await until(`!!document.querySelector('.aw-side [data-project="${pj.id}"]')`);
+await click(`.aw-side [data-project="${pj.id}"]`);
+const mm = await until(`(() => { const p = document.querySelector('${pane}'); return p && p.querySelector('.pp-member') && { rows: p.querySelectorAll('.pp-dashrow').length, conv: !!p.querySelector('.pp-new, .pp-convs, .ag-grid, .ag-wfs, .ag-boards, .ag-prof, .ag-inl, input[type=file], .ag-adddash') }; })()`);
+const total = (await api('GET', `/api/projects/${pj.id}/dashboards?as=%40동료`)).length;
+r.멤버_아티팩트만 = !!mm && mm.rows === total && total >= 3 && !mm.conv && !!(await noDash(pane));
+await shot('3_member_view.png');
+await ev(`[...document.querySelectorAll('${pane} .pp-dashrow')].find((b) => b.textContent.includes('매출 현황')).click()`);
+r.멤버_아티팩트탭 = !!(await until(`!!document.querySelector('${dpane} iframe[sandbox="allow-scripts"]')`)) && !(await ev(`!!document.querySelector('${dpane} [data-av-panel], ${dpane} [data-memo-toggle]')`));
+
+// 정리: 시험 프로젝트 삭제는 하지 않음 (사본 저장소)
+ws.close();
+console.log(r);
+const ok = Object.values(r).every(Boolean);
+console.log(`${Object.values(r).filter(Boolean).length}/${Object.keys(r).length}`, ok ? 'PASS' : 'FAIL');
+process.exit(ok ? 0 : 1);

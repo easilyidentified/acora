@@ -1,0 +1,75 @@
+/* 생성형 UI (A2UI) → Acora 토큰 (src/shell.css). G0: 변수는 감싸는 요소(.gu-ui)에 줘야 함 (A2UI v1 렌더러에는 .a2ui-surface가 없음) */
+.gu-ui {
+  --a2ui-color-background: var(--bg);
+  --a2ui-color-surface: var(--surface);
+  --a2ui-color-on-background: var(--text);
+  --a2ui-color-on-surface: var(--text);
+  --a2ui-text-color-text: var(--text);
+  --a2ui-text-caption-color: var(--muted);
+  --a2ui-color-border: var(--border);
+  --a2ui-color-primary: var(--accent);
+  --a2ui-color-primary-hover: var(--accent-hover);
+  --a2ui-color-primary-dark: var(--accent);
+  --a2ui-color-primary-light: var(--accent-soft);
+  --a2ui-color-on-primary: var(--on-accent);
+  --a2ui-color-secondary: var(--btn);
+  --a2ui-color-on-secondary: var(--text);
+  --a2ui-color-input: var(--bg);
+  --a2ui-color-on-input: var(--text);
+  --a2ui-border-radius: var(--r-md);
+  --a2ui-font-family: var(--font);
+  --a2ui-font-family-title: var(--font);
+  --a2ui-spacing-xs: 4px; --a2ui-spacing-s: 8px; --a2ui-spacing-m: 12px; --a2ui-spacing-l: 16px; --a2ui-spacing-xl: 24px;
+  --a2ui-font-size-xs: 11px; --a2ui-font-size-s: 13px; --a2ui-font-size-m: 14px; --a2ui-font-size-l: 16px; --a2ui-font-size-xl: 18px; --a2ui-font-size-2xl: 22px;
+  --a2ui-image-avatar-size: 48px;
+  --a2ui-card-background: var(--surface); --a2ui-card-border: 1px solid var(--border); --a2ui-card-border-radius: var(--r-card);
+  --a2ui-card-box-shadow: none; --a2ui-card-margin: 0; --a2ui-card-padding: var(--gu-gap, 12px); --a2ui-row-gap: calc(var(--gu-gap, 12px) + 4px);
+  color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.55; max-width: 100%;
+}
+.gu-ui p { margin: 0; }
+.gu-ui h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.gu-ui img { max-width: 100%; border-radius: var(--r-md); }
+.gu-ui .a2ui-image-avatar { border-radius: 50%; }
+.gu-tablewrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-card); }
+.gu-table { width: 100%; border-collapse: collapse; }
+.gu-table th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
+.gu-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.gu-table tr:last-child td { border-bottom: 0; }
+.gu-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--gu-gap, 12px); }
+.gu-metric { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); min-width: 0; }
+.gu-metric-l { font-size: 12px; color: var(--muted); }
+.gu-metric-v { font-size: 22px; font-weight: 700; }
+.gu-metric-d { font-size: 12px; color: var(--muted); } .gu-metric-d.up { color: var(--up); } .gu-metric-d.down { color: var(--down); }
+.gu-link { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
+.gu-link:hover { background: var(--hover); }
+.gu-link-t { font-weight: 600; } .gu-link-s { font-size: 13px; color: var(--muted); } .gu-link-site { font-size: 11px; color: var(--faint); }
+/* 좁은 화면: 행 → 위아래, 격자 2열 (A2UI Row에는 접기가 없어 앱 CSS로) */
+@container gu (max-width: 560px) { .gu-ui a2ui-basic-row { flex-direction: column !important; align-items: stretch !important; } .gu-ui a2ui-basic-row > * { flex: none !important; } .gu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.gu-ui { container: gu / inline-size; }
+.gu-err { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border-2); border-radius: var(--r-card); font-size: 12px; }
+.gu-err-t { color: var(--err); }
+.gu-code { width: 100%; margin: 0; max-height: 300px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+/* 마크다운 속 사진 (A층) + 크게 보기 */
+.gu-img { display: inline-block; vertical-align: middle; object-fit: cover; border-radius: var(--r-md); cursor: zoom-in; background: var(--surface-2); }
+.gu-img.s { width: 48px; height: 48px; } .gu-img.m { width: 240px; max-width: 100%; height: auto; } .gu-img.l { display: block; width: 100%; height: auto; }
+.gu-alt { color: var(--muted); font-size: 12px; }
+.gu-zoom { position: fixed; inset: var(--tb, 0px) 0 0 0; z-index: 200; background: var(--overlay); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; }
+.gu-zoom img { max-width: 92vw; max-height: 80vh; border-radius: var(--r-card); }
+.gu-zoom-src { font-size: 12px; color: #ddd; max-width: 80vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gu-zoom-src a { color: #fff; }
+.gu-ui .a2ui-text-caption, .gu-ui .a2ui-text-caption em { font-style: normal; color: var(--muted); font-size: 12px; } /* A2UI 기본 caption = 기울임 → Acora는 흐린 작은 글 */
+.gu-ui img[src^="/api/media/"] { cursor: zoom-in; }
+.gu-table td:has(img), .gu-table td:has(img) + td { width: 1%; white-space: nowrap; } /* 사진 칸·이름 칸은 내용만큼 */
+.gu-ui img.a2ui-image-avatar { width: 48px; height: 48px; min-width: 48px; max-width: none; object-fit: cover; } /* 표 칸이 좁아도 얼굴이 찌그러지지 않게 */
+/* G7 강조 상자 · 차트 */
+.gu-callout { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--border-2); border-left: 3px solid var(--muted); border-radius: var(--r-md); background: var(--surface); }
+.gu-callout.warn { border-left-color: var(--warn); } .gu-callout.ok { border-left-color: var(--ok); } .gu-callout.info { border-left-color: var(--accent); }
+.gu-callout b { font-size: 13px; }
+.gu-chart { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); min-height: 240px; }
+.gu-chart .wg-body { height: 240px; }
+.gu-chart-t { font-size: 13px; }
+/* H2 양식: 입력칸·선택·버튼 = Acora 토큰 · 보낸 뒤 잠금 */
+.gu-ui input, .gu-ui textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--r-md); padding: 8px 10px; font: inherit; }
+.gu-ui button { font: inherit; border-radius: var(--r-md); }
+.gu-sent [data-ui-block], .gu-sent a2ui-button, .gu-sent input, .gu-sent textarea { pointer-events: none; opacity: .7; }
+.gu-sent-t { font-size: 12px; color: var(--muted); margin-top: 6px; }

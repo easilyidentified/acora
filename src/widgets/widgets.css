@@ -1,0 +1,67 @@
+/* 위젯 (src/widgets): 채팅 카드(.cm-wg, 머리는 chatMessage.css .cm-art-bar·.cm-tb 공용) · 본문(.wg-*, 보드 칸 공용) */
+.cm-wg { position: relative; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); }
+.cm-wg > .cm-art-bar { border-radius: var(--r-card) var(--r-card) 0 0; }
+.cm-wg-bad .cm-art-err { border-radius: var(--r-card) var(--r-card) 0 0; }
+.cm-wg-bad .cm-art-code { border-radius: 0 0 var(--r-card) var(--r-card); max-height: 320px; }
+.cm-wg .cm-art-code { border-radius: 0 0 var(--r-card) var(--r-card); max-height: 360px; }
+.cm-wg-added { display: inline-flex; align-items: center; gap: 5px; color: var(--ok); font-size: 12px; }
+.cm-wg-added .cm-tb { color: var(--text); }
+
+/* 보드 고르기 메뉴 */
+.cm-wg-menuwrap { position: relative; }
+.cm-wg-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; max-width: 280px; max-height: 280px; overflow: auto; padding: 4px;
+  border: 1px solid var(--border-2); background: var(--surface-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.cm-wg-menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border: 0; background: none; color: var(--text);
+  border-radius: var(--r-ctl); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.cm-wg-menu button:hover:not(:disabled) { background: var(--hover); }
+.cm-wg-menu button:disabled { color: var(--faint); cursor: default; }
+.cm-wg-menu button .ic { flex: none; color: var(--muted); }
+.cm-wg-menu button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-wg-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+
+/* 본문 */
+.wg-body { padding: 12px; min-width: 0; }
+.wg-fill { height: 100%; display: flex; flex-direction: column; padding: 8px 10px; }
+.wg-fill > * { flex: 1; min-height: 0; }
+.wg-note { padding: 8px 2px; color: var(--muted); font-size: 12px; }
+.wg-err { color: var(--err); }
+
+.wg-chart { position: relative; height: 240px; }
+.wg-fill .wg-chart { height: auto; }
+.wg-chart canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+
+.wg-table { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+.wg-fill .wg-table { max-height: none; }
+.wg-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.wg-table th, .wg-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.wg-table th { position: sticky; top: 0; background: var(--surface-2); color: var(--muted); font-weight: 600; font-size: 12px; }
+.wg-table td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.wg-table tbody tr:last-child td { border-bottom: 0; }
+.wg-table tbody tr:hover td { background: var(--hover); }
+
+.wg-flow { display: flex; flex-direction: column; gap: 6px; }
+.wg-flow-h { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.wg-flow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 500; }
+.wg-flow-svg { display: block; width: 100%; height: 160px; background: var(--canvas); border: 1px solid var(--border); border-radius: var(--r-md); }
+.wg-fill .wg-flow-svg { flex: 1; min-height: 0; height: auto; }
+.wg-edge { fill: none; stroke: var(--dim); stroke-width: 2; }
+.wg-node { fill: var(--surface); stroke: var(--border-2); stroke-width: 1.5; }
+.wg-node-t { fill: var(--text); font: 600 15px var(--font); }
+.wg-node-s { fill: var(--muted); font: 13px var(--font); }
+
+.wg-image { display: flex; justify-content: center; }
+.wg-image img { display: block; max-width: 100%; max-height: 420px; object-fit: contain; border-radius: var(--r-md); }
+.wg-fill .wg-image img { max-height: 100%; }
+.wg-file { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); color: var(--muted); font-size: 13px; }
+.wg-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 보드 칸 */
+.gb-widget { height: 100%; overflow: hidden; }
+.gb-head > .ic { flex: none; margin-right: 6px; color: var(--muted); }
+
+/* H1 생성형 UI 블록 (WidgetCard bare): 테두리 없이, 머리는 마우스를 올리면 오른쪽 위에 */
+.cm-wg.bare { position: relative; border: 0; background: none; overflow: visible; }
+.cm-wg.bare > .cm-art-bar { position: absolute; top: -34px; right: 0; height: 30px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); opacity: 0; transition: opacity .12s; z-index: 2; }
+.cm-wg.bare > .cm-art-bar .cm-art-title { display: none; }
+.cm-wg.bare:hover > .cm-art-bar, .cm-wg.bare > .cm-art-bar:focus-within { opacity: 1; }
+.cm-wg.bare .wg-body { padding: 0; }

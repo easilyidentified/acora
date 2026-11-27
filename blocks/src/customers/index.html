@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>고객 목록</title>
+<!--@inline css:sdk/base.css-->
+<!--@inline css:node_modules/tabulator-tables/dist/css/tabulator_simple.min.css-->
+<style>
+.main{padding:0 8px 4px}#t{height:100%;font-size:12.5px;border:0}
+.tabulator .tabulator-header{background:#f6f8fa;border-bottom:1px solid #d0d7de}
+.tabulator-row{cursor:pointer}.tabulator-row.sel{background:#e6f4ef!important;box-shadow:inset 3px 0 #0f7a5c}
+</style>
+<!--@inline sdk-->
+<!--@inline js:node_modules/tabulator-tables/dist/js/tabulator.min.js-->
+</head><body>
+<div class="top"><b>고객 목록</b><span class="note" id="note"></span></div>
+<div class="main"><div id="t"></div><div class="empty" id="empty">고객 데이터를 기다리는 중</div></div>
+<div class="foot">Tabulator (MIT)</div>
+<script>
+var sel = null, table = new Tabulator('#t', {
+  data: [], layout: 'fitColumns', height: '100%', index: 'id',
+  columns: [
+    { title: '이름', field: 'name', widthGrow: 1 },
+    { title: '회사', field: 'company', widthGrow: 2 },
+    { title: '플랜', field: 'plan', widthGrow: 1 },
+    { title: '월 결제', field: 'mrr', hozAlign: 'right', widthGrow: 1, formatter: function (c) { var v = c.getValue(); return v == null ? '' : '₩' + Number(v).toLocaleString('ko-KR'); } }
+  ],
+  rowFormatter: function (row) { var el = row.getElement(), d = row.getData(); el.dataset.id = d.id; el.classList.toggle('sel', d.id === sel); }
+});
+table.on('rowClick', function (e, row) {
+  var d = row.getData(); sel = d.id;
+  table.getRows().forEach(function (r) { r.getElement().classList.toggle('sel', r.getData().id === sel); });
+  Acora.emit('customerSelected', { id: d.id, name: d.name });
+});
+Acora.on('setRows', function (p) { document.getElementById('empty').style.display = p.rows.length ? 'none' : ''; table.replaceData(p.rows); });
+Acora.onSettings(function (s) { var n = document.getElementById('note'); n.textContent = s.note || ''; n.classList.toggle('on', !!s.note); });
+</script>
+</body></html>

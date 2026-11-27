@@ -1,0 +1,102 @@
+// 사람·프로젝트(agent) 등록과 AI 프로세스 상한. 협업툴 hub.mjs에서 채널 agent·총괄 AI를 빼고 남긴 부분
+// API: GET /api/org, POST /api/agents, PATCH|DELETE /api/agents/:id (PATCH {as, name?, role?, folder?, instructions?, schedule?, visibility?, cover?, coverY?})
+// agent 지우기: 그 agent에 속한(agentId) Workflow나 그 agent를 노드에서 쓰는 Workflow가 있으면 409 AGENT_HAS_WORKFLOWS, 그 agent 소속 보드가 있으면 409 AGENT_HAS_BOARDS (먼저 지우거나 옮김)
+import crypto from 'node:crypto';
+
+const MAX_PROCS = +(process.env.AGENT_MAX_PROCS || 4); // 대화 세션 합계
+const makeId = (p) => `${p}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+const err = (code, msg, reason) => Object.assign(new Error(msg), { statusCode: code, ...(reason ? { reason } : {}) });
+
+// agent 이름 규칙 (POST /api/agents와 Workflow 이전의 기본 agent가 같이 씀): 2~20자, 공백·기호 없음, 'AI'로 시작 안 함. 사람·agent 이름과 겹치면 안 됨
+export const badAgentName = (n) => n.length < 2 || n.length > 20 || /[\s@,.!?:;()[\]{}"'`]/.test(n) || /^AI(?![A-Za-z0-9])/i.test(n);
+const NAME_BAD = '이름은 2~20자, 띄어쓰기·기호 없이, AI로 시작하지 않게 지어 주세요.', NAME_TAKEN = '같은 이름의 agent나 사람이 이미 있어요.';
+export const agentNameTaken = (d, n) => (d.agents || []).some((a) => a?.name === n) || (d.people || []).some((x) => x?.name === n);
+// 빈 이름 찾기: base(규칙에 안 맞으면 fallback)에서 시작해 겹치면 base2, base3 … (20자 안에 들도록 앞을 자름). 새agent·기본agent·대화에서 만든 agent가 같이 씀
+export function freeAgentName(d, base, fallback = 'agent') {
+  const b = badAgentName(base) ? fallback : base;
+  let name = b; for (let i = 2; badAgentName(name) || agentNameTaken(d, name); i++) name = b.slice(0, 20 - String(i).length) + i;
+  return name;
+}
+// 저장소 초안 d에 agent 하나 추가 (mutateDomain 안에서 부름). 이름은 미리 검사한 것
+export function addAgent(d, { name, owner, role = '', folder = '', visibility = 'public', ...extra }) {
+  if (agentNameTaken(d, name)) throw err(409, 'AGENT_NAME_TAKEN', NAME_TAKEN);
+  const a = { id: makeId('AG'), name, owner, role: String(role || '').slice(0, 200), folder: String(folder || '').trim(),
+    visibility: visibility === 'private' ? 'private' : 'public', createdAt: new Date().toISOString(), ...extra };
+  (d.agents ||= []).push(a); return a;
+}
+
+export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, onDelete = null }) { // onDelete(id): agent를 지운 뒤 부름 (예: 프로필 사진 avatars.drop)
+  let ext = { count: () => 0, evictIdle: () => false, killAgent: () => {} }; // 세션을 가진 모듈(Agent 작업공간)이 share()로 넣어 줌
+  // 상한에 닿으면 놀고 있는 세션부터 끝내 자리를 만듦. 그래도 없으면 false
+  const room = () => {
+    while (ext.count() >= MAX_PROCS) if (!ext.evictIdle()) return false;
+    return true;
+  };
+
+  const mutate = async (mutation, fn) => {
+    const { domain, result } = await mutateDomain(fn);
+    broadcastSse({ type: 'DOMAIN_MUTATED', version: domain.version, originId: 'agent-registry', mutation, entity: result });
+    return result;
+  };
+  const who = (d, as) => { if (!(d.people || []).some((x) => x.handle === as)) throw err(400, 'INVALID_AS'); return as; }; // 로그인 없음: 등록된 사람만
+  const orgView = (d, as) => {
+    const vis = (d.agents || []).filter((a) => a.owner === as || a.visibility !== 'private');
+    const privateCount = {};
+    for (const a of d.agents || []) if (a.owner !== as && a.visibility === 'private') privateCount[a.owner] = (privateCount[a.owner] || 0) + 1;
+    return { people: (d.people || []).map((p) => ({ ...p, privateCount: privateCount[p.handle] || 0 })), agents: vis };
+  };
+
+  // 처리했으면 true
+  async function route(req, res, url, { readJsonBody, sendJson }) {
+    const p = url.pathname;
+    if (req.method === 'GET' && p === '/api/org') {
+      sendJson(res, 200, { ok: true, ...orgView(await loadDomainStore(), url.searchParams.get('as') || '') }); return true;
+    }
+    if (req.method === 'POST' && p === '/api/agents') {
+      const b = await readJsonBody(req);
+      const given = String(b.name || '').trim(); // 비우면 기본 이름 '새agent'(겹치면 새agent2, 3 …) → agent 페이지에서 이름 바꿈
+      if (given && badAgentName(given)) throw err(400, 'INVALID_AGENT_NAME', NAME_BAD);
+      const agent = await mutate('AGENTS_UPDATED', (d) => {
+        const name = given || freeAgentName(d, '새agent');
+        return addAgent(d, { name, owner: who(d, b.as), role: b.role, folder: b.folder, visibility: b.visibility });
+      });
+      sendJson(res, 201, { ok: true, agent }); return true;
+    }
+    const am = p.match(/^\/api\/agents\/([^/]+)$/);
+    if (am && (req.method === 'PATCH' || req.method === 'DELETE')) {
+      const b = req.method === 'PATCH' ? await readJsonBody(req) : {};
+      const rename = typeof b.name === 'string' ? b.name.trim() : null; // 이름 바꾸기 (화면 agent 페이지). 대화·세션·Workflow는 id로 이어져 따로 고칠 것 없음
+      if (rename !== null && badAgentName(rename)) throw err(400, 'INVALID_AGENT_NAME', NAME_BAD);
+      const self = req.headers['x-agent-id']; // agent 도구가 보낸 요청: 자기 것만 (역할·일정·지침 모두 페르소나·매일 실행에 들어감. 기본 비서 'assistant'는 어떤 프로젝트도 못 고침)
+      if (self && self !== am[1]) throw err(403, 'NOT_SELF');
+      const agent = await mutate('AGENTS_UPDATED', (d) => {
+        const as = who(d, b.as || url.searchParams.get('as'));
+        const i = (d.agents || []).findIndex((a) => a.id === am[1]);
+        if (i < 0) throw err(404, 'AGENT_NOT_FOUND');
+        if (d.agents[i].owner !== as) throw err(403, 'NOT_OWNER');
+        if (req.method === 'DELETE') {
+          const id = d.agents[i].id, n = (d.workflows || []).filter((w) => w.agentId === id || (w.flow?.nodes || []).some((x) => x.config?.projectId === id)).length;
+          if (n) throw err(409, 'AGENT_HAS_WORKFLOWS', `이 agent를 쓰는 Automation이 ${n}개 있어요. 먼저 Automation을 지우거나 다른 agent로 옮기세요.`);
+          const nb = (d.canvases || []).filter((c) => c && c.mode === 'grid' && c.agentId === id).length;
+          if (nb) throw err(409, 'AGENT_HAS_BOARDS', `이 agent의 보드가 ${nb}개 있어요. 먼저 보드를 지우거나 다른 agent로 옮기세요.`);
+          return d.agents.splice(i, 1)[0];
+        }
+        if (rename !== null && rename !== d.agents[i].name) { if (agentNameTaken(d, rename)) throw err(409, 'AGENT_NAME_TAKEN', NAME_TAKEN); d.agents[i].name = rename; }
+        for (const k of ['role', 'folder', 'instructions']) if (typeof b[k] === 'string') d.agents[i][k] = k === 'role' ? b[k].slice(0, 200) : k === 'instructions' ? b[k].slice(0, 8000) : b[k];
+        if (b.schedule === null) delete d.agents[i].schedule;
+        else if (b.schedule && /^\d{2}:\d{2}$/.test(b.schedule.daily)) d.agents[i].schedule = { daily: b.schedule.daily, prompt: String(b.schedule.prompt || '').slice(0, 2000) };
+        if (b.cover === '' || b.cover === null) delete d.agents[i].cover; // 커버 색 (화면 ProjectPage COVERS 키). 사진(coverV)이 있으면 사진이 먼저
+        else if (typeof b.cover === 'string' && /^g[1-9]$/.test(b.cover)) d.agents[i].cover = b.cover;
+        if (Number.isFinite(b.coverY)) d.agents[i].coverY = Math.round(Math.min(100, Math.max(0, b.coverY))); // 커버 사진 세로 위치 %
+        if (b.visibility) d.agents[i].visibility = b.visibility === 'private' ? 'private' : 'public';
+        return d.agents[i];
+      });
+      if (req.method === 'DELETE' || typeof b.folder === 'string') ext.killAgent?.(agent.id); // 폴더가 바뀌면 세션도 새로
+      if (req.method === 'DELETE') try { await onDelete?.(agent.id); } catch (e) { console.error('[registry] onDelete', e.message); }
+      sendJson(res, 200, { ok: true, agent }); return true;
+    }
+    return false;
+  }
+
+  return { route, room, share: (x) => { ext = x; } };
+}

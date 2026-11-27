@@ -1,0 +1,18 @@
+/* 승인 메시지 (ApprovalCard: 대화 · 아티팩트 패널 · Workflow 띠 공용). 시안 v2 토큰 (src/shell.css). 모서리: 카드 12 · 버튼·자세히 8 */
+.apv { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface); font-size: 13px; color: var(--text); }
+.apv.has-warn { border-color: var(--warn); }
+.apv-h { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.apv-ic { display: inline-flex; color: var(--warn); }
+.apv-what { font-size: 14px; line-height: 1.5; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.apv-cmd { display: block; padding: 6px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); font: 12px/1.5 var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apv-warn { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--warn); font-size: 12px; }
+.apv-more summary { width: max-content; font-size: 12px; color: var(--faint); cursor: pointer; }
+.apv-more summary:hover { color: var(--text); }
+.apv-more pre { margin: 6px 0 0; max-height: 220px; overflow: auto; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.apv-acts { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+/* Workflow 화면: 실행 중 승인 대기 띠 (편집기 위에 떠 있음) */
+.wf-apv-band { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); width: min(520px, calc(100% - 48px)); z-index: 30; display: flex; flex-direction: column; gap: 8px; }
+.wf-apv-band .apv { box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.wf-chat-on .wf-apv-band { left: calc(50% - 170px); width: min(520px, calc(100% - 388px)); }
+/* 사이드바 아래: 자동 모드 표시 (아이콘 + 툴팁) */
+.aw-perm-auto { flex: none; display: inline-flex; color: var(--warn); }

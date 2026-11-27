@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Hello</title>
+<style>
+  :root { --bg: #0b0b0c; --surface: #18181a; --text: #ededef; --muted: #a1a1a8; --border: #26262a; --accent: #ededef; --on-accent: #111113; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 14px/1.5 'Pretendard Variable', 'Segoe UI', 'Malgun Gothic', sans-serif; }
+  header { display: flex; gap: 8px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  header b { color: var(--text); font-size: 14px; }
+  #log { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .m { max-width: 70%; padding: 8px 12px; border-radius: 12px; background: var(--surface); white-space: pre-wrap; word-break: break-word; }
+  .m.human { align-self: flex-end; background: var(--accent); color: var(--on-accent); }
+  .st { color: var(--muted); font-size: 12px; min-height: 18px; padding: 0 16px; }
+  .bar { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+  input { flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+  button { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<header><b id="name">Hello</b><span id="info"></span><span id="agent"></span></header>
+<div id="log"></div>
+<div class="st" id="st"></div>
+<div class="bar"><input id="t" placeholder="메시지" autocomplete="off"><button id="send" type="button">보내기</button></div>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var conv = null, agent = null, shown = {};
+  function applyTheme(t) { if (!t || !t.tokens) return; var r = document.documentElement.style; ['bg', 'surface', 'text', 'muted', 'border', 'accent', 'on-accent'].forEach(function (k) { if (t.tokens[k]) r.setProperty('--' + k, t.tokens[k]); }); }
+  function draw(list) {
+    list.forEach(function (m) {
+      if (shown[m.id]) return; shown[m.id] = 1;
+      var d = document.createElement('div'); d.className = 'm ' + m.authorType; d.dataset.msg = m.authorType; d.textContent = m.text; $('log').appendChild(d);
+      if (m.authorType === 'agent') Acora.notify('Hello', m.text.slice(0, 80)).catch(function () {});
+    });
+    $('log').scrollTop = 1e9;
+  }
+  function refresh() { if (!conv) return; Acora.conv.messages(conv.id).then(function (r) { draw(r.messages); $('st').textContent = r.waiting ? '승인 대기' : ''; }); }
+  Acora.app.info().then(function (i) { $('name').textContent = i.name; $('info').textContent = i.id + ' ' + i.version; document.body.dataset.ready = '1'; });
+  Acora.ui.theme().then(applyTheme);
+  Acora.on('theme', applyTheme);
+  Acora.agent.list().then(function (list) {
+    agent = list.filter(function (a) { return a.talk && a.default; })[0] || list.filter(function (a) { return a.talk; })[0] || null;
+    $('agent').textContent = agent ? '· ' + agent.name : '· agent 없음';
+  });
+  Acora.on('conv', function (e) {
+    if (!conv || e.convId !== conv.id) return;
+    if (e.partial !== undefined) { $('st').textContent = e.partial ? '답하는 중' : ''; return; }
+    $('st').textContent = e.working ? (e.doing || '일하는 중') : '';
+    refresh();
+  });
+  Acora.on('approval', function (e) { if (conv && e.convId === conv.id) $('st').textContent = e.waiting ? '승인 대기' : ''; });
+  // 폼 제출은 격리(sandbox)로 막혀 있어 버튼·Enter로 보냄
+  $('t').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && !ev.isComposing) send(); });
+  $('send').addEventListener('click', send);
+  function send() {
+    var text = $('t').value.trim(); if (!text || !agent) return; $('t').value = '';
+    (conv ? Promise.resolve(conv) : Acora.conv.create({ agentId: agent.id, title: 'Hello' }).then(function (c) { conv = c; return c; }))
+      .then(function (c) { return Acora.conv.send(c.id, text); })
+      .then(refresh)
+      .catch(function (e) { $('st').textContent = e.message; });
+  }
+})();
+</script>
+</body>
+</html>

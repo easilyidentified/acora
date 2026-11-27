@@ -1,0 +1,102 @@
+/* agent 페이지 (ProjectPage.jsx) — 프로필형 머리 + 입력칸 + 2x2 칸 [대화 | Workflow] / [아티팩트 | 보드] */
+.pp-center.ag { display: flex; flex-direction: column; padding: 28px 32px; }
+.pp-center.ag > * { width: 100%; max-width: 1200px; flex: none; }
+
+.ag-head { display: flex; gap: 16px; align-items: center; }
+.ag-av { width: 72px; height: 72px; flex: none; padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface); color: var(--muted); font-size: 28px; font-weight: 600; }
+button.ag-av { cursor: pointer; }
+button.ag-av:hover { border-color: var(--dim); }
+.ag-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-id { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.ag-id { width: 100%; }
+.ag-name { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; color: var(--text); }
+.ag-desc { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.ag-inl { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-left: -6px; padding: 0 6px; border-radius: var(--r-ctl); cursor: text; outline: 0; }
+.ag-inl:hover, .ag-inl:focus-visible { background: var(--hover); }
+.ag-inl .ic { flex: none; color: var(--faint); opacity: 0; }
+.ag-inl:hover .ic, .ag-inl:focus-visible .ic { opacity: 1; }
+.ag-ph { color: var(--faint); }
+.ag-inl-in { width: 100%; max-width: 480px; margin-left: -6px; padding: 0 6px; font-family: inherit; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: var(--surface); outline: 0; }
+.ag-inl-in:focus { border-color: var(--dim); }
+.ag-inl-in:focus-visible { outline: none; } /* 테두리 색으로 표시 (고리 두 겹 방지) */
+.ag-err { color: var(--err); font-size: 12px; }
+.ag-prof { margin-top: 8px; height: 28px; padding: 0 10px; font-size: 12px; }
+
+/* 2x2: 칸 높이 = 남은 화면을 반씩 (목록 길이와 무관), 넘치면 칸 안 스크롤
+   칸은 테두리·배경 없음 → 여백 + 제목 + 가운데 십자 구분선(가로·세로 1px, 칸 사이 간격 한가운데) */
+.pp-center.ag > .ag-grid { position: relative; flex: 1 0 0; min-height: 480px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 32px 48px; margin-top: 24px; }
+.pp-center.ag > .ag-grid::before { content: ''; position: absolute; background: var(--line); pointer-events: none; top: 0; bottom: 0; left: 50%; width: 1px; } /* 세로선만 (사용자 11-22) */
+@media (max-width: 900px) {
+  .pp-center.ag > .ag-grid { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: 320px; gap: 24px; }
+  .pp-center.ag > .ag-grid::before { display: none; }
+}
+.ag-box { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: 0; background: transparent; }
+.ag-box > .ag-cap { flex: none; height: 36px; margin: 0; padding: 0 0 0 12px; color: var(--text); font-weight: 600; }
+.ag-box > .ag-cap > .ic { color: var(--faint); }
+.ag-box > .ag-list { padding: 4px 0 0; }
+.ag-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 1px; }
+.ag-cap { display: flex; align-items: center; gap: 6px; height: 32px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.ag-act { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--faint); border-radius: var(--r-ctl); cursor: pointer; }
+.ag-act:hover, .ag-act:focus-visible { background: var(--hover); color: var(--text); }
+.ag-cap .ag-act { margin-left: auto; }
+.pp-member .pp-center.ag > .ag-dashsec { flex: 1 0 0; min-height: 320px; margin-top: 20px; }
+
+.ag-wfrow { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; border-radius: var(--r-md); color: var(--text); font-size: 13px; cursor: pointer; outline: 0; }
+.ag-wfrow:hover, .ag-wfrow:focus-visible { background: var(--hover); }
+.ag-wfrow .aw-ellipsis { flex: 1; }
+.ag-wfrow small { flex: none; font-size: 11px; color: var(--muted); }
+.ag-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+.ag-dot.ok { background: var(--ok); }
+.ag-dot.err { background: var(--err); }
+.ag-dot.run { background: var(--ok); animation: aw-p 1.2s infinite; }
+.ag-sw { position: relative; width: 28px; height: 16px; flex: none; padding: 0; border: 0; border-radius: 8px; background: var(--border-2); cursor: pointer; }
+.ag-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 6px; background: var(--faint); transition: left .12s; }
+.ag-sw.on { background: var(--ok); }
+.ag-sw.on::after { left: 14px; background: var(--bg); }
+/* Workflow 줄 '…' 메뉴 · 그 자리 확인 */
+.ag-more { flex: none; display: flex; }
+.ag-wfrow .ag-wfmore { width: 24px; height: 24px; opacity: 0; }
+.ag-wfrow:hover .ag-wfmore, .ag-wfrow .ag-wfmore:focus-visible, .ag-wfrow .ag-wfmore.on { opacity: 1; }
+.ag-wfmore.on { background: var(--hover); color: var(--text); }
+.ag-menu { position: fixed; z-index: 60; transform: translateX(-100%); min-width: 120px; padding: 4px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.ag-menu button { width: 100%; height: 30px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--err); font-size: 13px; text-align: left; cursor: pointer; }
+.ag-menu button:hover, .ag-menu button:focus-visible { background: var(--hover); }
+.ag-wfrow.ask { cursor: default; background: var(--hover); padding-top: 4px; padding-bottom: 4px; }
+.ag-wfrow.ask .aw-btn { flex: none; height: 28px; padding: 0 10px; font-size: 12px; }
+.ag-wfrow.ask .ag-wfdel-yes { color: var(--err); }
+
+.ag-box .pp-dashrow { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; outline: 0; }
+.ag-box .pp-dashrow:focus-visible { background: var(--hover); }
+.ag-box .pp-dashrow-t { flex: 1; min-width: 0; flex-direction: column; gap: 0; }
+.ag-box .pp-dashrow-t small { font-size: 11px; color: var(--faint); }
+.ag-box .pp-dashwin { width: 24px; height: 24px; opacity: 0; }
+.ag-box .pp-dashrow:hover .pp-dashwin, .ag-box .pp-dashwin:focus-visible { opacity: 1; }
+.ag-box .pp-form { padding: 4px 6px 8px; }
+.ag-boardrow .ic { flex: none; color: var(--faint); }
+
+/* 커버 (Notion 페이지 커버처럼, 11-24): 머리 위 전체 폭 · 아바타가 아래 끝에 걸침 */
+.pp-center.ag > .ag-cover { position: relative; width: calc(100% + 64px); max-width: none; height: 200px; margin: -28px -32px 0; background: var(--surface); }
+.ag-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+.ag-cover.moving { cursor: ns-resize; }
+.ag-cover-act { position: absolute; right: 32px; bottom: 12px; display: flex; gap: 6px; opacity: 0; transition: opacity .12s; }
+.ag-cover:hover .ag-cover-act, .ag-cover.picking .ag-cover-act, .ag-cover-act.on, .ag-cover-act:focus-within { opacity: 1; }
+.ag-cover-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); cursor: pointer;
+  background: rgba(20, 20, 22, .72); color: #ececef; font: inherit; font-size: 12px; }
+.ag-cover-btn:hover, .ag-cover-btn:focus-visible { background: rgba(20, 20, 22, .9); }
+.pp-center.ag > .ag-cover-none { height: 28px; margin: -12px 0 4px; display: flex; align-items: center; }
+.ag-cover-none .ag-cover-btn { margin-left: -4px; background: transparent; color: var(--faint); opacity: 0; transition: opacity .12s; }
+.ag:hover .ag-cover-none .ag-cover-btn, .ag-cover-none .ag-cover-btn:focus-visible { opacity: 1; }
+.ag-cover-none .ag-cover-btn:hover { background: var(--hover); color: var(--text); }
+.ag-cover-pick { position: absolute; z-index: 30; right: 32px; top: calc(100% - 8px); width: 280px; padding: 12px; background: var(--surface-2);
+  border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.ag-cover-sw { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ag-cover-sw button { height: 44px; padding: 0; border: 2px solid transparent; border-radius: var(--r-md); cursor: pointer; }
+.ag-cover-sw button:hover { border-color: var(--dim); }
+.ag-cover-sw button.on { border-color: var(--text); }
+.ag-cover-row { display: flex; gap: 6px; margin-top: 10px; }
+.ag-cover-row .aw-btn { height: 30px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.ag-cover-del { margin-left: auto; color: var(--err); }
+/* 커버가 있으면 아바타를 커버 아래 끝에 걸치고 이름은 그 아래 (Notion 아이콘 배치) */
+.ag-head.on-cover { flex-direction: column; align-items: flex-start; gap: 10px; }
+.ag-head.on-cover .ag-av { position: relative; z-index: 1; width: 84px; height: 84px; margin-top: -42px; border: 3px solid var(--bg); background: var(--surface); }

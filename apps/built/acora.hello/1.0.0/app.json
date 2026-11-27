@@ -1,0 +1,17 @@
+{
+  "id": "acora.hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "description": "앱 통로 시험용 공식 앱: 앱 정보 · 기본 agent와 한 줄 대화",
+  "author": "acora",
+  "license": "MIT",
+  "entry": "index.html",
+  "minAcora": "0.1.0",
+  "permissions": [
+    { "name": "agent.list", "why": "대화할 agent 고르기" },
+    { "name": "agent.talk", "why": "agent와 대화" },
+    { "name": "notify", "why": "답이 오면 알림" }
+  ],
+  "style": "짧게 답함",
+  "network": { "allow": [] }
+}

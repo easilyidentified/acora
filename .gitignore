@@ -1,0 +1,41 @@
+# 설치·빌드 결과 (다시 만들 수 있음)
+node_modules/
+dist/
+release/
+
+# 개인 설정·잠금·캐시
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.impeccable/hook.cache.json
+
+# 잘못 생긴 파일 (Windows 'nul' 리디렉션 찌꺼기)
+nul
+nul.css
+
+# 비밀값
+.env
+.env.*
+*.pem
+*.key
+
+# 시험 임시물
+*.log
+
+# 생성형 UI 평가 결과 (시험 산출물)
+tests/out/
+# 11-27 공개 전 점검: 사용자 데이터·개인 도구·내부 기록
+/data/
+/store.json
+/settings.json
+/workspace_sessions.json
+/community_auth.json
+*.local.json
+credentials*.json
+*.p12
+*.pfx
+.claude/
+.impeccable/
+Thumbs.db
+.DS_Store
+tmp/
+scratch/

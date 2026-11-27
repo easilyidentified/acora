@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<!-- 블록 틀: 이 파일 + block.json = 블록 하나. 라이브러리는 "@inline js:경로" 주석으로 넣고 node blocks/build.mjs 로 묶음 (blocks/src/ 아래에 복사해서 시작).
+     블록은 네트워크를 못 씀 (CSP connect-src 'none'). 데이터는 연결도의 fetch 노드가 입력으로 넣어 줌 -->
+<html lang="ko"><head><meta charset="utf-8"><title>내 블록</title>
+<!--@inline css:sdk/base.css-->
+<!--@inline sdk-->
+</head><body>
+<div class="top"><b>내 블록</b><span class="note" id="note"></span></div>
+<div class="main"><button id="b" style="margin:10px">입력을 기다리는 중</button></div>
+<script>
+Acora.on('setText', function (p) { document.getElementById('b').textContent = p.text; });           // 입력 받기
+document.getElementById('b').onclick = function () { Acora.emit('clicked', { text: this.textContent }); }; // 출력 보내기
+Acora.onSettings(function (s) { var n = document.getElementById('note'); n.textContent = s.note || ''; n.classList.toggle('on', !!s.note); });
+</script>
+</body></html>

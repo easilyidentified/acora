@@ -1,0 +1,20 @@
+/* 오른쪽 패널 대화 (PanelChat.jsx). 모서리 6/8/12 = --r-ctl/--r-md/--r-card */
+.pc-h { height: 42px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 13px; font-weight: 500; min-width: 0; }
+.wf-chat .pc-h { padding: 0; }
+.pc-title { flex: 1; min-width: 0; }
+.pc-hist { position: relative; flex: none; }
+.pc-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; width: 260px; max-height: 340px; overflow: auto; padding: 4px; box-sizing: border-box; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.pc-menu button { width: 100%; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; background: transparent; border-radius: var(--r-ctl); color: var(--text); font-size: 13px; text-align: left; cursor: pointer; min-width: 0; }
+.pc-menu button:hover { background: var(--hover); }
+.pc-menu button.on { background: var(--sel); }
+.pc-menu button small { margin-left: auto; flex: none; color: var(--faint); font-size: 11px; }
+.pc-menu button .ic { flex: none; color: var(--muted); }
+.pc-menu .pc-new { border-bottom: 1px solid var(--border); border-radius: var(--r-ctl) var(--r-ctl) 0 0; margin-bottom: 4px; }
+.pc-banner { flex: none; display: flex; align-items: center; gap: 8px; margin: 8px 8px 0; padding: 6px 8px 6px 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); font-size: 13px; color: var(--text); }
+.pc-banner > span { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.pc-banner > span > span { flex: 1; min-width: 0; }
+.pc-banner .aw-btn { height: 28px; padding: 0 10px; }
+.wf-chat .pc-banner { margin: 8px 0 0; }
+.pc-menu .pc-all { border-top: 1px solid var(--border); border-radius: 0 0 var(--r-ctl) var(--r-ctl); margin-top: 4px; color: var(--muted); }
+.pc-menu .pc-all .ic { transition: transform .12s; }
+.pc-menu .pc-all.open .ic { transform: rotate(90deg); }

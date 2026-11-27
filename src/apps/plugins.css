@@ -1,0 +1,43 @@
+/* 플러그인 화면. 목록·줄·스위치·뱃지는 appManage.css(.am-*), 창·버튼·메뉴는 agent.css(.bi-* · .aw-btn · .aw-dd · .aw-seg) 재사용. 모서리: 칸 6 · 줄·버튼 8 · 카드·메뉴 12 */
+.pg { padding-bottom: 32px; }
+.pg-icon { width: 32px; height: 32px; }
+.pg-add-wrap, .pg-more-wrap { position: relative; display: inline-flex; }
+.pg-dd { top: calc(100% + 4px); width: 220px; }
+.pg-dd-right { left: auto; right: 0; }
+.pg-dd button { align-items: center; }
+.pg-dd button:hover { background: var(--hover); color: var(--text); }
+.pg-danger, .pg-dd button.pg-danger:hover { color: var(--err); }
+
+.pg-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pg-search { flex: 1; min-width: 200px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--faint); }
+.pg-search:focus-within { border-color: var(--accent); }
+.pg-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; }
+.pg-seg { align-self: auto; }
+
+.pg-h2 { display: flex; align-items: center; gap: 6px; }
+.pg-count { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+.pg-row { cursor: default; min-height: 52px; height: auto; padding-top: 6px; padding-bottom: 6px; }
+.pg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pg-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pg-desc { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pg-mono { font-family: var(--mono); color: var(--faint); }
+.pg-tag { display: inline-flex; align-items: center; gap: 3px; color: var(--faint); font-size: 11px; }
+.pg-sync { font-size: 12px; }
+.pg-st { font-size: 12px; white-space: nowrap; }
+.pg-more-sp { width: 28px; flex: none; }
+
+/* MCP 상태 점 */
+.pg-dot { width: 8px; height: 8px; flex: none; margin: 0 10px; border-radius: 50%; background: var(--faint); }
+.pg-st-ok { background: var(--ok); }
+.pg-st-fail { background: var(--err); }
+.pg-st-auth, .pg-st-warn, .pg-st-pending { background: var(--warn); }
+
+/* 추가·확인 창 */
+.pg-sel { flex: none; width: auto; padding-right: 6px; }
+.pg-avail { display: flex; flex-direction: column; max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+.pg-avail-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
+.pg-avail-row:first-child { border-top: 0; }
+.pg-pad { padding: 10px 12px; }
+.pg-target { display: block; font-family: var(--mono); font-size: 12px; padding: 8px 10px; border-radius: var(--r-ctl); background: var(--surface-2); word-break: break-all; }
+.pg-warn { display: flex; align-items: center; gap: 6px; }
+.aw-btn.pri.pg-pri-danger { background: var(--err); border-color: var(--err); color: #fff; }

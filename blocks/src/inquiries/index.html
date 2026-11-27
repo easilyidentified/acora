@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>문의 내역</title>
+<!--@inline css:sdk/base.css-->
+<style>
+ul{list-style:none;margin:0;padding:0 10px;overflow:auto;height:100%}
+li{display:flex;gap:8px;align-items:center;padding:6px 2px;border-bottom:1px solid #eef1f4}
+li time{color:#8c959f;font-size:11.5px;flex:none;width:74px}
+li span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li i{font-style:normal;font-size:11px;padding:1px 7px;border-radius:9px;flex:none;background:#eef1f4;color:#57606a}
+li i.s0{background:#e6f4ef;color:#0f7a5c}li i.s1{background:#fff1e5;color:#bc4c00}
+</style>
+<!--@inline sdk-->
+</head><body>
+<div class="top"><b id="title">문의 내역</b><span class="note" id="note"></span></div>
+<div class="main"><ul id="l"></ul><div class="empty" id="empty">고객을 고르면 문의가 나와요</div></div>
+<script>
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+Acora.on('setItems', function (p) {
+  document.getElementById('title').textContent = '문의 내역' + (p.title ? ' · ' + p.title : '') + ' (' + p.items.length + ')';
+  var em = document.getElementById('empty'); em.style.display = p.items.length ? 'none' : ''; em.textContent = '문의가 없어요';
+  document.getElementById('l').innerHTML = p.items.map(function (x) {
+    var c = x.status === '답변 완료' ? 's0' : x.status === '대기' ? 's1' : '';
+    return '<li><time>' + esc(x.date) + '</time><span>' + esc(x.subject) + '</span><i class="' + c + '">' + esc(x.status) + '</i></li>';
+  }).join('');
+  document.body.dataset.summary = (p.title || '') + '|' + p.items.map(function (x) { return x.subject; }).join(',');
+});
+Acora.onSettings(function (s) { var n = document.getElementById('note'); n.textContent = s.note || ''; n.classList.toggle('on', !!s.note); });
+</script>
+</body></html>

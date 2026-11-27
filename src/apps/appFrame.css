@@ -1,0 +1,13 @@
+/* 설치 앱 화면 (AppFrame): 앱 iframe이 영역 전체. 승인 카드·알림은 호스트가 그 위에 띄움. 모서리: 카드 12 · 알림 8 */
+.appf { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; height: 100%; background: var(--bg); }
+.appf > iframe { flex: 1; width: 100%; height: 100%; border: 0; background: var(--bg); }
+.appf-note { margin: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.appf-apv { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; padding: 64px 24px 24px; background: var(--overlay); overflow: auto; }
+.appf-apv .apv { width: min(520px, 100%); box-shadow: var(--shadow); }
+.appf-toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; max-width: min(480px, calc(100% - 48px)); padding: 8px 14px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font-size: 13px; box-shadow: var(--shadow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+/* 민감 권한 묻는 창 (호스트가 앱 위에) */
+.appf-ask { width: min(400px, 100%); display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--side); color: var(--text); box-shadow: var(--shadow); font-size: 13px; }
+.appf-ask-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.appf-ask-perm { font-size: 15px; font-weight: 600; }
+.appf-ask-why { color: var(--muted); }
+.appf-ask-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }

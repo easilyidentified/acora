@@ -1,0 +1,57 @@
+// 위젯 표기 (docs/specs/batch-next-2.md '위젯 표기'): 코드 펜스 ```widget + JSON {type, title?, data}
+// type: chart {kind:'line'|'bar'|'pie', labels:[], series:[{name, values:[]}]} · table {columns:[], rows:[[]]} · workflow {id} · image {src}
+// 검사만 (화면 없음). 실패 = { error: 한 줄 } → 화면은 코드 그대로 + 한 줄 오류
+export const WIDGET_TYPES = ['chart', 'table', 'workflow', 'image', 'ui']; // ui = 생성형 UI ```ui 블록 그대로 (H1, docs/specs/generative-ui-v0.md)
+export const WIDGET_MAX = 48 * 1024; // JSON 바이트 상한 (보드 칸 추가 요청 본문 64KB 안에 들게. 서버 칸 정리도 같은 값)
+const CHART_KINDS = ['line', 'bar', 'pie'];
+const isArr = Array.isArray;
+const isObj = (v) => !!v && typeof v === 'object' && !isArr(v);
+const cell = (v) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+
+const CHECK = {
+  chart: (d) => {
+    if (!CHART_KINDS.includes(d.kind)) return 'chart.kind는 line·bar·pie 중 하나';
+    if (!isArr(d.labels) || !d.labels.every(cell)) return 'chart.labels는 배열';
+    if (!isArr(d.series) || !d.series.length) return 'chart.series가 비었어요';
+    if (!d.series.every((s) => isObj(s) && isArr(s.values) && s.values.every((v) => v === null || Number.isFinite(v)))) return 'chart.series[].values는 숫자 배열';
+    return null;
+  },
+  table: (d) => {
+    if (!isArr(d.columns) || !d.columns.every(cell)) return 'table.columns는 배열';
+    if (!isArr(d.rows) || !d.rows.every((r) => isArr(r) && r.every(cell))) return 'table.rows는 배열의 배열';
+    return null;
+  },
+  workflow: (d) => (typeof d.id === 'string' && /^[\w-]{1,80}$/.test(d.id) ? null : 'workflow.id가 없어요'),
+  image: (d) => (typeof d.src === 'string' && d.src.trim() ? null : 'image.src가 없어요'),
+  ui: (d) => (typeof d.raw === 'string' && d.raw.trim() && d.raw.length <= 16384 ? null : 'ui.raw가 없거나 너무 커요'),
+};
+
+// 이미 객체인 위젯(보드 저장본) 검사 → { widget } | { error }
+export function checkWidget(w) {
+  if (!isObj(w)) return { error: '위젯 JSON은 객체여야 해요' };
+  if (!WIDGET_TYPES.includes(w.type)) return { error: `모르는 위젯 종류: ${String(w.type ?? '없음').slice(0, 30)}` };
+  if (!isObj(w.data)) return { error: 'data가 없어요' };
+  const bad = CHECK[w.type](w.data);
+  if (bad) return { error: bad };
+  return { widget: { type: w.type, title: typeof w.title === 'string' ? w.title.slice(0, 120) : '', data: w.data } };
+}
+
+// 펜스 본문 글 → { widget } | { error }
+export function parseWidget(raw) {
+  const s = String(raw || '');
+  if (new TextEncoder().encode(s).length > WIDGET_MAX) return { error: '위젯이 너무 커요' };
+  let w;
+  try { w = JSON.parse(s); } catch { return { error: 'JSON 형식 오류' }; }
+  return checkWidget(w);
+}
+
+// 이미지: 앱 안 파일만 (같은 출처의 agent 자료·Workflow 결과 파일). 그 밖은 null → 그리지 않고 이름만
+const APP_FILE = /^\/api\/(projects|workflows)\/[\w.-]{1,80}\/files\/[^/?#\\]+(\?[^#\\]*)?$/;
+export function appImageSrc(src, as) {
+  const s = String(src || '').trim();
+  if (!APP_FILE.test(s) || /(^|\/)\.\.(\/|$)|%2e%2e|%2f|%5c/i.test(s)) return null;
+  const u = new URL(s, 'http://x');
+  u.search = ''; if (as) u.searchParams.set('as', as); // 자료 내려받기는 보는 사람(as)으로만 — AI가 넣은 쿼리는 버림
+  return u.pathname + u.search;
+}
+export const fileName = (src) => { const t = String(src || '').split(/[?#]/)[0].split(/[/\\]/).filter(Boolean).pop() || String(src || ''); try { return decodeURIComponent(t).slice(0, 80); } catch { return t.slice(0, 80); } };

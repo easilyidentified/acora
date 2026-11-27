@@ -1,0 +1,17 @@
+{
+  "id": "my.example.block",
+  "name": "내 블록",
+  "version": "0.1.0",
+  "description": "무엇을 받아 무엇을 보여 주는지 한 줄",
+  "author": "작성자",
+  "license": "MIT",
+  "sources": [],
+  "inputs": [
+    { "name": "setText", "title": "글 넣기", "schema": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" } } } }
+  ],
+  "outputs": [
+    { "name": "clicked", "title": "눌림", "schema": { "type": "object", "properties": { "text": { "type": "string" } } } }
+  ],
+  "settings": { "type": "object", "properties": { "note": { "type": "string" } } },
+  "size": { "w": 4, "h": 2 }
+}

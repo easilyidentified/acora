@@ -1,0 +1,17 @@
+{
+  "id": "acora.chat",
+  "name": "채팅",
+  "version": "1.0.0",
+  "description": "agent와 짧게 주고받는 채팅",
+  "author": "acora",
+  "license": "MIT",
+  "entry": "index.html",
+  "minAcora": "0.1.0",
+  "permissions": [
+    { "name": "agent.list", "why": "대화할 agent 고르기" },
+    { "name": "agent.talk", "why": "agent와 채팅" },
+    { "name": "notify", "why": "다른 일을 할 때 답이 오면 알림" }
+  ],
+  "style": "짧게 답함. 한두 문장, 필요할 때만 목록",
+  "network": { "allow": [] }
+}

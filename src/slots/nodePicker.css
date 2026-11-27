@@ -1,0 +1,32 @@
+/* Workflow 단계 고르기(피커) — NodePicker.jsx. 규격 docs/specs/wf-step3-picker.md (결정: 패널 12px, 항목 6px) */
+.np {
+  position: fixed; z-index: 1000; width: 280px;
+  display: flex; flex-direction: column;
+  background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card);
+  box-shadow: var(--shadow); padding: 8px 6px 6px;
+  font-family: var(--font); font-size: 13px; color: var(--text);
+}
+.np-q { flex: none; padding: 2px 8px 8px; font-size: 13px; font-weight: 600; }
+.np-search {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 2px 6px; padding: 0 10px;
+  background: var(--surface); border: 1px solid var(--border-2); border-radius: var(--r-md); color: var(--faint); cursor: text;
+}
+.np-search:focus-within { border-color: var(--accent-line); }
+.np-search input {
+  flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; padding: 0; background: transparent;
+  color: var(--text); font: inherit;
+}
+.np-search input::placeholder { color: var(--faint); }
+.np-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.np-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px;
+  border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.np-row .ic { flex: none; color: var(--muted); }
+.np-row.on { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
+.np-row.on .ic { color: var(--text); }
+.np-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.np-head { padding: 8px 10px 2px; color: var(--faint); font-size: 11px; }
+.np-sep { height: 1px; margin: 6px 4px; background: var(--line); }
+.np-empty { padding: 8px 10px; color: var(--faint); }

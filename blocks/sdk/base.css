@@ -1,0 +1,10 @@
+/* 블록 공통 모양 (밝은 테마, 강조 #0f7a5c) */
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:13px/1.45 -apple-system,"Segoe UI","Malgun Gothic",sans-serif;color:#1f2328;background:#fff;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:6px;padding:6px 10px 4px;flex:none}
+.top b{font-size:12px;color:#57606a;font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note{display:none;font-size:10.5px;color:#9a6700;background:#fff8c5;border:1px solid #f0d870;border-radius:9px;padding:0 7px;white-space:nowrap}
+.note.on{display:inline-block}
+.main{flex:1;min-height:0;position:relative}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:#8c959f;font-size:12px;text-align:center}
+.foot{flex:none;font-size:9.5px;color:#a0a7af;padding:2px 10px 4px;text-align:right}

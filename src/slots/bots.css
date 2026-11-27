@@ -1,0 +1,70 @@
+/* Bots 화면 (11-25): 봇 목록 · 대화 · 상세. Acora 토큰 (src/shell.css) */
+.bots { display: grid; grid-template-columns: 280px minmax(0, 1fr); height: 100%; min-height: 0; background: var(--bg); color: var(--text); outline: none; }
+.bots.with-details { grid-template-columns: 280px minmax(0, 1fr) 300px; }
+.bots.compact { grid-template-columns: 64px minmax(0, 1fr); }
+.bots.compact.with-details { grid-template-columns: 64px minmax(0, 1fr) 300px; }
+.bots-side { display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--line); }
+.bots-top { display: flex; gap: 6px; padding: 12px; align-items: center; }
+.bots-search { flex: 1; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); color: var(--faint); background: var(--bg); }
+.bots-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; outline: none; }
+.bots-new { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); cursor: pointer; }
+.bots.compact .bots-top { justify-content: center; padding: 12px 0; }
+.bots-list { flex: 1; overflow-y: auto; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.bots-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-md); cursor: pointer; min-width: 0; }
+.bots-item:hover { background: var(--hover); } .bots-item.on { background: var(--sel); }
+.bots.compact .bots-item { justify-content: center; padding: 8px 0; }
+.bots-item-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bots-item-h { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.bots-item-h b { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; }
+.bots-time { flex: none; font-size: 11px; color: var(--faint); }
+.bots-item-p { font-size: 12px; color: var(--muted); }
+.bots-item[data-state="attention"] .bots-item-p { color: var(--warn); }
+.bots-dot { position: absolute; right: 8px; bottom: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.bots-empty, .bots-empty-main { padding: 16px; color: var(--faint); font-size: 13px; }
+.bots-empty-main { margin: auto; }
+.bots-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.bots-main > .aw-convwrap { flex: 1; min-height: 0; }
+.bots-head { height: 52px; flex: none; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--line); }
+.bots-name { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; padding: 6px 10px; border-radius: var(--r-md); cursor: pointer; }
+.bots-name:hover { background: var(--hover); }
+/* 봇 얼굴: 모양 + 색 + 눈 두 개. 일하는 중 = 테두리 숨쉬기, 확인 필요 = 주의색 테두리 */
+.bf { flex: none; position: relative; display: inline-grid; place-items: center; background: var(--bf); border-radius: 50%; }
+.bf-square { border-radius: 28%; }
+.bf-hex { border-radius: 0; clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%); }
+.bf-eyes { display: flex; gap: 18%; width: 46%; justify-content: center; margin-top: -6%; }
+.bf-eyes i { width: 22%; aspect-ratio: 1 / 1.3; border-radius: 50%; background: #fff; flex: none; min-width: 3px; }
+.bf-working { animation: bf-breathe 1.6s ease-in-out infinite; }
+.bf-working .bf-eyes i { animation: bf-look 1.6s ease-in-out infinite; }
+.bf-attention { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--warn); }
+.bf-hex.bf-attention { outline: 2px solid var(--warn); outline-offset: 2px; }
+@keyframes bf-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(.92); } }
+@keyframes bf-look { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(60%); } }
+@media (prefers-reduced-motion: reduce) { .bf-working, .bf-working .bf-eyes i { animation: none; } }
+/* 상세 */
+.bots-details { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.bots-det-h { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.bots-x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 4px; border-radius: var(--r-ctl); }
+.bots-det-id { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0 8px; }
+.bots-det-id b { font-size: 16px; } .bots-det-role { font-size: 12px; color: var(--muted); }
+.bots-det-sec { margin-top: 10px; font-size: 12px; color: var(--faint); }
+.bots-det-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-md); font-size: 13px; min-width: 0; }
+.bots-det-row:hover { background: var(--hover); } .bots-det-row > span { flex: 1; min-width: 0; }
+.bots-det-empty { font-size: 12px; color: var(--faint); padding: 4px 8px; }
+.bots-tg { flex: none; width: 30px; height: 18px; border-radius: 9px; border: 0; background: var(--border-2); position: relative; cursor: pointer; padding: 0; }
+.bots-tg i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: left .12s; }
+.bots-tg.on { background: var(--accent); } .bots-tg.on i { left: 14px; background: var(--on-accent); }
+/* 새 봇 */
+.bots-dlg-bg { position: fixed; inset: var(--tb, 0px) 0 0 0; z-index: 100; background: var(--overlay); display: grid; place-items: center; }
+.bots-dlg { width: 340px; padding: 20px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.bots-dlg-name { width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; outline: none; text-align: center; }
+.bots-dlg-row { display: flex; gap: 8px; justify-content: center; }
+.bots-dlg-row button { border: 1px solid transparent; background: none; border-radius: var(--r-md); padding: 4px; cursor: pointer; }
+.bots-dlg-row button.on { border-color: var(--text); }
+.bots-sw { width: 26px; height: 26px; border-radius: 50% !important; background: var(--sw) !important; padding: 0 !important; }
+.bots-sw.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); border-color: transparent !important; }
+.bots-dlg-b { display: flex; gap: 8px; justify-content: flex-end; width: 100%; }
+/* 말풍선 (11-26, 메신저처럼): 내 말 = 오른쪽 강조색, 봇 말 = 왼쪽 회색. 생성형 UI·카드는 풍선 밖 그대로 */
+.bots-main .aw-msgs { --msg-gap: 14px; }
+.bots-main .aw-msg:not(.me) > .aw-bubble.cm-md { align-self: flex-start; max-width: 80%; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px var(--r-card) var(--r-card) var(--r-card); line-height: 1.6; }
+.bots-main .aw-msg:not(.me) > .aw-bubble.cm-md > :last-child { margin-bottom: 0; }
+.bots-main .aw-msg.me .aw-bubble { background: var(--accent); color: var(--on-accent); border-color: transparent; border-radius: var(--r-card) 4px var(--r-card) var(--r-card); }

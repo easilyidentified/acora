@@ -1,0 +1,52 @@
+/* 입력칸 (11-27 C단계, Composer.jsx). Claude Code 앱처럼: 한 줄 상자 + 아래 작은 줄. 모서리 8/12px (시안 v2) */
+.cmp { position: relative; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 4px; }
+.cmp.cmp-plan { max-width: 1100px; } /* workflow 편집은 캔버스만 넓게 (아래 줄은 760 그대로, 11-27) */
+.cmp.cmp-plan .cmp-bar { width: 100%; max-width: 760px; margin: 0 auto; }
+.cmp .aw-composer.cmp-box { position: relative; max-width: none; margin: 0; flex-direction: row; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 6px; }
+.cmp .aw-composer.cmp-box.pl-on { align-items: stretch; }
+.cmp-wf:hover { background: var(--hover); color: var(--text); }
+.cmp-wf.on { color: var(--text); background: var(--hover); }
+.cmp-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-self: center; }
+.cmp-box.pl-on .cmp-field { align-self: stretch; }
+.cmp .aw-composer.cv textarea { margin: 6px 2px; }
+.cmp-files { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.cmp-file { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 26px; padding: 0 4px 0 8px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--btn); color: var(--muted); font-size: 12px; }
+.cmp-file.busy { opacity: .55; }
+.cmp-file button { width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); cursor: pointer; }
+.cmp-file button:hover { color: var(--text); background: var(--hover); }
+.cmp .aw-send, .cmp .aw-stopnow { flex: none; margin: 0; width: 32px; height: 32px; }
+.cmp-stop { width: 10px; height: 10px; border-radius: 2px; background: currentColor; display: block; }
+.cmp-bar { position: relative; display: flex; align-items: center; gap: 2px; padding: 0 2px; min-height: 32px; flex-wrap: wrap; }
+.cmp-sp { flex: 1; }
+.cmp-ib { height: 30px; min-width: 30px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.cmp-ib:hover, .cmp-ib[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.cmp-txt { color: var(--text); }
+.cmp-mode { font-weight: 600; }
+.cmp-mode.m-auto { color: var(--warn); }
+.cmp-mode.m-plan { color: var(--accent-text, #60a5fa); }
+.cmp-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.cmp-ring { width: 15px; height: 15px; border-radius: 50%; background: conic-gradient(var(--text) 0 var(--p), var(--border-2) var(--p) 100%); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.cmp-menu { position: absolute; z-index: 30; min-width: 220px; padding: 6px; display: flex; flex-direction: column; gap: 1px; background: var(--surface); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.cmp-menu.cmp-up { bottom: calc(100% + 6px); }
+.cmp-menu > button { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.cmp-menu > button:hover:not(:disabled), .cmp-menu > button.on { background: var(--hover); }
+.cmp-menu > button:disabled { opacity: .4; cursor: default; }
+.cmp-menu kbd { margin-left: auto; font: inherit; font-size: 11px; color: var(--faint); }
+.cmp-mh { padding: 6px 10px 4px; font-size: 12px; color: var(--faint); }
+.cmp-menu > .cmp-mi { display: grid; grid-template-columns: 1fr auto 18px; align-items: center; column-gap: 8px; row-gap: 1px; padding: 7px 10px; }
+.cmp-mi b { font-weight: 600; font-size: 13.5px; }
+.cmp-mi small { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.cmp-mi .cmp-ck { grid-column: 2; grid-row: 1; color: var(--accent-text, #60a5fa); display: grid; }
+.cmp-mi kbd { grid-column: 3; grid-row: 1; text-align: right; }
+.cmp-mf { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid var(--border); font-size: 12px; color: var(--faint); }
+.cmp-mf button { border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0; }
+.cmp-slash { left: 0; right: 0; bottom: calc(100% + 6px); max-height: 300px; overflow: auto; }
+.cmp-slash > button { gap: 12px; }
+.cmp-slash b { flex: none; font-weight: 600; }
+.cmp-slash span { color: var(--muted); font-size: 12px; }
+.cmp-usage { gap: 12px; padding: 12px; }
+.cmp-ub { display: flex; flex-direction: column; gap: 5px; }
+.cmp-ul { display: flex; justify-content: space-between; font-size: 13px; }
+.cmp-ubar { height: 6px; border-radius: 3px; background: var(--border-2); overflow: hidden; }
+.cmp-ubar i { display: block; height: 100%; background: var(--text); }
+.cmp-ub small { font-size: 11.5px; color: var(--faint); }

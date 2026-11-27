@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>결제 차트</title>
+<!--@inline css:sdk/base.css-->
+<style>#c{position:absolute;inset:0}</style>
+<!--@inline sdk-->
+<!--@inline js:node_modules/echarts/dist/echarts.simple.min.js-->
+</head><body>
+<div class="top"><b id="title">결제 차트</b><span class="note" id="note"></span></div>
+<div class="main"><div id="c"></div><div class="empty" id="empty">고객을 고르면 결제 내역이 나와요</div></div>
+<div class="foot" title="Apache ECharts — Copyright 2017-2026 The Apache Software Foundation. This product includes software developed at The Apache Software Foundation.">Apache ECharts (Apache-2.0) · NOTICE</div>
+<script>
+var chart = echarts.init(document.getElementById('c'), null, { renderer: 'svg' });
+new ResizeObserver(function () { chart.resize(); }).observe(document.getElementById('c'));
+Acora.on('setSeries', function (p) {
+  document.getElementById('title').textContent = '결제 차트' + (p.name ? ' · ' + p.name : '');
+  document.getElementById('empty').style.display = p.points.length ? 'none' : '';
+  var total = p.points.reduce(function (a, x) { return a + x.amount; }, 0);
+  document.body.dataset.summary = (p.name || '') + '|' + p.points.length + '|' + total;
+  chart.setOption({
+    animation: false, grid: { left: 56, right: 14, top: 14, bottom: 26 },
+    tooltip: { trigger: 'axis', valueFormatter: function (v) { return '₩' + Number(v).toLocaleString('ko-KR'); } },
+    xAxis: { type: 'category', data: p.points.map(function (x) { return x.date; }), axisLabel: { fontSize: 10 } },
+    yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: function (v) { return (v / 10000) + '만'; } } },
+    series: [{ type: 'bar', name: p.name || '결제', data: p.points.map(function (x) { return x.amount; }), itemStyle: { color: '#0f7a5c' }, barMaxWidth: 28 }]
+  }, true);
+});
+Acora.onSettings(function (s) { var n = document.getElementById('note'); n.textContent = s.note || ''; n.classList.toggle('on', !!s.note); });
+</script>
+</body></html>

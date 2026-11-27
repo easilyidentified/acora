@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>내 앱</title>
+<style>
+  /* 색은 Acora 테마 토큰(--bg 등)만 씀. 아래 값은 토큰이 오기 전 기본값 */
+  :root { --bg: #0b0b0c; --surface: #18181a; --text: #ededef; --muted: #a1a1a8; --border: #26262a; --accent: #ededef; --on-accent: #111113; --err: #f87171; --r-md: 8px; --r-card: 12px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; height: 100vh; background: var(--bg); color: var(--text); font: 14px/1.5 'Segoe UI', 'Malgun Gothic', sans-serif; }
+  .row { display: flex; gap: 8px; }
+  select, input { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: inherit; }
+  input { flex: 1; }
+  button { padding: 8px 14px; border: 0; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent); font: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #reply { flex: 1; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); white-space: pre-wrap; word-break: break-word; }
+  #st { color: var(--muted); font-size: 12px; min-height: 18px; }
+  #st.err { color: var(--err); }
+</style>
+</head>
+<body>
+<div class="row"><select id="agent"></select><span id="count" style="align-self:center;color:var(--muted)"></span></div>
+<div class="row"><input id="q" placeholder="질문" autocomplete="off"><button id="send" type="button">보내기</button></div>
+<div id="reply"></div>
+<div id="st"></div>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var conv = null, lastAgent = null;
+  function status(t, isErr) { $('st').textContent = t || ''; $('st').className = isErr ? 'err' : ''; }
+
+  // 1) 테마: 처음 한 번 + 바뀔 때마다 색 토큰을 CSS 변수로
+  function applyTheme(t) { if (!t || !t.tokens) return; Object.keys(t.tokens).forEach(function (k) { if (t.tokens[k]) document.documentElement.style.setProperty('--' + k, t.tokens[k]); }); }
+  Acora.ui.theme().then(applyTheme);
+  Acora.on('theme', applyTheme);
+
+  // 2) agent 목록 (권한 agent.list). talk=false인 agent는 이 앱이 말을 걸 수 없음
+  Acora.agent.list().then(function (list) {
+    var ok = list.filter(function (a) { return a.talk; });
+    $('agent').innerHTML = '';
+    ok.forEach(function (a) { var o = document.createElement('option'); o.value = a.id; o.textContent = a.name; if (a.default) o.selected = true; $('agent').appendChild(o); });
+    if (!ok.length) status('말을 걸 수 있는 agent가 없음', true);
+  }).catch(function (e) { status(e.message, true); });
+
+  // 3) 저장 (기본 권한): 마지막으로 쓴 agent와 보낸 횟수를 기억
+  Acora.storage.get('lastAgent').then(function (v) { lastAgent = v; if (v) $('agent').value = v; });
+  Acora.storage.get('count').then(function (n) { $('count').textContent = n ? n + '번 보냄' : ''; });
+
+  // 4) 보내기: 대화 만들기 -> 보내기 -> 'conv' 알림이 오면 메시지 읽기
+  function showReply() {
+    if (!conv) return;
+    Acora.conv.messages(conv.id).then(function (r) {
+      var last = r.messages.filter(function (m) { return m.authorType === 'agent'; }).pop();
+      $('reply').textContent = last ? last.text : '';
+      status(r.waiting ? '승인 대기 (Acora 화면에서 확인)' : '');
+    });
+  }
+  Acora.on('conv', function (e) {
+    if (!conv || e.convId !== conv.id) return;
+    if (e.partial !== undefined) { $('reply').textContent = e.partial; return; }
+    status(e.working ? (e.doing || '일하는 중') : '');
+    if (!e.working) showReply();
+  });
+  Acora.on('approval', function (e) { if (conv && e.convId === conv.id && e.waiting) status('승인 대기 (Acora 화면에서 확인)'); });
+  function send() {
+    var text = $('q').value.trim(), agentId = $('agent').value; if (!text || !agentId) return;
+    $('q').value = ''; $('send').disabled = true; status('보내는 중');
+    (conv && lastAgent === agentId ? Promise.resolve(conv) : Acora.conv.create({ agentId: agentId, title: '내 앱' }).then(function (c) { conv = c; lastAgent = agentId; return c; }))
+      .then(function (c) { return Acora.conv.send(c.id, text); })
+      .then(function () {
+        Acora.storage.set('lastAgent', agentId);
+        return Acora.storage.get('count').then(function (n) { n = (n || 0) + 1; $('count').textContent = n + '번 보냄'; return Acora.storage.set('count', n); });
+      })
+      .catch(function (e) { status(e.message, true); })
+      .then(function () { $('send').disabled = false; });
+  }
+  // 폼 제출은 격리로 막혀 있음: 버튼 클릭과 Enter로 보냄
+  $('send').addEventListener('click', send);
+  $('q').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && !ev.isComposing) send(); });
+})();
+</script>
+</body>
+</html>

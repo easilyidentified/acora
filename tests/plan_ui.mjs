@@ -1,0 +1,212 @@
+// 계획(프롬프팅 시각화 C1) 화면 시험 (CDP, headless Edge, docs/specs/prompt-viz.md). 진짜 claude 없음: 시험 서버는 CLAUDE_BIN이 없는 경로라 첫 단계에서 '작업 중 종료' → 계획 중단
+// 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행 (dist 서빙)
+//   실행: node tests/run.mjs plan_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… [SHOTS=docs/shots/plan] node tests/plan_ui.mjs)
+// 항목: [글|단계] 전환 · 더블클릭 메뉴로 단계 · '+'로 갈래(맞음/아님 출구) · 항목 줄 드롭다운(5종, blank 라벨)·더하기·지우기 · 화살표 끌기 · Delete로 지우기 · 보내기 → 저장 · bar 칩 · 단계 카드
+import fs from 'node:fs';
+const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
+if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
+const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
+const ws = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r));
+let n = 0; const wait = new Map();
+ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } });
+const call = (method, params = {}) => new Promise((r) => { const id = ++n; wait.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+const ev = async (js) => { const r = await call('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) console.log('JS 오류', r.result.exceptionDetails.exception?.description); return r.result.result?.value; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (js, ms = 8000) => { for (let t = 0; t < ms; t += 200) { const v = await ev(js); if (v) return v; await sleep(200); } return ev(js); };
+const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const r = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${SHOTS}/${name}`, Buffer.from(r.result.data, 'base64')); };
+const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); const j = await r.json().catch(() => ({})); return { status: r.status, ...j }; };
+const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
+const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
+const setVal = (sel, v) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; const P = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : e instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(P.prototype, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event(e instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); return true; })()`);
+const rect = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; })()`);
+const mouse = (type, x, y, extra = {}) => call('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra });
+const dbl = async (x, y) => { await mouse('mouseMoved', x, y, { button: 'none' }); for (const c of [1, 2]) { await mouse('mousePressed', x, y, { clickCount: c, buttons: 1 }); await mouse('mouseReleased', x, y, { clickCount: c }); } };
+const drag = async (a, b) => { await mouse('mouseMoved', a.cx, a.cy, { button: 'none' }); await mouse('mousePressed', a.cx, a.cy, { clickCount: 1, buttons: 1 });
+  for (let i = 1; i <= 8; i++) await mouse('mouseMoved', a.cx + ((b.cx - a.cx) * i) / 8, a.cy + ((b.cy - a.cy) * i) / 8, { buttons: 1 }); await mouse('mouseReleased', b.cx, b.cy, { clickCount: 1 }); await sleep(200); };
+const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
+await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+const ME = '@나', r = {};
+process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
+
+const conv = (await api('POST', '/api/convs', { as: ME })).conv;
+await go(`${BASE}/?mode=agent`);
+await ev(`localStorage.clear(); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
+await go(`${BASE}/?mode=agent`);
+await fire('mmp:open-conv', { id: conv.id });
+const pane = `[data-pane="conv:${conv.id}"]`, ed = `${pane} [data-plan-editor]`;
+await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
+await sleep(600);
+// 빈 자리: 노드(270×150)가 다른 노드와 겹치지 않는 그리드 안 첫 점 (앞 시험이 남긴 창 크기와 무관하게)
+const freeSpot = () => ev(`(() => { const g = document.querySelector('${ed} .react-flow__pane').getBoundingClientRect();
+  const ns = [...document.querySelectorAll('${ed} [data-plan-node]')].map((e) => e.getBoundingClientRect());
+  for (let y = g.top + 20; y + 150 < g.bottom - 10; y += 30) for (let x = g.left + 20; x + 270 < g.right - 50; x += 30)
+    if (!ns.some((b) => x < b.right + 20 && x + 270 > b.left - 20 && y < b.bottom + 20 && y + 150 > b.top - 20)) return { x, y };
+  return null; })()`);
+const addAt = async (kind) => { const p = await freeSpot(); if (!p) return false; const n0 = (await nodeIds()).length; await dbl(p.x, p.y);
+  if (!(await until(`!!document.querySelector('${ed} [data-plan-menu]')`, 3000))) return false; await click(`${ed} [data-plan-add="${kind}"]`);
+  return !!(await until(`document.querySelectorAll('${ed} [data-plan-node]').length === ${n0 + 1}`, 3000)); };
+const nodeIds = () => ev(`[...document.querySelectorAll('${ed} [data-plan-node]')].map((e) => e.dataset.planNode)`);
+
+// 1. [글|단계] 전환: 단계 → 그리드(입력칸 자리), 글 → 입력칸
+await click(`${pane} [data-mode="plan"]`);
+const t1 = await until(`!!document.querySelector('${ed}') && !document.querySelector('${pane} textarea#msg-${conv.id}') && document.querySelector('${pane} [data-mode-toggle]').getAttribute('aria-pressed') === 'true'`); // 11-27: 한 버튼(workflow↔키보드), data-mode = 누르면 갈 쪽
+const gridH = (await rect(ed))?.h, noLabel = await ev(`!document.querySelector('${pane} .aw-composer-l')`);
+await click(`${pane} [data-mode="text"]`);
+const t2 = await until(`!document.querySelector('${ed}') && !!document.querySelector('${pane} textarea#msg-${conv.id}')`);
+await click(`${pane} [data-mode="plan"]`); await until(`!!document.querySelector('${ed} .react-flow__pane')`);
+r.전환_글_단계 = !!t1 && !!t2 && gridH >= 280 && gridH <= 562 && noLabel;
+if (!r.전환_글_단계) console.log({ t1, t2, gridH, noLabel });
+
+// 2. 빈 곳 더블클릭 → [단계|갈래] 메뉴 → 단계
+const g = await rect(`${ed} .react-flow__pane`);
+await dbl(g.x + 30, g.y + 40);
+const menu = await until(`(() => { const m = document.querySelector('${ed} [data-plan-menu]'); return m && { items: [...m.querySelectorAll('[data-plan-add]')].map((b) => b.dataset.planAdd).join(','), radius: getComputedStyle(m).borderRadius }; })()`);
+const hintEmpty = await ev(`!!document.querySelector('${ed} [data-plan-hint]')`); // 빈 화면 안내 (11-26)
+await click(`${ed} [data-plan-add="step"]`);
+const hintGone = await until(`!document.querySelector('${ed} [data-plan-hint]')`, 3000);
+r.빈화면_안내 = hintEmpty && !!hintGone;
+const ids1 = await until(`(() => { const l = [...document.querySelectorAll('${ed} [data-plan-node]')]; return l.length === 1 && !document.querySelector('${ed} [data-plan-menu]') && l.map((e) => e.dataset.kind + ':' + getComputedStyle(e).borderRadius); })()`);
+r.더블클릭_메뉴_단계 = menu?.items === 'step,branch' && menu.radius === '12px' && ids1?.[0] === 'step:12px';
+if (!r.더블클릭_메뉴_단계) console.log({ menu, ids1 });
+const [A] = await nodeIds();
+
+// 3. 노드 머리·항목 줄: 이름, 드롭다운 5종, blank 라벨, ㄴ+ 더하기, 줄 지우기, 여기서 확인 토글
+const NA = `${ed} [data-plan-node="${A}"]`;
+await setVal(`${NA} [data-plan-name]`, '조사');
+await setVal(`${NA} [data-plan-item="0"] [data-plan-text]`, '시장 조사');
+await click(`${NA} [data-plan-item-add]`); await click(`${NA} [data-plan-item-add]`);
+await until(`document.querySelectorAll('${NA} [data-plan-item]').length === 3`);
+const opts = await ev(`[...document.querySelectorAll('${NA} [data-plan-item="1"] [data-plan-type] option')].map((o) => o.value + '=' + o.textContent).join(',')`);
+await setVal(`${NA} [data-plan-item="1"] [data-plan-type]`, 'blank');
+const lab = await until(`!!document.querySelector('${NA} [data-plan-item="1"] [data-plan-label]')`);
+await setVal(`${NA} [data-plan-item="1"] [data-plan-label]`, '형식');
+await setVal(`${NA} [data-plan-item="1"] [data-plan-text]`, '표');
+await click(`${NA} [data-plan-item="2"] [data-plan-item-del]`);
+await click(`${NA} [data-plan-pause]`);
+const st3 = await until(`(() => { const n = document.querySelector('${NA}'); return n.querySelectorAll('[data-plan-item]').length === 2 && { num: n.querySelector('.pl-num').textContent, name: n.querySelector('[data-plan-name]').value, pause: n.querySelector('[data-plan-pause]').getAttribute('aria-pressed') }; })()`);
+r.항목줄_드롭다운 = opts === 'query=쿼리,ref=레퍼런스,url=url,ban=금지,blank=blank' && !!lab && st3?.num === '1' && st3.name === '조사' && st3.pause === 'true';
+if (!r.항목줄_드롭다운) console.log({ opts, lab, st3 });
+
+// 4. '+' → 갈래 (맞음/아님 출구 두 개) · 더블클릭으로 단계 하나 더
+const plusMenu = await ev(`!document.querySelector('${ed} [data-plan-plus]')`); // 11-26 오른쪽 위 + 버튼 없앰
+const fs1 = await freeSpot(); await mouse("mousePressed", fs1.x, fs1.y, { clickCount: 1, buttons: 1 }); await mouse("mouseReleased", fs1.x, fs1.y, { clickCount: 1 });
+const plusClosed = await until(`!document.querySelector('${ed} [data-plan-menu]')`, 3000);
+await addAt('branch');
+const B = (await nodeIds())[1], NB = `${ed} [data-plan-node="${B}"]`;
+await setVal(`${NB} [data-plan-item="0"] [data-plan-text]`, '자료가 충분한가');
+const outs = await ev(`[...document.querySelectorAll('${NB} .react-flow__handle.source')].map((h) => h.dataset.handleid).join(',')`);
+await addAt('step');
+const C = (await nodeIds())[2], NC = `${ed} [data-plan-node="${C}"]`;
+await setVal(`${NC} [data-plan-item="0"] [data-plan-text]`, '보고서 쓰기');
+r.갈래_출구_두개 = !!plusMenu && !!plusClosed && outs === 'yes,no' && (await ev(`document.querySelector('${NB}').dataset.kind`)) === 'branch';
+if (!r.갈래_출구_두개) console.log({ outs, plusMenu, plusClosed });
+
+// 5. 화살표 끌기: A.out → B.in, B.yes → C.in (갈래 화살표에 '맞음')
+const h = (node, id) => rect(`${ed} [data-plan-node="${node}"] .react-flow__handle[data-handleid="${id}"]`);
+await drag(await h(A, 'out'), await h(B, 'in'));
+await drag(await h(B, 'yes'), await h(C, 'in'));
+const edges = await until(`(() => { const l = document.querySelectorAll('${ed} .react-flow__edge'); return l.length === 2 && [...document.querySelectorAll('${ed} .react-flow__edge-text')].map((t) => t.textContent).join(','); })()`);
+await shot('1_plan_grid.png');
+r.화살표_끌기 = edges === '맞음';
+if (!r.화살표_끌기) console.log({ edges, n: await ev(`document.querySelectorAll('${ed} .react-flow__edge').length`) });
+
+// 6. Delete로 지우기: 넷째 노드를 넣고 골라 Delete
+const added4 = await addAt('step');
+const D = (await nodeIds())[3], dn = await rect(`${ed} [data-plan-node="${D}"] .pl-num`);
+for (let k = 0; k < 4 && !(await ev(`!!document.querySelector('${ed} .react-flow__node.selected [data-plan-node="${D}"]')`)); k++) { await mouse('mouseMoved', dn.cx, dn.cy, { button: 'none' }); await mouse('mousePressed', dn.cx, dn.cy, { clickCount: 1, buttons: 1 }); await sleep(60); await mouse('mouseReleased', dn.cx, dn.cy, { clickCount: 1 }); await sleep(400); } await sleep(150); // 고른 뒤 Delete (전체 시험 중 바쁠 때 고르기가 늦던 문제)
+await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+r.Delete로_지우기 = added4 && !!(await until(`document.querySelectorAll('${ed} [data-plan-node]').length === 3 && !document.querySelector('${ed} [data-plan-node="${D}"]')`));
+
+// 7. 보내기 → 입력칸으로 돌아옴 · 서버 저장 · bar 칩 3개 · 단계 카드
+await click(`${ed} [data-plan-send]`);
+const back = await until(`!document.querySelector('${ed}') && !!document.querySelector('${pane} textarea#msg-${conv.id}')`);
+const saved = (await api('GET', `/api/convs/${conv.id}/messages?as=${encodeURIComponent(ME)}`)).conv;
+const sp = saved?.plans?.[0];
+r.보내기_저장 = !!back && sp?.nodes.length === 3 && sp.nodes[0].name === '조사' && sp.nodes[0].pause === true && sp.nodes[0].items[1].label === '형식' && sp.nodes[1].kind === 'branch'
+  && JSON.stringify(sp.edges.map((e) => e.from[1])) === '["out","yes"]' && saved.run?.planId === sp.id;
+if (!r.보내기_저장) console.log({ back, sp: JSON.stringify(sp), run: saved?.run });
+const bar = await until(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b && { t: b.querySelector('.pl-bar-t').textContent, chips: [...b.querySelectorAll('[data-plan-chip]')].map((c) => c.dataset.st) }; })()`);
+const card = await until(`(() => { const c = document.querySelector('${pane} [data-plan-step="${A}"]'); return c && { tags: [...c.querySelectorAll('.pl-tag')].map((t) => t.textContent).join(','), text: c.textContent, r: getComputedStyle(c.querySelector('.pl-card')).borderRadius }; })()`);
+await until(`document.querySelector('${pane} [data-plan-bar]')?.dataset.status === 'stopped'`, 6000); // 시험 서버엔 claude가 없어 첫 단계에서 멈춤
+await shot('2_plan_bar.png');
+const bar2 = await ev(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b && { status: b.dataset.status, chips: [...b.querySelectorAll('[data-plan-chip]')].map((c) => c.dataset.st).join(','), stop: !!b.querySelector('[data-plan-stop]') }; })()`);
+r.bar_칩_단계카드 = bar?.t === '조사' && bar.chips.length === 3 && card?.tags === '쿼리,형식' && /1\/2/.test(card.text) && /시장 조사/.test(card.text) && card.r === '12px'
+  && bar2?.status === 'stopped' && bar2.chips === 'halt,skip,skip' && !bar2.stop;
+if (!r.bar_칩_단계카드) console.log({ bar, card, bar2 });
+
+// 8. (C2) 여기서 확인 카드: paused 흉내 (시험 고리 acora:test-conv) → 카드·칩 pause·중단 버튼 → 고쳐서 다시(고칠 점)·계속이 맞는 API를 부름
+const paused = { run: { planId: sp.id, at: sp.nodes[2].id, done: [{ nodeId: A }], status: 'paused', paused: A }, barPlan: sp.id };
+await ev(`window.__planCalls = []; if (!window.__fetch0) { window.__fetch0 = window.fetch; window.fetch = (u, o) => { if (/\\/plan\\//.test(String(u))) window.__planCalls.push(String(u).replace(/^.*\\/plan\\//, '') + ' ' + (o?.body || '')); return window.__fetch0(u, o); }; } true`);
+await fire('acora:test-conv', { convId: conv.id, conv: paused });
+const pc = await until(`(() => { const c = document.querySelector('${pane} [data-plan-pause-card="${A}"]'); return c && { note: !!c.querySelector('[data-plan-note]'), btns: [...c.querySelectorAll('button')].map((b) => b.textContent).join(','), r: getComputedStyle(c.querySelector('.pl-pause-card')).borderRadius,
+  chip: document.querySelector('${pane} [data-plan-chip="${A}"]')?.dataset.st, stop: !!document.querySelector('${pane} [data-plan-stop]') }; })()`);
+await fire('acora:test-live', { convId: conv.id, queue: ['QX'] });
+const qb = await until(`document.querySelector('${pane} [data-plan-queued]')?.textContent`, 3000);
+await shot('3_plan_pause.png');
+await fire('acora:test-live', { convId: conv.id, queue: [] });
+if (qb !== '대기 1') { console.log({ qb }); pc && (pc.note = false); }
+await setVal(`${pane} [data-plan-note]`, '더 짧게');
+await click(`${pane} [data-plan-retry]`);
+await until(`window.__planCalls.length >= 1`, 3000);
+await sleep(800); // 실패한 요청 뒤 다시 불러오기(load)가 끝난 다음에 흉내
+await fire('acora:test-conv', { convId: conv.id, conv: paused });
+await until(`!!document.querySelector('${pane} [data-plan-continue]') && !document.querySelector('${pane} [data-plan-continue]').disabled`, 3000);
+await click(`${pane} [data-plan-continue]`);
+const calls = await until(`window.__planCalls.length >= 2 && window.__planCalls`, 3000);
+await sleep(800);
+r.여기서확인_카드 = pc?.note && pc.btns === '고쳐서 다시,계속' && pc.r === '12px' && pc.chip === 'pause' && pc.stop && /^retry .*"note":"더 짧게"/.test(calls?.[0] || '') && /^continue /.test(calls?.[1] || '');
+if (!r.여기서확인_카드) console.log({ pc, calls });
+
+// 9. (C2) 갈래 판단 = 접힌 한 줄 (사람 쪽 판단 요청 글은 숨김)
+await fire('acora:test-msg', { convId: conv.id, msg: { id: 'J0', authorType: 'human', author: ME, text: '[계획 갈래 · 확인] 조건: 충분한가', planJudge: { planId: sp.id, nodeId: 'bx', name: '확인' }, createdAt: new Date().toISOString() } });
+await fire('acora:test-msg', { convId: conv.id, msg: { id: 'J1', authorType: 'agent', author: 'AI', text: '맞음. 자료가 충분합니다', planJudge: { nodeId: 'bx', name: '확인', choice: 'yes' }, createdAt: new Date().toISOString() } });
+const jl = await until(`(() => { const j = document.querySelector('${pane} [data-plan-judge="bx"]'); return j && { sum: j.querySelector('summary').textContent, open: j.querySelector('details').open, choice: j.dataset.choice,
+  hidden: ![...document.querySelectorAll('${pane} .aw-bubble')].some((b) => b.textContent.includes('[계획 갈래')) }; })()`);
+r.갈래판단_한줄 = jl?.sum === '확인맞음' && jl.open === false && jl.choice === 'yes' && jl.hidden;
+if (!r.갈래판단_한줄) console.log({ jl });
+
+// 10. (C2) Claude가 세운 계획 (TodoWrite) → 같은 bar: 칩 = todo 상태, 중단 없음
+const cplan = { id: 'PLAN-claude', by: 'claude', edges: [], nodes: [{ id: 't0', kind: 'step', name: '자료 찾기', items: [], status: 'completed' }, { id: 't1', kind: 'step', name: '표 만들기', items: [], status: 'in_progress' }, { id: 't2', kind: 'step', name: '정리하기', items: [], status: 'pending' }] };
+await fire('acora:test-conv', { convId: conv.id, conv: { plans: [sp, cplan], barPlan: 'PLAN-claude', run: { ...paused.run, status: 'done' } } });
+const cb = await until(`(() => { const b = document.querySelector('${pane} [data-plan-bar][data-by="claude"]'); return b && { t: b.querySelector('[data-cur] .pl-bar-t').textContent, chips: [...b.querySelectorAll('[data-cur] [data-plan-chip]')].map((c) => c.dataset.st).join(','), stop: !!b.querySelector('[data-plan-stop]') }; })()`);
+await shot('4_plan_claude.png');
+r.Claude계획_bar = cb?.t === 'AI 할 일' && cb.chips === 'done,cur,wait' && !cb.stop;
+if (!r.Claude계획_bar) console.log({ cb });
+
+// 11. (C3) 칩 팝오버: 단계 항목 + '결과로 이동'(카드로 스크롤·강조) · 갈래는 조건 + 판단 · Esc로 닫힘
+const Bid = sp.nodes[1].id;
+await fire('acora:test-conv', { convId: conv.id, conv: { plans: [sp], barPlan: sp.id, run: { planId: sp.id, at: null, done: [{ nodeId: A, msgId: 'x' }, { nodeId: Bid, choice: 'no' }], status: 'done' } } });
+await until(`!!document.querySelector('${pane} [data-plan-bar][data-plan="${sp.id}"] [data-plan-chip="${A}"]')`);
+await click(`${pane} [data-plan-chip="${A}"]`);
+const pop = await until(`(() => { const p = document.querySelector('${pane} [data-plan-pop="${A}"]'); return p && { tags: [...p.querySelectorAll('.pl-tag')].map((t) => t.textContent).join(','), jump: !!p.querySelector('[data-plan-jump]'), r: getComputedStyle(p).borderRadius }; })()`);
+await shot('5_plan_pop.png');
+await click(`${pane} [data-plan-jump]`);
+const hit = await until(`!!document.querySelector('${pane} [data-plan-step="${A}"].pl-hit') && !document.querySelector('${pane} [data-plan-pop]')`, 1500);
+await click(`${pane} [data-plan-chip="${Bid}"]`);
+const popB = await until(`(() => { const p = document.querySelector('${pane} [data-plan-pop="${Bid}"]'); return p && p.textContent; })()`);
+await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+const escClosed = await until(`!document.querySelector('${pane} [data-plan-pop]')`, 2000);
+r.칩_팝오버_결과로이동 = pop?.tags === '쿼리,형식' && pop.jump && pop.r === '12px' && !!hit && /조건자료가 충분한가/.test(popB || '') && /판단아님/.test(popB || '') && !!escClosed;
+if (!r.칩_팝오버_결과로이동) console.log({ pop, hit, popB, escClosed });
+
+// 12. (C3) 프롬프트 n/N + 위·아래로 오가기 (기본 = barPlan, 11-24 계획 n/N → 프롬프트 n/N)
+const cplan2 = { ...cplan, id: 'PLAN-claude2', createdAt: new Date(Date.now() + 60000).toISOString() };
+await fire('acora:test-conv', { convId: conv.id, conv: { plans: [sp, cplan2], barPlan: 'PLAN-claude2', run: { planId: sp.id, at: null, done: [{ nodeId: A }], status: 'done' } } });
+const nav1 = await until(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b?.dataset.by === 'claude' && { pos: b.querySelector('[data-plan-pos]').textContent, next: b.querySelector('[data-plan-next]').disabled }; })()`);
+await click(`${pane} [data-plan-prev]`);
+const nav2 = await until(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b?.dataset.by === 'user' && { pos: b.querySelector('[data-plan-pos]').textContent, prev: b.querySelector('[data-plan-prev]').disabled, plan: b.dataset.plan }; })()`);
+r.계획_오가기 = nav1?.pos === '프롬프트 2/2' && nav1.next === true && nav2?.pos === '프롬프트 1/2' && nav2.prev === true && nav2.plan === sp.id;
+if (!r.계획_오가기) console.log({ nav1, nav2 });
+
+// 13. 오른쪽 계획 목록은 뺌 (bar와 중복, 11-23): 목록 버튼·창 없음
+r.계획_목록없음 = await ev(`!document.querySelector('${pane} [data-plan-list-btn]') && !document.querySelector('${pane} [data-plan-list]')`);
+
+ws.close();
+console.log(r);
+const ok = Object.values(r).every(Boolean);
+console.log(`${Object.values(r).filter(Boolean).length}/${Object.keys(r).length}`, ok ? 'PASS' : 'FAIL');
+process.exit(ok ? 0 : 1);

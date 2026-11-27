@@ -1,0 +1,27 @@
+/* 앱 전환 + 앱 영역 (L2). 토큰은 shell.css, 드롭다운은 agent.css의 .aw-dd 재사용 */
+.app-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.app-view[hidden] { display: none; }
+.app-head { height: 44px; flex: none; display: flex; align-items: center; background: var(--side); border-bottom: 1px solid var(--border); position: relative; z-index: 80; -webkit-app-region: drag; user-select: none;
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); /* 창 버튼(최소화·최대화·닫기) 자리 비움 */ }
+.app-head { padding-left: 6px; }
+.app-head-fill { flex: 1; }
+.app-frame { flex: 1; min-height: 0; background: var(--bg); }
+.app-manage { flex: 1; padding: 24px 32px; background: var(--bg); overflow: auto; }
+.app-manage h1 { font-size: 18px; font-weight: 600; }
+
+/* 앱 전환 버튼: 옛 로고 자리와 같은 크기·좌표 (.aw-ws 안 / .app-head 안) */
+.as-wrap { position: relative; flex: none; margin-right: auto; display: flex; align-items: center; height: 44px; padding-left: 4px; }
+.as-btn, .aw-dd.as-menu { -webkit-app-region: no-drag; }
+.as-btn { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px 0 6px; border: 0; background: transparent; border-radius: var(--r-md); font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; }
+.as-btn:hover, .as-btn.on { background: var(--hover); }
+.as-chev { display: grid; place-items: center; color: var(--faint); transform: rotate(90deg); }
+.aw-dd.as-menu { left: 10px; top: 40px; width: 240px; max-width: calc(100vw - 20px); }
+.as-menu button { align-items: center; }
+.as-menu button .as-ck { margin-left: auto; display: grid; color: var(--text); }
+.as-menu button > span.as-ck { flex-direction: row; }
+.as-ico { width: 16px; height: 16px; border-radius: 4px; background: var(--sel); color: var(--text); display: grid !important; place-items: center; font-size: 10px; font-weight: 700; flex: none; }
+.as-menu button[aria-checked="true"] { color: var(--text); }
+/* 뒤로·앞으로 (11-27, 왼쪽 위 옛 알림 종 자리) */
+.app-nav { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; -webkit-app-region: no-drag; }
+.app-head .app-nav { margin-left: 6px; }
+.app-upd { color: var(--ok); }

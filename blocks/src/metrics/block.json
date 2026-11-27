@@ -1,0 +1,15 @@
+{
+  "id": "acora.card.metrics",
+  "name": "지표 카드",
+  "version": "1.0.0",
+  "description": "지표 이름·값 목록을 받아 카드로 보여 줌",
+  "author": "acora",
+  "license": "MIT",
+  "sources": [],
+  "inputs": [
+    { "name": "setMetrics", "title": "지표 넣기", "schema": { "type": "object", "required": ["items"], "properties": { "title": { "type": "string" }, "items": { "type": "array", "items": { "type": "object", "required": ["label", "value"], "properties": { "label": { "type": "string" }, "value": { "type": ["string", "number"] } } } } } } }
+  ],
+  "outputs": [],
+  "settings": { "type": "object", "properties": { "note": { "type": "string" } } },
+  "size": { "w": 6, "h": 2 }
+}

@@ -1,0 +1,223 @@
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { api, q, when, onSse } from './awUtil.js';
+import { IconChevron, IconClock, IconPlus, IconX } from './icons.jsx';
+import ChatMessage, { stepText } from './ChatMessage.jsx';
+import { PlanEditor, PlanBar, PlanMsg, PlanPauseCard, usePlanTestConv, loadPlanDraft, PLAN_ERR } from './Plan.jsx';
+import Composer from './Composer.jsx';
+import ApprovalCard from './ApprovalCard.jsx';
+import QuestionCard, { withAnswered } from './QuestionCard.jsx';
+import './artifactView.css';
+import './panelChat.css';
+
+/**
+ * 오른쪽 패널 대화 (Workflow 편집기·아티팩트 보기 공용). 계약: docs/specs/batch-night-1.md [가]
+ * - 대화 = 그 Workflow/아티팩트가 속한 agent의 일반 대화(conv). 대화 목록·agent 화면·최근 대화에 보임
+ * - 왼쪽 위 시계 버튼: 이 agent의 대화 목록(GET /api/convs 중 projectId 같은 것) → 골라 이어 하기 · '새 대화'(보낼 때 만듦)
+ *   이 패널(이 Workflow·아티팩트)에서 시작한 대화(conv.origin {kind:'wf'|'dash', id}, 아티팩트 전용 대화는 dashboardId)가 먼저, 나머지는 '모든 채팅 보기' 행을 눌러 펼침 (origin 없는 옛 대화는 나머지 쪽)
+ * - 패널별 마지막 대화 기억: localStorage[storeKey] = convId | '-'(새 대화). 없으면 fallback()(아티팩트: 전용 대화) 또는 새 대화
+ * - 보내는 말마다 ctx {kind:'wf'|'artifact', id} → 서버가 세션에만 짧은 맥락을 붙임 (대화 기록 글에는 없음)
+ * - 진행 한 줄 · 흘려보내는 부분 답 · 단계 N개 · 승인 카드: ConvPane과 같음
+ * - 대기열·진행 한 줄·멈춤: docs/specs/batch-night-3.md [마] (아래 LiveLine·QueuedMsg, ConvPane도 씀. 멈춤 버튼은 입력칸 Composer)
+ * 시험 고리 (localStorage 'acora.test' === '1'): window 'acora:test-msg' {convId, msg} · 'acora:test-live' {convId, working?, steps?, partial?, approvals?, doing?, queue?}
+ * apiRef.current = { send(text) } (아티팩트 메모 보내기용)
+ * 선택자: [data-pc][data-conv] · [data-pc-history] · [data-pc-list] · [data-pc-new] · [data-pc-conv=id] · [data-pc-input] · [data-pc-send] · .pc-banner
+ */
+const testMode = () => { try { return localStorage.getItem('acora.test') === '1'; } catch { return false; } };
+const readKey = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const writeKey = (k, v) => { try { localStorage.setItem(k, v); } catch { /* 저장소 못 씀 */ } };
+const EMPTY = { conv: null, messages: [], approvals: [], working: false, steps: [], queue: [], doing: '' };
+
+// ---- [마] 대화 화면·패널 공용 ----
+// 진행 한 줄 = 서버 doing (쉬운 말). 없으면 마지막 단계, 그것도 없으면 '생각 중'
+// 11-25: 줄을 누르면 이 턴에 한 단계 전부 (도구 · 무엇 · 명령) 펼침
+export function LiveLine({ data }) {
+  const [open, setOpen] = useState(false);
+  const s = data.steps[data.steps.length - 1];
+  const t = data.doing || (s ? stepText(s) : '') || '생각 중';
+  const n = data.steps.length;
+  return (
+    <div className="aw-msg">
+      <div className={`cm-steps ${open ? 'open' : ''}`}>
+        <button type="button" className="cm-live" data-live aria-expanded={open} disabled={!n} title={n ? (open ? '접기' : `단계 ${n}개 보기`) : t} onClick={() => setOpen((o) => !o)}>
+          <span className="aw-dot run" /><span className="cm-live-t" data-live-step>{t}</span>{n > 0 && <IconChevron size={12} />}
+        </button>
+        {open && n > 0 && <ol className="cm-steps-list" data-live-list>{data.steps.map((x, i) => <li key={i}>{stepText(x)}</li>)}</ol>}
+      </div>
+    </div>
+  );
+}
+// 대기 중인 말 (답하는 중에 보낸 것): 흐린 말풍선 + 취소
+export function QueuedMsg({ msg, convId, ME, flash, onDone }) {
+  const cancel = () => api('DELETE', `/api/convs/${convId}/queue/${msg.id}?${q(ME)}`).then(onDone)
+    .catch((e) => { flash(e.message === 'QUEUE_NOT_FOUND' ? '이미 답하기 시작했어요' : `취소하지 못했어요 (${e.message})`); onDone(); });
+  return (
+    <div className="aw-msg me cq" data-queued={msg.id}>
+      <button className="cq-x" data-queue-cancel title="보내기 취소" aria-label="보내기 취소" onClick={cancel}><IconX size={12} /></button>
+      <div className="aw-bubble">{msg.text}</div>
+    </div>
+  );
+}
+// 멈춤 (진행 중일 때 입력칸 옆): 지금 답만 멈춤, 대기열은 남음
+// 메시지를 보통 글 / 대기 중으로 나눔
+export const splitQueued = (msgs, queue = []) => [msgs.filter((m) => !queue.includes(m.id)), queue.map((id) => msgs.find((m) => m.id === id)).filter(Boolean)];
+
+export default function PanelChat({ agentId, ctx, storeKey, fallback, ME, flash, placeholder, tip, head, banner, apiRef }) {
+  const [convId, setConvId] = useState(null); // null = 정하는 중 · '' = 새 대화(보낼 때 만듦)
+  const [data, setData] = useState(EMPTY);
+  const [text, setText] = useState('');
+  const [mode, setMode] = useState('text'); // 입력칸: 글 | 단계(계획 그리드, Plan.jsx)
+  const [testMsgs, setTestMsgs] = useState([]);
+  const [partial, setPartial] = useState('');
+  const [list, setList] = useState(null); // 히스토리 목록 (열림이면 배열)
+  const [allOpen, setAllOpen] = useState(false); // '모든 채팅 보기' 펼침
+  const end = useRef();
+  const seq = useRef(0);
+  const histRef = useRef(null);
+
+  const pick = useCallback((id) => { setConvId(id); writeKey(storeKey, id || '-'); setList(null); setAllOpen(false); }, [storeKey]);
+  useEffect(() => {
+    let off = false;
+    const k = readKey(storeKey);
+    if (k) setConvId(k === '-' ? '' : k);
+    else if (fallback) fallback().then((id) => { if (!off) setConvId(id || ''); }).catch(() => { if (!off) setConvId(''); });
+    else setConvId('');
+    return () => { off = true; };
+  }, [storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const load = useCallback(() => {
+    const n = ++seq.current;
+    if (!convId) { setData(EMPTY); setPartial(''); return Promise.resolve(); }
+    return api('GET', `/api/convs/${convId}/messages?${q(ME)}`).then((d) => {
+      if (n !== seq.current) return;
+      if ((d.conv?.projectId || null) !== (agentId || null)) { pick(''); return; } // 다른 agent 대화(Workflow를 옮김 등) → 새 대화
+      setData(d); setPartial(d.working ? d.partial || '' : '');
+    }).catch((e) => { if (n === seq.current && (e.status === 404 || e.status === 403)) pick(''); }); // 지운 대화 → 새 대화
+  }, [convId, ME, pick, agentId]);
+  useEffect(() => { setTestMsgs([]); load(); }, [load]);
+  useEffect(() => {
+    if (!testMode() || !convId) return undefined;
+    const on = (e) => { const d = e.detail || {}; if (d.convId === convId && d.msg?.id) { setTestMsgs((l) => [...l, d.msg]); setPartial(''); } };
+    const onLive = (e) => {
+      const d = e.detail || {}; if (d.convId !== convId) return;
+      if (typeof d.working === 'boolean' || Array.isArray(d.steps)) setData((x) => ({ ...x, ...(typeof d.working === 'boolean' ? { working: d.working } : {}), ...(Array.isArray(d.steps) ? { steps: d.steps } : {}) }));
+      if (typeof d.doing === 'string' || Array.isArray(d.queue)) setData((x) => ({ ...x, ...(typeof d.doing === 'string' ? { doing: d.doing } : {}), ...(Array.isArray(d.queue) ? { queue: d.queue } : {}) }));
+      if (typeof d.partial === 'string') setPartial(d.partial);
+      if (d.working === false) setPartial('');
+      if (Array.isArray(d.approvals)) setData((x) => ({ ...x, approvals: d.approvals }));
+    };
+    window.addEventListener('acora:test-msg', on); window.addEventListener('acora:test-live', onLive);
+    return () => { window.removeEventListener('acora:test-msg', on); window.removeEventListener('acora:test-live', onLive); };
+  }, [convId]);
+  useEffect(() => onSse((m) => {
+    if (!convId) return;
+    if (m.type === 'CONV_DELTA' && m.convId === convId && typeof m.text === 'string') setPartial(m.text);
+    if (m.type === 'CONV_UPDATED' && m.convId === convId) {
+      if (m.messageId || !m.working || m.plan) load();
+      else setData((d) => ({ ...d, working: m.working, steps: m.steps || [], queue: m.queue || [], doing: m.doing || '', turn: m.turn || '' }));
+    }
+    if (m.type === 'DOMAIN_MUTATED' && /^APPROVAL_/.test(m.mutation)) load();
+  }), [convId, load]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [data.messages.length, testMsgs.length, data.working, data.steps.length, data.queue.length, partial]);
+  useEffect(() => {
+    if (!list) return undefined;
+    const down = (e) => { if (!histRef.current?.contains(e.target)) setList(null); };
+    const key = (e) => { if (e.key === 'Escape') setList(null); };
+    document.addEventListener('mousedown', down); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+  }, [list]);
+
+  // 이 패널이 시작한 대화 표시 (서버 conv.origin): 아티팩트 맥락 = dash
+  const origin = ctx?.id ? { kind: ctx.kind === 'artifact' ? 'dash' : 'wf', id: ctx.id } : null;
+  const mine = (c) => (c.origin ? c.origin.kind === origin.kind && c.origin.id === origin.id : origin.kind === 'dash' && c.dashboardId === origin.id);
+  // 보내기: 새 대화면 그 agent 대화를 만든 뒤 보냄. ctx는 서버가 세션에만 붙임
+  const post = async (t) => {
+    let id = convId;
+    if (!id) { id = (await api('POST', '/api/convs', { as: ME, projectId: agentId || null, ...(origin ? { origin } : {}) })).conv.id; pick(id); }
+    await api('POST', `/api/convs/${id}/messages`, { as: ME, text: t, ...(ctx ? { ctx } : {}) });
+    if (id === convId) { setData((d) => ({ ...d, working: true })); load(); }
+  };
+  // 계획 보내기: 새 대화면 만든 뒤 POST /api/convs/:id/plan
+  const sendPlan = async (plan) => {
+    try {
+      let id = convId;
+      if (!id) { id = (await api('POST', '/api/convs', { as: ME, projectId: agentId || null, ...(origin ? { origin } : {}) })).conv.id; pick(id); }
+      await api('POST', `/api/convs/${id}/plan`, { as: ME, plan });
+      setMode('text'); if (id === convId) load();
+    } catch (err) { flash(PLAN_ERR[err.message] || `보내지 못했어요 (${err.message})`); throw err; }
+  };
+  const stopPlan = () => api('POST', `/api/convs/${convId}/plan/stop`, { as: ME }).then(load).catch((e) => flash(`멈추지 못했어요 (${e.message})`));
+  const planAct = (act, body = {}) => api('POST', `/api/convs/${convId}/plan/${act}`, { as: ME, ...body }).then(load).catch((e) => { flash(PLAN_ERR[e.message] || `보내지 못했어요 (${e.message})`); load(); throw e; });
+  usePlanTestConv(convId, setData);
+  useImperativeHandle(apiRef, () => ({ send: post }));
+  const send = async (body) => { // 11-27: 입력칸(Composer)이 글 + 첨부 경로를 만들어 줌
+    const t = String(body || '').trim(); if (!t) return;
+    const typed = text; setText('');
+    try { await post(t); } catch (err) { flash(`보내지 못했어요 (${err.message})`); setText(typed); }
+  };
+  const stop = () => api('POST', `/api/convs/${convId}/stop`, { as: ME, ...(data.turn ? { turn: data.turn } : {}) }).then(() => flash('멈췄어요')).catch((e) => flash(`멈추지 못했어요 (${e.message})`));
+  const openList = () => {
+    if (list) { setList(null); return; }
+    setAllOpen(false);
+    api('GET', `/api/convs?${q(ME)}`).then((d) => setList((d.convs || []).filter((c) => (c.projectId || null) === (agentId || null)))).catch((e) => flash(`대화 목록을 열지 못했어요 (${e.message})`));
+  };
+  // acora: 링크 → 다른 탭 (지금 보는 Workflow·아티팩트면 그대로)
+  const onOpen = (kind, oid, extra) => {
+    if (ctx && oid === ctx.id && ((kind === 'artifact' && ctx.kind === 'artifact') || (kind === 'wf' && ctx.kind === 'wf'))) return;
+    const ev = kind === 'wf' ? 'mmp:open-wf' : kind === 'board' ? 'mmp:open-board' : kind === 'artifact' ? 'mmp:open-dash' : null;
+    if (ev) window.dispatchEvent(new CustomEvent(ev, { detail: { id: oid, projectId: extra?.agentId || agentId } }));
+  };
+  const pending = data.approvals.filter((a) => a.status === 'pending');
+  const [shown, queued] = splitQueued([...data.messages, ...testMsgs], data.queue);
+  const title = convId ? data.conv?.title || '' : '새 대화';
+  // 히스토리: 맥락 없으면 전부 위에 (펼침 행 없음)
+  const [first, rest] = list && origin ? [list.filter(mine), list.filter((c) => !mine(c))] : [list || [], []];
+  const row = (c) => (
+    <button key={c.id} role="menuitem" className={c.id === convId ? 'on' : ''} data-pc-conv={c.id} title={c.title} onClick={() => pick(c.id)}>
+      <span className="aw-ellipsis">{c.title}</span><small>{when(c.updatedAt)}</small>
+    </button>
+  );
+
+  return (
+    <div className="av-chat pc" data-pc data-conv={convId || ''}>
+      <div className="pc-h">
+        <div className="pc-hist" ref={histRef}>
+          <button className={`wf-ib pc-ib ${list ? 'on' : ''}`} data-pc-history aria-expanded={!!list} title="대화 기록" aria-label="대화 기록" onClick={openList}><IconClock size={15} /></button>
+          {list && (
+            <div className="pc-menu" role="menu" aria-label="대화 기록" data-pc-list>
+              <button role="menuitem" className="pc-new" data-pc-new title="새 대화" onClick={() => pick('')}><IconPlus size={14} /><span>새 대화</span></button>
+              {first.map(row)}
+              {rest.length > 0 && (
+                <button role="menuitem" className={`pc-all ${allOpen ? 'open' : ''}`} data-pc-all aria-expanded={allOpen} title={`다른 대화 ${rest.length}개`} onClick={() => setAllOpen((v) => !v)}>
+                  <IconChevron size={14} /><span>모든 채팅 보기</span>
+                </button>
+              )}
+              {allOpen && rest.map(row)}
+            </div>
+          )}
+        </div>
+        <span className="pc-title aw-ellipsis" title={title}>{title}</span>
+        {head}
+      </div>
+      {banner && <div className="pc-banner">{banner}</div>}
+      <PlanBar conv={convId ? data.conv : null} convId={convId} ME={ME} onStop={stopPlan} queued={data.queue?.length || 0} messages={convId ? [...data.messages, ...testMsgs] : []}
+        onImport={convId ? (plan) => { loadPlanDraft(`pc:${storeKey}:${convId}`, plan); setMode('plan'); } : undefined} />
+      <div className="aw-msgs-scroll">
+        <div className="aw-msgs av-msgs">
+          {withAnswered(shown, data.approvals).map((x) => (x.q ? <QuestionCard key={x.q.id} a={x.q} as={ME} flash={flash} onDone={load} />
+            : x.m.planStep || x.m.planJudge ? <PlanMsg key={x.m.id} msg={x.m} /> : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash('아티팩트로 저장했어요')} />))}
+          {pending.map((a) => (a.questions?.length ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
+          {data.working && <LiveLine data={data} />}
+          {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
+          <PlanPauseCard conv={convId ? data.conv : null} onContinue={() => planAct('continue')} onRetry={(note) => planAct('retry', { note })} />
+          {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
+          <div ref={end} />
+        </div>
+      </div>
+      <div className="av-composer">
+        <Composer convId={convId || null} conv={data.conv} agent={null} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText} onSend={send} onStop={stop} working={data.working}
+          placeholder={placeholder} flash={flash} onChanged={load} inputProps={{ 'data-pc-input': '', disabled: convId === null, title: tip }} sendProps={{ 'data-pc-send': '' }}
+          planEditor={convId !== null ? <PlanEditor dkey={`pc:${storeKey}:${convId}`} onSend={sendPlan} /> : null} />
+      </div>
+    </div>
+  );
+}

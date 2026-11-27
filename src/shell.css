@@ -1,0 +1,105 @@
+/* ==========================================================================
+   Acora — 테마 토큰 (시안 v2: Untitled UI 어두운 사이드바 참조, 11-22 승인 · docs/mockups/ui-v2.html)
+   기본 = 어두운 테마(무채색 + 상태색만). 밝은 테마는 <html data-theme="light"> (설정, localStorage 'acora.theme')
+   글꼴: Pretendard Variable (npm pretendard, 앱에 묶음 → 인터넷 없이도 같은 글꼴)
+   모서리: 목록 줄·작은 버튼 6px(--r-ctl) · 버튼·입력 8px(--r-md) · 카드·메뉴·창 12px(--r-card) · 상태 점 원형
+   ========================================================================== */
+:root {
+  color-scheme: dark;
+  --bg: #1f1f21;          /* 11-27 다크 모드 밝힘 (Obsidian 수준, 시안 (비공개 시안)) */          /* 가운데 내용 */
+  --side: #262628;        /* 왼쪽 탐색 */
+  --top: #262628;         /* 위 탭 줄 */
+  --panel: #262628;       /* 오른쪽 정보 패널 */
+  --surface: #2b2b2e;     /* 카드·입력 */
+  --surface-2: #323235;   /* 내 말풍선·떠 있는 메뉴 */
+  --btn: #323235;         /* 보조 버튼 면 */
+  --sel: #36363a;         /* 고른 목록 줄 */
+  --hover: #303033;
+  --border: #38383c;
+  --border-2: #444449;
+  --line: #38383c;        /* 머리 아래 구분선 */
+  --dim: #5c5c64;         /* 구분 기호 · 꺼진 점 · 연결선 */
+  --text: #dcdcdf;
+  --muted: #b0b0b6;
+  --faint: #8e8e96;
+  --accent: #e4e4e7;      /* 무채색 강조: 흰 버튼·고른 노드 */
+  --accent-hover: #f4f4f5;
+  --accent-soft: #36363a;
+  --accent-line: #4a4a50;
+  --on-accent: #18181b;
+  --ok: #47cd89;
+  --warn: #fdb022;
+  --err: #f97066;
+  --up: #f97066;          /* 오름 = 빨강 (한국식) */
+  --down: #6aa5e8;        /* 내림 = 파랑 */
+  --canvas: #1f1f21;
+  --canvas-dot: #36363c;
+  --overlay: rgba(0, 0, 0, .6);
+  --shadow: 0 12px 32px -8px rgba(0, 0, 0, .6), 0 2px 6px rgba(0, 0, 0, .4);
+  --r-ctl: 6px;
+  --r-md: 8px;
+  --r-card: 12px;
+  --font: 'Pretendard Variable', Pretendard, 'Segoe UI', 'Malgun Gothic', -apple-system, sans-serif;
+  --mono: Consolas, ui-monospace, monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --side: #fafafa;
+  --top: #ffffff;
+  --panel: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --btn: #f4f4f5;
+  --sel: #ececee;
+  --hover: #f1f1f3;
+  --border: #e7e7ea;
+  --border-2: #d9d9de;
+  --line: #e7e7ea;
+  --dim: #b4b4bb;
+  --text: #18181b;
+  --muted: #52525b;
+  --faint: #6b6b74;
+  --accent: #18181b;
+  --accent-hover: #000000;
+  --accent-soft: #ececee;
+  --accent-line: #d4d4d8;
+  --on-accent: #ffffff;
+  --ok: #17924f;
+  --warn: #8f5a10;
+  --err: #d92d20;
+  --up: #d92d20;
+  --down: #1f6fd1;
+  --canvas: #fafafa;
+  --canvas-dot: #dcdce0;
+  --overlay: rgba(0, 0, 0, .25);
+  --shadow: 0 12px 32px -8px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .06);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body, #root {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.55;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea { font-family: inherit; color: inherit; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { color: var(--accent-hover); }
+:focus-visible { outline: 2px solid var(--faint); outline-offset: 2px; }
+::selection { background: var(--accent-line); color: var(--text); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--dim); }
+
+/* 앱 전체 = Agent 작업공간 하나 */
+.app-agent { flex: 1; display: flex; flex-direction: column; height: 100%; overflow: hidden; }

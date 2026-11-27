@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Acora</title>
+<style>
+  /* 앱과 같은 토큰 (src/shell.css, 시안 v2). 기본 어두움, ?theme=light 이면 밝음. 이 화면은 CSP로 글꼴 파일을 못 읽어 시스템 글꼴 */
+  :root { color-scheme: dark; --bg: #1f1f21; --top: #262628; --surface: #2b2b2e; --btn: #323235; --hover: #303033; --border: #38383c; --border-2: #444449; --text: #dcdcdf; --muted: #b0b0b6; --faint: #8e8e96; --accent: #e4e4e7; --accent-hover: #f4f4f5; --on-accent: #18181b; --ok: #47cd89; --err: #f97066; --tint: #323235; }
+  :root[data-theme="light"] { color-scheme: light; --bg: #ffffff; --top: #ffffff; --surface: #fafafa; --btn: #f4f4f5; --hover: #ececee; --border: #e7e7ea; --border-2: #d9d9de; --text: #18181b; --muted: #52525b; --faint: #6b6b74; --accent: #18181b; --accent-hover: #000000; --on-accent: #ffffff; --ok: #17924f; --err: #d92d20; --tint: #f4f4f5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 'Pretendard Variable', Pretendard, 'Segoe UI', 'Malgun Gothic', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+  ::selection { background: #3d3d45; color: #fff; }
+  .top { height: 44px; background: var(--top); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; padding: 0 16px; font-weight: 600; -webkit-app-region: drag; user-select: none; }
+  .top::before { content: "A"; width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  main { max-width: 580px; margin: 56px auto; padding: 0 24px; }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  section { border: 1px solid var(--border-2); background: var(--surface); border-radius: 12px; padding: 18px 20px; margin-bottom: 12px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+  p { margin: 0 0 12px; color: var(--muted); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { background: var(--btn); color: var(--text); border: 1px solid var(--border-2); border-radius: 8px; height: 34px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled { opacity: .45; cursor: default; }
+  input { flex: 1; min-width: 200px; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: 8px; height: 34px; padding: 0 10px; font: inherit; outline: 0; }
+  input:focus { border-color: var(--faint); }
+  :focus-visible { outline: 2px solid var(--faint); outline-offset: 2px; }
+  code, pre { font: 12px Consolas, monospace; }
+  code { background: var(--btn); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; user-select: all; }
+  pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; max-height: 160px; overflow: auto; color: var(--muted); white-space: pre-wrap; margin: 10px 0 0; }
+  .state { color: var(--faint); font-size: 13px; }
+  .ok { color: var(--ok); }
+  .err { color: var(--err); font-size: 13px; }
+  a { color: var(--text); text-underline-offset: 3px; }
+  .big { font-size: 16px; font-weight: 600; margin: 2px 0 2px; }
+  .bad { color: var(--err); }
+  .warn { color: var(--text); background: var(--tint); border: 1px solid var(--border-2); border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  #fail-text ul { margin: 6px 0 12px; padding-left: 18px; color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="top">Acora</div>
+<main>
+  <h1>Acora 시작 준비</h1>
+  <p class="sub">Acora의 AI는 이 PC에 설치된 공식 Claude Code로 동작합니다. 요금은 내 Claude 요금제 또는 내 API 키로 냅니다.</p>
+
+  <section id="s-check"><p class="state">확인하는 중...</p></section>
+
+  <section id="s-install" hidden>
+    <h2>1. Claude Code 설치</h2>
+    <div id="inst-idle">
+      <p>이 PC에서 Claude Code를 찾지 못했습니다. '설치'를 누르면 Acora가 Anthropic 공식 설치 프로그램을 대신 실행합니다. PowerShell 같은 터미널은 열 필요가 없습니다.</p>
+      <button class="primary" id="b-install">설치</button>
+    </div>
+    <div id="inst-run" hidden>
+      <div class="big" id="inst-phase"></div>
+      <div class="state" id="inst-meta"></div>
+      <p class="warn">설치가 끝날 때까지 이 화면을 그대로 두세요. PowerShell 등에서 따로 설치하거나 다른 명령을 실행하지 마세요. 두 설치가 같은 파일을 받으면 실패합니다. 보통 1~3분 걸리고, 내려받는 동안에는 화면 변화가 없을 수 있습니다.</p>
+    </div>
+    <div id="inst-fail" hidden>
+      <div class="big bad" id="fail-title">설치 실패</div>
+      <div id="fail-text"></div>
+      <button class="primary" id="b-retry">다시 시도</button>
+    </div>
+    <details id="inst-detail" hidden><summary>자세히</summary><pre id="log"></pre></details>
+    <details id="manual"><summary>직접 설치하기</summary>
+      <p>앱의 '설치'가 실패할 때만 쓰세요. PowerShell에 아래 명령을 붙여 넣고 끝나면 이 화면으로 돌아오세요 (자동으로 확인합니다).</p>
+      <code id="cmd"></code>
+      <p style="margin-top:10px">안내: <a href="#" id="docs">공식 설치 문서</a></p>
+    </details>
+  </section>
+
+  <section id="s-login" hidden>
+    <h2>2. Claude 로그인</h2>
+    <p>Claude Code는 설치되어 있지만 로그인이 필요합니다. 버튼을 누르면 Anthropic 공식 로그인 화면이 브라우저에서 열립니다. Acora는 로그인 정보를 보거나 저장하지 않습니다.</p>
+    <div class="row"><button class="primary" id="b-login">Claude로 로그인</button><span class="state" id="login-wait" hidden>로그인을 마치면 자동으로 넘어갑니다...</span></div>
+  </section>
+
+  <section id="s-key" hidden>
+    <h2>또는 내 API 키로 쓰기</h2>
+    <p>Anthropic Console에서 만든 API 키를 쓰면 사용량만큼 키 계정에 청구됩니다. 키는 이 PC에서만 암호화해 보관하고, 저장한 뒤에는 화면에 다시 보여 주지 않습니다.</p>
+    <div class="row" id="key-form"><input id="key" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false"><button id="b-key">저장</button></div>
+    <div class="row" id="key-saved" hidden><span class="ok">API 키 저장됨</span><button id="b-clear">지우기</button></div>
+    <p class="err" id="key-err" hidden></p>
+  </section>
+
+  <section id="s-ready" hidden>
+    <h2>준비 완료</h2>
+    <p id="ready-text"></p>
+    <button class="primary" id="b-go">Acora 열기</button>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const fromSettings = new URLSearchParams(location.search).get('from') === 'settings';
+  if (new URLSearchParams(location.search).get('theme') === 'light') document.documentElement.dataset.theme = 'light';
+  let polling = null;
+
+  async function refresh() {
+    const s = await window.acora.status();
+    $('s-check').hidden = true;
+    $('cmd').textContent = s.installCmd;
+    $('s-install').hidden = !!s.version;
+    $('s-login').hidden = !s.version || s.loggedIn;
+    $('s-key').hidden = !s.version;
+    $('key-form').hidden = s.apiKey; $('key-saved').hidden = !s.apiKey;
+    $('s-ready').hidden = !s.ready;
+    $('ready-text').textContent = 'Claude Code ' + (s.version || '') + ' · ' + (s.apiKey ? '내 API 키 사용' : 'Claude 계정 로그인됨');
+    if (!s.version && s.error && !inst) { $('inst-detail').hidden = false; $('inst-detail').open = true; $('log').textContent = s.error; }
+    document.body.dataset.state = s.ready ? 'ready' : !s.version ? 'missing' : 'login';
+    if (s.ready && !fromSettings) return window.acora.continue(); // 처음 실행: 준비되면 바로 앱으로
+    return s;
+  }
+
+  $('docs').onclick = (e) => { e.preventDefault(); window.acora.openDocs(); };
+  // ---------- 설치 진행 (상태는 메인 프로세스가 가짐: 새로 고쳐도 이어서 보임) ----------
+  const PHASE = { check: '준비 중', wait: '다른 설치가 끝나기를 기다리는 중', download: '내려받는 중', install: '설치 중', 'retry-wait': '잠시 후 다시 시도', verify: '확인 중', done: '완료', failed: '실패' };
+  const GUIDE = {
+    locked: ['설치 파일이 다른 프로그램에 잡혀 있어 자동으로 다시 시도했지만 실패했습니다.', ['PowerShell 등에서 따로 실행한 설치 창이 있으면 닫고 \'다시 시도\'를 누르세요.', 'PC를 다시 시작한 뒤 Acora를 열고 \'다시 시도\'를 누르세요.', '백신(보안 프로그램)이 막는 경우: 백신에서 차단 기록을 확인하고, 사용자 폴더의 .claude 폴더를 검사 예외로 추가한 뒤 다시 시도하세요.']],
+    timeout: ['설치가 제한 시간 안에 끝나지 않아 중단했습니다.', ['인터넷 연결을 확인하고 \'다시 시도\'를 누르세요.', '회사·학교 네트워크에서는 claude.ai 접속이 막혀 있을 수 있습니다. 다른 네트워크에서 시도해 보세요.']],
+    notfound: ['설치는 끝났지만 Claude Code를 찾지 못했습니다.', ['PC를 다시 시작한 뒤 Acora를 열어 보세요.', '그래도 안 되면 \'다시 시도\'를 누르세요.']],
+    other: ['설치 중 오류가 났습니다.', ['\'자세히\'의 내용을 확인하고 \'다시 시도\'를 누르세요.', '계속 실패하면 아래 \'직접 설치하기\'의 공식 설치 문서를 보세요.']],
+  };
+  let inst = null, tick = null;
+  const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  function meta() {
+    if (!inst || !inst.running) return;
+    const a = inst.attempt > 1 ? ' · 다시 시도 ' + (inst.attempt - 1) + '/' + (inst.maxAttempts - 1) : '';
+    const r = inst.phase === 'retry-wait' ? ' · ' + Math.round(inst.retryIn / 1000) + '초 뒤 자동으로 다시 시도' : '';
+    $('inst-meta').textContent = '지난 시간 ' + mmss(Date.now() - inst.startedAt) + a + r;
+  }
+  function renderInstall(st) {
+    inst = st;
+    const running = !!(st && st.running), failed = !!(st && st.phase === 'failed');
+    document.body.dataset.install = st ? st.phase : '';
+    $('inst-idle').hidden = running || failed;
+    $('b-install').disabled = running;
+    $('inst-run').hidden = !running;
+    $('inst-fail').hidden = !failed;
+    $('manual').hidden = running; if (running) $('manual').open = false; // 앱 설치 중엔 직접 설치 숨김 (동시 설치 = 파일 잠김)
+    $('s-install').classList.toggle('busy', running);
+    if (st) { $('inst-detail').hidden = false; const l = $('log'); l.textContent = st.lines.join('\n'); l.scrollTop = l.scrollHeight; }
+    $('inst-phase').textContent = st ? PHASE[st.phase] || st.phase : '';
+    clearInterval(tick); if (running) { meta(); tick = setInterval(meta, 1000); }
+    if (failed) {
+      const [title, items] = GUIDE[st.cause] || GUIDE.other;
+      $('fail-text').textContent = '';
+      const p = document.createElement('p'); p.textContent = title; $('fail-text').append(p);
+      const ul = document.createElement('ul'); items.forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.append(li); }); $('fail-text').append(ul);
+    }
+    if (st && st.phase === 'done') refresh(); // 설치 끝 → 바로 다시 확인 → 로그인 단계로
+  }
+  const startInstall = async () => { $('b-install').disabled = true; $('b-retry').disabled = true; renderInstall(await window.acora.install()); $('b-retry').disabled = false; };
+  $('b-install').onclick = startInstall;
+  $('b-retry').onclick = startInstall;
+  window.acora.onInstall(renderInstall);
+  $('b-login').onclick = async () => {
+    if (!(await window.acora.login())) return;
+    $('login-wait').hidden = false;
+    clearInterval(polling);
+    polling = setInterval(async () => { const s = await refresh(); if (!s || s.loggedIn) clearInterval(polling); }, 3000);
+  };
+  $('b-key').onclick = async () => {
+    const r = await window.acora.saveKey($('key').value);
+    $('key').value = '';
+    $('key-err').hidden = r.ok; $('key-err').textContent = r.error || '';
+    refresh();
+  };
+  $('b-clear').onclick = async () => { await window.acora.clearKey(); refresh(); };
+  $('b-go').onclick = () => window.acora.continue();
+  window.acora.installState().then((st) => { if (st) renderInstall(st); refresh(); });
+</script>
+</body>
+</html>

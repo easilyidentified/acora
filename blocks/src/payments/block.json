@@ -1,0 +1,15 @@
+{
+  "id": "acora.chart.payments",
+  "name": "결제 차트",
+  "version": "1.0.0",
+  "description": "날짜별 결제 금액을 받아 막대 차트로 그림",
+  "author": "acora",
+  "license": "MIT",
+  "sources": [{ "name": "Apache ECharts", "version": "6.1.0", "license": "Apache-2.0", "url": "https://github.com/apache/echarts", "attribution": "Apache ECharts — Copyright 2017-2026 The Apache Software Foundation. This product includes software developed at The Apache Software Foundation (https://www.apache.org/)." }],
+  "inputs": [
+    { "name": "setSeries", "title": "결제 내역 넣기", "schema": { "type": "object", "required": ["points"], "properties": { "name": { "type": "string" }, "points": { "type": "array", "items": { "type": "object", "required": ["date", "amount"], "properties": { "date": { "type": "string" }, "amount": { "type": "number" } } } } } } }
+  ],
+  "outputs": [],
+  "settings": { "type": "object", "properties": { "note": { "type": "string" } } },
+  "size": { "w": 7, "h": 4 }
+}

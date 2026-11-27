@@ -1,0 +1,160 @@
+// 프롬프트 bar 화면 시험 (11-24 D·E·G, CDP, headless Edge). 진짜 claude 없음: 글·계획은 시험 고리(acora:test-msg · acora:test-conv)로 넣음
+// 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행 (dist 서빙)
+//   실행: node tests/run.mjs plan_bar_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… [SHOTS=docs/shots/plan] node tests/plan_bar_ui.mjs)
+// 항목: 프롬프트 n/N (글 + 계획) · 위·아래 · 갈래 아님 줄(아래 줄, 위쪽만 비침) · 칩에 올리면 팝오버 · 휠 한 칸 = 한 줄 · 목록 펼침 → 고르면 그 글로 이동 · 가져오기 → 편집기 (열린 편집기도 바뀜)
+import fs from 'node:fs';
+const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
+if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
+const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
+const ws = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r));
+let n = 0; const wait = new Map();
+ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } });
+const call = (method, params = {}) => new Promise((r) => { const id = ++n; wait.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+const ev = async (js) => { const r = await call('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) console.log('JS 오류', r.result.exceptionDetails.exception?.description); return r.result.result?.value; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (js, ms = 8000) => { for (let t = 0; t < ms; t += 200) { const v = await ev(js); if (v) return v; await sleep(200); } return ev(js); };
+const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const r = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${SHOTS}/${name}`, Buffer.from(r.result.data, 'base64')); };
+const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); const j = await r.json().catch(() => ({})); return { status: r.status, ...j }; };
+const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
+const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
+const rect = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; })()`);
+const mouse = (type, x, y, extra = {}) => call('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...extra });
+const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
+await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+const ME = '@나', r = {};
+process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
+
+const conv = (await api('POST', '/api/convs', { as: ME })).conv;
+await go(`${BASE}/?mode=agent`);
+await ev(`localStorage.clear(); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
+await go(`${BASE}/?mode=agent`);
+await fire('mmp:open-conv', { id: conv.id });
+const pane = `[data-pane="conv:${conv.id}"]`, bar = `${pane} [data-plan-bar]`, ed = `${pane} [data-plan-editor]`;
+await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
+await sleep(600);
+
+// 시간 순: 글 H1 → 계획 P1(갈래: 맞음 Y·Z / 아님 N) → AI 할 일 C1 → 글 H2
+const t0 = Date.now() - 600000, at = (s) => new Date(t0 + s * 1000).toISOString();
+const S = (id, name, text, x) => ({ id, kind: 'step', name, items: [{ type: 'query', text }], pos: { x, y: 0 } });
+const P1 = { id: 'PLAN-p1', by: 'user', createdAt: at(10),
+  nodes: [S('A', '조사', '시장 조사', 0), { id: 'B', kind: 'branch', name: '충분?', items: [{ type: 'query', text: '자료가 충분한가' }], pos: { x: 300, y: 0 } }, S('Y', '정리', '표로 정리', 600), S('N', '더 찾기', '자료 더 찾기', 600), S('Z', '보고', '보고서', 900)],
+  edges: [{ from: ['A', 'out'], to: ['B', 'in'] }, { from: ['B', 'yes'], to: ['Y', 'in'] }, { from: ['B', 'no'], to: ['N', 'in'] }, { from: ['Y', 'out'], to: ['Z', 'in'] }] };
+const C1 = { id: 'PLAN-c1', by: 'claude', createdAt: at(20), edges: [], nodes: [{ id: 't0', kind: 'step', name: '자료 찾기', items: [], status: 'completed' }, { id: 't1', kind: 'step', name: '정리', items: [], status: 'pending' }] };
+const H1 = 'MSG-h1', H2 = 'MSG-h2';
+await fire('acora:test-msg', { convId: conv.id, msg: { id: H1, authorType: 'human', author: ME, text: '첫 질문: 경쟁사 다섯 곳의 가격표를 모아서 비교해 줘. 출처도 같이', createdAt: at(0) } });
+await fire('acora:test-conv', { convId: conv.id, conv: { plans: [P1, C1], barPlan: 'PLAN-c1' } });
+await fire('acora:test-msg', { convId: conv.id, msg: { id: H2, authorType: 'human', author: ME, text: '두 번째 질문 본문입니다', brief: '요약 둘', createdAt: at(30) } });
+const B = (js) => `(() => { const b = document.querySelector('${bar}'); return b && (${js}); })()`;
+const pos = () => ev(B(`b.querySelector('[data-plan-pos]').textContent`));
+
+// 1. 프롬프트 n/N = 글 + 계획(+ AI 할 일), 기본 = 가장 최근(H2: 요약 + 본문 한 줄)
+const s1 = await until(B(`b.querySelector('[data-plan-pos]').textContent === '프롬프트 4/4' && { kind: b.dataset.kind, t: b.querySelector('[data-cur] .pl-bar-t').textContent, p: b.querySelector('[data-cur] .pl-ptext')?.textContent, next: b.querySelector('[data-plan-next]').disabled }`));
+r.프롬프트_n_N = s1?.kind === 'text' && s1.t === '요약 둘' && s1.p === '두 번째 질문 본문입니다' && s1.next === true;
+if (!r.프롬프트_n_N) console.log({ s1, pos: await pos() });
+
+// 2. 위 화살표 = 프롬프트 단위 (C1 → P1), AI 할 일에는 가져오기 없음
+await click(`${bar} [data-plan-prev]`);
+const s2a = await until(B(`b.dataset.plan === 'PLAN-c1' && { pos: b.querySelector('[data-plan-pos]').textContent, imp: !!b.querySelector('[data-cur] [data-plan-import]') }`));
+await click(`${bar} [data-plan-prev]`);
+const s2b = await until(B(`b.dataset.plan === 'PLAN-p1' && { pos: b.querySelector('[data-plan-pos]').textContent, row: b.querySelector('[data-plan-rows]').dataset.row, imp: !!b.querySelector('[data-cur]:not([data-lane]) [data-plan-import]') }`));
+r.위아래_프롬프트단위 = s2a?.pos === '프롬프트 3/4' && !s2a.imp && s2b?.pos === '프롬프트 2/4' && s2b.row === '1' && s2b.imp;
+if (!r.위아래_프롬프트단위) console.log({ s2a, s2b });
+
+// 3. 갈래: 맞음 길은 위 줄, 아님 길(N)은 아래 줄 (갈래 칩 뒤에 맞춤), 아래 줄은 위쪽만 비침
+await sleep(700);
+const s3 = await ev(B(`(() => { const main = b.querySelector('[data-plan-row="1"]:not([data-lane])'), lane = b.querySelector('[data-plan-row="1"][data-lane]'), rows = b.querySelector('[data-plan-rows]');
+  if (!main || !lane) return { main: !!main, lane: !!lane };
+  const ids = (e) => [...e.querySelectorAll('[data-plan-chip]')].map((c) => c.dataset.planChip).join(',');
+  const bx = main.querySelector('[data-plan-chip="B"]').getBoundingClientRect(), nx = lane.querySelector('[data-plan-chip="N"]').getBoundingClientRect(), rb = rows.getBoundingClientRect();
+  return { main: ids(main), lane: ids(lane), alignOk: nx.left >= bx.right - 1 && nx.left - bx.right < 18, peek: Math.round(rb.height), laneTop: Math.round(nx.top - rb.top) }; })()`));
+await shot('bar_1_lane.png');
+r.갈래_아님줄 = s3?.main === 'A,B,Y,Z' && s3.lane === 'N' && s3.alignOk && s3.peek === 46 && s3.laneTop > 36 && s3.laneTop < 46;
+if (!r.갈래_아님줄) console.log({ s3 });
+
+// 4. 칩에 마우스를 올리면 (누르지 않아도) 팝오버, 벗어나면 닫힘
+const ca = await rect(`${bar} [data-plan-row="1"]:not([data-lane]) [data-plan-chip="A"]`);
+await mouse('mouseMoved', ca.cx, ca.cy);
+const hov = await until(B(`!!b.querySelector('[data-plan-pop="A"]') && b.querySelector('[data-plan-pop="A"]').textContent`), 2000);
+await shot('bar_2_hover.png');
+await mouse('mouseMoved', ca.cx, ca.cy + 300);
+const hovOff = await until(B(`!b.querySelector('[data-plan-pop]')`), 2000);
+r.올리면_팝오버 = /시장 조사/.test(hov || '') && !!hovOff;
+if (!r.올리면_팝오버) console.log({ hov, hovOff });
+
+// 5. 휠 한 칸 = 한 줄 (크게 굴려도 한 줄): P1 위 줄 → P1 아님 줄 (n 그대로) → C1 줄 (n 바뀜)
+const rw = await rect(`${bar} [data-plan-rows]`);
+await mouse('mouseMoved', rw.cx, rw.y + 10);
+await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: rw.cx, y: rw.y + 10, deltaX: 0, deltaY: 300 });
+const w1 = await until(B(`b.querySelector('[data-plan-rows]').dataset.row === '2' && { pos: b.querySelector('[data-plan-pos]').textContent }`), 2000);
+await sleep(500);
+await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: rw.cx, y: rw.y + 10, deltaX: 0, deltaY: 100 });
+const w2 = await until(B(`b.querySelector('[data-plan-rows]').dataset.row === '3' && { pos: b.querySelector('[data-plan-pos]').textContent, plan: b.dataset.plan }`), 2000);
+const w3 = await until(B(`Math.abs(b.querySelector('[data-plan-rows]').scrollTop - 108) < 2`), 2000);
+r.휠_한칸_한줄 = w1?.pos === '프롬프트 2/4' && w2?.pos === '프롬프트 3/4' && w2.plan === 'PLAN-c1' && !!w3;
+if (!r.휠_한칸_한줄) console.log({ w1, w2, w3, top: await ev(B(`b.querySelector('[data-plan-rows]').scrollTop`)) });
+
+// 6. n/N 누르면 목록: 4개, 지금 것 강조, 계획 = 작은 칩, 글 = 본문 → 첫 글 고르면 그 말로 이동·강조
+await click(`${bar} [data-plan-pos]`);
+const l1 = await until(B(`(() => { const l = b.querySelector('[data-prompt-list]'); if (!l) return null; const it = [...l.querySelectorAll('[data-prompt-item]')];
+  return { n: it.length, on: it.findIndex((x) => x.classList.contains('on')), kinds: it.map((x) => x.dataset.kind).join(','), minis: it[1].querySelectorAll('.pl-mini').length, text: it[0].querySelector('.pl-pitem-t')?.textContent || '', r: getComputedStyle(l).borderRadius }; })()`));
+await shot('bar_3_list.png');
+await click(`${bar} [data-prompt-item="0"]`);
+const l2 = await until(B(`!b.querySelector('[data-prompt-list]') && b.querySelector('[data-plan-pos]').textContent === '프롬프트 1/4' && !!document.querySelector('${pane} [data-msg="${H1}"].pl-hit')`), 2000);
+r.목록_펼침_이동 = l1?.n === 4 && l1.on === 2 && l1.kinds === 'text,plan,plan,text' && l1.minis === 5 && /경쟁사 다섯 곳/.test(l1.text) && l1.r === '12px' && !!l2;
+if (!r.목록_펼침_이동) console.log({ l1, l2 });
+
+// 7. 가져오기: P1 → 단계 편집기(노드 자리·화살표·맞음/아님) + 단계 모드. 편집기가 열린 채로 다른 계획을 가져오면 바뀜
+await click(`${bar} [data-plan-next]`);
+await until(B(`b.dataset.plan === 'PLAN-p1'`), 2000);
+await click(`${bar} [data-cur] [data-plan-import]`);
+const i1 = await until(`(() => { const e = document.querySelector('${ed}'); if (!e) return null; const ns = [...e.querySelectorAll('[data-plan-node]')]; if (ns.length !== 5) return null;
+  return { mode: document.querySelector('${pane} [data-mode-toggle]').getAttribute('aria-pressed'), ids: ns.map((x) => x.dataset.planNode).sort().join(','), name: e.querySelector('[data-plan-node="A"] [data-plan-name]').value,
+    edges: e.querySelectorAll('.react-flow__edge').length, labels: [...e.querySelectorAll('.react-flow__edge-text')].map((t) => t.textContent).sort().join(','), barStatus: document.querySelector('${bar}')?.dataset.plan }; })()`);
+await shot('bar_4_import.png');
+const P2 = { id: 'PLAN-p2', by: 'user', createdAt: at(40), nodes: [S('Q1', '하나', '첫 일', 0), S('Q2', '둘', '둘째 일', 300)], edges: [{ from: ['Q1', 'out'], to: ['Q2', 'in'] }] };
+await fire('acora:test-conv', { convId: conv.id, conv: { plans: [P1, C1, P2], barPlan: 'PLAN-p2' } });
+await until(B(`b.dataset.plan === 'PLAN-p2'`), 3000);
+await click(`${bar} [data-cur] [data-plan-import]`);
+const i2 = await until(`(() => { const e = document.querySelector('${ed}'); const ns = e ? [...e.querySelectorAll('[data-plan-node]')].map((x) => x.dataset.planNode).sort().join(',') : ''; return ns === 'Q1,Q2' && e.querySelectorAll('.react-flow__edge').length === 1; })()`, 4000);
+r.가져오기_편집기 = i1?.mode === 'true' && i1.ids === 'A,B,N,Y,Z' && i1.name === '조사' && i1.edges === 4 && i1.labels === '맞음,아님' && !!i2;
+if (!r.가져오기_편집기) console.log({ i1, i2 });
+
+// 8. 11-25: 칩 사이 선 · 병렬(한 단계에서 여럿으로) = 같이 '지금' + 두 줄 선 · 병렬 묶음 카드 (단계마다 한 칸)
+const E = (a, b) => ({ from: [a, 'out'], to: [b, 'in'] });
+const P3 = { id: 'PLAN-p3', by: 'user', createdAt: at(50), nodes: [S('G1', '먼저', '먼저', 0), S('G2', '가', '갈래 가', 300), S('G3', '나', '갈래 나', 300), S('G4', '합침', '합치기', 600)], edges: [E('G1', 'G2'), E('G1', 'G3'), E('G2', 'G4'), E('G3', 'G4')] };
+await fire('acora:test-conv', { convId: conv.id, conv: { plans: [P1, C1, P2, P3], barPlan: 'PLAN-p3', run: { planId: 'PLAN-p3', at: 'G2', group: ['G2', 'G3'], done: [{ nodeId: 'G1' }], status: 'running' } } });
+await fire('acora:test-msg', { convId: conv.id, msg: { id: 'MSG-g', authorType: 'human', author: ME, text: '[계획 병렬 2/3]', createdAt: at(51),
+  planStep: { planId: 'PLAN-p3', nodeId: 'G2', n: 2, N: 3, name: '가 · 나', items: [], group: [{ nodeId: 'G2', name: '가', items: [{ type: 'query', text: '갈래 가' }] }, { nodeId: 'G3', name: '나', items: [{ type: 'query', text: '갈래 나' }] }] } } });
+const p8 = await until(B(`(() => { if (b.dataset.plan !== 'PLAN-p3') return null; const row = b.querySelector('[data-cur]:not([data-lane])'); const c = (id) => row.querySelector('[data-plan-chip="' + id + '"]');
+  if (!c('G3')) return null; const ln = (e) => getComputedStyle(e, '::before');
+  return { st: ['G1', 'G2', 'G3', 'G4'].map((x) => c(x).dataset.st).join(','), par: c('G3').hasAttribute('data-par') && !c('G2').hasAttribute('data-par'), line: ln(c('G2')).width, parH: ln(c('G3')).height, first: ln(c('G1')).content }; })()`));
+const card8 = await until(`(() => { const e = document.querySelector('${pane} [data-plan-group="G2 G3"]'); return e && e.querySelectorAll('[data-plan-par]').length; })()`);
+await shot('bar_8_parallel.png');
+r.선_병렬 = p8?.st === 'done,cur,cur,wait' && p8.par && p8.line === '14px' && p8.parH === '5px' && p8.first === 'none' && card8 === 2;
+if (!r.선_병렬) console.log({ p8, card8 });
+
+// 9. (11-25) 대화 스크롤 따라가기: 화면 가운데 기준으로 위에 있는 프롬프트가 bar의 지금 프롬프트 + 대화 안 그 글에 세로 선 · 맨 아래 = 최근
+const conv9 = (await api('POST', '/api/convs', { as: ME })).conv, p9 = `[data-pane="conv:${conv9.id}"]`, b9 = `${p9} [data-plan-bar]`;
+await fire('mmp:open-conv', { id: conv9.id });
+await until(`document.querySelector('${p9}')?.style.display === 'flex'`); await sleep(500);
+const long = Array.from({ length: 60 }, (_, i) => `- 긴 답 줄 ${i + 1}`).join(String.fromCharCode(10));
+await fire('acora:test-msg', { convId: conv9.id, msg: { id: 'S-h1', authorType: 'human', author: ME, text: '첫 프롬프트', createdAt: at(100) } });
+await fire('acora:test-msg', { convId: conv9.id, msg: { id: 'S-a1', authorType: 'agent', author: 'AI', text: long, createdAt: at(101) } });
+await fire('acora:test-msg', { convId: conv9.id, msg: { id: 'S-h2', authorType: 'human', author: ME, text: '둘째 프롬프트', createdAt: at(102) } });
+await fire('acora:test-msg', { convId: conv9.id, msg: { id: 'S-a2', authorType: 'agent', author: 'AI', text: long, createdAt: at(103) } });
+const pos9 = () => ev(`document.querySelector('${b9} [data-plan-pos]')?.textContent`);
+await until(`(document.querySelector('${b9} [data-plan-pos]')?.textContent || '') === '프롬프트 2/2'`);
+await ev(`document.querySelector('${p9} .aw-msgs-scroll').scrollTop = 0; true`); await sleep(700);
+const top9 = await pos9(), mark9 = await ev(`!!document.querySelector('${p9} [data-msg="S-h1"].pl-cur-prompt') && !document.querySelector('${p9} [data-msg="S-h2"].pl-cur-prompt')`);
+await shot('bar_9_scroll.png');
+await ev(`(() => { const s = document.querySelector('${p9} .aw-msgs-scroll'); s.scrollTop = s.scrollHeight; })(), true`); await sleep(700);
+const bot9 = await pos9(), mark9b = await ev(`!!document.querySelector('${p9} [data-msg="S-h2"].pl-cur-prompt')`);
+r.스크롤_따라가기 = top9 === '프롬프트 1/2' && mark9 && bot9 === '프롬프트 2/2' && mark9b;
+if (!r.스크롤_따라가기) console.log({ top9, mark9, bot9, mark9b });
+
+ws.close();
+console.log(r);
+const ok = Object.values(r).every(Boolean);
+console.log(`${Object.values(r).filter(Boolean).length}/${Object.keys(r).length}`, ok ? 'PASS' : 'FAIL');
+process.exit(ok ? 0 : 1);
