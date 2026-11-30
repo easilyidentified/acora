@@ -17,8 +17,6 @@
   </p>
   <p>
     <a href="https://github.com/easilyidentified/acora/releases/latest/download/Acora-Setup.exe"><img alt="Windows용 다운로드" src="docs/readme/download-windows.svg" height="48"></a>
-    &nbsp;
-    <a href="https://github.com/easilyidentified/acora/releases/latest"><img alt="Mac용 다운로드" src="docs/readme/download-mac.svg" height="48"></a>
   </p>
   <sub><a href="#english">English</a></sub>
 </div>
