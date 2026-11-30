@@ -16,7 +16,7 @@
     <a href="https://github.com/easilyidentified/acora/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/easilyidentified/acora?label=release"></a>
   </p>
   <p>
-    <a href="https://github.com/easilyidentified/acora/releases/latest"><img alt="Windows용 다운로드" src="docs/readme/download-windows.svg" height="48"></a>
+    <a href="https://github.com/easilyidentified/acora/releases/latest/download/Acora-Setup.exe"><img alt="Windows용 다운로드" src="docs/readme/download-windows.svg" height="48"></a>
     &nbsp;
     <a href="https://github.com/easilyidentified/acora/releases/latest"><img alt="Mac용 다운로드" src="docs/readme/download-mac.svg" height="48"></a>
   </p>
