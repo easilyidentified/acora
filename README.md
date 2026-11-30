@@ -9,8 +9,8 @@
   <h3>진짜 일을 하는 업무용 Agent 앱.<br>실제 전문가가 일하는 방식을 그대로 가져와서 사용하세요.</h3>
   <p>Claude, GPT 중 원하는 모델로 Community의 전문가 workflow를 가져와 실행하고,<br>
   단계 그림으로 내 상황에 맞게 고치고, AI가 지금 무엇을 하는지 눈으로 확인하세요.<br>
-  <a href="#어떻게-작동하나요">어떻게 작동하나요 →</a></p>
-  <p>전문가/고수라면: workflow를 올려 판매·조회 수익을 얻으세요 → <a href="#전문가고수-사용자">전문가/고수 사용자</a></p>
+  <a href="#how-it-works">어떻게 작동하나요 →</a></p>
+  <p>전문가/고수라면: workflow를 올려 판매·조회 수익을 얻으세요 → <a href="#for-experts">전문가/고수 사용자</a></p>
   <p>
     <a href="LICENSE"><img alt="license AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
     <a href="https://github.com/easilyidentified/acora/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/easilyidentified/acora?label=release"></a>
@@ -28,6 +28,8 @@
 | **전문가의 지식을 가져오기** | 전문가/고수가 일하는 방식(workflow)을 그대로 가져오세요. |
 | **내게 맞게 고쳐쓰기** | workflow를 시각화된 형태로 쉽게 튜닝하세요. |
 | **AI가 언제 무엇을 하는지 감시** | workflow의 어느 지점에 있는지 시각적으로 보이니 AI의 활동을 신뢰할 수 있습니다. |
+
+<a name="how-it-works"></a>
 
 ## 어떻게 작동하나요
 
@@ -72,6 +74,8 @@
 - **내게 맞게**: 기존 workflow와 병합, 노드를 더하고 빼기, 프롬프팅을 조금 수정하며 "나의 상황"에 정확히 들어맞게 그들의 지식과 수련의 시간을 활용하세요.
 - **보면서 맡기기**: AI가 지금 당장 무엇을 하고 있는지 확인하세요. 언제든 중단하고 재개할 수 있습니다.
 - **자동화**: 사용한 workflow를 시간별로, 아침마다 돌리고 싶나요? AI에게 부탁하세요: 'Automation으로 만들어줘.'
+
+<a name="for-experts"></a>
 
 ## 전문가/고수 사용자
 
