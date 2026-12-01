@@ -4,6 +4,7 @@
 // 시험 고리 (localStorage 'acora.test' === '1'): window 'acora:test-live' {convId, approvals} (ConvPane)
 // 항목: 승인 카드(무엇을·경고·자세히·허용·[허용, 다시 묻지 않음]=Claude 제안 있을 때만·거절) · 설정 기본 Mode 5개(Auto → 사이드바 표시) (옛 연결도 Automation 화면 승인 띠는 11-28 제거)
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -21,6 +22,7 @@ const go = async (url) => { await call('Page.enable'); await call('Page.navigate
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
 const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
@@ -68,6 +70,7 @@ if (!r.다시묻지않음_앱모드그대로) console.log({ noAlways, before, af
 
 // 3. 설정 기본 Mode (11-26: 엔진 기본 설정 · Auto · Manual · Accept edits · Plan): Auto → 사이드바 표시 · Manual → 표시 사라짐
 await click('.aw-side-foot .aw-me');
+await until(`!!document.querySelector('[data-set-cat="ai"]')`); await click('[data-set-cat="ai"]');
 const seg0 = await until(`(() => { const b = [...document.querySelectorAll('[data-settings] [data-perm-pick]')]; return b.length === 5 && b.map((x) => x.textContent).join(','); })()`);
 await click('[data-settings] [data-perm-pick="auto"]');
 const toAuto = await (async () => { for (let i = 0; i < 30; i++) { const m = (await api('GET', '/api/settings/permission')).mode; if (m === 'auto') return m; await sleep(200); } return 'x'; })();

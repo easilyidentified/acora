@@ -8,6 +8,7 @@
 // I21 반복 있는 workflow 지도 (12-01 D): 캔버스 지도 = 편집기와 같은 길 (되돌아가는 길만 노드 아래로) · 세로 지도 = 목록 줄 순서, 앞 화살표는 아래로, 되돌아감만 한쪽 옆으로 · 누르면 그 노드
 import fs from 'node:fs';
 import path from 'node:path';
+import { reduceMotionOn } from './reduce-motion.mjs';
 
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -36,6 +37,7 @@ const press = async (k, code, vk, modifiers = 0) => { await key('rawKeyDown', k,
 const ctrlZ = (shift = false) => press(shift ? 'Z' : 'z', 'KeyZ', 90, shift ? 10 : 2);
 const wheel = async (x, y, dy, modifiers = 0) => { await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy, modifiers }); await sleep(300); };
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 const cleanup = () => ev(`localStorage.removeItem('acora.planView'), true`); // 다음 시험은 캔버스 보기로
 process.on('unhandledRejection', async (e) => { console.log('중단', e?.stack || e); console.log(r); await cleanup(); process.exit(1); });

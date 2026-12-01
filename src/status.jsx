@@ -65,6 +65,12 @@ export function markConvSeen(id) {
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(s)); } catch {}
   setSeen(s);
 }
+// 지운 대화의 본 시각 (convForget.js). 다른 창도 같은 SSE를 받아 자기 기억에서 지움
+export function forgetSeen(id) {
+  const s = { ...mergeSeen(readStored(), loadSeen()) }; delete s[id];
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(s)); } catch {}
+  setSeen(s);
+}
 export function useSeen() {
   const [s, set] = React.useState(loadSeen);
   React.useEffect(() => { subs.add(set); return () => { subs.delete(set); }; }, []);

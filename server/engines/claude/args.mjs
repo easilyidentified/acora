@@ -44,7 +44,7 @@ export function claudeSettings({ rules, hooks = [], hookUrl = '', dataDir, home 
 // 훅 답 (Claude http 훅 응답 모양). h = hookDecision 결과 (없으면 {} = 의견 없음)
 export const hookAnswer = (h) => (h ? { hookSpecificOutput: { hookEventName: h.event, permissionDecision: h.decision, permissionDecisionReason: h.reason || `Acora 훅 규칙 (${h.decision})` } } : {});
 
-// caps.forSession() 묶음 → { args, env, skillsRoot }. appTools = 앱 도구가 있음 (acora sdk 서버를 넣음)
+// caps.forSession() 묶음 → { args, env, skillsRoot, mcpNames(Acora가 넣은 MCP 서버 이름) }. appTools = 앱 도구가 있음 (acora sdk 서버를 넣음)
 export function capsArgs(c, { appTools, port }) {
   const rules = appTools ? { ...c.rules, deny: [...c.rules.deny, ...REPLACED_BUILTINS] } : c.rules;
   const s = claudeSettings({ rules, hooks: c.hooks, hookUrl: `http://127.0.0.1:${port}${HOOK_PATH}`, dataDir: c.dataDir, home: c.home });
@@ -53,7 +53,7 @@ export function capsArgs(c, { appTools, port }) {
   if (Object.keys(servers).length) args.push('--mcp-config', c.argFile('mcp', JSON.stringify({ mcpServers: servers })));
   args.push('--settings', c.argFile('settings', JSON.stringify(s)));
   const sk = c.skills ? c.skills(SKILLS_SUB) : null; if (sk) args.push('--add-dir', sk);
-  return { args, env: s.hooks ? { [HOOK_ENV]: c.hookToken } : {}, skillsRoot: sk };
+  return { args, env: s.hooks ? { [HOOK_ENV]: c.hookToken } : {}, skillsRoot: sk, mcpNames: Object.keys(servers) };
 }
 
 // ---------- 세션 실행 인자 ----------
@@ -63,7 +63,7 @@ export function capsArgs(c, { appTools, port }) {
 export const sessionArgv = (args = [], mode) => ['-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose', '--replay-user-messages',
   '--permission-prompt-tool', 'stdio', ...(resolveMode(mode) ? ['--permission-mode', resolveMode(mode)] : []), ...args];
 
-// 공통 약속 start(opts) → { argv, env, skillsRoot }. sid = 새 세션 id 또는 이어 갈 id
+// 공통 약속 start(opts) → { argv, env, skillsRoot, mcpNames }. sid = 새 세션 id 또는 이어 갈 id
 export function buildArgv(o, { sid, resumed, port }) {
   const c = capsArgs(o.caps, { appTools: !!o.appTools, port }); // caps 없으면 오류 (닫힌 쪽, session.mjs도 먼저 막음)
   const args = ['--append-system-prompt', o.system || '', '--include-partial-messages', '--forward-subagent-text', ...c.args]; // 부분 답(stream_event) → text {delta}
@@ -72,5 +72,5 @@ export function buildArgv(o, { sid, resumed, port }) {
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
   args.push(resumed ? '--resume' : '--session-id', sid);
-  return { argv: sessionArgv(args, o.mode), env: c.env, skillsRoot: c.skillsRoot };
+  return { argv: sessionArgv(args, o.mode), env: c.env, skillsRoot: c.skillsRoot, mcpNames: c.mcpNames };
 }

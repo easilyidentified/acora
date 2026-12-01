@@ -10,6 +10,7 @@ import QuestionCard, { withAnswered } from './QuestionCard.jsx';
 import ProposalCard from './ProposalCard.jsx';
 import './artifactView.css';
 import './panelChat.css';
+import { useRise } from '../motion.js';
 
 /**
  * 오른쪽 패널 대화 (Workflow 편집기·아티팩트 보기 공용). 계약: docs/specs/batch-night-1.md [가]
@@ -75,6 +76,8 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
   const [list, setList] = useState(null); // 히스토리 목록 (열림이면 배열)
   const [allOpen, setAllOpen] = useState(false); // '모든 채팅 보기' 펼침
   const end = useRef();
+  const msgsBox = useRef(null);
+  useRise(msgsBox, !!data.conv); // 새 메시지만 올라옴 (src/motion.js)
   const seq = useRef(0);
   const histRef = useRef(null);
 
@@ -221,7 +224,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
       <PlanBar conv={convId ? data.conv : null} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} messages={convId ? [...data.messages, ...testMsgs] : []}
         onImport={convId ? (plan) => { loadPlanDraft(`pc:${storeKey}:${convId}`, plan); setMode('plan'); } : undefined} />
       <div className="aw-msgs-scroll">
-        <div className="aw-msgs av-msgs">
+        <div className="aw-msgs av-msgs" ref={msgsBox}>
           {withAnswered(shown, data.approvals).map((x) => (x.q ? <QuestionCard key={x.q.id} a={x.q} as={ME} flash={flash} onDone={load} />
             : x.m.planStep || x.m.planJudge ? <PlanMsg key={x.m.id} msg={x.m} />
             : x.m.proposal ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><ProposalCard msg={x.m} ME={ME} onDone={load} /></div>

@@ -4,7 +4,7 @@
 .cvp button, .cm-more-menu button { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .cvp button:hover, .cm-more-menu button:hover { background: var(--hover); }
 .cvp-a { font-weight: 600; }
-.cvp-chev { display: grid; color: var(--faint); transition: transform .12s; }
+.cvp-chev { display: grid; color: var(--faint); transition: transform var(--d-fast) var(--e-out); }
 .cvp-chev.open { transform: rotate(90deg); }
 .cvp .cvp-c { padding-left: 31px; color: var(--muted); }
 .cvp .cvp-c:hover, .cvp .cvp-new { color: var(--text); }

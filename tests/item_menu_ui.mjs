@@ -7,8 +7,13 @@
 // D5 agent 화면 Automation 줄 우클릭 → 새 창에서 열기 → Automation 화면 ⋮ ([지금 실행] 오른쪽) → 삭제 → 탭 닫힘 · 줄 빠짐
 // D6 Automation 목록 화면 줄 우클릭 → 삭제 → 줄 빠짐
 // D7 파일 줄 우클릭 = [삭제]만 → 확인 글 → 없어짐 · 줄의 지우기 아이콘 = 같은 확인 창
-// D8 왼쪽 메뉴 대화·agent 줄 우클릭 = [새 창에서 열기]만 (대화·agent 삭제는 화면에 없음) → 새 탭
+// D8 왼쪽 메뉴 줄 우클릭: 대화 = [다른 agent에 할당 ›][삭제] (새 창 열기 없음) · agent = [새 창에서 열기][삭제] → 새 탭 (12-02 B3a·B3b)
+// D9 대화 우클릭 → 다른 agent에 할당 › (agent 목록 · 할당 없음) → 서버 projectId 바뀜 (대화 머리 'agent 할당'과 같은 API)
+// D10 대화 머리 ⋮ = 같은 메뉴 → 삭제 → "'제목' 대화 삭제" + 한 줄 → 탭 닫힘 · 줄 빠짐 · 서버에서 없어짐
+// D11 agent 줄 우클릭 → 삭제 → 함께 지워지는 개수 줄 · 이름을 써야 [삭제] → 지움 → 줄·탭 빠짐 · 서버에서 없어짐
+// D12 agent 화면 ⋮ = [삭제] → 같은 확인 창 → 지움 → 탭 닫힘
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -39,6 +44,7 @@ const askInfo = () => ev(`(() => { const a = document.querySelector('[data-del-a
 const tabOn = () => ev(`document.querySelector('.aw-tab.on')?.dataset.tab`);
 const hasTab = (k) => ev(`!!document.querySelector('[data-tab="${k}"]')`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1400, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`, r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
@@ -140,7 +146,7 @@ const d5toast = await until(`window.__toasts.at(-1) === "'아침 브리핑' 삭�
 await click(`.aw-tab[data-tab="project:${ag.id}"]`);
 const d5row = await until(`!document.querySelector('${pp} [data-auto="${U1.id}"]') && !!document.querySelector('${pp} [data-auto="${U2.id}"]')`, 6000);
 r.D5_Automation_줄_새탭_더보기_삭제 = m5?.items.join('|') === '새 창에서 열기|삭제' && !!d5tab && d5pos === true && m5b?.items.join('|') === '삭제'
-  && a5?.title === "'아침 브리핑' Automation 삭제" && a5.line === '예약 실행이 멈추고 workflow가 지워짐. 전용 대화 기록은 남음'
+  && a5?.title === "'아침 브리핑' Automation 삭제" && a5.line === 'workflow와 전용 대화가 지워져요'
   && !!d5 && !!d5toast && !!d5row && !(await autos()).some((x) => x.id === U1.id);
 if (!r.D5_Automation_줄_새탭_더보기_삭제) console.log({ m5, d5tab, d5pos, m5b, a5, d5, d5toast, d5row, toasts: await ev('window.__toasts') });
 
@@ -175,19 +181,98 @@ r.D7_파일_우클릭_삭제_아이콘_같은창 = m7?.items.join('|') === '삭�
   && a7b?.title === "'말투.md' 파일 삭제" && files === '말투.md' && (await ev(`!document.querySelector('[data-del-ask]')`));
 if (!r.D7_파일_우클릭_삭제_아이콘_같은창) console.log({ m7, a7, d7, a7b, files });
 
-// D8 왼쪽 메뉴 줄: 새 창에서 열기만 → 새 탭 (지금 탭 그대로)
+// D8 왼쪽 메뉴 줄: 대화 = 할당·삭제 (새 창 없음) · agent = 새 창에서 열기·삭제 → 새 탭 (지금 탭 그대로)
 const before = await tabOn();
 await until(`!!document.querySelector('.aw-side [data-conv="${c0.id}"]')`, 4000);
 await rclick(`.aw-side [data-conv="${c0.id}"]`);
 const m8 = await until(`!!document.querySelector('[data-item-menu="conv"]')`, 3000) && await menuInfo();
-await click('[data-item-menu] [data-item-open]');
-const d8 = await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${c0.id}'`, 4000);
+await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
+await until(`!document.querySelector('[data-item-menu]')`, 2000);
 await rclick(`.aw-side [data-project="${ag.id}"]`);
 const m8b = await until(`!!document.querySelector('[data-item-menu="agent"]')`, 3000) && await menuInfo();
-await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
+await click('[data-item-menu] [data-item-open]');
+const d8 = await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'project:${ag.id}'`, 4000);
 const m8esc = await until(`!document.querySelector('[data-item-menu]')`, 2000);
-r.D8_왼쪽메뉴_새창만 = m8?.items.join('|') === '새 창에서 열기' && !!d8 && before === `project:${ag.id}` && (await hasTab(before)) && m8b?.items.join('|') === '새 창에서 열기' && !!m8esc;
-if (!r.D8_왼쪽메뉴_새창만) console.log({ m8, d8, before, m8b, m8esc });
+r.D8_왼쪽메뉴_대화_할당삭제_agent_새창삭제 = m8?.items.join('|') === '다른 agent에 할당|삭제' && m8.red && !!d8 && before === `project:${ag.id}` && (await hasTab(before)) && m8b?.items.join('|') === '새 창에서 열기|삭제' && !!m8esc;
+if (!r.D8_왼쪽메뉴_대화_할당삭제_agent_새창삭제) console.log({ m8, d8, before, m8b, m8esc });
+
+// D9 대화 우클릭 → 다른 agent에 할당 › → agent → 할당 없음
+const c9 = (await api('POST', '/api/convs', { as: ME })).conv;
+const pidOf = async (id) => (await api('GET', `/api/convs/${id}/messages?${Q}`)).conv?.projectId || null;
+const waitPid = async (id, want) => { for (let i = 0; i < 30; i++) { if ((await pidOf(id)) === want) return true; await sleep(200); } return false; };
+const subOf = () => ev(`(() => { const s = document.querySelector('[data-assign-sub]'); if (!s) return null; const b = s.getBoundingClientRect(), m = document.querySelector('[data-item-menu]').getBoundingClientRect();
+  return { picks: [...s.querySelectorAll('[data-assign-pick]')].map((x) => [x.dataset.assignPick, x.textContent.trim()]), beside: b.left >= m.right - 1 || b.right <= m.left + 1, r: getComputedStyle(s).borderRadius }; })()`);
+const openAssign = async (sel) => { await rclick(sel); await until(`!!document.querySelector('[data-item-menu="conv"] [data-item-assign]')`, 3000); await click('[data-item-menu] [data-item-assign]'); return until(`!!document.querySelector('[data-assign-sub]')`, 3000) && subOf(); };
+await until(`!!document.querySelector('.aw-side [data-conv="${c9.id}"]')`, 5000);
+const s9 = await openAssign(`.aw-side [data-conv="${c9.id}"]`);
+await shot('item_menu_conv_assign.png');
+await click(`[data-assign-sub] [data-assign-pick="${ag.id}"]`);
+const p9 = await waitPid(c9.id, ag.id);
+await sleep(500);
+const s9b = await openAssign(`.aw-side [data-conv="${c9.id}"]`);
+await click('[data-assign-sub] [data-assign-pick=""]');
+const p9b = await waitPid(c9.id, null);
+r.D9_대화_할당_하위메뉴 = !!s9 && s9.picks.some(([id, nm]) => id === ag.id && nm === ag.name) && !s9.picks.some(([id]) => id === '') && s9.beside && s9.r === '12px' && p9
+  && !!s9b && !s9b.picks.some(([id]) => id === ag.id) && s9b.picks.at(-1)?.[1] === '할당 없음' && p9b;
+if (!r.D9_대화_할당_하위메뉴) console.log({ s9, p9, s9b, p9b });
+
+// D10 대화 머리 ⋮ → 삭제 → 탭 닫힘 · 줄 빠짐 · 서버에서 없어짐
+await click(`.aw-side [data-conv="${c9.id}"]`);
+const cp = `[data-pane="conv:${c9.id}"]`;
+await until(`!!document.querySelector('${cp} .aw-chat-head [data-item-more]')`, 5000);
+await click(`${cp} .aw-chat-head [data-item-more]`);
+const m10 = await until(`!!document.querySelector('[data-item-menu="conv"]')`, 3000) && await menuInfo();
+await click('[data-item-menu] [data-item-del]');
+const a10 = await until(`!!document.querySelector('[data-del-ask="conv"]')`, 3000) && await askInfo();
+await shot('item_menu_conv_delete.png');
+await click('[data-del-ask] [data-del-ok]');
+const d10 = await until(`!document.querySelector('[data-del-ask]') && !document.querySelector('[data-tab="conv:${c9.id}"]') && !document.querySelector('.aw-side [data-conv="${c9.id}"]')`, 6000);
+const g10 = (await api('GET', `/api/convs/${c9.id}/messages?${Q}`)).status;
+r.D10_대화_머리_더보기_삭제 = m10?.items.join('|') === '다른 agent에 할당|삭제' && a10?.title === "'새 대화' 대화 삭제" && a10.line === '메시지와 첨부가 지워져요. 이 대화에서 만든 아티팩트는 남아요' && !!d10 && g10 === 404;
+if (!r.D10_대화_머리_더보기_삭제) console.log({ m10, a10, d10, g10 });
+
+// D11 agent 줄 우클릭 → 삭제 → 개수 줄 · 이름 입력해야 [삭제]
+const typeName = (v) => ev(`(() => { const i = document.querySelector('[data-del-name]'); if (!i) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(v)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+const okOff = () => ev(`document.querySelector('[data-del-ask] [data-del-ok]')?.disabled`);
+const partsOf = () => ev(`[...document.querySelectorAll('[data-del-parts] li')].map((x) => x.textContent.trim())`);
+const ag11 = (await api('POST', '/api/agents', { as: ME, name: '지울봇' + Date.now().toString(36).slice(-4), role: '' })).agent;
+const c11 = (await api('POST', '/api/convs', { as: ME, projectId: ag11.id })).conv;
+await api('POST', `/api/projects/${ag11.id}/dashboards`, { as: ME, kind: 'html', title: '지울 표', html: page(3) });
+await api('POST', `/api/projects/${ag11.id}/files`, { as: ME, name: '메모.md', base64: Buffer.from('글').toString('base64') });
+await until(`!!document.querySelector('.aw-side [data-conv="${c11.id}"]')`, 5000);
+await click(`.aw-side [data-conv="${c11.id}"]`);
+await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${c11.id}'`, 4000);
+await rclick(`.aw-side [data-project="${ag11.id}"]`);
+await until(`!!document.querySelector('[data-item-menu="agent"] [data-item-del]')`, 3000);
+await click('[data-item-menu] [data-item-del]');
+const a11 = await until(`!!document.querySelector('[data-del-ask="agent"] [data-del-parts]')`, 4000) && await askInfo();
+const p11 = await partsOf(), off0 = await okOff();
+await typeName(ag11.name.slice(0, -1)); const off1 = await okOff();
+await typeName(ag11.name); const off2 = await okOff();
+await shot('item_menu_agent_delete.png');
+await click('[data-del-ask] [data-del-ok]');
+const d11 = await until(`!document.querySelector('[data-del-ask]') && !document.querySelector('.aw-side [data-project="${ag11.id}"]') && !document.querySelector('[data-tab="conv:${c11.id}"]')`, 10000);
+const g11 = (await api('GET', `/api/org?${Q}`)).agents?.some((a) => a.id === ag11.id), g11c = (await api('GET', `/api/convs/${c11.id}/messages?${Q}`)).status;
+r.D11_agent_삭제_개수_이름입력 = a11?.title === `'${ag11.name}' agent 삭제` && a11.line === '함께 지워져요' && p11.join('|') === '대화 1개|아티팩트 1개|파일 1개 · 지침 · 메모리'
+  && off0 === true && off1 === true && off2 === false && !!d11 && g11 === false && g11c === 404;
+if (!r.D11_agent_삭제_개수_이름입력) console.log({ a11, p11, off0, off1, off2, d11, g11, g11c });
+
+// D12 agent 화면 ⋮ = 삭제 → 이름 입력 → 지움 → 탭 닫힘
+const ag12 = (await api('POST', '/api/agents', { as: ME, name: '화면봇' + Date.now().toString(36).slice(-4), role: '' })).agent;
+await until(`!!document.querySelector('.aw-side [data-project="${ag12.id}"]')`, 5000);
+await click(`.aw-side [data-project="${ag12.id}"]`);
+const pp12 = `[data-pane="project:${ag12.id}"]`;
+await until(`!!document.querySelector('${pp12} .ag-head [data-item-more]')`, 5000);
+await click(`${pp12} .ag-head [data-item-more]`);
+const m12 = await until(`!!document.querySelector('[data-item-menu="agent"]')`, 3000) && await menuInfo();
+await click('[data-item-menu] [data-item-del]');
+await until(`!!document.querySelector('[data-del-ask="agent"] [data-del-parts]')`, 4000);
+const p12 = await partsOf();
+await typeName(ag12.name);
+await click('[data-del-ask] [data-del-ok]');
+const d12 = await until(`!document.querySelector('[data-del-ask]') && !document.querySelector('[data-tab="project:${ag12.id}"]') && !document.querySelector('.aw-side [data-project="${ag12.id}"]')`, 10000);
+r.D12_agent_화면_더보기_삭제 = m12?.items.join('|') === '삭제' && p12.join('|') === '지침 · 메모리' && !!d12;
+if (!r.D12_agent_화면_더보기_삭제) console.log({ m12, p12, d12 });
 
 ws.close();
 const keys = Object.keys(r), ok = keys.filter((k) => r[k]);

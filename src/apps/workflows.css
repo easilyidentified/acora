@@ -111,12 +111,10 @@
 .wfh-in textarea:focus { border-color: var(--accent-line); }
 .wfh-send { height: 34px; width: 34px; padding: 0; justify-content: center; }
 .wfh-dots { display: flex; gap: 4px; }
-.wfh-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); animation: wfh-d 1s infinite ease-in-out; }
-.wfh-dots span:nth-child(2) { animation-delay: .15s; } .wfh-dots span:nth-child(3) { animation-delay: .3s; }
+.wfh-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); animation: wfh-d calc(1s * var(--m-loop)) infinite ease-in-out; }
+.wfh-dots span:nth-child(2) { animation-delay: calc(.15s * var(--m-loop)); } .wfh-dots span:nth-child(3) { animation-delay: calc(.3s * var(--m-loop)); }
 @keyframes wfh-d { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
 /* Community (J) */
-.wfp-more { align-self: center; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 8px 14px; border: 1px dashed var(--border-2); border-radius: var(--r-md); background: transparent; color: var(--faint); font: inherit; font-size: 13px; cursor: pointer; }
-.wfp-more:hover { color: var(--text); border-color: var(--accent-line); }
 .wfc { display: flex; flex-direction: column; gap: 16px; }
 .wfc-card { cursor: default; }
 .wfc-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

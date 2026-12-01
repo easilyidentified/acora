@@ -5,6 +5,7 @@
 // G4 결과물 자리: display="panel"이면 작아도 패널 카드, display="inline"이면 커도 대화 안
 // G5 설정 [끔|보통|많이]·사진 포함: 끔 → ```ui가 글 목록으로 · 사진 끔 → img 없음 · 되돌리기
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -24,6 +25,7 @@ const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.s
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 
 const ME = '@나';
 const AG = (await api('POST', '/api/agents', { as: ME, name: '생성UI' + Date.now().toString(36).slice(-4), role: '', visibility: 'public' })).agent;
@@ -106,7 +108,8 @@ r.G4_자리표시 = !!p1 && !!p2;
 if (!r.G4_자리표시) console.log({ p1, p2 });
 
 // G5 설정: 끔 → 글 목록 · 사진 끔 → img 없음 · 되돌림
-const openSettings = async () => { await click('.aw-side-foot .aw-me'); return until(`!!document.querySelector('[data-settings] [data-viz-pick]')`); };
+const openSettings = async () => { await click('.aw-side-foot .aw-me'); await until(`!!document.querySelector('[data-set-cat="look"]')`); await click('[data-set-cat="look"]'); return until(`!!document.querySelector('[data-settings] [data-viz-pick]')`); }; // 설정 창 '화면' 범주 (v3 S1)
+const slide = (k, v) => ev(`(() => { const e = document.querySelector('[data-theme-slider="${k}"]'); if (!e) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '${v}'); e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 const back = async () => { await fire('mmp:open-conv', { id: conv.id }); return until(`document.querySelector('${pane}')?.style.display === 'flex'`); };
 const seg = await openSettings();
 const segTxt = await ev(`[...document.querySelectorAll('[data-settings] [data-viz-pick]')].map((b) => b.textContent + ':' + b.getAttribute('aria-checked')).join(',')`);
@@ -165,17 +168,17 @@ if (!r.H2_양식) console.log({ fin, typed, sentLine, posted, phishErr });
 
 // T1 (11-25) 테마 조절: 강조색 바꾸면 Acora 토큰 = 부품(강조 상자 info 선)도 같이 · 모서리·간격·글자 크기 · 되돌리기
 await openSettings();
-const sw = await ev(`[...document.querySelectorAll('[data-theme-prefs] [data-accent]')].map((b) => b.dataset.accent + (b.disabled ? '-' : '')).join()`);
-await click('[data-theme-prefs] [data-accent="blue"]'); await click('[data-theme-opt="radius:round"]'); await click('[data-theme-opt="density:loose"]'); await click('[data-theme-opt="size:l"]');
+const sw = await ev(`[...document.querySelectorAll('[data-settings] [data-accent]')].map((b) => b.dataset.accent + (b.disabled ? '-' : '')).join()`);
+await click('[data-settings] [data-accent="azure"]'); await slide('radius', 14); await slide('density', 1.4); await slide('size', 1.12);
 const t1 = await ev(`(() => { const s = getComputedStyle(document.documentElement); return { accent: s.getPropertyValue('--accent').trim(), on: s.getPropertyValue('--on-accent').trim(), card: s.getPropertyValue('--r-card').trim(), gap: s.getPropertyValue('--msg-gap').trim(), scale: s.getPropertyValue('--msg-scale').trim(), saved: localStorage.getItem('acora.themePrefs') }; })()`);
 await back();
 await msg('S8', [`${F}ui`, JSON.stringify({ bundle: 'callout', tone: 'info', text: '강조색 시험' }), F].join('\n'));
 const t1b = await until(`(() => { const c = document.querySelector('${M('S8')} .gu-callout.info'); return c && getComputedStyle(c).borderLeftColor; })()`);
 await shot('genui_5_theme_blue.png');
-await openSettings(); await click('[data-theme-prefs] [data-accent="mono"]'); await click('[data-theme-opt="radius:normal"]'); await click('[data-theme-opt="density:normal"]'); await click('[data-theme-opt="size:m"]');
+await openSettings(); await click('[data-settings] [data-accent="silver"]'); await slide('radius', 8); await slide('density', 1); await slide('size', 1);
 const t1c = await ev(`getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`);
-r.T1_테마조절 = sw === 'mono,blue,teal,green,violet,orange,rose' && t1?.accent === '#3b82f6' && t1.on && t1.card === '20px' && t1.gap === '40px' && t1.scale === '1.12' && /blue/.test(t1.saved || '')
-  && t1b === 'rgb(59, 130, 246)' && t1c === '#e4e4e7' /* 11-27 다크 밝힘 --accent */;
+r.T1_테마조절 = sw === 'azure,iris,orchid,jade,honey,coral,silver' && t1?.accent === '#5b8def' && t1.on && t1.card === '21px' && t1.gap === '39px' && t1.scale === '1.12' && /azure/.test(t1.saved || '')
+  && t1b === 'rgb(91, 141, 239)' && t1c === '#e4e4e7' /* 11-27 다크 밝힘 --accent */;
 if (!r.T1_테마조절) console.log({ sw, t1, t1b, t1c });
 
 ws.close();

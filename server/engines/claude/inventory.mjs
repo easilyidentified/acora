@@ -2,16 +2,17 @@
 // 읽는 곳 (Q0 확인, Claude Code 2.1.332)
 //   플러그인 : `claude plugin list --json` (약 1.5초, 매번). 안에 든 스킬·명령·훅 개수 = installPath 폴더 (읽기는 server/plugins.mjs inspectPlugin 하나)
 //   스킬     : 개인 제작 = <설정 폴더>/skills/<이름>/SKILL.md · 계정에서 온 것 = skills/synced/<계정>/<이름>/SKILL.md · 플러그인 것 = installPath/skills
-//   MCP·계정 커넥터 : `claude mcp list` (글, 약 13초: 서버마다 연결을 확인함) → 뒤에서 돌리고 마지막 결과를 씀 (checkedAt). DATA\engines\claude\mcp-status.json에도 남겨 다음 실행 때 바로 보임
-//       줄 = '<이름>: <주소·명령> [(HTTP)] - <상태>'. 못 읽은 줄은 그 줄만 status 'unknown'
+//   MCP·계정 커넥터 : 모델을 안 부르는 control-only 세션의 mcp_status (session.mjs probeMcpStatus, 훅 끔) = 상태 + 도구 한 번에 → 뒤에서 돌리고 마지막 결과를 씀 (checkedAt)
+//       '마지막 결과 파일' 하나 = DATA\engines\claude\mcp-status.json {at, servers}: 다음 실행 때 바로 보임 (도구 칸 포함). 대화 세션의 mcp_status(noteMcpStatus)도 같은 파일을 덮어씀
 // 켜고 끄기: `claude plugin enable|disable <id> --json -s user` (엔진 자체 설정에 적힘 = Claude 앱 스위치와 같음). 설정 파일을 손으로 고치지 않음
 //   계정 소유(scope synced)·엔진에 든 것(@builtin)은 거절 (계정에서 관리)
 // 설정 폴더 = CLAUDE_CONFIG_DIR 또는 ~/.claude (시험은 임시 폴더)
 import os from 'node:os';
 import path from 'node:path';
 import { spawnClaude } from './bin.mjs';
+import { probeMcpStatus } from './session.mjs';
 import { inspectPlugin } from '../../plugins.mjs';
-import { fail, runCli, lastJson, subdirs, readSkills, pluginFiles, mcpTarget, ghRepo, githubSource, lastResult } from '../invutil.mjs'; // 번역기들이 같이 쓰는 읽기 조각
+import { fail, runCli, lastJson, subdirs, readSkills, pluginFiles, mcpTarget, ghRepo, githubSource, lastResult, keepKnown } from '../invutil.mjs'; // 번역기들이 같이 쓰는 읽기 조각
 
 const configDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const MCP_TTL = 5 * 60_000, CAT_TTL = 24 * 3600_000;
@@ -53,19 +54,8 @@ function readPlugin(p) {
   skills: x.skills.map((s) => ({ name: s.name, description: s.description, path: path.join(root || '', ...s.from.split('/')), origin: `plugin:${p.id}` })) };
 }
 
-// ---------- `claude mcp list` 글 ----------
-const STATUS = [[/^Connected$/, 'ok'], [/^Needs authentication$/, 'auth'], [/^Not configured$/, 'unconfigured'], [/^Pending approval$/, 'pending'], [/^Failed to connect/, 'failed']];
-// 한 줄 → {name, url?, command?, status, error?} (이름을 못 읽으면 null)
-export function parseMcpLine(line) {
-  const l = String(line).trim(); if (!l || /^Checking MCP server health/i.test(l)) return null;
-  const m = l.match(/^(.+?): (.*?) - (?:\S+ )?(Connected|Needs authentication|Not configured|Pending approval|Failed to connect.*)$/);
-  if (!m) { const n = l.match(/^(.+?): /); return n ? { name: n[1], status: 'unknown' } : null; }
-  const target = m[2].replace(/\s*\((HTTP|SSE)\)\s*$/i, '').trim(), status = STATUS.find(([re]) => re.test(m[3]))[1];
-  const error = status === 'failed' ? m[3].replace(/^Failed to connect\s*[—-]?\s*/, '').slice(0, 200) : '';
-  return { name: m[1], ...(/^https?:\/\//i.test(target) ? { url: target } : target ? { command: target.slice(0, 200) } : {}), status, ...(error ? { error } : {}) };
-}
-export const parseMcpList = (text) => String(text).split(/\r?\n/).map(parseMcpLine).filter(Boolean);
-// 줄들 → 계정 커넥터('claude.ai <서비스>') · MCP ('plugin:<플러그인>:<서버>' = 그 플러그인 것, 나머지 = 내 MCP). server = 줄 이름 그대로 (mcp_status 서버 이름과 같은 글자, 12-01 A)
+// ---------- MCP 상태 → 줄 ----------
+// 서버들(mcp_status 이름 그대로) → 계정 커넥터('claude.ai <서비스>') · MCP ('plugin:<플러그인>:<서버>' = 그 플러그인 것, 나머지 = 내 MCP). server = 서버 이름 그대로 (12-01 A). 도구 칸(tools)도 그대로 따라감
 export function splitMcp(lines, plugins = []) {
   const connectors = [], mcp = [];
   for (const { name, ...rest } of lines) {
@@ -80,7 +70,10 @@ export function splitMcp(lines, plugins = []) {
 // dataDir() = 마지막 연결 상태를 남길 곳 (없으면 남기지 않음)
 export function createClaudeInventory({ dataDir = () => null } = {}) {
   const fileOf = (n) => () => (dataDir() ? path.join(dataDir(), 'engines', 'claude', n) : null);
-  const mcpStatus = lastResult({ file: fileOf('mcp-status.json'), ttl: MCP_TTL, tag: '[claude] mcp list', valid: (j) => Array.isArray(j.lines), fetch: async () => ({ lines: parseMcpList(await cli(['mcp', 'list'], 90_000)) }) });
+  const mcpStatus = lastResult({ file: fileOf('mcp-status.json'), ttl: MCP_TTL, tag: '[claude] mcp_status', valid: (j) => Array.isArray(j.servers),
+    fetch: async (prev) => ({ servers: keepKnown(prev?.servers, await probeMcpStatus()) }) });
+  // 대화 세션이 알려 준 mcp_status (engine.mjs noteMcpStatus) → 같은 파일
+  const noteMcpStatus = (servers) => { mcpStatus.put((prev) => ({ servers: keepKnown(prev?.servers, servers) })); };
   async function plugins() {
     const j = lastJson(await cli(['plugin', 'list', '--json']));
     if (!Array.isArray(j)) throw fail(502, 'ENGINE_FAILED', '플러그인 목록을 읽지 못했어요');
@@ -92,7 +85,7 @@ export function createClaudeInventory({ dataDir = () => null } = {}) {
     for (const acct of subdirs(path.join(cfg, 'skills', 'synced'))) for (const s of readSkills(path.join(cfg, 'skills', 'synced', acct))) synced.set(s.name, { ...s, origin: 'synced' }); // 계정이 여럿이면 같은 이름은 한 번
     const personal = readSkills(path.join(cfg, 'skills')).map((s) => ({ ...s, origin: 'personal' }));
     const st = mcpStatus({ fresh });
-    const { connectors, mcp } = splitMcp(st?.lines || [], ps);
+    const { connectors, mcp } = splitMcp(st.servers || [], ps);
     // 플러그인이 준 MCP 가운데 연결 상태를 아직 모르는 것 (확인 전 · 꺼진 플러그인)
     for (const p of ps) for (const s of p.mcp) if (!mcp.some((m) => m.origin === `plugin:${p.id}` && m.name === s.name)) mcp.push({ ...s, status: 'unknown', origin: `plugin:${p.id}` });
     return { plugins: ps, mcp, skills: [...personal, ...synced.values(), ...read.flatMap((r) => r.skills)], connectors, checkedAt: st.at, checking: st.running };
@@ -113,5 +106,5 @@ export function createClaudeInventory({ dataDir = () => null } = {}) {
       return { items: readCatalog(j.available, lastJson(m)) };
     } });
   const catalog = async (o) => { const c = cat(o); return { items: c.items || [], at: c.at, refreshing: c.running }; };
-  return { inventory, setEnabled, catalog };
+  return { inventory, setEnabled, catalog, noteMcpStatus };
 }

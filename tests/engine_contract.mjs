@@ -18,7 +18,8 @@ process.env.CLAUDE_BIN = path.join(os.tmpdir(), 'no-claude-here.exe'); // 공통
 process.env.LLM_PREWARM = '0'; process.env.AGENT_IDLE_MS = '1500';
 delete process.env.AGENT_PERMISSION_MODE; delete process.env.AGENT_MODEL;
 const { register, pickEngine, EVENTS, aiOpts } = await import('../server/engines/index.mjs');
-const { setAppAiSource, callModel } = await import('../server/ai/llm.mjs');
+const { setDefaultAiSource, callModel } = await import('../server/ai/llm.mjs');
+const { migrate } = await import('../server/store/migrations.mjs');
 const { createWorkspace } = await import('../server/agents/workspace.mjs');
 
 const r = [];
@@ -189,12 +190,13 @@ try {
 
   // E12 모델 고르기 (P4)
   const call = async (method, p, body) => { let out = null; try { await ws.route({ method, headers: { origin: 'http://t' } }, {}, new URL('http://t' + p), { readJsonBody: async () => body, sendJson: (_r, st, b) => { out = { st, ...b }; } }); } catch (e) { out = { st: e.statusCode, error: e.message }; } return out; };
+  D.appAi = { engine: 'fake', model: 'old' }; // 옛 앱 AI 값이 남아 있어도 (불러올 때 migrations가 지움) 응답·저장에 다시 나오지 않음
   const s1 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'fake', model: 'f1', effort: 'high' }, appAi: { engine: 'fake', model: 'f2' } });
-  const bad1 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'nope' } }), bad2 = await call('PUT', '/api/settings/ai', { as: '@나', appAi: { engine: 'fake', effort: 'high' } }), bad3 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'fake', model: 'a b' } });
+  const bad1 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'nope' } }), bad2 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'fake', effort: 'nope' } }), bad3 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'fake', model: 'a b' } });
   const g1 = await call('GET', '/api/settings/ai');
   const ag2 = await call('PUT', '/api/agents/AG-2/ai', { as: '@나', engine: 'fake', model: 'f3' }), ag1 = await call('PUT', '/api/agents/AG-1/ai', { as: '@나', engine: 'claude', model: 'opus', effort: 'max' });
   const notMine = await call('PUT', '/api/agents/AG-2/ai', { as: '@남', engine: 'fake' });
-  log('E12a 저장: 앱 기본값·앱 AI(생각 깊이 없음)·agent 기본값 · 잘못된 엔진·모델·앱 AI 깊이 400 · 남의 agent 거절', s1?.st === 200 && D.ai?.model === 'f1' && D.appAi?.model === 'f2' && g1?.ai?.effort === 'high' && g1.appAi?.engine === 'fake'
+  log('E12a 저장: 앱 기본값·agent 기본값 · appAi는 받지도 돌려주지도 않음 · 잘못된 엔진·모델·깊이 400 · 남의 agent 거절', s1?.st === 200 && D.ai?.model === 'f1' && D.appAi?.model === 'old' && !('appAi' in s1) && !('appAi' in g1) && g1?.ai?.effort === 'high'
     && bad1?.st === 400 && bad2?.st === 400 && bad3?.st === 400 && ag2?.ai?.model === 'f3' && D.agents.find((a) => a.id === 'AG-2').ai.engine === 'fake' && ag1?.st === 200 && notMine?.st >= 400, JSON.stringify({ s1, bad1, bad2, bad3, g1, ag2, ag1, notMine }));
   const n12 = starts.length;
   const c12a = await ws.newConv('@나', 'AG-2'), c12b = await ws.newConv('@나'), c12c = await ws.newConv('@나', 'AG-1');
@@ -211,9 +213,11 @@ try {
   const sw = await call('PUT', `/api/convs/${c12d.id}/opts`, { as: '@나', engine: 'late' }), cd = D.convs.find((c) => c.id === c12d.id);
   log('E12c 엔진은 첫 말 전에만: 보낸 대화 409 ENGINE_LOCKED · 설치 안 된 엔진 400 · 바꾸면 모델·깊이 비움', lock?.st === 409 && lock.error === 'ENGINE_LOCKED' && ghost?.st === 400 && sw?.engine === 'late' && cd.engine === 'late' && !cd.model && !cd.effort, JSON.stringify({ lock, ghost, sw, cd }));
   const calls = []; fakeAdapter.complete = async (o) => { calls.push(o); return { ok: true, output: 'x' }; }; fakeAdapter.fastModel = 'fq';
-  let src = { engine: 'fake', model: 'f2' }; setAppAiSource(async () => src);
-  await callModel({ prompt: 'a' }); src = { engine: 'fake' }; await callModel({ prompt: 'b' });
-  log('E12d 공통 AI = 앱 AI 설정: 고른 모델 f2 · 안 골랐으면 엔진 fastModel', calls[0]?.model === 'f2' && calls[1]?.model === 'fq', JSON.stringify(calls));
+  let src = { engine: 'fake', model: 'f1', effort: 'high' }; setDefaultAiSource(async () => src);
+  await callModel({ prompt: 'a' }); src = null; await callModel({ prompt: 'b' }); src = { engine: 'nope' }; await callModel({ prompt: 'c' }); await callModel({ prompt: 'd', model: 'm9' });
+  const mig = migrate('state', { schema: 1, ai: { engine: 'fake' }, appAi: { engine: 'fake', model: 'f2' } }).value;
+  log('E12d 공통 AI = 앱 기본 엔진을 따름: 그 엔진의 fastModel(대화용 모델 f1 아님) · 기본값 없음·설치 안 된 엔진 = 기본 엔진 · 부르는 쪽 모델이 먼저 · 옛 appAi는 불러올 때 지움',
+    calls.map((c) => c.model).join() === 'fq,fq,fq,m9' && !('appAi' in mig) && mig.ai?.engine === 'fake', JSON.stringify({ calls, mig }));
   // E13 (R1) Plugins 약속(inventory·catalog·setEnabled)을 안 쓴 엔진 = 그 엔진에서 온 항목 없음 · 켜고 끌 것 없음 (register가 채움, 쓴 엔진 것은 그대로)
   const bare = register({ id: 'bare', label: 'Bare', installed: () => true }), own = async () => 'mine', has = register({ id: 'has', label: 'Has', installed: () => true, inventory: own });
   const inv13 = await bare.inventory({ fresh: true }), cat13 = await bare.catalog(), set13 = await bare.setEnabled('plugin', 'x@y', false).then(() => null, (e) => e);

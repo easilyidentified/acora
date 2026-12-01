@@ -16,11 +16,12 @@
 //   전체 화면(탭 줄 없음·옆 정보) ↔ 창으로 ↔ 목록 · 둘러보기 카드 = 받아서 안에 든 것 (MCP = '커넥터 · 엔진에서') → [추가] · Ask 자리
 // U15 다른 모델에서도 쓰기(가짜 답, 엔진 둘): 한 엔진에만 있는 개인 제작 스킬 줄 … → '<엔진>에서도 쓰기' = skill-link 요청 · 가리키는 중 = 그 엔진 라벨 점선 + 메뉴 체크 · 두 엔진에 다 있는 스킬·엔진 하나일 때는 없음
 // U16 [Ask](가짜 답): 링크 있는 항목만 버튼 · 누르면 대화 고르기(창은 그대로, Esc는 고르기만 닫음) → 새 대화 → 그 대화를 열고 입력칸에 "<링크> 이게 뭐야? 설치는 어떻게 해?" (acora:attach) · 보내지는 않음
-// U13t 커넥터 도구(가짜 답, 12-01 A): 엔진 seen의 서버 이름 = 줄 server인 Gmail만 '도구 11' (툴팁 = 엔진 라벨) · 칩 8개 + [+3] → 같은 칸에서 모두 · 칩 툴팁 = 설명 · 칸 안 스크롤 · 도구 없는 줄은 칸 없음
+// U13t 커넥터 도구(가짜 답, 12-01 A): 줄의 tools가 있는 Gmail만 '도구 11' (툴팁 = 엔진 라벨) · 칩 8개 + [+3] → 같은 칸에서 모두 · 칩 툴팁 = 설명 · 칸 안 스크롤 · 도구 없는 줄은 칸 없음
 // U8 이모지 없음
 import fs from 'node:fs';
 import path from 'node:path';
 import { mergeInUse, browseList } from '../server/pluginlist.mjs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, UI_SECRET = process.env.UI_SECRET || '', SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const FIX = path.join(import.meta.dirname, 'fixtures'), DEMO = path.join(FIX, 'plugin-demo'), MARKET = path.join(FIX, 'plugin-market');
@@ -45,6 +46,7 @@ const groups = () => ev(`[...document.querySelectorAll('[data-pg-group]')].map((
 const row = (key) => `[data-pg-row=${S(key)}]`, grp = (key) => `[data-pg-group=${S(key)}]`;
 await call('Runtime.enable');
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 const H = { 'content-type': 'application/json', origin: BASE, 'x-acora-ui': UI_SECRET };
@@ -64,8 +66,7 @@ const engA = { id: 'claude', label: 'Claude', installed: true, account: { label:
   mcp: [{ name: 'demo-web', url: 'https://mcp.example.com/mcp', status: 'auth', origin: 'plugin:demo-kit@official' }, { name: 'postiz', url: 'https://p.example.com/mcp', status: 'unknown', origin: 'plugin:postiz@official' },
     { name: 'notes', command: 'node notes.js', status: 'failed', error: 'spawn node ENOENT', origin: 'user' }, { name: 'cal', status: 'unconfigured', origin: 'plugin:fin@synced' }],
   skills: [{ name: '리뷰분석', description: '', path: 'C:/s/리뷰분석', origin: 'personal' }, { name: 'demo-summary', description: '', path: 'C:/p/demo/skills/demo-summary', origin: 'plugin:demo-kit@official' }, { name: 'close', description: '', path: 'C:/p/fin/skills/close', origin: 'plugin:fin@synced' }],
-  connectors: [{ name: 'Gmail', service: 'Gmail', status: 'ok', server: 'claude.ai Gmail' }, { name: 'Higgsfield', service: 'Higgsfield', status: 'failed', error: 'HTTP 404', server: 'claude.ai Higgsfield' }], checkedAt: minsAgo(3), checking: false },
-  seen: { at: minsAgo(5), servers: [{ name: 'claude.ai Gmail', status: 'ok', tools: Array.from({ length: 11 }, (_, i) => ({ name: `gmail_tool_${i + 1}`, description: i ? '' : '메일 찾기' })) }, { name: 'Higgsfield', status: 'ok', tools: [{ name: 'decoy', description: '' }] }] } }; // 12-01 A: 'Higgsfield' = 줄 이름일 뿐 서버 이름 아님 → 안 붙음
+  connectors: [{ name: 'Gmail', service: 'Gmail', status: 'ok', server: 'claude.ai Gmail', tools: Array.from({ length: 11 }, (_, i) => ({ name: `gmail_tool_${i + 1}`, description: i ? '' : '메일 찾기' })) }, { name: 'Higgsfield', service: 'Higgsfield', status: 'failed', error: 'HTTP 404', server: 'claude.ai Higgsfield' }], checkedAt: minsAgo(3), checking: false } }; // 12-02 C3: 도구 = 번역기 '마지막 결과 파일'에서 줄에 그대로
 const engB = { id: 'codex', label: 'GPT', installed: true, account: { label: 'ChatGPT', url: 'https://chatgpt.com/#settings/Connectors' }, caps: { mcp: true, skills: true }, inv: {
   plugins: [], mcp: [], skills: [{ name: '리뷰분석', description: '', path: 'C:/s/리뷰분석', origin: 'personal' }, { name: '보고서요약', description: '', path: 'C:/g/보고서요약', origin: 'personal' }],
   connectors: [{ name: 'Gmail', service: 'Gmail', status: 'ok' }], checkedAt: minsAgo(1), checking: false } };
@@ -198,13 +199,15 @@ await click(`[data-pg-manage="conn:claude:gmail"]`); await click(`[data-pg-manag
 await sleep(400);
 const out10 = await ev('JSON.stringify(window.__opened)'), post10 = await ev('JSON.stringify(window.__posts)');
 const chk10 = await text('[data-pg-checked]');
+// B5 스위치 자리: 계정 소유(계정 커넥터·계정 플러그인 묶음) = 자물쇠 '계정' + 툴팁 · 그 밖 = 빈 자리
+const acct10 = await ev(`(() => { const a = (k) => { const e = document.querySelector('[data-pg-acct="' + k + '"]'); return e ? [e.textContent, e.title, !!e.querySelector('svg')].join('|') : ''; }; return [a('conn:claude:gmail'), a('plugin:fin@synced'), a('mcp:claude:notes'), !!document.querySelector('[data-pg-row="mcp:claude:notes"] .pg-sw-sp'), document.querySelectorAll('[data-pg-acct]').length].join('/'); })()`);
 r.U10_엔진_하나_상태 = s10.gmail === '|claude.ai 계정||Claude에서 관리||' && s10.hig === '연결 안 됨|연결 안 됨claude.ai 계정||Claude에서 관리||'
   && s10.web === '로그인 필요|로그인 필요demo-kit 플러그인||Claude에서 관리||' && s10.notes === '시작 안 됨|시작 안 됨로컬내 MCP||Claude에서 관리||' && s10.postiz === '|postiz 플러그인 · 꺼짐||Claude에서 관리||off' && s10.cal === '설정 안 됨|설정 안 됨fin 플러그인||Claude에서 관리||'
   && s10.ctx === '|이전에 Acora에서 추가|||지우기|' && s10.mine === '|개인 제작||||' && sw10 === 0
   && tip10 === 'spawn node ENOENT|Claude Code에서 관리 (안내 문서) (바깥 브라우저)|claude.ai 계정에서 연결·관리 (바깥 브라우저)|Claude 설정에서 켜고 끔' && g10 === 'demo-kit:sw,fin:manage,postiz:sw:off'
   && out10 === JSON.stringify([ACCT, DOCS]) && post10 === JSON.stringify([{ action: 'set-enabled', targets: [{ target: 'claude', kind: 'plugin', id: 'demo-kit@official' }], on: false }])
-  && chk10 === '3분 전 확인' && !(await has('[data-pg-eng]')) && !(await has('[data-pg-engine]'));
-if (!r.U10_엔진_하나_상태) console.log({ s10, sw10, tip10, g10, out10, post10, chk10 });
+  && chk10 === '3분 전 확인' && acct10 === '계정|계정에 연결된 항목은 Claude 앱·웹에서만 켜고 꺼요|true/계정|계정에 연결된 항목은 Claude 앱·웹에서만 켜고 꺼요|true//true/3' && !(await has('[data-pg-eng]')) && !(await has('[data-pg-engine]'));
+if (!r.U10_엔진_하나_상태) console.log({ s10, sw10, tip10, g10, out10, post10, chk10, acct10 });
 await shot('7_single_engine.png');
 
 // U11 엔진 둘 (가짜 답): 라벨·엔진 고르기 · 엔진으로 거르기 · 스위치 줄 맞음
@@ -291,7 +294,7 @@ if (!r.U11_엔진_둘) console.log({ l11, xs11, seg11, only11 });
   await click(row(HG)); await until(`!!document.querySelector(${S(pop(HG))})`);
   const hTools = await has(`${pop(HG)} [data-pg-tools]`);
   await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`); await sleep(200);
-  r.U13t_커넥터_도구 = !!t1 && t1.lbl === '도구 11' && t1.tip === 'Claude가 마지막 대화에서 알려 준 도구' && t1.n === 8 && t1.first === 'gmail_tool_1' && t1.ftip === '메일 찾기' && t1.more === '+3' && t1.mono && t1.max === '132px' && t1.ov === 'auto' && t1.after
+  r.U13t_커넥터_도구 = !!t1 && t1.lbl === '도구 11' && t1.tip === 'Claude가 마지막으로 알려 준 도구' && t1.n === 8 && t1.first === 'gmail_tool_1' && t1.ftip === '메일 찾기' && t1.more === '+3' && t1.mono && t1.max === '132px' && t1.ov === 'auto' && t1.after
     && !!t2 && t2.n === 11 && t2.more === '' && still && !hTools;
   if (!r.U13t_커넥터_도구) console.log({ t1, t2, still, hTools });
   // MCP 줄: 주소 (스위치 없음) · 플러그인 묶음 … → 자세히 보기

@@ -6,9 +6,10 @@
 .st-needs { background: var(--st-needs-fill); box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-needs-fill) 22%, transparent); }
 .st-done { background: var(--st-done); }
 .st-failed { background: var(--st-failed); }
-.st-working { width: 11px; height: 11px; border: 1.6px solid var(--dim); border-top-color: var(--text); animation: st-spin .9s linear infinite; }
-@keyframes st-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .st-working { animation: none; } }
+/* 도는 중 = 옅은 파랑 (하위 agent 점 · workflow 진행 줄 빛의 원본) */
+:root { --st-run: #7aa7e8; }
+:root[data-theme="light"] { --st-run: #2f6fd0; }
+.st-working { width: 11px; height: 11px; border: 1.6px solid var(--dim); border-top-color: var(--text); animation: m-spin calc(.9s * var(--m-loop)) linear infinite; }
 
 /* '나를 기다림' 배지 (왼쪽 위): 종 + 수. 누르면 첫 대화로 */
 .st-badge { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; margin-left: auto; border: 1px solid color-mix(in srgb, var(--st-needs-fill) 55%, transparent);
@@ -20,3 +21,15 @@
 .pl-chip[data-status="needs"] { color: var(--st-needs); border-color: color-mix(in srgb, var(--st-needs-fill) 50%, transparent); }
 .pl-chip[data-status="failed"] { color: var(--st-failed); border-color: color-mix(in srgb, var(--st-failed) 45%, transparent); }
 .pl-chips > .pl-chip[data-status="done"] + .pl-chip[data-status="done"]::before, .pl-chips > .pl-chip[data-status="done"] + .pl-chip[data-status="working"]::before { background: color-mix(in srgb, var(--st-done) 55%, transparent); }
+
+/* workflow 진행 줄 · 목록의 '도는 중' 단계 (.cur 하나, M3): 테두리를 따라 옅은 빛이 천천히 돎 (회전 각만 움직임 @property)
+   완료 색보다 덜 눈에 띄게 · 약 3.2초에 한 바퀴 × 움직임 정도(최소 .6) · 움직임 0이면 빛 없이 옅은 테두리만 */
+@property --m-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes m-orbit { to { --m-a: 360deg; } }
+:is(.pl-chip, .pl-mini).cur { border-color: color-mix(in srgb, var(--st-run) 35%, transparent); }
+:is(.pl-chip, .pl-mini).cur::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--m-a), transparent 0 70%, color-mix(in srgb, var(--st-run) 55%, transparent) 85%, transparent 100%);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+  animation: m-orbit calc(3.2s * var(--m-loop)) linear infinite; opacity: min(calc(var(--m) * 1000), 1); }
+.pl-mini.cur { position: relative; }
+.pl-mini.cur::after { inset: 0; } /* 목록 칸은 overflow:hidden → 테두리 안쪽에 */

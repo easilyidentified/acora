@@ -5,6 +5,7 @@
 //       배지 수 + 누르면 기다리는 대화로 · OS 알림은 나를 기다림·실패만(창 안 볼 때), 끝남은 알림 없음 · 보고 있는 대화는 알림 없음 · 설정 끄면 알림 없음
 //       workflow 칩 = 같은 상태 (cur 작업 중 · pause 나를 기다림 · halt 실패 · done 끝남) · Automation 줄 = 같은 상태 (마지막 실행)
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -22,6 +23,7 @@ const go = async (url) => { await call('Page.enable'); await call('Page.navigate
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
 const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`, r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
@@ -60,7 +62,7 @@ await until(`!!document.querySelector(${JSON.stringify(row(cF.id))})?.querySelec
 const st2 = await ev(`(() => { const g = (id) => { const e = document.querySelector('.aw-side [data-conv="' + id + '"] [data-status]'); return e ? e.dataset.status + '|' + e.title + '|' + getComputedStyle(e).backgroundColor + '|' + getComputedStyle(e).animationName : ''; };
   return { w: g(${JSON.stringify(cW.id)}), n: g(${JSON.stringify(cN.id)}), d: g(${JSON.stringify(cD.id)}), f: g(${JSON.stringify(cF.id)}), p: g(${JSON.stringify(cP.id)}) }; })()`);
 const s = (x) => (x || '').split('|');
-r.작업중_돌기_색없음 = s(st2.w)[0] === 'working' && s(st2.w)[3] === 'st-spin' && /rgba\(0, 0, 0, 0\)|transparent/.test(s(st2.w)[2]) && s(st2.w)[1] === '작업 중';
+r.작업중_돌기_색없음 = s(st2.w)[0] === 'working' && s(st2.w)[3] === 'm-spin' && /rgba\(0, 0, 0, 0\)|transparent/.test(s(st2.w)[2]) && s(st2.w)[1] === '작업 중';
 r.나를기다림_주황_승인 = s(st2.n)[0] === 'needs' && s(st2.n)[1] === '승인·질문이 기다림' && s(st2.n)[2] === 'rgb(253, 176, 34)';
 r.나를기다림_workflow확인 = s(st2.p)[0] === 'needs' && s(st2.p)[1] === 'workflow 확인 기다림';
 r.끝남_초록 = s(st2.d)[0] === 'done' && s(st2.d)[2] === 'rgb(71, 205, 137)';
@@ -126,7 +128,8 @@ await shot('status_2_opened.png');
 
 // 7. 설정 'OS 알림' 끄면 나를 기다림도 알림 없음 (기본 켬)
 await click('.aw-me');
-const tog = await until(`(() => { const e = document.querySelector('[data-notify-toggle]'); return e && { on: e.checked, tip: e.closest('label').title }; })()`);
+await until(`!!document.querySelector('[data-set-cat="bell"]')`); await click('[data-set-cat="bell"]');
+const tog = await until(`(() => { const e = document.querySelector('[data-notify-toggle]'); return e && { on: e.checked, tip: e.closest('[data-set-row]').querySelector('.st-k').title }; })()`);
 await click('[data-notify-toggle]');
 const off = await ev(`localStorage.getItem('acora.notify')`);
 await focus(false);

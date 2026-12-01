@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -27,6 +28,7 @@ const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stri
 const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 const key = (k, opt = {}) => call('Input.dispatchKeyEvent', { type: 'keyDown', key: k, ...(k.length === 1 ? { text: k } : {}), ...opt }).then(() => call('Input.dispatchKeyEvent', { type: 'keyUp', key: k }));
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
@@ -159,7 +161,8 @@ const k8b = await until(`(() => { const m = document.querySelector('${C2} [data-
 await shot('composer_8_engine.png');
 await click(`${C2} [data-cmp-model]`);
 // 설정 화면 기본 모델: 엔진 Claude · 모델 Sonnet · 깊이 Medium → 서버 저장 → 새 대화 기본(aiBase)
-await click('.aw-side-foot .aw-me'); // 왼쪽 아래 상자 = 설정 바로 (메뉴 없음)
+await click('.aw-side-foot .aw-me'); // 왼쪽 아래 상자 = 설정 창 바로 (메뉴 없음)
+await until(`!!document.querySelector('[data-set-cat="ai"]')`); await click('[data-set-cat="ai"]');
 await until(`!!document.querySelector('[data-settings] [data-ai-settings="default"] [data-ai-model]')`);
 const pickSel = (sel, v) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
 const D8 = '[data-settings] [data-ai-settings="default"]';
@@ -169,13 +172,14 @@ await (async () => { for (let i = 0; i < 25; i++) { if ((await api('GET', '/api/
 await until(`document.querySelector('${D8} [data-ai-model]')?.value === 'sonnet' && !!document.querySelector('${D8} [data-ai-effort]')`);
 await pickSel(`${D8} [data-ai-effort]`, 'medium');
 const got8 = await (async () => { for (let i = 0; i < 25; i++) { const d = await api('GET', '/api/settings/ai'); if (d.ai?.model === 'sonnet' && d.ai.effort === 'medium') return d; await sleep(200); } return null; })();
-const appAiEff = await ev(`!!document.querySelector('[data-settings] [data-ai-settings="app"] [data-ai-effort]')`);
+const appAiEff = await ev(`!!document.querySelector('[data-settings] [data-ai-settings="app"]')`); // v3 S5: 앱 AI 줄 없음 (기본 엔진을 따름)
 await shot('composer_8_settings.png');
 const base8 = (await api('GET', `/api/convs/${conv2.id}/messages?as=${encodeURIComponent(ME)}`)).conv?.aiBase;
 r.K8_엔진_기본모델 = k8a?.name === 'Claude Code · 모델' && k8a.eng === 0 && k8b?.engs === 'claude:true,codex:false' && opts8 === ',sonnet,haiku' && !!got8 && !appAiEff && base8?.model === 'sonnet' && base8.effort === 'medium';
 if (!r.K8_엔진_기본모델) console.log({ k8a, k8b, opts8, got8, appAiEff, base8 });
 // 설정 반복 상한 (12-01 F): 기본 10 · 툴팁 · 3으로 바꾸면 서버 저장 · 왼쪽 아래 상자에 메뉴·⋮ 없음
-const lm0 = await until(`(() => { const e = document.querySelector('[data-settings] [data-loop-max]'); return e && e.value === '10' && { v: e.value, tip: e.title, sec: e.closest('section').querySelector('.aw-sec').textContent }; })()`);
+await click('[data-set-cat="wf"]');
+const lm0 = await until(`(() => { const e = document.querySelector('[data-settings] [data-loop-max]'); const k = e?.closest('[data-set-row]')?.querySelector('.st-k'); return e && e.value === '10' && { v: e.value, tip: k.title, sec: k.textContent }; })()`);
 await ev(`(() => { const e = document.querySelector('[data-settings] [data-loop-max]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '3'); e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 const lm1 = await (async () => { for (let i = 0; i < 25; i++) { const d = await api('GET', '/api/settings/plan'); if (d.loopMax === 3) return d.loopMax; await sleep(200); } return null; })();
 const me8 = await ev(`(() => { const b = document.querySelector('.aw-side-foot .aw-me'); return { menu: !!document.querySelector('.aw-me-menu'), svgs: [...b.querySelectorAll('svg')].filter((x) => !x.closest('[data-perm-auto]')).length, on: b.classList.contains('on') }; })()`);

@@ -7,7 +7,7 @@
 .pg-icon { width: 32px; height: 32px; }
 .pg-more-wrap { position: relative; display: inline-flex; flex: none; }
 .pg-dd { top: calc(100% + 4px); width: 220px; }
-.pg-dd-right { left: auto; right: 0; }
+.pg-dd-right { left: auto; right: 0; --m-origin: top right; }
 .pg-dd button { align-items: center; }
 .pg-dd button:hover { background: var(--hover); color: var(--text); }
 .pg-danger, .pg-dd button.pg-danger:hover { color: var(--err); }
@@ -59,18 +59,19 @@ button.pg-st { border: 0; font: inherit; font-size: 11px; cursor: pointer; }
 
 /* 작은 스위치 24x12 */
 .pg-sw { position: relative; width: 24px; height: 12px; flex: none; padding: 0; border: 0; border-radius: 6px; background: var(--border); cursor: pointer; }
-.pg-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); opacity: .7; transition: left .12s; }
+.pg-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); opacity: .7; transition: left var(--d-fast) var(--e-out); }
 .pg-sw.on { background: var(--dim); }
 .pg-sw.on::after { left: 14px; background: var(--muted); opacity: 1; }
 .pg-sw:disabled { cursor: default; }
 .pg-sw:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .pg-sw-sp { width: 24px; flex: none; }
+.pg-acct { gap: 3px; cursor: default; }
 
 /* 플러그인 묶음 머리 */
 .pg-grp { min-height: 40px; font-size: 13px; cursor: pointer; }
 .pg-grp:hover { background: var(--hover); }
 .pg-grp-main { flex-direction: row; align-items: center; gap: 8px; }
-.pg-chev { flex: none; color: var(--faint); transition: transform .12s; }
+.pg-chev { flex: none; color: var(--faint); transition: transform var(--d-fast) var(--e-out); }
 .pg-chev.open { transform: rotate(90deg); }
 .pg-c { color: var(--faint); font-size: 12px; white-space: nowrap; }
 

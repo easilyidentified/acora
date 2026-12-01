@@ -6,23 +6,25 @@ import { timeText, timeTip } from '../../shared/wfpack.mjs';
 /**
  * Workflow 도우미 (11-27 I단계): 검색칸 옆 AI 아이콘 → 작은 대화창. 기록은 사람마다 하나로 이어짐 (server/wfhelper.mjs)
  * AI가 고른 workflow = 카드 → [열기](오른쪽 패널) · 저장 · [바로 써보기](agent 고르기). AI는 아무것도 바꾸지 않음
+ * scope = 'local'(내 Workflows) | 'comm'(Community 목록, 기록 따로). Community는 받기 전이라 [열기]만 (onSave·onTry 없음 → 버튼 없음)
  * selector: [data-wf-ai] [data-wf-helper] [data-wfh-msg=<id>][data-role] [data-wfh-pick=<id>] [data-wfh-open] [data-wfh-save][aria-pressed] [data-wfh-try] [data-wfh-input] [data-wfh-send] [data-wfh-busy]
  */
-export default function WfHelper({ ME, items, saved, onOpen, onSave, onTry, onClose }) {
+export default function WfHelper({ ME, scope = 'local', items, saved = [], onOpen, onSave, onTry, onClose }) {
+  const q = `as=${encodeURIComponent(ME)}${scope === 'comm' ? '&scope=comm' : ''}`;
   const [msgs, setMsgs] = useState(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const box = useRef(null), inp = useRef(null);
-  useEffect(() => { api('GET', `/api/wf-helper?as=${encodeURIComponent(ME)}`).then((d) => setMsgs(d.messages || [])).catch((e) => { setMsgs([]); setErr(`기록을 불러오지 못했어요 (${e.reason || e.message})`); }); }, [ME]);
+  useEffect(() => { api('GET', `/api/wf-helper?${q}`).then((d) => setMsgs(d.messages || [])).catch((e) => { setMsgs([]); setErr(`기록을 불러오지 못했어요 (${e.reason || e.message})`); }); }, [q]);
   useEffect(() => { inp.current?.focus(); }, []);
   useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [msgs, busy]);
   const send = async () => {
     const t = text.trim(); if (!t || busy) return;
     setBusy(true); setErr(''); setText('');
     setMsgs((m) => [...(m || []), { id: `tmp-${Date.now()}`, role: 'user', text: t }]);
-    try { const d = await api('POST', '/api/wf-helper', { as: ME, text: t }); setMsgs((m) => [...m, d.message]); }
-    catch (e) { setErr(e.message); api('GET', `/api/wf-helper?as=${encodeURIComponent(ME)}`).then((d) => setMsgs(d.messages || [])).catch(() => {}); }
+    try { const d = await api('POST', '/api/wf-helper', { as: ME, text: t, scope }); setMsgs((m) => [...m, d.message]); }
+    catch (e) { setErr(e.message); api('GET', `/api/wf-helper?${q}`).then((d) => setMsgs(d.messages || [])).catch(() => {}); }
     finally { setBusy(false); inp.current?.focus(); }
   };
   return (
@@ -38,8 +40,8 @@ export default function WfHelper({ ME, items, saved, onOpen, onSave, onTry, onCl
                 <div className="wfh-ct"><b>{p.title}</b><span className="wfp-time" title={timeTip(p)}><IconClock size={11} />{timeText(p)}</span></div>
                 <div className="wfh-acts">
                   <button className="aw-btn" data-wfh-open title="오른쪽에 자세히 보기" onClick={() => onOpen(p)}>열기</button>
-                  <button className={`wfp-icb ${on ? 'on' : ''}`} data-wfh-save aria-pressed={on} title={on ? '저장 풀기' : '저장 (Saved 탭에 고정)'} aria-label="저장" onClick={() => onSave(p, !on)}><IconBookmark size={14} /></button>
-                  <button className="aw-btn pri" data-wfh-try title="agent 골라 바로 시작" onClick={() => onTry(p)}><IconPlay size={12} />바로 써보기</button>
+                  {onSave && <button className={`wfp-icb ${on ? 'on' : ''}`} data-wfh-save aria-pressed={on} title={on ? '저장 풀기' : '저장 (Saved 탭에 고정)'} aria-label="저장" onClick={() => onSave(p, !on)}><IconBookmark size={14} /></button>}
+                  {onTry && <button className="aw-btn pri" data-wfh-try title="agent 골라 바로 시작" onClick={() => onTry(p)}><IconPlay size={12} />바로 써보기</button>}
                 </div>
               </div>
             ); })}

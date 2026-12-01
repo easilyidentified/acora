@@ -5,6 +5,7 @@
 // G4 만드는 중 = 눈 안 도는 고리 · 실패 = 한 줄 오류 · 원래 보기 그대로 (창 안 fetch 가짜)
 import fs from 'node:fs';
 import path from 'node:path';
+import { reduceMotionOn } from './reduce-motion.mjs';
 
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -24,6 +25,7 @@ const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stri
 const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const s = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(s.result.data, 'base64')); };
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 const cleanup = () => ev(`localStorage.removeItem('acora.planView'), true`);
 process.on('unhandledRejection', async (e) => { console.log('중단', e?.stack || e); console.log(r); await cleanup(); process.exit(1); });

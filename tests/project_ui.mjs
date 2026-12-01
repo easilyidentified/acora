@@ -6,6 +6,7 @@
 //   창:     msedge --headless=new --remote-debugging-port=9338 --user-data-dir=<임시> --window-size=1500,950 about:blank
 //   실행:   BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/project] node tests/project_ui.mjs
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -21,6 +22,7 @@ const until = async (js, ms = 8000) => { for (let t = 0; t < ms; t += 200) { con
 const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const r = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${SHOTS}/${name}`, Buffer.from(r.result.data, 'base64')); };
 const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); const j = await r.json().catch(() => ({})); return Array.isArray(j) ? j : { status: r.status, ...j }; };
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false }); // headless 창 크기 고정
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
 const type = (sel, text) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); const proto = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
@@ -234,11 +236,11 @@ const acv = (await api('POST', '/api/convs', { as: '@나' })).conv;
 await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: '${acv.id}' } })); true`);
 const aPane = `[data-pane="conv:${acv.id}"]`;
 const asgBtn = !!(await until(`!!document.querySelector('${aPane} [data-assign]')`));
-// 7d-0. G1 대화 머리 한 줄 = [제목][agent 할당(작게)] ··· [패널 아이콘]: 할당 버튼은 제목 바로 오른쪽, 패널 아이콘은 머리 오른쪽 끝
-const ch = await ev(`(() => { const h = document.querySelector('${aPane} .aw-chat-head'), t = h.querySelector('.aw-head-title'), a = h.querySelector('[data-assign]'), p = h.querySelector('[data-side-toggle]');
-  const R = (e) => e.getBoundingClientRect(), hr = R(h), tr = R(t), ar = R(a), pr = R(p), mid = (x) => Math.round(x.top + x.height / 2);
-  return { gap: Math.round(ar.left - tr.right), aH: Math.round(ar.height), pEnd: Math.round(hr.right - pr.right), line: mid(tr) === mid(ar) && Math.abs(mid(ar) - mid(pr)) <= 1, order: tr.right <= ar.left && ar.right < pr.left }; })()`);
-r.G1_머리_제목_할당_패널끝 = ch.order && ch.line && ch.gap >= 4 && ch.gap <= 16 && ch.aH <= 26 && ch.pEnd <= 28;
+// 7d-0. G1 대화 머리 한 줄 = [제목][agent 할당(작게)] ··· [패널 아이콘][⋮]: 할당 버튼은 제목 바로 오른쪽, ⋮(대화 메뉴, 12-02 B3a)는 머리 오른쪽 끝 · 패널 아이콘은 그 바로 왼쪽
+const ch = await ev(`(() => { const h = document.querySelector('${aPane} .aw-chat-head'), t = h.querySelector('.aw-head-title'), a = h.querySelector('[data-assign]'), p = h.querySelector('[data-side-toggle]'), m = h.querySelector('[data-item-more]');
+  const R = (e) => e.getBoundingClientRect(), hr = R(h), tr = R(t), ar = R(a), pr = R(p), mr = R(m), mid = (x) => Math.round(x.top + x.height / 2);
+  return { gap: Math.round(ar.left - tr.right), aH: Math.round(ar.height), pEnd: Math.round(hr.right - mr.right), pm: Math.round(mr.left - pr.right), line: mid(tr) === mid(ar) && Math.abs(mid(ar) - mid(pr)) <= 1 && Math.abs(mid(pr) - mid(mr)) <= 1, order: tr.right <= ar.left && ar.right < pr.left && pr.right <= mr.left }; })()`);
+r.G1_머리_제목_할당_패널끝 = ch.order && ch.line && ch.gap >= 4 && ch.gap <= 16 && ch.aH <= 26 && ch.pEnd <= 28 && ch.pm <= 12;
 if (!r.G1_머리_제목_할당_패널끝) console.log(ch);
 await click(`${aPane} [data-assign]`);
 const asgList = await until(`document.querySelectorAll('${aPane} [data-assign-to]').length`);

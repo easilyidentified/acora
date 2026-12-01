@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTabLine } from '../motion.js';
 import { api } from '../slots/awUtil.js';
 import { IconBookmark, IconCheck, IconClock, IconCompass, IconDownload, IconExpand, IconGlobe, IconHeart, IconPlay, IconPlus, IconSpark, IconTrash, IconUpload, IconX } from '../slots/icons.jsx';
 import WfUpload from './WfUpload.jsx';
@@ -15,7 +16,7 @@ import './workflows.css';
  * [바로 써보기] → agent 고르기 → 새 대화 / 이어서 → onTry({agentId, convId|null, id}) (App이 Agent 화면으로 옮기고 agent가 먼저 말 걸기)
  * selector: [data-workflows-page][data-wf-mode=local|comm] [data-wf-tab=saved|rec|<업종>] [data-wf-tab-add] [data-wf-ind=<업종>][aria-pressed] [data-wf-empty] [data-wf-go-rec]
  *   [data-wf-card=<id>][data-saved] [data-wf-panel=<id>] [data-wf-save][aria-pressed] [data-wf-expand] [data-wf-big] [data-wf-step=<노드>] [data-wf-ex] [data-wf-try]
- *   [data-wf-picker] [data-wf-agent=<id>] [data-wf-new=<agent>] [data-wf-cont=<agent>] [data-wf-community] [data-wf-err] [data-wf-ai] (도우미 WfHelper.jsx) [data-wf-comm-more] [data-wf-remove] [data-wf-upload] [data-wfc-like][aria-pressed] [data-wfc-dl] [data-wfc-have] [data-wf-dl] [data-wfc-off]
+ *   [data-wf-picker] [data-wf-agent=<id>] [data-wf-new=<agent>] [data-wf-cont=<agent>] [data-wf-community] [data-wf-err] [data-wf-ai] (도우미 WfHelper.jsx, 내 목록·Community 같은 것) [data-wf-remove] [data-wf-upload] [data-wfc-like][aria-pressed] [data-wfc-dl] [data-wfc-have] [data-wf-dl] [data-wfc-off]
  */
 const TAG = { query: '쿼리', ref: '레퍼런스', url: 'url', ban: '금지' };
 const stepTime = (s) => (s >= 60 ? `${Math.round(s / 60)}분` : `${s}초`);
@@ -149,6 +150,7 @@ export default function WorkflowsPage({ ME, onTry }) {
   const [cat, setCat] = useState({ items: [], saved: [], tabs: [], industries: [] });
   const [err, setErr] = useState('');
   const [tab, setTab] = useState('rec');
+  const tabsRef = useRef(null);
   const [sel, setSel] = useState('');
   const [add, setAdd] = useState(false);
   const [big, setBig] = useState(false);
@@ -190,9 +192,10 @@ export default function WorkflowsPage({ ME, onTry }) {
   const put = (url, body) => api('PUT', url, { as: ME, ...body }).then((d) => setCat((c) => ({ ...c, saved: d.saved, tabs: d.tabs }))).catch((e) => setErr(`저장하지 못했어요 (${e.reason || e.message})`));
   const toggleSave = () => cur && put('/api/wf-saved', { id: cur.id, saved: !isSaved });
   const removePack = () => cur && api('DELETE', `/api/wf-community/${encodeURIComponent(cur.id)}?as=${encodeURIComponent(ME)}`).then(load).catch((e) => setErr(`지우지 못했어요 (${e.reason || e.message})`));
-  // 도우미 카드: 열기 = 그 workflow가 보이는 탭으로 옮겨 오른쪽 패널에 · 바로 써보기 = 열고 agent 고르기
+  // 도우미 카드: 열기 = 그 workflow가 보이는 탭으로 옮겨 오른쪽 패널에 (Community = 추천 탭이 전체) · 바로 써보기 = 열고 agent 고르기
   const openPack = (p) => {
-    setMode('local'); setSel(p.id);
+    setSel(p.id);
+    if (comm) { if (!list.some((x) => x.id === p.id)) setTab('rec'); return; }
     if (!comm && list.some((x) => x.id === p.id)) return;
     const k = p.industries.find((x) => cat.tabs.includes(x));
     if (p.rec) setTab('rec'); else if (k) setTab(k); else if (cat.saved.includes(p.id)) setTab('saved');
@@ -200,7 +203,7 @@ export default function WorkflowsPage({ ME, onTry }) {
   };
   const tryPack = (p) => { if (!comm && cur?.id === p.id) setPick(true); else { pickNext.current = p.id; openPack(p); } };
   const toggleInd = (k) => { const on = cat.tabs.includes(k); put('/api/wf-tabs', { tabs: on ? cat.tabs.filter((x) => x !== k) : [...cat.tabs, k] }); if (on && tab === k) setTab('rec'); };
-  const switchMode = (m, t) => { setMode(m); setSel(''); setPick(false); setAi(false); setErr(''); if (t) setTab(t); else if (m === 'comm' && tab === 'saved') setTab('rec'); };
+  const switchMode = (m) => { setMode(m); setSel(''); setPick(false); setAi(false); setErr(''); if (m === 'comm' && tab === 'saved') setTab('rec'); };
   // Community: 좋아요 · 다운로드
   const patch = (id, v) => setCm((d) => ({ ...d, items: d.items.map((y) => (y.id === id ? { ...y, ...v } : y)) }));
   const like = async (x) => {
@@ -216,6 +219,7 @@ export default function WorkflowsPage({ ME, onTry }) {
     catch (e) { setErr(e.reason || e.message); setTrust(null); } finally { setBusy(''); }
   };
   const tabs = [...(comm ? [] : [['saved', 'Saved']]), ['rec', '추천'], ...cat.tabs.map((k) => [k, indName[k] || k])];
+  useTabLine(tabsRef, `${tab}|${tabs.map((t) => t[0]).join(',')}`);
 
   return (
     <div className="wfp" data-workflows-page data-wf-mode={mode} onMouseDown={(e) => { if (!e.target.closest('.wfp-plus')) setAdd(false); }}>
@@ -223,16 +227,16 @@ export default function WorkflowsPage({ ME, onTry }) {
         <div className="wfp-top">
           <h1 className="wfp-h1">{comm ? <><IconGlobe size={20} />Community</> : <><IconCompass size={20} />Workflows</>}</h1>
           <span className="wfp-fill" />
-          {comm ? <button className="wfp-icb wfp-ai" data-wf-upload disabled={!cm?.on} title="내 workflow를 Community에 올리기 (검수 뒤 공개)" aria-label="올리기" onClick={() => setUp(true)}><IconUpload size={16} /></button>
-            : <div className="wfp-aiw">
-              <button className={`wfp-icb wfp-ai ${ai ? 'on' : ''}`} data-wf-ai title="Workflow 도우미" aria-label="Workflow 도우미" aria-expanded={ai} onClick={() => setAi((v) => !v)}><IconSpark size={16} /></button>
-              {ai && <WfHelper ME={ME} items={cat.items} saved={cat.saved} onClose={() => setAi(false)} onOpen={openPack}
-                onSave={(p, on) => put('/api/wf-saved', { id: p.id, saved: on })} onTry={tryPack} />}
-            </div>}
+          {comm && <button className="wfp-icb wfp-ai" data-wf-upload disabled={!cm?.on} title="내 workflow를 Community에 올리기 (검수 뒤 공개)" aria-label="올리기" onClick={() => setUp(true)}><IconUpload size={16} /></button>}
+          <div className="wfp-aiw">
+            <button className={`wfp-icb wfp-ai ${ai ? 'on' : ''}`} data-wf-ai title="Workflow 도우미" aria-label="Workflow 도우미" aria-expanded={ai} onClick={() => setAi((v) => !v)}><IconSpark size={16} /></button>
+            {ai && (comm ? <WfHelper ME={ME} scope="comm" items={items} onClose={() => setAi(false)} onOpen={openPack} />
+              : <WfHelper ME={ME} items={items} saved={cat.saved} onClose={() => setAi(false)} onOpen={openPack} onSave={(p, on) => put('/api/wf-saved', { id: p.id, saved: on })} onTry={tryPack} />)}
+          </div>
           {comm ? <button className="aw-btn wfp-comm" data-wf-community title="내 Workflows로" onClick={() => switchMode('local')}><IconCompass size={15} />Workflows</button>
             : <button className="aw-btn wfp-comm" data-wf-community title="남이 만든 workflow 보기·받기" onClick={() => switchMode('comm')}><IconGlobe size={15} />Community</button>}
         </div>
-        <div className="wfp-tabs" role="tablist">
+        <div className="wfp-tabs m-tabs" role="tablist" ref={tabsRef}>
           {tabs.map(([k, w]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={`wfp-tab ${tab === k ? 'on' : ''}`} data-wf-tab={k} onClick={() => setTab(k)}>
               {w}{k === 'saved' && <span className="wfp-cnt">{cat.saved.length}</span>}
@@ -258,12 +262,11 @@ export default function WorkflowsPage({ ME, onTry }) {
               ? <div className="wfp-empty" data-wf-empty><IconBookmark size={32} />저장한 workflow가 여기에 모여요<button className="aw-btn" data-wf-go-rec onClick={() => setTab('rec')}>추천 보기</button></div>
               : <div className="wfp-empty" data-wf-empty>이 업종 workflow 없음</div>
           ) : (
-            <div className="wfp-grid">
+            <div className="wfp-grid m-swap" key={`${mode}:${tab}`}>
               {list.map((p) => <Card key={p.id} p={p} on={cur?.id === p.id} saved={!comm && cat.saved.includes(p.id)} comm={comm} indName={indName} busy={busy === p.id}
                 onClick={() => setSel(p.id)} onLike={() => like(p)} onDl={() => download(p)} />)}
             </div>
           )}
-        {!comm && !['saved', 'rec'].includes(tab) && <button className="wfp-more" data-wf-comm-more onClick={() => switchMode('comm', tab)}><IconGlobe size={14} />Community에서 더 보기</button>}
       </main>
       {cur && (
         <aside className="wfp-pn" data-wf-panel={cur.id} aria-label="고른 workflow">

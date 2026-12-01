@@ -3,6 +3,7 @@
 //   실행: node tests/run.mjs plan_bar_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… [SHOTS=docs/shots/plan] node tests/plan_bar_ui.mjs)
 // 항목: 프롬프트 n/N (글 + 계획) · 위·아래 · 갈래 아님 줄(아래 줄, 위쪽만 비침) · 칩에 올리면 팝오버 · 휠 한 칸 = 한 줄 · 목록 펼침 → 고르면 그 글로 이동 · 가져오기 → 편집기 (열린 편집기도 바뀜)
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -22,6 +23,7 @@ const rect = (sel) => ev(`(() => { const e = document.querySelector(${JSON.strin
 const mouse = (type, x, y, extra = {}) => call('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...extra });
 const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 

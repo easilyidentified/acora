@@ -1,21 +1,26 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, q } from './awUtil.js';
-import { IconOpen, IconTrash, IconDotsV } from './icons.jsx';
+import { IconOpen, IconTrash, IconDotsV, IconAgent, IconChevron } from './icons.jsx';
 import './itemMenu.css';
+import { useExit } from '../motion.js';
 
 /**
  * 항목 메뉴 + 삭제 확인 창 (12-01 G3, 시안 9~11·13). 화면에 하나 (AgentWorkspace가 ItemMenuHost로 감쌈)
  * - 입구 둘이 같은 메뉴: 우클릭(useItemMenu()(item) = onContextMenu) · ⋮ 버튼(ItemMore, 보기 화면 머리 끝). 줄의 지우기 아이콘은 확인 창으로 바로 (useAskDelete)
- * - 항목 item = { kind, id, name, open?, remove } — 종류마다 다른 것은 열기·삭제 함수뿐. 이름·없어지는 것 글은 KINDS 한 곳
+ * - 항목 item = { kind, id, name, open?, assign?, remove, parts?, typeName? } — 종류마다 다른 것은 함수뿐. 이름·없어지는 것 글은 KINDS 한 곳
  *   open 있음 = '새 창에서 열기'(새 탭, Ctrl+클릭과 같은 길) · remove 있음 = '삭제' → 확인 창 → remove() → onRemoved(item) (열린 탭 닫기)
- * - 확인 창: "'이름' 종류 삭제" · 없어지는 것 한 줄 · [취소] [삭제]. Esc·바깥 누름 = 취소. 되돌릴 수 없음
- * 선택자: [data-item-menu] [data-item-open] [data-item-del] [data-item-more] [data-del-ask=kind] [data-del-cancel] [data-del-ok]
+ *   assign = {agents:[{id,name}], current, to(agentId|null)} = '다른 agent에 할당 ›' (agent 목록 · 할당 없음, 대화 머리 'agent 할당'과 같은 API, 12-02 B3a)
+ *   parts() = 확인 창에 함께 지워지는 것 줄 · typeName = 이름을 써야 [삭제] (agent, 12-02 B3b)
+ * - 확인 창: "'이름' 종류 삭제" · 없어지는 것 한 줄 (+ 줄 목록·이름 입력) · [취소] [삭제]. Esc·바깥 누름 = 취소. 되돌릴 수 없음
+ * 선택자: [data-item-menu] [data-item-open] [data-item-assign] [data-assign-sub] [data-assign-pick=id|''] [data-item-del] [data-item-more] [data-del-ask=kind] [data-del-parts] [data-del-name] [data-del-cancel] [data-del-ok]
  */
-// 서버가 지우는 것 그대로 (server/agents/projects.mjs 아티팩트 DELETE · server/automations.mjs remove · agent 자료 DELETE)
+// 서버가 지우는 것 그대로 (server/agents/projects.mjs removeDash · server/automations.mjs remove · agent 자료 DELETE · workspace deleteConv · server.mjs agent 지우기)
 export const KINDS = {
   artifact: { label: '아티팩트', gone: '화면과 데이터가 지워짐. 패널 대화는 남음' },
-  auto: { label: 'Automation', gone: '예약 실행이 멈추고 workflow가 지워짐. 전용 대화 기록은 남음' },
+  auto: { label: 'Automation', gone: 'workflow와 전용 대화가 지워져요' },
   file: { label: '파일', gone: '이 agent의 모든 대화에서 빠짐' },
+  conv: { label: '대화', gone: '메시지와 첨부가 지워져요. 이 대화에서 만든 아티팩트는 남아요' },
+  agent: { label: 'agent', gone: '함께 지워져요' },
 };
 
 // 항목 만들기 (종류마다 열기·삭제만 다름). onOpen(x, nw) = 화면의 여는 함수 (AgentWorkspace openDash·openAuto). 목록은 서버 알림으로 다시 읽음
@@ -26,6 +31,18 @@ export const artItem = (b, ME, onOpen, owner = true) => ({ kind: 'artifact', id:
 export const autoItem = (a, ME, onOpen) => ({ kind: 'auto', id: a.id, name: a.title,
   open: onOpen && (() => onOpen(a, true)),
   remove: () => api('DELETE', `/api/automations/${encodeURIComponent(a.id)}`, { as: ME }) });
+// 대화: 새 창 열기 없음 · 할당 = POST …/assign (대화 머리 'agent 할당'과 같은 API) · 지우기 = DELETE /api/convs/:id
+export const convItem = (c, ME, agents) => ({ kind: 'conv', id: c.id, name: c.title,
+  assign: { agents: agents.filter((a) => a.id !== c.projectId).map((a) => ({ id: a.id, name: a.name })), current: c.projectId || null,
+    to: (agentId) => api('POST', `/api/convs/${encodeURIComponent(c.id)}/assign`, { as: ME, agentId }) },
+  remove: () => api('DELETE', `/api/convs/${encodeURIComponent(c.id)}`, { as: ME }) });
+// agent: 주인만 지움 · 확인 창 = 함께 지워지는 개수 (GET …/cascade, 서버가 지우는 것과 같은 표) + 이름 입력
+export const agentItem = (a, ME, onOpen) => ({ kind: 'agent', id: a.id, name: a.name, typeName: true,
+  open: onOpen && (() => onOpen(a, true)),
+  remove: () => api('DELETE', `/api/agents/${encodeURIComponent(a.id)}?${q(ME)}`, { as: ME }),
+  parts: () => api('GET', `/api/agents/${encodeURIComponent(a.id)}/cascade?${q(ME)}`).then((x) => [
+    x.convs && `대화 ${x.convs}개`, x.automations && [`Automation ${x.automations}개`, '(예약 실행 멈춤)'], x.artifacts && `아티팩트 ${x.artifacts}개`,
+    `${x.files ? `파일 ${x.files}개 · ` : ''}지침 · 메모리`].filter(Boolean)) });
 // 파일은 탭이 없어 열기 없음 · 지운 뒤 칸을 다시 읽음 (자료는 알림 없음)
 export const fileItem = (agentId, name, ME, reload) => ({ kind: 'file', id: name, name,
   remove: () => api('DELETE', `/api/projects/${encodeURIComponent(agentId)}/files/${encodeURIComponent(name)}?${q(ME)}`).then(reload) });
@@ -35,11 +52,16 @@ const W = 180; // 메뉴 너비 (시안)
 
 export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
   const [menu, setMenu] = useState(null); // { x, y, item }
+  const [sub, setSub] = useState(false);  // 할당 하위 메뉴 열림
   const [ask, setAsk] = useState(null);   // 확인 중인 item
+  const [parts, setParts] = useState(null); // 확인 창 줄 (item.parts, 읽는 중 = null)
+  const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const box = useRef(null);
-  const show = (item, x, y) => { if (item.open || item.remove) setMenu({ item, x, y }); };
+  const box = useRef(null), subBox = useRef(null), askBox = useRef(null);
+  const [menuShown, menuLeaving] = useExit(menu, box); // 나가는 움직임 뒤 지움 (src/motion.js)
+  const [askShown, askLeaving] = useExit(ask, askBox);
+  const show = (item, x, y) => { if (item.open || item.remove || item.assign) { setSub(false); setMenu({ item, x, y }); } };
   if (showRef) showRef.current = show; // 호스트를 그리는 화면(왼쪽 메뉴)도 같은 메뉴를 씀: menuProps(showRef, item)
   // 메뉴: 바깥 누름·Esc·창 크기 바뀜·스크롤 = 닫힘
   useEffect(() => {
@@ -51,21 +73,34 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
     window.addEventListener('resize', shut); window.addEventListener('wheel', shut, true);
     return () => { document.removeEventListener('mousedown', down, true); document.removeEventListener('keydown', key); window.removeEventListener('resize', shut); window.removeEventListener('wheel', shut, true); };
   }, [menu]);
-  // 창 밖으로 넘치면 안쪽으로
+  // 창 밖으로 넘치면 안쪽으로 (하위 메뉴는 오른쪽이 모자라면 왼쪽에)
   useLayoutEffect(() => {
     const el = box.current; if (!el || !menu) return;
     const r = el.getBoundingClientRect();
-    el.style.left = `${Math.max(8, Math.min(menu.x, innerWidth - r.width - 8))}px`;
-    el.style.top = `${Math.max(8, menu.y + r.height > innerHeight - 8 ? menu.y - r.height : menu.y)}px`;
+    const up = menu.y + r.height > innerHeight - 8, left = Math.max(8, Math.min(menu.x, innerWidth - r.width - 8));
+    el.style.left = `${left}px`;
+    el.style.top = `${Math.max(8, up ? menu.y - r.height : menu.y)}px`;
+    el.style.setProperty('--m-origin', `${up ? 'bottom' : 'top'} ${left < menu.x ? 'right' : 'left'}`); // 펼침 기준점 = 누른 자리 쪽 모서리
   }, [menu]);
+  useLayoutEffect(() => {
+    const el = subBox.current; if (!el || !sub) return;
+    el.classList.remove('left');
+    if (el.getBoundingClientRect().right > innerWidth - 8) el.classList.add('left');
+  }, [sub, menu]);
   useEffect(() => {
     if (!ask) return undefined;
     const key = (e) => { if (e.key === 'Escape' && !busy) setAsk(null); };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [ask, busy]);
+  useEffect(() => {
+    if (!ask?.parts) return undefined;
+    let off = false;
+    ask.parts().then((l) => { if (!off) setParts(l); }).catch((e) => { if (!off) { setParts([]); setErr(`개수를 읽지 못했어요 (${e.reason || e.message})`); } });
+    return () => { off = true; };
+  }, [ask]);
 
-  const askDel = (item) => { setMenu(null); setErr(''); setAsk(item); };
+  const askDel = (item) => { setMenu(null); setErr(''); setParts(null); setTyped(''); setAsk(item); };
   const cancel = () => { if (!busy) setAsk(null); };
   const ok = async () => {
     setBusy(true); setErr('');
@@ -76,26 +111,42 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
       flash?.(`'${it.name}' 삭제함`);
     } catch (e) { setErr(`삭제하지 못했어요 (${e.reason || e.message})`); } finally { setBusy(false); }
   };
-  const k = ask && KINDS[ask.kind];
-  const it = menu?.item;
+  const assignTo = async (it, a) => {
+    setMenu(null);
+    try { await it.assign.to(a ? a.id : null); flash?.(a ? `"${a.name}"에게 할당했어요` : '할당을 풀었어요'); } catch (e) { flash?.(`할당하지 못했어요 (${ASSIGN_ERR[e.message] || e.reason || e.message})`); }
+  };
+  const k = askShown && KINDS[askShown.kind];
+  const it = menuShown?.item;
+  const asg = it?.assign && (it.assign.current ? [...it.assign.agents, null] : it.assign.agents); // null = 할당 없음
+  const waitParts = !!ask?.parts && parts === null;
   return (
     <Ctx.Provider value={{ show, askDel }}>
       {children}
       {it && (
-        <div ref={box} className="aw-dd im-menu" role="menu" data-item-menu={it.kind} style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
+        <div ref={box} className="aw-dd im-menu" role="menu" data-item-menu={it.kind} data-leaving={menuLeaving || undefined} style={{ left: menuShown.x, top: menuShown.y }} onContextMenu={(e) => e.preventDefault()}>
           {it.open && <button role="menuitem" data-item-open onClick={() => { setMenu(null); it.open(); }}><IconOpen size={16} /><span>새 창에서 열기</span></button>}
+          {asg?.length > 0 && <div className="im-subwrap" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
+            <button role="menuitem" className={sub ? 'on' : ''} data-item-assign aria-haspopup="menu" aria-expanded={sub} onClick={() => setSub(!sub)}><IconAgent size={16} /><span>다른 agent에 할당</span><IconChevron size={14} /></button>
+            {sub && <div ref={subBox} className="aw-dd im-menu im-sub" role="menu" data-assign-sub>
+              {asg.map((a) => (a ? <button key={a.id} role="menuitem" data-assign-pick={a.id} onClick={() => assignTo(it, a)}><span className="aw-ellipsis">{a.name}</span></button>
+                : <button key="" role="menuitem" className="im-none" data-assign-pick="" onClick={() => assignTo(it, null)}><span>할당 없음</span></button>))}
+            </div>}
+          </div>}
           {it.remove && <button role="menuitem" className="im-del" data-item-del onClick={() => askDel(it)}><IconTrash size={16} /><span>삭제</span></button>}
         </div>
       )}
-      {ask && (
-        <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
-          <div className="im-ask" role="dialog" aria-label="삭제 확인" data-del-ask={ask.kind}>
-            <h4>'{ask.name}' {k.label} 삭제</h4>
+      {askShown && (
+        <div ref={askBox} className="bi-back" data-leaving={askLeaving || undefined} onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
+          <div className={`im-ask ${askShown.parts ? 'wide' : ''}`} role="dialog" aria-label="삭제 확인" data-del-ask={askShown.kind}>
+            <h4>'{askShown.name}' {k.label} 삭제</h4>
             <p>{k.gone}</p>
+            {parts?.length > 0 && <ul className="im-parts" data-del-parts>{parts.map((l) => (Array.isArray(l) ? <li key={l[0]}>{l[0]} <span>{l[1]}</span></li> : <li key={l}>{l}</li>))}</ul>}
+            {askShown.typeName && <input className="im-name" data-del-name aria-label={`확인: ${k.label} 이름`} placeholder={askShown.name} value={typed} autoFocus disabled={busy}
+              onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && ask && typed === ask.name && !waitParts) ok(); }} />}
             {err && <div className="im-err" data-del-err>{err}</div>}
             <div className="im-row">
-              <button className="aw-btn" data-del-cancel autoFocus disabled={busy} onClick={cancel}>취소</button>
-              <button className="aw-btn im-danger" data-del-ok disabled={busy} onClick={ok}>삭제</button>
+              <button className="aw-btn" data-del-cancel autoFocus={!askShown.typeName} disabled={busy} onClick={cancel}>취소</button>
+              <button className="aw-btn im-danger" data-del-ok disabled={busy || waitParts || !ask || (ask.typeName && typed !== ask.name)} onClick={ok}>삭제</button>
             </div>
           </div>
         </div>
@@ -103,6 +154,7 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
     </Ctx.Provider>
   );
 }
+const ASSIGN_ERR = { CONV_BUSY: 'AI가 일하는 중이에요', CONV_OWNED: 'Automation 전용 대화예요' };
 
 // 우클릭 입구: <div {...menuOf(item)}>. show = 함수 또는 그 ref (호스트 밖 = 브라우저 기본 메뉴)
 export const menuProps = (show, item) => ({ onContextMenu: (e) => {
@@ -116,7 +168,7 @@ export function useItemMenu() {
 // 확인 창 바로 (줄의 지우기 아이콘). 호스트 밖 = null
 export const useAskDelete = () => useContext(Ctx)?.askDel || null;
 
-// ⋮ 입구 (보기 화면 머리 끝). 이미 보고 있으니 열기 없이 넘김 → 메뉴 = 삭제
+// ⋮ 입구 (보기 화면 머리 끝). 이미 보고 있으니 열기 없이 넘김 → 메뉴 = 할당·삭제
 export function ItemMore({ item }) {
   const show = useContext(Ctx)?.show;
   if (!show) return null;

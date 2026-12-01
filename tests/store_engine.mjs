@@ -70,13 +70,13 @@ const w6a = writes(repo, o);
 o = repo.ops.length;
 d = clone(d); d.messages[0].brief = '인사'; await repo.save(d);
 const w6b = writes(repo, o), lines = rd(jf).trim().split('\n').map((l) => JSON.parse(l));
-o = repo.ops.length; d = clone(d); d.messages = d.messages.filter((m) => m.id !== 'M2'); await repo.save(d); const w6c = writes(repo, o);
+o = repo.ops.length; d = clone(d); d.messages = d.messages.filter((m) => m.id !== 'M2'); await repo.save(d); const w6c = writes(repo, o), after6 = rd(jf);
 const back6 = (await createRepo(P).load({ write: false })).messages.filter((m) => m.channelId === 'conv:CV-1');
 d = clone(d); d.messages.push({ id: 'M2', channelId: 'conv:CV-1', author: '리서치', authorType: 'agent', text: '네', createdAt: '2026-01-01T00:00:02Z' }); await repo.save(d);
-// 고침·지움도 끝에 덧붙임 (같은 id는 마지막 기록, 지운 표시 {_deleted}) → 다시 읽으면 고친 것·지운 것 그대로
-log('S6 덧붙이기 (새 글·고침·지움)', w6a.includes('append CV-1.jsonl') && !w6a.includes('write CV-1.jsonl') && w6b.join() === 'append CV-1.jsonl' && w6c.join() === 'append CV-1.jsonl'
+// 고침은 끝에 덧붙임 (같은 id는 마지막 기록) · 지움은 통째로 다시 씀 = 지운 글이 디스크에 안 남음 (12-02 B3a) → 다시 읽으면 고친 것·지운 것 그대로
+log('S6 덧붙이기 (새 글·고침·지움)', w6a.includes('append CV-1.jsonl') && !w6a.includes('write CV-1.jsonl') && w6b.join() === 'append CV-1.jsonl' && w6c.join() === 'write CV-1.jsonl'
   && lines.length === 3 && lines[2].id === 'M1' && lines[2].brief === '인사' && !('channelId' in lines[0])
-  && back6.length === 1 && back6[0].brief === '인사' && /"_deleted":true/.test(rd(jf)), `${w6a.join(',')} / ${w6b.join(',')} / ${w6c.join(',')}`);
+  && back6.length === 1 && back6[0].brief === '인사' && !after6.includes('M2') && after6.trim().split('\n').length === 1, `${w6a.join(',')} / ${w6b.join(',')} / ${w6c.join(',')}`);
 
 // S7 바뀐 것만: 대화 제목만 바꾸면 index.json 하나만
 o = repo.ops.length;

@@ -7,6 +7,7 @@
 // C4 새 대화 → 빈 화면 → 보내기 → 대화 목록 2개
 // C5 대화 목록에서 앞 대화로 바꾸기 → 그 대화 글만 · 마지막 대화를 앱 저장소에 기억
 // C6 호스트 → 앱 visibility 이벤트(창 blur/focus → body[data-focused]) · 멈추기 버튼 #stop 있음(답하는 중 아니면 숨김)
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, UI_SECRET = process.env.UI_SECRET || '';
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -37,6 +38,7 @@ const api = async (method, url, body, headers = {}) => { const r = await fetch(B
 const rpc = (method, params = {}) => api('POST', `/api/app-rpc/acora.chat/${method}`, { as: ME, params }, { origin: BASE, 'x-acora-ui': UI_SECRET, 'x-acora-app': 'acora.chat' }); // 시험이 호스트 흉내 (결과 읽기용)
 const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 await call('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });

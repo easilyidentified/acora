@@ -6,6 +6,7 @@
 // 시험 고리: localStorage 'acora.test' === '1' → window 'acora:test-msg' {convId, msg} 로 패널에 AI 글 넣기 (진짜 claude 없음)
 import fs from 'node:fs';
 import { artifactDirOf } from './seed.mjs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -26,6 +27,7 @@ const go = async (url) => { await call('Page.enable'); await call('Page.navigate
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 
 // 준비: agent(@동료 공유) + html 아티팩트 (판 1). 제목 h1(위 0~82px) 아래 글 없는 상자 div#box(82~162px)
 const ME = '@나', meQ = encodeURIComponent(ME);

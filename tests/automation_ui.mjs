@@ -4,6 +4,7 @@
 // U3 사람이 고침 → [저장] → 서버에 저장 · U4 [되돌리기] = 저장된 것으로 · U5 스위치 · U6 제안 카드는 캔버스를 안 바꿈 → [적용] 뒤 캔버스 = 저장된 workflow
 // U7 저장 안 한 초안은 다시 열어도 남음 · 탭 복원 · U8 맨 위 ← = agent 페이지 · U9 지금 실행
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -25,6 +26,7 @@ const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursi
 // 노드 글 칸에 쓰기 (React onChange = input 이벤트)
 const type = (sel, v) => ev(`(() => { const t = document.querySelector(${JSON.stringify(sel)}); if (!t) return false; t.focus(); Object.getOwnPropertyDescriptor(t.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(t, ${JSON.stringify(v)}); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1400, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`, r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 

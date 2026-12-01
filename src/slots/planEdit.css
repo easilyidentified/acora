@@ -54,7 +54,7 @@
 .pl-lplus, .pl-lpar { position: absolute; width: 22px; height: 22px; box-sizing: border-box; display: grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer; }
 .pl-lplus { left: 0; transform: translateY(-50%); border: 1px solid var(--accent); background: var(--surface-2); color: var(--text); z-index: 2; box-shadow: var(--shadow); }
 .pl-lplus:hover, .pl-lpar:hover { background: var(--text); color: var(--canvas); }
-.pl-lpar { left: 0; top: 5px; border: 1px solid var(--border-2); background: var(--surface); color: var(--muted); opacity: 0; transition: opacity .12s; }
+.pl-lpar { left: 0; top: 5px; border: 1px solid var(--border-2); background: var(--surface); color: var(--muted); opacity: 0; transition: opacity var(--d-fast) var(--e-out); }
 .pl-lgut:has(.pl-lnode:hover) .pl-lpar, .pl-lgut:has(.pl-lnav:hover) .pl-lpar, .pl-lpar:hover, .pl-lpar:focus-visible { opacity: 1; }
 .pl-lnav { position: absolute; top: 7px; width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
 .pl-lnav:hover { color: var(--text); background: var(--hover); }

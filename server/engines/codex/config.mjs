@@ -78,7 +78,7 @@ export function translateRules(rules, x) {
 // caps.mcp 서버 하나 → mcp_servers.<이름> 칸
 const serverConf = (s) => (s.url ? { url: s.url, ...(s.headers ? { http_headers: s.headers } : {}) } : { command: s.command, ...(s.args ? { args: s.args } : {}), ...(s.env ? { env: s.env } : {}), ...(s.cwd ? { cwd: s.cwd } : {}) });
 // o = 공통 약속 start opts · x = { port, mcpToken(앱 도구 http 출입증), skillsRoot }
-// → { start, resume(threadId), turn(now), perm, rules, skillRoots }  now = {mode?, model?, effort?, threadModel?, wasPlan?} (도는 중 바뀐 값만)
+// → { start, resume(threadId), turn(now), perm, rules, skillRoots, mcpNames(Acora가 넣은 MCP 서버 이름) }  now = {mode?, model?, effort?, threadModel?, wasPlan?} (도는 중 바뀐 값만)
 export function buildThread(o, x = {}) {
   const c = o.caps, rules = translateRules(c.rules, { dataDir: c.dataDir, home: c.home, cwd: o.cwd });
   const files = Object.fromEntries([...rules.fsDeny.map((p) => [p, 'deny']), ...(x.skillsRoot ? [[x.skillsRoot, 'read']] : [])]); // 스킬 묶음은 데이터 폴더 안 → 읽기만 다시 엶
@@ -96,7 +96,7 @@ export function buildThread(o, x = {}) {
     return { ...(now.model ? { model: now.model } : {}), ...(now.effort ? { effort: now.effort } : {}), ...permFields(p),
       ...(plan || now.wasPlan ? { collaborationMode: { mode: plan ? 'plan' : 'default', settings: { model: now.model || now.threadModel || '', reasoning_effort: now.effort || null, developer_instructions: null } } } : {}) };
   };
-  return { perm, rules, turn,
+  return { perm, rules, turn, mcpNames: Object.keys(servers),
     start: { ...base, ...(o.model ? { model: o.model } : {}), developerInstructions: o.system || '', threadSource: 'user' }, // system = 개발자 지시로 덧붙임 (baseInstructions는 기본 지시를 교체하므로 안 씀)
     resume: (threadId) => ({ threadId, excludeTurns: true, ...base, ...(o.model ? { model: o.model } : {}) }), // 권한 칸은 이어 갈 때도 다시 넘김 (저장된 정책을 따르지 않게). 지시는 처음 것이 유지됨
     skillRoots: x.skillsRoot ? [path.join(x.skillsRoot, SKILLS_SUB)] : [] };

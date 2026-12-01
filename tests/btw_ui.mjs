@@ -4,6 +4,7 @@
 // W3 보내기 → POST {text} · 질문 + 도는 점 → 답 (CONV_UPDATED {btw:true} 뒤 다시 읽음) · 메인 대화에는 없음 · 탭 수 · 입력칸 비움
 // W4 workflow 전환 = 같은 입력칸의 workflow 편집기 (보내면 workflow 조각) · 붙이는 길(acora:attach) = 메인 입력칸만
 // W5 곁 질문이 없는 엔진 (side false) = 한 줄, 입력칸 없음
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -21,6 +22,7 @@ const go = async (url) => { await call('Page.enable'); await call('Page.navigate
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 
 const ME = '@나';
 const AG = (await api('POST', '/api/agents', { as: ME, name: '곁질문' + Date.now().toString(36).slice(-4), role: '' })).agent;

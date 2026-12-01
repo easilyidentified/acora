@@ -173,7 +173,7 @@ try {
     const u1 = await poll(async () => { const u = await inuse(), e = u.engines?.find((x) => x.id === 'codex'); return e?.checkedAt && !e.checking ? u : null; }, 10000);
     const it = (k) => u1?.items.find((x) => x.key === k), pl = (k) => u1?.plugins.find((x) => x.key === k), sk = (n) => u1?.items.find((x) => x.kind === 'skill' && x.name === n), DK = 'demo-kit@openai-curated', web = it(`mcp:codex:plugin:${DK}:demo-web`), old = it('mcp:acora:old-notes');
     log('H1c 사용 중 (Codex): 처음엔 확인 중 → 확인 시각 · 커넥터 줄 = 엔진이 알려 준 그대로 (내 MCP 로그인 필요·이 PC 명령·꺼 둔 서버 · 플러그인 MCP), 스위치 없음 · [Codex에서 관리] = 안내 문서 · 계정 커넥터 없음 · 전에 추가한 MCP = 지우기만',
-      u0.ok && e0?.label === 'Codex' && e0.installed === true && e0.account === null && e0.checking === true && e0.checkedAt === null && !!u1 && !u1.items.some((x) => x.key.startsWith('conn:') || (x.kind === 'skill' && x.manage)) && u1.items.filter((x) => x.kind === 'connector').every((x) => x.toggle === null)
+      u0.ok && e0?.label === 'Codex' && e0.installed === true && e0.account === null && e0.checking === true && !!u1 && !u1.items.some((x) => x.key.startsWith('conn:') || (x.kind === 'skill' && x.manage)) && u1.items.filter((x) => x.kind === 'connector').every((x) => x.toggle === null)
       && it('mcp:codex:docs')?.status === 'auth' && it('mcp:codex:docs').origin === 'user' && same(it('mcp:codex:docs').manage, { label: 'Codex', url: 'https://developers.openai.com/codex/mcp', title: 'Codex 설정(config.toml) · codex mcp 명령으로 관리 (안내 문서)' }) && it('mcp:codex:files')?.local === true && it('mcp:codex:files').command === 'npx -y files-mcp' && it('mcp:codex:old')?.enabled === false
       && web?.origin === 'plugin' && web.url === 'https://example.com/mcp' && web.manage?.label === 'Codex' && web.plugin?.key === `plugin:${DK}`
       && old?.origin === 'acora' && old.enabled === false && old.manage === null && same(old.remove, { action: 'mcp-remove', name: 'old-notes' }) && old.engines.join() === INSTALLED, JSON.stringify({ e0, items: u1?.items.filter((x) => x.kind === 'connector').map((x) => [x.key, x.status, x.enabled]) }).slice(0, 700));
@@ -183,7 +183,7 @@ try {
       && sk('demo-summary')?.plugin?.key === `plugin:${DK}` && sk('off-skill')?.enabled === false && u1.items.some((x) => x.key === 'skill:acora:one' && x.engines.join() === INSTALLED) && pl('plugin:acora:m-one')?.toggle[0].target === 'acora'
       && u1.items.every((x) => x.link === null && x.linked.length === 0), JSON.stringify({ pl: u1?.plugins.map((p) => [p.key, p.origin, p.enabled]), sk: u1?.items.filter((x) => x.kind === 'skill').map((x) => [x.key, x.origin, x.enabled]) }).slice(0, 900));
 
-    // H1ct 도구 칸 (12-01 A, Codex): G7 대화 턴 끝 mcpServerStatus/list → 이름이 같은 줄(files)에만 · 목록에 없는 서버(gone) 무시 · 플러그인 커넥터 설명 = 플러그인 설명
+    // H1ct 도구 칸 (12-02 C3, Codex): G7 대화 턴 끝 mcpServerStatus/list → '마지막 결과 파일' → 다음 확인(codex mcp list)에도 이름이 같은 줄(files)의 도구는 이어 씀 · 목록에 없는 서버(gone)는 빠짐 · 플러그인 커넥터 설명 = 플러그인 설명
     const ut = await poll(async () => { const u = await inuse(); return u.items?.find((x) => x.key === 'mcp:codex:files')?.tools.length ? u : null; }), ct = (k) => ut?.items.find((x) => x.key === k);
     log('H1ct 커넥터 도구 (Codex): files = read_file·list_dir (설명 그대로) · docs 없음 · gone 무시 · 플러그인 커넥터 설명', same(ct('mcp:codex:files')?.tools, [{ name: 'read_file', description: '파일 읽기' }, { name: 'list_dir', description: '' }])
       && ct('mcp:codex:docs')?.tools.length === 0 && !ut.items.some((x) => x.tools.some((t) => t.name === 'x')) && ct(`mcp:codex:plugin:${DK}:demo-web`)?.description === pl(`plugin:${DK}`).description, JSON.stringify(ut?.items.filter((x) => x.kind === 'connector').map((x) => [x.key, x.tools, x.description])).slice(0, 700));
@@ -210,29 +210,31 @@ try {
       && b1.items.filter((x) => x.key.startsWith('reg:')).length === 2 && b1.items.findIndex((x) => x.key === fig.key) < b1.items.findIndex((x) => x.key === 'cat:codex:sheet@acme') && !JSON.stringify(b1).includes('"source"')
       && c4.map((x) => x.status).join() === '404,422,422,403,422', JSON.stringify({ b1: b1?.items.map((x) => [x.key, x.from, x.addable]), c4: c4.map((x) => [x.status, x.body.error]) }).slice(0, 900));
   } else {
-  // H1 사용 중 한 벌 (Q1): 엔진 쪽(가짜 claude) + Acora 것 · 연결 상태는 뒤에서 확인 (처음엔 모름 → 마지막 결과 + checkedAt)
+  // H1 사용 중 한 벌 (Q1): 엔진 쪽(가짜 claude) + Acora 것 · 연결 상태는 뒤에서 확인 (G7 대화가 남긴 마지막 결과 → 새로 확인 = control-only mcp_status, 12-02 C3)
   const u0 = await inuse('?fresh=1');
   const u1 = await poll(async () => { const u = await inuse(); return u.engines?.[0]?.checkedAt && !u.engines[0].checking ? u : null; }, 10000);
   const it = (k) => u1.items.find((x) => x.key === k), pl = (k) => u1.plugins.find((x) => x.key === k), named = (kind, name) => u1.items.filter((x) => x.kind === kind && x.name === name);
   const DK = 'demo-kit@claude-plugins-official', web = it(`mcp:claude:plugin:${DK}:demo-web`), notes = it(`mcp:claude:plugin:${DK}:demo-notes`), cal = it('mcp:claude:plugin:m-one@synced:google calendar'), old = it('mcp:acora:old-notes');
   const e0 = u0.engines?.[0], web0 = u0.items?.find((x) => x.key === `mcp:claude:plugin:${DK}:demo-web`), ACCT = 'https://claude.ai/settings/connectors', DOCS = 'https://code.claude.com/docs/en/mcp';
-  log('H1 사용 중: 처음엔 연결 상태 모름·확인 중 → 마지막 결과 + 확인 시각', u0.ok && e0?.id === 'claude' && e0.label === 'Claude' && e0.account?.label === 'claude.ai' && e0.checking === true && e0.checkedAt === null && web0?.status === 'unknown'
-    && !u0.items.some((x) => x.key.startsWith('conn:')) && !!u1 && !Number.isNaN(Date.parse(u1.engines[0].checkedAt)), JSON.stringify({ e0, web0, e1: u1?.engines }).slice(0, 500));
+  log('H1 사용 중: 확인 중 → 마지막 결과 + 확인 시각', u0.ok && e0?.id === 'claude' && e0.label === 'Claude' && e0.account?.label === 'claude.ai' && e0.checking === true && !!web0
+    && !!u1 && !Number.isNaN(Date.parse(u1.engines[0].checkedAt)), JSON.stringify({ e0, web0, e1: u1?.engines }).slice(0, 500));
   log('H1 커넥터 줄 = 엔진이 알려 준 그대로 (스위치 없음): 계정 커넥터 = 엔진이 준 줄마다 (같은 서비스도 안 묶음)·[Claude에서 관리] = 계정 화면·설명 = 추천 목록 · 내 MCP = 안내 문서 · 못 읽은 줄만 모름 · 전에 추가한 MCP = 지우기만', it('conn:claude:gmail')?.status === 'ok' && it('conn:claude:gmail').description === '메일 찾기·읽기·초안 쓰기'
     && same(it('conn:claude:gmail').manage, { label: 'Claude', url: ACCT, title: 'claude.ai 계정에서 연결·관리' }) && it('conn:claude:higgsfield')?.status === 'failed' && it('conn:claude:higgsfield (2)')?.status === 'ok' && it('conn:claude:higgsfield (2)').name === 'Higgsfield (2)' && it('conn:claude:notion')?.status === 'auth'
-    && it('mcp:claude:chrome')?.origin === 'user' && it('mcp:claude:chrome').local === true && it('mcp:claude:chrome').status === 'ok' && it('mcp:claude:chrome').manage?.url === DOCS && it('mcp:claude:chrome').manage.label === 'Claude' && it('mcp:claude:odd-one')?.status === 'unknown'
+    && it('mcp:claude:chrome')?.origin === 'user' && it('mcp:claude:chrome').local === true && it('mcp:claude:chrome').status === 'ok' && it('mcp:claude:chrome').manage?.url === DOCS && it('mcp:claude:chrome').manage.label === 'Claude' && it('mcp:claude:chrome').command.startsWith('npx -y chrome-devtools-mcp') && it('mcp:claude:odd-one')?.status === 'unknown' && !u1.items.some((x) => x.key === 'mcp:claude:acora')
     && u1.items.filter((x) => x.kind === 'connector').every((x) => x.toggle === null && !('conn' in x)) && old?.origin === 'acora' && old.enabled === false && old.manage === null && same(old.remove, { action: 'mcp-remove', name: 'old-notes' }) && old.engines.join() === INSTALLED
-    && !u1.items.some((x) => /이상한/.test(x.name)), JSON.stringify(u1.items.filter((x) => x.kind === 'connector').map((x) => [x.key, x.status])));
+    , JSON.stringify(u1.items.filter((x) => x.kind === 'connector').map((x) => [x.key, x.status])));
   log('H1 엔진 플러그인: MCP 줄 = 상태 그대로·스위치 없음(안내 문서) · 계정 소유(synced)는 계정 화면 · 설정 안 됨도 그대로 · 엔진에 든 것은 안 보임 · 꺼진 것', web?.status === 'auth' && web.url === 'https://example.com/mcp' && web.manage?.url === DOCS && web.plugin?.key === `plugin:${DK}`
     && notes?.status === 'failed' && /ENOENT/.test(notes.error) && pl(`plugin:${DK}`)?.origin === 'engine' && pl(`plugin:${DK}`).skills.join() === 'demo-summary' && pl(`plugin:${DK}`).only.hooks === 1 && pl(`plugin:${DK}`).only.commands === 1
-    && pl('plugin:m-one@synced')?.origin === 'account' && pl('plugin:m-one@synced').toggle === null && !!pl('plugin:m-one@synced').manage && cal?.status === 'unconfigured' && cal.manage?.url === ACCT
+    && pl('plugin:m-one@synced')?.origin === 'account' && pl('plugin:m-one@synced').toggle === null && !!pl('plugin:m-one@synced').manage && cal?.status === 'unknown' && cal.manage?.url === ACCT
     && !u1.plugins.some((p) => /builtin/.test(p.key)) && pl('plugin:postiz@claude-plugins-official')?.enabled === false, JSON.stringify({ web, notes, cal, pl: u1.plugins.map((p) => [p.key, p.origin, p.enabled]) }).slice(0, 900));
-  // H1t 도구 칸 (12-01 A): G7 대화의 턴 끝 mcp_status(가짜 claude) → 엔진 목록 줄의 server와 이름이 정확히 같은 줄에만 · 목록에 없는 서버·줄 이름만 같은 서버는 안 붙음 · 플러그인 커넥터 설명 = 플러그인 설명
-  const u1t = await poll(async () => { const u = await inuse(); return u.items?.find((x) => x.key === 'conn:claude:gmail')?.tools.length ? u : null; }), tt = (k) => u1t?.items.find((x) => x.key === k)?.tools || [];
-  log('H1t 커넥터 도구 = 엔진이 알려 준 이름 그대로 (정확히 같은 서버 이름만) · 설명 있으면 같이 · 없는 서버·비슷한 이름 무시 · 플러그인 커넥터 줄 설명 = 그 플러그인 설명',
+  // H1t 도구 칸 (12-02 C3): 확인(control-only mcp_status) 한 번에 상태+도구 → 엔진마다 '마지막 결과 파일' (DATA\engines\claude\mcp-status.json) · 줄의 도구 = 그 서버 것 그대로 · 플러그인 커넥터 설명 = 플러그인 설명
+  const u1t = u1, tt = (k) => u1t?.items.find((x) => x.key === k)?.tools || [];
+  const cacheF = path.join(DIR, 'engines', 'claude', 'mcp-status.json'), cache = fs.existsSync(cacheF) ? JSON.parse(fs.readFileSync(cacheF, 'utf8')) : null;
+  log('H1t 마지막 결과 파일 = {at(확인 시각), servers(상태·도구)} · Acora가 넣은 서버(acora·hand·old-web) 없음 · 조회 세션 인자 = 훅 끔', cache?.at === u1.engines[0].checkedAt && cache.servers.find((x) => x.name === 'claude.ai Gmail')?.tools.length === 11
+    && !cache.servers.some((x) => ['acora', 'hand', 'old-web'].includes(x.name)) && fs.readFileSync(LOG + '.cli', 'utf8').includes('disableAllHooks'), JSON.stringify(cache).slice(0, 600));
+  log('H1t 커넥터 도구 = 엔진이 알려 준 이름 그대로 (그 서버 것만) · 설명 있으면 같이 · 도구 없는 줄은 빈 칸 · 플러그인 커넥터 줄 설명 = 그 플러그인 설명',
     tt('conn:claude:gmail').length === 11 && same(tt('conn:claude:gmail')[0], { name: 'search_threads', description: 'search_threads 설명' }) && tt('conn:claude:gmail')[1].description === '' && tt('mcp:claude:chrome').map((x) => x.name).join() === 'click,navigate'
-    && tt(`mcp:claude:plugin:${DK}:demo-web`).map((x) => x.name).join() === 'web_fetch' && tt('conn:claude:higgsfield (2)').length === 0 && tt('conn:claude:notion').length === 0 && tt('mcp:acora:old-web').length === 0
-    && !JSON.stringify(u1t.items).includes('old_tool') && !JSON.stringify(u1t.items).includes('decoy_same_as_row_name')
+    && tt(`mcp:claude:plugin:${DK}:demo-web`).length === 0 && tt('conn:claude:higgsfield (2)').length === 0 && tt('conn:claude:notion').length === 0 && tt('mcp:acora:old-web').length === 0
     && u1t.items.find((x) => x.key === `mcp:claude:plugin:${DK}:demo-web`)?.description === pl(`plugin:${DK}`).description && !!pl(`plugin:${DK}`).description, JSON.stringify(u1t?.items.filter((x) => x.kind === 'connector').map((x) => [x.key, x.tools.length, x.description])).slice(0, 900));
   const sk = (name) => named('skill', name);
   log('H1 스킬: 개인 제작·계정·플러그인 · Acora 것과 이름만 같으면 따로 · Acora 것은 설치된 엔진 라벨', sk('리뷰분석')[0]?.origin === 'personal' && sk('리뷰분석')[0].toggle === null && sk('리뷰분석')[0].manage === null && sk('pdf')[0]?.origin === 'account' && !!sk('pdf')[0].manage

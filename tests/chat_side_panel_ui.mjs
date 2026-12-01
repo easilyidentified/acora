@@ -3,6 +3,7 @@
 // P2 하위 agent가 돌면 아이콘에 점 · 끝나면 사라짐
 // P3 Sub Agent: 목록 3줄까지 보이고 스크롤 · 기본 = 도는 것 · 줄 누르면 고름 · 제목 줄 '대화 · 설명 · 종류 · 상태' · 대화 그대로 (지시·글·도구 한 줄) · 입력칸 없음
 // P4 아티팩트: '이 대화'(답 안 블록) · '<agent> agent'(저장한 것) · 목록/갤러리 (기억, 갤러리 미리보기 = 격리 iframe) · 누르면 패널 안 보기 · ← 목록 · [크게] = 아티팩트 탭 · × 닫기
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -20,6 +21,7 @@ const go = async (url) => { await call('Page.enable'); await call('Page.navigate
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 
 const ME = '@나';
 const AG = (await api('POST', '/api/agents', { as: ME, name: '조사원' + Date.now().toString(36).slice(-4), role: '' })).agent;

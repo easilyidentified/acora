@@ -421,11 +421,11 @@ try {
       const i0 = await codex.inventory({ fresh: true });
       const i1 = await until(async () => { const i = await codex.inventory(); return i.checkedAt && !i.checking ? i : null; });
       const P = (id) => i1?.plugins.find((p) => p.id === id), M = (n) => i1?.mcp.find((m) => m.name === n), dk = P('demo-kit@openai-curated');
-      log('X11b 지금 있는 것: 플러그인(안에 든 MCP·스킬·엔진 전용 개수 = 받은 폴더) · 꺼진 것 = config.toml · 이상한 id 뺌 · 스킬(사용자 폴더·CODEX_HOME·플러그인) · MCP 처음엔 모름·확인 중 → 로그인 필요·꺼 둔 서버·플러그인 것',
-        i0.checking === true && i0.checkedAt === null && i0.mcp.find((m) => m.name === 'demo-web')?.status === 'unknown' && i1?.plugins.length === 2 && dk?.enabled === true && dk.version === '1.0.0' && dk.description === '시험용 Codex 플러그인' && dk.source === 'user'
+      log('X11b 지금 있는 것: 플러그인(안에 든 MCP·스킬·엔진 전용 개수 = 받은 폴더) · 꺼진 것 = config.toml · 이상한 id 뺌 · 스킬(사용자 폴더·CODEX_HOME·플러그인) · MCP 처음 = 대화 세션이 남긴 마지막 결과(도구)·확인 중 → 로그인 필요·꺼 둔 서버·플러그인 것 · 도구는 이어 씀·목록에 없는 서버 빠짐 (12-02 C3)',
+        i0.checking === true && !!i0.checkedAt && i0.mcp.find((m) => m.name === 'files')?.tools.length === 2 && i0.mcp.find((m) => m.name === 'demo-web')?.status === 'unknown' && i1?.plugins.length === 2 && dk?.enabled === true && dk.version === '1.0.0' && dk.description === '시험용 Codex 플러그인' && dk.source === 'user'
         && same(dk.mcp, [{ name: 'demo-web', url: 'https://example.com/mcp' }]) && same(dk.skills, ['demo-summary']) && same(dk.only, { commands: 1, hooks: 1, agents: 0 }) && P('off-kit@openai-curated')?.enabled === false && P('off-kit@openai-curated').version === ''
         && i1.skills.map((s) => `${s.name}:${s.origin}`).join() === 'agent-skill:personal,codex-notes:personal,demo-summary:plugin:demo-kit@openai-curated,off-skill:plugin:off-kit@openai-curated' && i1.skills[1].path === path.join(CH, 'skills', 'codex-notes')
-        && M('docs')?.status === 'auth' && M('docs').url === 'https://docs.example.com/mcp' && M('docs').origin === 'user' && M('files')?.command === 'npx -y files-mcp' && M('files').status === 'unknown' && M('old')?.enabled === false
+        && M('docs')?.status === 'auth' && M('docs').url === 'https://docs.example.com/mcp' && M('docs').origin === 'user' && M('files')?.command === 'npx -y files-mcp' && M('files').status === 'unknown' && M('files').tools.length === 2 && !M('gone') && M('old')?.enabled === false
         && M('demo-web')?.origin === 'plugin:demo-kit@openai-curated' && i1.mcp.length === 4 && i1.connectors.length === 0 && !Number.isNaN(Date.parse(i1.checkedAt)), JSON.stringify(i1).slice(0, 1500));
 
       const before = fs.readFileSync(path.join(CH, 'config.toml'), 'utf8'), E = before.includes('\r\n') ? '\r\n' : '\n'; // 대본 파일의 줄 끝 그대로

@@ -14,7 +14,7 @@
 //
 // - 이름 폴더: id는 파일 안에 고정, 폴더·파일 이름은 표시 이름 (safeName + 같은 이름이면 ' (2)'). 이름을 바꾸면 폴더도 바꿈
 // - 쓰기 = 계획 → 실행 → 성공해야 기억 확정: 이름 자리·쓴 내용 기억은 사본에서 고치고, 끝까지 성공해야 바꿔 끼움. 중간에 실패하면 디스크를 다시 읽어 맞춤 (e.domain)
-// - .jsonl: 새 기록·고친 기록·지운 표시({id, _deleted})를 끝에 덧붙임. 읽을 때 id마다 마지막 기록. 쓸모없는 줄이 많아지면 통째로 다시 씀
+// - .jsonl: 새 기록·고친 기록을 끝에 덧붙임. 지운 기록이 있거나 쓸모없는 줄이 많아지면 통째로 다시 씀 (옛 파일의 지운 표시 {id, _deleted}도 읽음). 읽을 때 id마다 마지막 기록
 // - 덧붙이다 꺼져 끝 줄이 깨졌으면 읽을 때 그 줄을 버리고 다음 쓰기에서 파일을 다시 씀
 // - 디스크 대기는 모두 async (Windows 잠금 다시 시도 중에도 서버가 멈추지 않게)
 import fs from 'node:fs';
@@ -194,19 +194,18 @@ export function createRepo({ dataDir, home, recordHome = home, migrations = MIGR
     const bin = path.join(home, '.deleted'), to = path.join(bin, uniqueName(`${label} ${localStamp()}`, (n) => fs.existsSync(path.join(bin, n))));
     await fsp.mkdir(bin, { recursive: true }); await renameRetry(from, to); op('trash', to);
   }
-  // jsonl: 같은 파일이면 바뀐 기록·지운 표시만 덧붙임. 처음·다른 경로·쓸모없는 줄이 많으면 통째로
-  async function writeJsonl(k, w, c, kind) {
+  // jsonl: 같은 파일이면 바뀐 기록만 덧붙임. 처음·다른 경로·쓸모없는 줄이 많으면 통째로
+  //   지운 기록이 있으면 통째로 (12-02 B3a: 지운 것의 옛 줄이 디스크에 남지 않게. 읽기는 옛 파일의 지운 표시 줄도 그대로 앎)
+  async function writeJsonl(k, w, c) {
     const ids = new Map(w.items);
-    if (!c || c.file !== w.file || !c.ids || c.lines > 2 * w.items.length + 50) {
+    if (!c || c.file !== w.file || !c.ids || c.lines > 2 * w.items.length + 50 || [...c.ids.keys()].some((id) => !ids.has(id))) {
       await writeAtomic(w.file, w.items.map(([, l]) => l).join('\n') + '\n'); op('write', w.file);
       return { file: w.file, ids, lines: w.items.length };
     }
     const add = w.items.filter(([id, l]) => c.ids.get(id) !== l).map(([, l]) => l);
-    for (const id of c.ids.keys()) if (!ids.has(id)) add.push(JSON.stringify({ schema: schema[kind] || 1, id, _deleted: true }));
     if (add.length) { await retry(() => fsp.appendFile(w.file, add.join('\n') + '\n')); op('append', w.file); }
     return { file: w.file, ids, lines: c.lines + add.length };
   }
-  const kindOf = (k) => (k.startsWith('msgs:') ? 'message' : k === 'approvals' ? 'approval' : 'proposal');
 
   // 바뀐 것만 디스크로. 실패하면 디스크를 다시 읽어 기억을 맞추고, 그 도메인을 e.domain에 실어 던짐 (server.mjs가 메모리를 그것으로 바꿈)
   async function save(d) {
@@ -261,7 +260,7 @@ export function createRepo({ dataDir, home, recordHome = home, migrations = MIGR
     const want = layout(d);
     for (const [k, w] of want) {
       const c = st.cache.get(k);
-      if (w.items) st.cache.set(k, await writeJsonl(k, w, c, kindOf(k)));
+      if (w.items) st.cache.set(k, await writeJsonl(k, w, c));
       else { if (!c || c.file !== w.file || c.text !== w.text) { await writeAtomic(w.file, w.text); op('write', w.file); } st.cache.set(k, w); }
       if (c && c.file !== w.file) await unlink(c.file);
     }

@@ -2,8 +2,9 @@
 // 실행: node tests/run.mjs wf_ui
 // U1 사이드바 → 화면 · 탭(Saved·추천·업종 2) · 카드 · 오른쪽 패널 전체 내용 · U2 Save = 고정 → Saved 탭 · 빈 화면 · U3 업종 (+) · U4 검색칸 없음·카드 모양 · U5 크게 보기
 // U6 바로 써보기: agent 고르기 → 새 대화 → agent가 먼저 말 거는 카드(단계·빈칸) → 빈칸 채워 이대로 시작 · U7 이어서 → 단계 고치기 = 입력칸 workflow 편집
-// U8 결과물 예시(H) = 패널에 실제 화면 요소로 · U9 Workflow 도우미(I, 가짜 답): 말 → 카드 → 열기 · 바로 써보기 · U10 Community 받기(J, 가짜 Supabase): 목록 → 좋아요 → 다운로드 → 업종 탭에 섞임 → 지우기 · U11 올리기: 이메일 코드 로그인 → 고르기 → 검수 대기
+// U8 결과물 예시(H) = 패널에 실제 화면 요소로 · U9 Workflow 도우미(I, 가짜 답): 말 → 카드 → 열기 · 바로 써보기 · U10 Community 받기(J, 가짜 Supabase): 목록 → 좋아요 → 다운로드 → 업종 탭에 섞임 → 지우기 · W1 'Community에서 더 보기' 없음 · U11 올리기: 이메일 코드 로그인 → 고르기 → 검수 대기
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const SHOTS = process.env.SHOTS;
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -23,6 +24,7 @@ const typeIn = (sel, v) => ev(`(() => { const t = document.querySelector(${JSON.
 const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const x = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${SHOTS}/${name}`, Buffer.from(x.result.data, 'base64')); };
 const count = (sel) => ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
@@ -167,7 +169,7 @@ await click(`${P} [data-wf-community]`); await until(`document.querySelector('${
 await click(`${P} [data-wf-tab-add]`); await until(`!!document.querySelector('${P} [data-wf-ind="marketing"]')`);
 if (!(await ev(`document.querySelector('${P} [data-wf-ind="marketing"]').getAttribute('aria-pressed') === 'true'`))) await click(`${P} [data-wf-ind="marketing"]`);
 await until(`!!document.querySelector('${P} [data-wf-tab="marketing"]')`); await click(`${P} [data-wf-tab="marketing"]`);
-const cMixed = await until(`!!document.querySelector('${P} [data-wf-card="kim.weekly-report"]') && !!document.querySelector('${P} [data-wf-comm-more]')`);
+const cMixed = await until(`!!document.querySelector('${P} [data-wf-card="kim.weekly-report"]') && !document.querySelector('${P} [data-wf-comm-more]')`); // W1: 아래 'Community에서 더 보기' 없음 (위 Community 버튼만)
 await click(`${P} [data-wf-card="kim.weekly-report"]`);
 await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'kim.weekly-report'`);
 await click(`${P} [data-wf-remove]`);
@@ -176,7 +178,7 @@ r.U10_Community받기 = !!cList && !!cLike && !!cTrust && !!cHave && !!cMixed &&
 if (!r.U10_Community받기) console.log({ cList, cLike, cHave, cMixed, cGone });
 
 // U11 Community 올리기: [올리기] → 이메일 → 코드 → 로그인 → 대화에서 보낸 workflow 고르기 → 제목 → 올리기 → 검수 대기
-await click(`${P} [data-wf-comm-more]`);
+await click(`${P} [data-wf-community]`);
 await until(`!!document.querySelector('[data-wf-upload]:not([disabled])')`);
 await click('[data-wf-upload]');
 await until(`!!document.querySelector('[data-wfc-email]')`);
@@ -193,6 +195,23 @@ const uDone = await until(`!!document.querySelector('[data-wfc-done]') && docume
 r.U11_Community올리기 = !!uMe && !!uDone;
 if (!r.U11_Community올리기) console.log({ uMe, uDone, err: await ev(`document.querySelector('[data-wfc-err]')?.textContent`) });
 await click('[data-wfc-up] .bi-x');
+
+// U12 Community AI (W2): Community 화면에도 ✦ = 같은 도우미 (Community 목록에서 고름, 기록 따로) → 카드 [열기]만 (받기 전이라 저장·바로 써보기 없음) → 그 workflow 패널
+await until(`document.querySelector('${P}').dataset.wfMode === 'comm'`);
+const cAiBtn = await ev(`!!document.querySelector('${P} [data-wf-ai]') && !!document.querySelector('${P} [data-wf-upload]')`);
+await click(`${P} [data-wf-ai]`);
+await until(`!!document.querySelector('[data-wf-helper] [data-wfh-input]')`);
+const cAiEmpty = await count('[data-wf-helper] [data-wfh-msg]') === 0; // 내 Workflows 도우미 기록과 따로
+await typeIn('[data-wfh-input]', '주간 보고서 쓰는 것');
+await click('[data-wfh-send]');
+const cAiCard = await until(`!!document.querySelector('[data-wf-helper] [data-wfh-pick="kim.weekly-report"] [data-wfh-open]') && !document.querySelector('[data-wf-helper] [data-wfh-save], [data-wf-helper] [data-wfh-try]')`);
+await shot('wf10-community-ai.png');
+await ev(`document.querySelector('[data-wfh-pick="kim.weekly-report"] [data-wfh-open]').click(), true`);
+const cAiOpen = await until(`document.querySelector('${P}').dataset.wfMode === 'comm' && document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'kim.weekly-report'`);
+const cAiKept = ((await api('GET', `/api/wf-helper?as=${encodeURIComponent(ME)}&scope=comm`)).messages || []).length === 2 && ((await api('GET', `/api/wf-helper?as=${encodeURIComponent(ME)}`)).messages || []).length === 2;
+r.U12_Community_AI = !!cAiBtn && cAiEmpty && !!cAiCard && !!cAiOpen && cAiKept;
+if (!r.U12_Community_AI) console.log({ cAiBtn, cAiEmpty, cAiCard, cAiOpen, cAiKept });
+await click('[data-wf-helper] .bi-x');
 
 ws.close();
 console.log(r);

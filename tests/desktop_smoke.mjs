@@ -12,6 +12,7 @@ import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { artifactCsp } from '../shared/blockcsp.mjs';
 import { makeFakes } from './desktop_fakes.mjs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
@@ -84,6 +85,7 @@ async function page(match) {
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   let n = 0; const wait = new Map();
   ws.onmessage = (e) => { const m = JSON.parse(e.data); if (wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } };
+  await reduceMotionOn((method, params) => { const id = ++n; ws.send(JSON.stringify({ id, method, params })); return new Promise((res) => wait.set(id, res)); }); // 화면 시험과 같은 '움직임 줄이기' 길 (8절)
   const ev = async (js) => { const id = ++n; ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: js, awaitPromise: true, returnByValue: true } }));
     const r = await Promise.race([new Promise((res) => wait.set(id, res)), sleep(5000).then(() => ({}))]); return r.result?.result?.value; }; // 5초 안에 답 없으면 undefined
   return { url: t.url, ev, close: () => ws.close() };
@@ -103,8 +105,8 @@ const rowsOf = (p) => p.ev(`[...document.querySelectorAll('[data-engine]')].map(
 const row = (id) => `document.querySelector('[data-engine="${id}"]')`;
 const rowIs = (p, id, state, ms = 20000) => until(() => p.ev(`${row(id)}?.dataset.state === '${state}'`), ms);
 const statusOf = async (p, bridge, id) => JSON.parse((await p.ev(`${bridge}.status().then(JSON.stringify)`)) || '[]').find((s) => s.id === id) || {};
-// 앱 화면: 왼쪽 아래 상자 = 설정
-const openSettings = async (p) => { await until(() => p.ev(`!!document.querySelector('.aw-me')`)); await p.ev(`document.querySelector('.aw-me').click(); true`); return until(() => p.ev(`!!document.querySelector('[data-engine-settings] [data-engine]')`)); };
+// 앱 화면: 왼쪽 아래 상자 = 설정 창 → 'AI 엔진' 범주 (v3 S1)
+const openSettings = async (p) => { await until(() => p.ev(`!!document.querySelector('.aw-me')`)); await p.ev(`document.querySelector('.aw-me').click(); true`); await until(() => p.ev(`!!document.querySelector('[data-set-cat="ai"]')`)); await p.ev(`document.querySelector('[data-set-cat="ai"]').click(); true`); return until(() => p.ev(`!!document.querySelector('[data-engine-settings] [data-engine]')`)); };
 
 // 0) 탐지 규칙 (Electron 없이)
 {
@@ -268,7 +270,7 @@ try {
     ok(!(await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).some((t) => t.url.startsWith('file:')), '새 창으로도 안내 화면 못 엶');
     // 설정 'AI 엔진' = 첫 실행 창과 같은 줄 (같은 부품·같은 다리)
     ok(await openSettings(m) && await rowIs(m, 'claude', 'ready') && (await rowsOf(m)) === 'claude:ready,codex:missing', "설정 'AI 엔진': 같은 엔진 줄 (Claude 연결됨 · Codex 없음)", String(await rowsOf(m)));
-    const set = await m.ev(`JSON.stringify({ sec: document.querySelector('[data-engine-settings] .aw-sec').textContent, meta: ${row('claude')}.querySelector('.eng-meta').textContent, act: ${row('codex')}.querySelector('.eng-card .eng-act').textContent, radius: getComputedStyle(document.querySelector('.eng-card')).borderRadius, old: [...document.querySelectorAll('.aw-settings button')].some((b) => b.textContent.includes('엔진 연결 설정')) })`);
+    const set = await m.ev(`JSON.stringify({ sec: document.querySelector('[data-engine-settings]').closest('[data-set-pane]').querySelector('h2').textContent, meta: ${row('claude')}.querySelector('.eng-meta').textContent, act: ${row('codex')}.querySelector('.eng-card .eng-act').textContent, radius: getComputedStyle(document.querySelector('.eng-card')).borderRadius, old: [...document.querySelectorAll('[data-settings] button')].some((b) => b.textContent.includes('엔진 연결 설정')) })`);
     ok(set === JSON.stringify({ sec: 'AI 엔진', meta: 'API 키', act: '설치', radius: '12px', old: false }), "설정 'AI 엔진': 줄 모양·글자 같음, 옛 '엔진 연결 설정 열기' 버튼 없음", set);
     const stIn = await statusOf(m, 'acoraDesktop.engines', 'claude');
     ok(stIn.ready && stIn.apiKey && !JSON.stringify(stIn).includes('sk-ant-') && !('bin' in stIn), '앱 화면의 엔진 상태에 위치·키 없음', JSON.stringify(stIn));

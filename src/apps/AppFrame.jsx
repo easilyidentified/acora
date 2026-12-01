@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useExit } from '../motion.js';
 import { blockCsp, appBase } from '../../shared/blockcsp.mjs';
 import ApprovalCard from '../slots/ApprovalCard.jsx';
 import { IconRefresh, IconShield } from '../slots/icons.jsx';
@@ -19,6 +20,7 @@ export default function AppFrame({ appId, ME, active = true }) {
   const [nonce, setNonce] = useState(0);
   const [moved, setMoved] = useState(false);
   const [toast, setToast] = useState('');
+  const [toastShown, toastLeaving, toastBox] = useExit(toast);
   const [prompt, setPrompt] = useState(null); // { perm, resolve }
   const frameRef = useRef(null), loads = useRef(0), timer = useRef();
   const flash = useCallback((t) => { if (!t) return; setToast(t); clearTimeout(timer.current); timer.current = setTimeout(() => setToast(''), 3000); }, []);
@@ -63,7 +65,7 @@ export default function AppFrame({ appId, ME, active = true }) {
           </div>
         </div>
       </div>}
-      {toast && <div className="appf-toast" data-app-toast role="status">{toast}</div>}
+      {toastShown && <div ref={toastBox} className="appf-toast" data-app-toast role="status" data-leaving={toastLeaving || undefined}>{toastShown}</div>}
     </div>
   );
 }

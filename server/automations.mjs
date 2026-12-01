@@ -9,7 +9,7 @@
 //   PUT    /api/automations/:id {as, enabled?, when?, title?, plan?} → {ok, automation}   plan = workflow 전체 (Automation 화면 [저장], A3). 검사 = 제안 [적용]과 같은 checkAuto (update)
 //     도는 실행은 그대로: 실행 = 보낼 때 대화에 복사된 plan (workspace.startPlan), 고친 workflow는 다음 실행부터
 //   POST   /api/automations/:id/run {as} → {ok} (지금 실행)
-//   DELETE /api/automations/:id {as} → {ok} (전용 대화는 남김)
+//   DELETE /api/automations/:id {as} → {ok} (전용 대화도 지움, E1)
 //   SSE {type:'AUTOMATIONS_UPDATED'}
 //   시험 전용 (ACORA_TEST_HOOKS=1 또는 WORKFLOW_TEST_HOOKS=1): POST /api/automations/_tick {now} → 가짜 시각으로 예약 판정
 import crypto from 'node:crypto';
@@ -99,9 +99,11 @@ export function createAutomations({ loadDomainStore, mutateDomain, broadcastSse,
     event();
     return view(await loadDomainStore(), out);
   }
+  // 지우기 (E1): 기록을 빼고 전용 대화도 '대화 지우기 함수'(workspace.deleteConv, B3a)로 지움 (도는 실행도 멈춤). 대화가 이미 없으면 넘어감
   async function remove(id, as) {
-    await mutateDomain((d) => { own(d, id, as); d.automations = d.automations.filter((x) => x.id !== id); });
-    event();
+    const a = (await mutateDomain((d) => { const x = own(d, id, as); d.automations = d.automations.filter((y) => y.id !== id); return x; })).result; // 먼저 기록을 빼서 예약이 그 사이 새 대화를 만들지 않게
+    try { if (a.convId) await workspace.deleteConv(a.convId, a.owner, { owned: true }).catch((e) => { if (e.statusCode !== 404) throw e; }); }
+    finally { event(); } // 알림은 다 지운 뒤 한 번 (화면이 지우기 응답보다 먼저 '없어짐'을 보지 않게)
   }
   // 실행 = 전용 대화에 plan 보내기 (채팅과 같은 길). 대화가 지워졌으면 새로 만듦. 실패도 lastRun에 남김
   async function run(a, at = now()) {

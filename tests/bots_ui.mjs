@@ -1,5 +1,6 @@
 // Bots 화면 시험 (11-25, 그록봇식 봇 목록·대화·상세). 진짜 claude 없음. 실행: node tests/run.mjs bots_ui
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -19,6 +20,7 @@ const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.s
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나';
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.clear(); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
@@ -34,7 +36,7 @@ const NAME = '리서치봇' + Date.now().toString(36).slice(-3);
 await click('[data-bot-new]');
 await until(`!!document.querySelector('[data-bot-dialog]')`);
 await ev(`(() => { const i = document.querySelector('[data-bot-name]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ${JSON.stringify(NAME)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-await click('[data-bot-shape="hex"]'); await click('[data-bot-color="teal"]');
+await click('[data-bot-shape="hex"]'); await click('[data-bot-color="jade"]');
 await shot('bots_1_new.png');
 await click('[data-bot-create]');
 const made = await until(`(() => { const it = document.querySelector('[data-bot-item]'); const ta = document.querySelector('[data-bots] textarea'); return it && ta && it.textContent.includes(${JSON.stringify(NAME)}) && it.classList.contains('on') ? { ph: ta.placeholder, hex: !!it.querySelector('.bf-hex'), head: document.querySelector('[data-bot-head]')?.textContent } : null; })()`, 10000);

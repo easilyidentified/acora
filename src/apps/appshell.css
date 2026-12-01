@@ -16,6 +16,9 @@
 .app-head-sp { height: 44px; flex: none; user-select: none; } /* 자리만. 창 끌기는 위의 .app-head 하나 (여기서 drag를 주면 문서 순서상 뒤라 맨 위 줄 버튼의 no-drag를 덮어 클릭이 안 먹음, 12-01) */
 /* 메뉴 접기 (12-01): data-side = open | closed | peek. 메뉴(data-side-menu)는 화면마다 하나 — 같은 것을 숨기거나 본문 위에 띄움 */
 .app-agent[data-side="closed"] [data-side-menu] { display: none; }
+/* 접는 움직임 (M2): 펼침에서 접을 때만 왼쪽으로 밀려 나가고(폭 280ms) 글은 120ms 먼저 흐려짐, 끝나면 숨김. 펼칠 때 = App.jsx */
+.app-agent[data-side="closed"][data-side-from="open"] .aw-side { margin-left: calc(-1 * var(--side-w)); transition: margin-left var(--d-slow) var(--e-out), display var(--d-slow) allow-discrete; }
+.app-agent[data-side="closed"][data-side-from="open"] .aw-side > * { opacity: 0; transition: opacity var(--d-fast) var(--e-in); }
 .app-agent[data-side="peek"] [data-side-menu] { position: fixed; top: 4px; bottom: 4px; left: 4px; z-index: 85; border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
 .app-agent:not([data-side="open"]) .bots { grid-template-columns: minmax(0, 1fr); }
 .app-agent:not([data-side="open"]) .bots.with-details { grid-template-columns: minmax(0, 1fr) 300px; }

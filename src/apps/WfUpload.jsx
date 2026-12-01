@@ -9,16 +9,31 @@ import { IconCheck, IconUpload, IconX } from '../slots/icons.jsx';
  */
 const STATUS = { pending: '검수 대기', approved: '공개됨', rejected: '반려' };
 
-export default function WfUpload({ ME, me, mine, industries, onChanged, onClose }) {
+// Community 이메일 코드 로그인 (올리기 창 · 설정 '계정' 같은 부품). 로그인되면 onDone
+export function CommunityLogin({ ME, onDone }) {
   const [email, setEmail] = useState(''); const [code, setCode] = useState(''); const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.reason || e.message); } finally { setBusy(false); } };
+  const sendCode = () => run(async () => { await api('POST', '/api/wf-community/login', { as: ME, email }); setSent(true); });
+  const verify = () => run(async () => { await api('POST', '/api/wf-community/verify', { as: ME, email, code }); onDone(); });
+  return (
+    <div className="wfc-login">
+      <label className="wfc-f"><span>이메일</span><input data-wfc-email type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="me@example.com" /></label>
+      {!sent ? <button className="aw-btn pri" data-wfc-send-code disabled={busy || !email.trim()} title="메일로 숫자 코드를 보냄" onClick={sendCode}>코드 받기</button> : <>
+        <label className="wfc-f"><span>메일로 받은 코드</span><input data-wfc-code inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></label>
+        <button className="aw-btn pri" data-wfc-verify disabled={busy || code.length < 6} onClick={verify}>로그인</button></>}
+      {err && <div className="wfp-err" data-wfc-err>{err}</div>}
+    </div>
+  );
+}
+
+export default function WfUpload({ ME, me, mine, industries, onChanged, onClose }) {
   const [drafts, setDrafts] = useState(null); const [pick, setPick] = useState(null);
   const [f, setF] = useState({ title: '', summary: '', industries: [], min: 1, max: 5, author: '' });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [done, setDone] = useState(false);
   useEffect(() => { if (me) api('GET', `/api/wf-community/drafts?as=${encodeURIComponent(ME)}`).then((d) => setDrafts(d.drafts || [])).catch(() => setDrafts([])); }, [ME, me]);
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.reason || e.message); } finally { setBusy(false); } };
-  const sendCode = () => run(async () => { await api('POST', '/api/wf-community/login', { as: ME, email }); setSent(true); });
-  const verify = () => run(async () => { await api('POST', '/api/wf-community/verify', { as: ME, email, code }); onChanged(); });
-  const logout = () => run(async () => { await api('POST', '/api/wf-community/logout', { as: ME }); setSent(false); setCode(''); onChanged(); });
+  const logout = () => run(async () => { await api('POST', '/api/wf-community/logout', { as: ME }); onChanged(); });
   const choose = (x) => { setPick(x); setF((v) => ({ ...v, title: v.title || String(x.convTitle || '').slice(0, 40) })); };
   const submit = () => run(async () => { await api('POST', '/api/wf-community/upload', { as: ME, convId: pick.convId, planId: pick.planId, title: f.title, summary: f.summary, industries: f.industries, time: { min: +f.min, max: +f.max }, author: f.author }); setDone(true); onChanged(); });
   const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }));
@@ -27,14 +42,7 @@ export default function WfUpload({ ME, me, mine, industries, onChanged, onClose 
       <div className="bi wfc-up" role="dialog" aria-label="Community에 올리기" data-wfc-up>
         <div className="bi-head"><b>Community에 올리기</b><button className="bi-x" onClick={onClose} title="닫기"><IconX size={13} /></button></div>
         <div className="bi-body wfc-up-body">
-          {!me ? (
-            <div className="wfc-login">
-              <label className="wfc-f"><span>이메일</span><input data-wfc-email type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="me@example.com" /></label>
-              {!sent ? <button className="aw-btn pri" data-wfc-send-code disabled={busy || !email.trim()} title="메일로 숫자 코드를 보냄" onClick={sendCode}>코드 받기</button> : <>
-                <label className="wfc-f"><span>메일로 받은 코드</span><input data-wfc-code inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></label>
-                <button className="aw-btn pri" data-wfc-verify disabled={busy || code.length < 6} onClick={verify}>로그인</button></>}
-            </div>
-          ) : done ? (
+          {!me ? <CommunityLogin ME={ME} onDone={onChanged} /> : done ? (
             <div className="wfp-empty" data-wfc-done><IconCheck size={28} />검수 대기에 올렸어요</div>
           ) : (<>
             <div className="wfc-me" data-wfc-me>{me.email}<button className="wfc-link" data-wfc-logout onClick={logout}>로그아웃</button></div>

@@ -1,6 +1,7 @@
 // 탭 줄 시험 (11-29 Track E, CDP, headless Edge): 같은 너비(Chrome 방식)·함께 줄어듦·최소 너비·창 크기 바꾸면 다시 계산 · + 새 탭(빈 화면)·닫기·교체·복원
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 node tests/tabs_ui.mjs
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -14,6 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (js, ms = 8000) => { for (let t = 0; t < ms; t += 200) { const v = await ev(js); if (v) return v; await sleep(200); } return ev(js); };
 const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); const j = await r.json().catch(() => ({})); return { status: r.status, ...j }; };
 const size = (width) => call('Emulation.setDeviceMetricsOverride', { width, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 await size(1500);
 const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);

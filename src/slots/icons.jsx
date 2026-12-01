@@ -54,6 +54,7 @@ export const IconUpDown = (p) => <I {...p}><polyline points="8 9 12 5 16 9" /><p
 export const IconPin = (p) => <I {...p}><path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" /><line x1="12" y1="14" x2="12" y2="20" /></I>;
 export const IconMove = (p) => <I {...p}><path d="M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" /><line x1="4" y1="12" x2="15" y2="12" /><polyline points="11 8 15 12 11 16" /></I>;
 // 승인 메시지 (ApprovalCard): 방패 · 경고 삼각형
+export const IconLock = (p) => <I {...p}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></I>;
 export const IconShield = (p) => <I {...p}><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z" /><polyline points="9 12 11 14 15 10" /></I>;
 export const IconAlert = (p) => <I {...p}><path d="M12 4l9 16H3z" /><line x1="12" y1="10" x2="12" y2="14" /><line x1="12" y1="17" x2="12" y2="17.01" /></I>;
 export const IconKeyboard = (p) => <I {...p}><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></I>; // 11-27 입력칸: workflow → 글
@@ -76,3 +77,8 @@ export const IconChevronL = (p) => <I {...p}><polyline points="15 6 9 12 15 18" 
 export const IconReturn = (p) => <I {...p}><polyline points="9 14 4 9 9 4" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></I>; // 목록 보기: 되돌아가는 반복 ↩
 // 오른쪽 패널 열고 닫기 (채팅 옆 패널, 12-01 E 시안)
 export const IconPanelR = (p) => <I {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="15" y1="4" x2="15" y2="20" /></I>;
+// 설정 창 범주 (v3 S1): 계정 · 화면 · 정보 · 스포이트(강조색 직접 고르기)
+export const IconUser = (p) => <I {...p}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></I>;
+export const IconContrast = (p) => <I {...p}><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></I>;
+export const IconInfo = (p) => <I {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7h.01" /></I>;
+export const IconPipette = (p) => <I {...p}><path d="m14 7 3 3M5 19l2-.5L18 7.5a2.1 2.1 0 0 0-3-3L4 15.5z" /></I>;

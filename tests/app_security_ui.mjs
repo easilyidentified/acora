@@ -8,6 +8,7 @@
 // S4 승인 카드는 호스트가 앱 위에 그림 (시험 고리 acora:test-app-approvals), 앱은 대기 여부만 받음
 import fs from 'node:fs';
 import path from 'node:path';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, DATA = process.env.DATA_DIR, UI_SECRET = process.env.UI_SECRET || '';
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 if (!DATA) throw new Error('DATA_DIR 필요 (시험 서버 데이터 폴더)');
@@ -39,6 +40,7 @@ const api = async (method, url, body, headers = {}) => { const r = await fetch(B
 const rpc = (app, method, params = {}) => api('POST', `/api/app-rpc/${app}/${method}`, { as: ME, params }, { origin: BASE, 'x-acora-ui': UI_SECRET, 'x-acora-app': app }); // 시험이 호스트 흉내 (결과 읽기용)
 const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 await call('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });

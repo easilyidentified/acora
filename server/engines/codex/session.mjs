@@ -198,7 +198,7 @@ export function startSession(o, ctx) {
   const emit = (n, v) => { try { ev.emit(n, v); } catch (e) { console.error('[codex]', e?.message || e); } }; // 처리 중 오류가 서버를 죽이지 않게
   const setState = (x) => { s.state = { ...s.state, ...x }; emit('session_start', { state: s.state }); }; // 바뀔 때만
   // 턴이 끝나면 MCP 상태를 물음 (mcp_status). 실패·시간 초과 = 조용히 안 냄
-  const askStatus = () => { if (st.threadId) rpc.request('mcpServerStatus/list', { threadId: st.threadId, detail: 'toolsAndAuthOnly', limit: 100 }, 30000).then((r) => emit('mcp_status', { servers: codexServersOf(r) }), () => {}); };
+  const askStatus = () => { if (st.threadId) rpc.request('mcpServerStatus/list', { threadId: st.threadId, detail: 'toolsAndAuthOnly', limit: 100 }, 30000).then((r) => emit('mcp_status', { servers: codexServersOf(r).filter((x) => !th.mcpNames.includes(x.name)) }), () => {}); }; // Acora가 넣은 서버(앱 도구·Acora에서 추가한 MCP)는 엔진 것이 아님
   const out = (n, v) => { if (n === 'turn_start' && !s.state.started) setState({ started: true }); emit(n, v); if (n === 'turn_end') askStatus(); }; // 스레드는 첫 턴에서야 저장됨 → 그때부터 이어 갈 수 있음
   const rpc = connect(child, {
     notify: (method, p) => translate(method, p, st, { emit: out }),

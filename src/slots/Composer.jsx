@@ -6,6 +6,7 @@ import { PartList } from './PartCard.jsx';
 import { KINDS, clipToPart } from '../../shared/parts.mjs';
 import { useEngines, loadInfo, engineLabel } from './engines.js';
 import './composer.css';
+import { useExit } from '../motion.js';
 
 /**
  * 입력칸 (11-27 C단계, Claude Code 앱처럼 최소화). Agent 대화 · Bots · 아티팩트 패널 대화 공용
@@ -53,6 +54,7 @@ const resetIn = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0
 export default function Composer({ convId, conv, agent, started = false, ME, mode, setMode, text, setText, onSend, onStop, working, placeholder, planEditor, flash, inputId, inputProps = {}, sendProps = {}, onChanged, fold = false, onPick, lite = false }) {
   const eng = conv?.engine || 'claude' /* 엔진이 안 적힌 옛 대화 = claude */, E = useEngines(eng), info = E.info[eng] || null, appMode = useAppMode();
   const [menu, setMenu] = useState(null); // 'plus'|'mode'|'model'|'effort'|'usage'
+  const [shownMenu, menuLeaving, menuBox] = useExit(menu); // 닫힐 때 나가는 움직임 뒤 지움 (src/motion.js)
   const [files, setFiles] = useState([]); // 첨부 조각 [{key, type, name, path?, media?, plan?, title?, busy?}]
   const [slashI, setSlashI] = useState(0);
   const [open, setOpen] = useState(false); // 접힘(fold)일 때 아래 줄 보임 = 입력칸 안에 초점
@@ -193,14 +195,14 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
         {!lite && typeof weekly === 'number' && <button className="cmp-ib" data-cmp-usage aria-label={`사용량 이번 주 ${weekly}%`} title={`이번 주 ${weekly}%${typeof session === 'number' ? ` · 5시간 ${session}%` : ''}`} onClick={() => toggleMenu('usage')}>
           <span className="cmp-ring" style={{ '--p': `${Math.min(100, Math.max(0, weekly))}%` }} aria-hidden="true" /></button>}
 
-        {menu === 'plus' && (
-          <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="plus" style={{ left: 0 }}>
+        {shownMenu === 'plus' && (
+          <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="plus" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ left: 0 }}>
             <button role="menuitem" data-cmp-file onClick={() => { setMenu(null); fileIn.current?.click(); }}><IconClip size={15} /><span>파일·사진 올리기</span><kbd>{kbd('Ctrl+U')}</kbd></button>
             {!lite && <button role="menuitem" data-cmp-cmd disabled={plan} onClick={() => { setMenu(null); setText('/'); setTimeout(() => ta.current?.focus(), 0); }}><IconSlash size={15} /><span>명령·스킬</span><kbd>/</kbd></button>}
           </div>
         )}
-        {menu === 'mode' && (
-          <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="mode" style={{ right: 0, width: 300 }}>
+        {shownMenu === 'mode' && (
+          <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="mode" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 0, width: 300 }}>
             <div className="cmp-mh">Mode</div>
             {MODE_ITEMS.map(([k, n, d], i) => (
               <button key={k} role="menuitemradio" aria-checked={curMode === k} className="cmp-mi" data-mode-pick={k} onClick={() => pickMode(k)}>
@@ -211,8 +213,8 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
               {override && <button data-mode-reset onClick={() => pickMode(null)}>기본 따르기</button>}</div>
           </div>
         )}
-        {menu === 'model' && (
-          <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="model" style={{ right: 60, width: 300 }}>
+        {shownMenu === 'model' && (
+          <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="model" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 60, width: 300 }}>
             {canEngine && <>
               <div className="cmp-mh">엔진 · 이 대화</div>
               {engs.map((e) => (
@@ -230,8 +232,8 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
             {conv?.model && <div className="cmp-mf"><span /><button data-cmp-model-reset onClick={() => putOpts({ model: null })}>기본 따르기</button></div>}
           </div>
         )}
-        {menu === 'effort' && (
-          <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="effort" style={{ right: 30, width: 220 }}>
+        {shownMenu === 'effort' && (
+          <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="effort" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 30, width: 220 }}>
             <div className="cmp-mh">생각 깊이 · 이 대화</div>
             {efforts.map((e) => (
               <button key={e} role="menuitemradio" aria-checked={curEffort === e} className="cmp-mi" onClick={() => putOpts({ effort: e === baseEffort ? null : e })}>
@@ -241,8 +243,8 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
             {conv?.effort && <div className="cmp-mf"><span /><button onClick={() => putOpts({ effort: null })}>기본 따르기</button></div>}
           </div>
         )}
-        {menu === 'usage' && (
-          <div className="cmp-menu cmp-up cmp-usage" data-cmp-menu="usage" style={{ right: 0, width: 260 }}>
+        {shownMenu === 'usage' && (
+          <div className="cmp-menu cmp-up cmp-usage" data-cmp-menu="usage" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 0, width: 260 }}>
             {[['5시간', info?.usage?.session], ['이번 주', info?.usage?.weekly]].filter(([, u]) => u).map(([l, u]) => (
               <div key={l} className="cmp-ub"><div className="cmp-ul"><span>{l}</span><b>{u.percent}%</b></div><div className="cmp-ubar"><i style={{ width: `${Math.min(100, u.percent)}%` }} /></div><small>{resetIn(u.resetsAt)}</small></div>
             ))}

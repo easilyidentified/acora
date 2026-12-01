@@ -13,6 +13,7 @@
 // C3 세션 (가짜 claude): 승인 요청 → respond(공통 답) → 답 · 앱 도구 mcp · setMode('claude') = false · 이어 가기 state(바뀔 때만 session_start)
 // C5 닫힌 쪽: caps 없이 start = 오류 · 못 띄우면 error 이벤트 + exit
 // C4 models(): initialize models[] → {id,label,desc,efforts} + 캐시 파일 · claude를 못 띄우면 캐시 · capabilities·status
+// C6 MCP 상태 조회 (12-02 C3): control-only 세션(훅 끔·세션 id 없음) → mcp_status = 상태+도구 · pending은 기다렸다가(상한 지나면 그대로) · inventory = '마지막 결과 파일'에 도구까지 · 대화 세션 mcp_status도 같은 파일 (Acora가 넣은 서버 뺌)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,8 +25,8 @@ process.env.ACORA_TEST_CLAUDE_ARGS = JSON.stringify([path.join(ROOT, 'tests', 'f
 delete process.env.AGENT_PERMISSION_MODE;
 const { createCapabilities, rulePath } = await import('../server/capabilities.mjs');
 const { buildArgv, REPLACED_BUILTINS, claudeMcp } = await import('../server/engines/claude/args.mjs');
-const { translate, claudeDecision } = await import('../server/engines/claude/session.mjs');
-const { getEngine } = await import('../server/engines/index.mjs');
+const { translate, claudeDecision, probeMcpStatus } = await import('../server/engines/claude/session.mjs');
+const { getEngine, noteMcpStatus } = await import('../server/engines/index.mjs');
 const { mcpServer } = await import('../server/engines/mcp.mjs');
 
 const r = [];
@@ -118,7 +119,7 @@ log('C2 이벤트 번역: init·남의 턴 끝(foreign)·내 턴 시작·부분 
   f2(resp('S2', { mcpServers: SV }));
   const ms2 = ev2.filter(([n]) => n === 'mcp_status');
   log('C2c mcp_status: 턴 끝마다 물음 · 그 id의 성공 답만 공통 모양 (name 그대로·status 낱말·도구 name/description, 이름 없는 것 뺌) · 다른 id·실패·지난 id = 조용히 (error 없음)',
-    asked.length === 2 && ms2.length === 1 && !ev2.some(([n]) => n === 'error') && same(ms2[0][1], { servers: [{ name: 'claude.ai Slack', status: 'ok', tools: [{ name: 'slack_send', description: '보내기' }, { name: 'slack_read', description: '' }] },
+    asked.length === 2 && ms2.length === 1 && !ev2.some(([n]) => n === 'error') && same(ms2[0][1], { servers: [{ name: 'claude.ai Slack', status: 'ok', url: 'https://x', tools: [{ name: 'slack_send', description: '보내기' }, { name: 'slack_read', description: '' }] },
       { name: 'plugin:kit:web', status: 'auth', tools: [] }, { name: 'odd', status: 'unknown', tools: [] }] }) && st2.statusId === null, JSON.stringify(ev2));
 }
 
@@ -192,7 +193,7 @@ const txt2 = b.got.filter(([n, v]) => n === 'text' && v.text).map(([, v]) => v.t
 b.s.kill(); await b.s.exited;
 log('C3 세션: 새 세션 state(sid) → session_start · 내 턴 시작 · 승인 요청 → respond → 답 · setMode(auto)=true·(claude)=false · 닫기 → exit(started) · 이어 가기 = resumed · 앱 도구 mcp · 턴 끝 뒤 mcp_status',
   ss?.state?.started === true && /^[0-9a-f-]{36}$/.test(ss.state.sid) && a.got.some(([n, v]) => n === 'turn_start' && v.id === 'T1') && pr?.tool === 'Bash' && te?.ok === true && txt.at(-1) === '도구 허용됨'
-  && same(modeLive, [true, false]) && a.got.filter(([n]) => n === 'session_start').length === 1 && !b.got.some(([n]) => n === 'session_start') && ss.state !== stateFirst && ex?.started === true && b.s.resumed === true && b.s.state.sid === stateA.sid && te2?.ok === true && /불림 agent_update/.test(txt2.at(-1) || '') && mst[0]?.servers.find((x) => x.name === 'claude.ai Gmail')?.tools.length === 11, JSON.stringify({ ss, pr, te, txt, modeLive, ex, te2, txt2, mst }));
+  && same(modeLive, [true, false]) && a.got.filter(([n]) => n === 'session_start').length === 1 && !b.got.some(([n]) => n === 'session_start') && ss.state !== stateFirst && ex?.started === true && b.s.resumed === true && b.s.state.sid === stateA.sid && te2?.ok === true && /불림 agent_update/.test(txt2.at(-1) || '') && mst[0]?.servers.find((x) => x.name === 'claude.ai Gmail')?.tools.length === 11 && !mst[0].servers.some((x) => x.name === 'acora'), JSON.stringify({ ss, pr, te, txt, modeLive, ex, te2, txt2, mst }));
 
 // btw 세션 (12-01 G5): 메인 턴(SLOW)이 도는 중에 곁 질문 → 턴 끝 전에 답, 메인 글 이벤트 없음
 {
@@ -232,6 +233,35 @@ const fb = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e
 const cap = claude.capabilities(), sta = await claude.status();
 log('C4 models() = initialize models[] (id·label·desc·efforts) + 캐시 · 못 띄우면 캐시 목록 · capabilities · status', same(ms.map((m) => m.id), ['default', 'sonnet']) && ms[0].label === 'Default (recommended)' && same(ms[1].efforts, ['low', 'medium', 'high']) && cached
   && same(fb.ms, ms) && fb.inst === false && cap.ask === true && cap.side === true && cap.rules.includes('deny') && sta.installed === true && sta.plan === 'Claude Max', JSON.stringify({ ms, fb, sta }));
+
+// ---------- C6 MCP 상태 조회 (12-02 C3) ----------
+{
+  process.env.FAKE_CLAUDE_LOG = path.join(tmp, 'probe.log'); process.env.CLAUDE_CONFIG_DIR = path.join(ROOT, 'tests', 'fixtures', 'claude-cli', 'home'); // 진짜 ~/.claude 안 읽음
+  const t0 = Date.now(), sv = await probeMcpStatus(), t1 = Date.now() - t0;
+  const argv = fs.readFileSync(process.env.FAKE_CLAUDE_LOG + '.cli', 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
+  const set = JSON.parse(argv[argv.indexOf('--settings') + 1]);
+  process.env.FAKE_CLAUDE_PENDING_MS = '600000';
+  const t2 = Date.now(), sv2 = await probeMcpStatus({ waitPending: 1200, every: 300 }), t3 = Date.now() - t2;
+  delete process.env.FAKE_CLAUDE_PENDING_MS;
+  const by = (l, n) => l.find((x) => x.name === n);
+  log('C6 조회 세션: 훅 끔(disableAllHooks)·세션 id·MCP 설정·이어 가기 없음 · 상태+도구+주소 한 번에 · 연결 중(pending)은 기다림 · 상한이 지나면 pending 그대로',
+    set.disableAllHooks === true && !argv.includes('--session-id') && !argv.includes('--resume') && !argv.includes('--mcp-config') && argv.includes('stream-json')
+    && by(sv, 'claude.ai Gmail')?.tools.length === 11 && by(sv, 'claude.ai Gmail').url === 'https://gmailmcp.googleapis.com/mcp/v1' && by(sv, 'chrome')?.status === 'ok' && by(sv, 'chrome').tools.length === 2 && by(sv, 'chrome').command.startsWith('npx -y chrome-devtools-mcp')
+    && by(sv, 'plugin:demo-kit:demo-notes')?.error === 'spawn node ENOENT' && by(sv, 'odd-one')?.status === 'unknown' && t1 >= 1200
+    && by(sv2, 'chrome')?.status === 'pending' && by(sv2, 'chrome').tools.length === 0 && t3 >= 1200 && t3 < 8000, JSON.stringify({ argv, t1, t3, sv2: sv2.map((x) => [x.name, x.status]) }));
+  // inventory: 파일 없음 → 확인 중 → 마지막 결과 파일 (도구 포함) · 대화 세션 mcp_status = 같은 파일 덮어씀
+  const F = path.join(dataDir, 'engines', 'claude', 'mcp-status.json'); fs.rmSync(F, { force: true });
+  const i0 = await claude.inventory({ fresh: true });
+  let i1 = null; for (let t = 0; t < 10000 && !(i1 && !i1.checking); t += 200) { await sleep(200); i1 = await claude.inventory(); }
+  const disk = JSON.parse(fs.readFileSync(F, 'utf8'));
+  noteMcpStatus('claude', [{ name: 'claude.ai Gmail', status: 'ok', tools: [{ name: 'only_one', description: '' }] }]);
+  const disk2 = JSON.parse(fs.readFileSync(F, 'utf8')), i2 = await claude.inventory();
+  log('C6 inventory: 처음 = 확인 중 → 마지막 결과 파일 {at, servers(도구 포함)} → 줄에 도구 · 대화 세션 mcp_status = 같은 파일 (목록 = 새 것, 주소는 앞 결과에서)',
+    i0.checking === true && i0.checkedAt === null && !!i1 && i1.checking === false && i1.checkedAt === disk.at && disk.servers.find((x) => x.name === 'claude.ai Gmail')?.tools.length === 11
+    && i1.connectors.find((c) => c.name === 'Gmail')?.tools.length === 11 && i1.mcp.find((m) => m.name === 'chrome')?.tools.length === 2
+    && disk2.servers.length === 1 && disk2.servers[0].tools[0].name === 'only_one' && disk2.servers[0].url === 'https://gmailmcp.googleapis.com/mcp/v1' && i2.connectors.length === 1 && i2.connectors[0].tools[0].name === 'only_one',
+    JSON.stringify({ i0: [i0.checking, i0.checkedAt], i1: i1 && [i1.checking, i1.checkedAt, i1.connectors.map((c) => [c.name, c.tools?.length])], disk2 }).slice(0, 900));
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${r.filter(Boolean).length}/${r.length} 통과`);

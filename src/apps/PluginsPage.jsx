@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../slots/awUtil.js';
 import { IconPlus, IconX, IconMore, IconRefresh, IconSearch, IconOpen, IconGlobe, IconSpark, IconTrash, IconAlert, IconChevron, IconCheck, IconInto } from '../slots/icons.jsx';
-import { msgOf, openOut, hostOf, KIND, statusTag, Switch, EngLabels, Manage, sourceText, switchTitle } from './pluginParts.jsx';
+import { msgOf, openOut, hostOf, KIND, statusTag, SwitchSlot, EngLabels, Manage, sourceText } from './pluginParts.jsx';
 import { detailOf, DetailPopup, DetailFull } from './PluginDetail.jsx';
 import './appManage.css';
 import './plugins.css';
@@ -12,7 +12,7 @@ import './plugins.css';
  *   줄 = 커넥터(계정 커넥터·MCP) · 스킬(개인 제작 · 플러그인 묶음). 엔진 라벨·엔진 고르기는 설치된 엔진이 둘 이상일 때만
  *   커넥터 줄 (12-01 단순화) = 엔진이 알려 준 것 그대로 보여 주기만: 출처(계정 · 플러그인 · 내 MCP) · 상태 · [<엔진>에서 관리] (바깥 브라우저: 계정 화면 · 엔진 안내). 스위치·권한 없음, 같은 서비스도 엔진이 준 줄마다
  *     전에 Acora에서 추가한 MCP = '이전에 Acora에서 추가' + [지우기] (확인 창 → mcp-remove)
- *   스위치 = 플러그인 묶음만, 그 항목의 원본에 적음 (목록의 toggle 그대로 → set-enabled). 계정 소유는 스위치 없이 [계정에서 관리] (바깥 브라우저)
+ *   스위치 = 플러그인 묶음만, 그 항목의 원본에 적음 (목록의 toggle 그대로 → set-enabled). 계정 소유는 스위치 자리에 자물쇠 '계정' + [계정에서 관리] (바깥 브라우저). 자리 원본 = pluginParts.jsx SwitchSlot
  *   상태: 업데이트 · 로그인 필요 · 시작 안 됨 · 설정 안 됨 · 꺼짐. 연결 상태는 엔진이 뒤에서 확인한 마지막 결과 ('n분 전 확인')
  * 둘러보기 (Q2) = 엔진 마켓 플러그인 + 공식 MCP 레지스트리 + 추천 커넥터 (GET /api/plugins/browse, 찾기·종류는 사용 중과 같은 칸). 플러그인 [추가] = 스킬을 Acora에 넣음 (모든 엔진에서 씀) · 커넥터 = 계정 화면에서 연결 · 레지스트리 MCP = [열기] (저장소·홈페이지, 모두 바깥 브라우저)
  *   Acora에 넣은 플러그인에 새 판이 있으면 묶음 머리에 [업데이트] (누르면 올림)
@@ -22,7 +22,7 @@ import './plugins.css';
  * 바꾸는 요청은 사람 전용 + 바탕화면 앱만 (화면 비밀값 머리)
  * selector: [data-plugins-page] [data-pg-filter=all|connector|skill] [data-pg-engine=all|<엔진>] [data-pg-search] [data-pg-refresh] [data-pg-add] [data-pg-err]
  *   [data-pg-section=inuse] [data-pg-sub=connector|skill|personal|plugin] [data-pg-checked] [data-pg-row=<key>] (data-kind · data-enabled · data-name) [data-pg-status=<상태>] [data-pg-eng=<엔진>]
- *   [data-pg-toggle=<key>] [data-pg-manage=<key>] [data-pg-more=<key>] [data-pg-remove=<key>] (커넥터 줄의 [지우기] · 플러그인 … 메뉴의 제거) [data-pg-group=<플러그인 key>] (data-open)
+ *   [data-pg-toggle=<key>] [data-pg-acct=<key>] (계정 자물쇠) [data-pg-manage=<key>] [data-pg-more=<key>] [data-pg-remove=<key>] (커넥터 줄의 [지우기] · 플러그인 … 메뉴의 제거) [data-pg-group=<플러그인 key>] (data-open)
  *   [data-pg-section=browse] [data-pg-card=<key>] (data-kind · data-name) [data-pg-card-add=<key>] [data-pg-card-open=<key>] [data-pg-connect=<key>] (data-engine) [data-pg-browse-more] [data-pg-update=<플러그인 key>]
  *   [data-pg-detail=<key>] (… 메뉴의 자세히 보기) · [data-pg-link=<key>] (data-engine · data-on, … 메뉴의 '<엔진>에서도 쓰기') · [data-pg-eng-link=<엔진>] (점선 라벨) · 작은 창·전체 화면 선택자는 PluginDetail.jsx
  *   [data-pg-dialog=plugin] [data-pg-source] [data-pg-load] [data-pg-found=<이름>] [data-pg-found-add=<이름>] [data-pg-confirm] [data-pg-confirm-ok]
@@ -212,7 +212,7 @@ export default function PluginsPage({ ME }) { // ME = [Ask]가 대화를 고를 
     {x.manage && <Manage m={x.manage} data-pg-manage={x.key} />}
     {x.kind === 'connector' && x.remove && <button className="aw-btn pg-sm" data-pg-remove={x.key} title="Acora에서 지움 (커넥터는 엔진에서 관리)" onClick={(e) => { e.stopPropagation(); askRemove(x.remove); }}>지우기</button>}
     {showEng && <EngLabels ids={x.engines} engines={engines} linked={x.linked} />}
-    {x.toggle ? <Switch on={x.on ?? x.enabled} disabled={!!busy} title={switchTitle(x.toggle, engines)} data-pg-toggle={x.key} onChange={(v) => toggle(x.key, x.toggle, v)} /> : <span className="pg-sw-sp" />}
+    <SwitchSlot x={x} engines={engines} on={x.on ?? x.enabled} disabled={!!busy} data-pg-toggle={x.key} onChange={(v) => toggle(x.key, x.toggle, v)} />
     <More {...moreProps(x.key, menuOf(x))} />
   </>;
   const row = (x, inGroup) => {

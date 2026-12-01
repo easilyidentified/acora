@@ -76,6 +76,70 @@
   --shadow: 0 12px 32px -8px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .06);
 }
 
+/* ==========================================================================
+   움직임 토큰 (next-build-v3 8절 · M1). 모든 부품의 시간·곡선은 이것만 씀 (부품마다 따로 적지 않음)
+   --m = 움직임 정도 하나 (0 = 끔 · 1 = 기본 · 1.5 = 느긋하게). 설정 슬라이더가 <html style="--m:…">로 넣음 (V3 themePrefs.motion)
+   OS '움직임 줄이기' = --m 0 (!important → 슬라이더 값보다 앞섬. 화면 시험도 이 길: CDP prefers-reduced-motion)
+   시간은 @property <time> → 계산된 값이 실제 시간 (src/motion.js가 그대로 읽음)
+   --m-loop = 반복 움직임(진행 점·도는 표시) 배수: 느려지기만 하고(최소 .6) --m 0이면 0 (멈춤)
+   ========================================================================== */
+@property --d-fast { syntax: '<time>'; inherits: true; initial-value: 0s; }
+@property --d-mid { syntax: '<time>'; inherits: true; initial-value: 0s; }
+@property --d-slow { syntax: '<time>'; inherits: true; initial-value: 0s; }
+@property --m-loop { syntax: '<number>'; inherits: true; initial-value: 0; }
+:root {
+  --m: 1;
+  --d-fast: calc(120ms * var(--m));
+  --d-mid: calc(200ms * var(--m));
+  --d-slow: calc(280ms * var(--m));
+  --m-loop: calc(max(var(--m), .6) * min(var(--m) * 1000, 1));
+  --e-out: cubic-bezier(.2, 0, 0, 1);          /* 들어올 때: 빠르게 시작, 부드럽게 멈춤 */
+  --e-in: cubic-bezier(.4, 0, 1, 1);           /* 나갈 때: 짧게 */
+  --e-spring: cubic-bezier(.34, 1.36, .64, 1); /* 아주 약한 튐: 펼침 목록만 */
+}
+@media (prefers-reduced-motion: reduce) { :root { --m: 0 !important; } }
+
+/* 공통 움직임 (M2). 나가는 요소 = [data-leaving] (src/motion.js useExit가 움직임이 끝난 뒤 지움) */
+@keyframes m-fade-in { from { opacity: 0; } }
+@keyframes m-fade-out { to { opacity: 0; } }
+@keyframes m-pop-in { from { scale: .96; } }                     /* 펼침 목록: 버튼 쪽 모서리 기준 96% → 100% */
+@keyframes m-pop-out { to { scale: .96; opacity: 0; } }
+@keyframes m-dlg-in { from { scale: .98; opacity: 0; } }         /* 확인 창: 98% → 100% */
+@keyframes m-dlg-out { to { scale: .98; opacity: 0; } }
+@keyframes m-swap { from { translate: 0 4px; opacity: 0; } }      /* 탭 내용: 4px 올라오며 바뀜 */
+@keyframes m-drop-in { from { translate: 0 -8px; opacity: 0; } } /* 알림: 위에서 내려옴 */
+@keyframes m-drop-out { to { opacity: 0; } }
+@keyframes m-panel-in { from { margin-right: calc(-1 * var(--panel-w)); } } /* 옆 패널: 오른쪽에서, 본문은 폭만 줄어듦 */
+@keyframes m-panel-body { from { translate: 16px 0; opacity: 0; } }
+@keyframes m-spin { to { rotate: 360deg; } }
+[data-leaving] { pointer-events: none; }
+/* 목록 줄 (useExitList): 빠진 줄은 흐려진 뒤 지움 */
+.aw-row[data-leaving] { animation: m-fade-out var(--d-mid) var(--e-in) forwards; }
+/* 펼침 목록 (항목 메뉴·Mode·모델·생각 깊이·+·New·앱 전환·캔버스 메뉴…): 기준점 = 버튼 쪽 모서리 (--m-origin, 위로 열리면 아래) */
+:is(.aw-dd, .cmp-menu, .pl-menu, .cm-more-menu, .pc-menu) { transform-origin: var(--m-origin, top left); animation: m-pop-in var(--d-mid) var(--e-spring), m-fade-in var(--d-fast) var(--e-out); }
+:is(.aw-dd, .cmp-menu, .pl-menu, .cm-more-menu, .pc-menu)[data-leaving] { animation: m-pop-out var(--d-fast) var(--e-in) forwards; }
+/* 확인 창: 바탕 어두워짐 + 창 98% → 100% */
+:is(.bi-back, .ap-back) { animation: m-fade-in var(--d-mid) var(--e-out); }
+:is(.bi-back, .ap-back) > [role="dialog"] { animation: m-dlg-in var(--d-mid) var(--e-out); }
+.bi-back[data-leaving] { animation: m-fade-out var(--d-fast) var(--e-in) forwards; }
+.bi-back[data-leaving] > [role="dialog"] { animation: m-dlg-out var(--d-fast) var(--e-in) forwards; }
+/* 알림 (삭제함 등): 위에서 내려와 머물다 사라짐 */
+:is(.aw-toast, .appf-toast) { animation: m-drop-in var(--d-mid) var(--e-out); }
+:is(.aw-toast, .appf-toast)[data-leaving] { animation: m-drop-out var(--d-mid) var(--e-in) forwards; }
+/* 누름: 버튼 97% */
+:is(.aw-btn, .cmp-ib, .aw-navb, .aw-send, .aw-newbtn, .aw-plus, .aw-side-btn) { transition: scale var(--d-fast) var(--e-out); }
+:is(.aw-btn, .cmp-ib, .aw-navb, .aw-send, .aw-newbtn, .aw-plus, .aw-side-btn):active:not(:disabled) { scale: .97; }
+/* 탭 밑줄 하나 (src/motion.js useTabLine): 고른 탭으로 미끄러짐. 탭 각자의 밑줄은 끔 */
+.m-tabs { position: relative; }
+.m-tabs::after { content: ''; position: absolute; left: 0; bottom: -1px; height: 2px; width: var(--tl-w, 0px); translate: var(--tl-x, 0px) 0; background: var(--accent); border-radius: 2px; pointer-events: none; }
+.m-tabs[data-tl]::after { transition: translate var(--d-mid) var(--e-out), width var(--d-mid) var(--e-out); }
+.m-tabs > [role="tab"] { border-bottom-color: transparent !important; }
+.m-tabs > [role="tab"]::after { content: none !important; }
+.m-swap { animation: m-swap var(--d-mid) var(--e-out); }
+/* 채팅 옆 패널 · 아티팩트 패널: 오른쪽에서 밀려 들어옴, 본문은 폭만 줄어듦 (--panel-w = 패널 너비, 부모는 overflow-x: clip) */
+:is(.csp, .av-panel, .aw-artpanel) { animation: m-panel-in var(--d-slow) var(--e-out); }
+:is(.csp, .av-panel, .aw-artpanel) > * { animation: m-panel-body var(--d-slow) var(--e-out); }
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body, #root {

@@ -5,7 +5,7 @@ import AgentProfile from './AgentProfile.jsx';
 import AgentFiles from './AgentFiles.jsx';
 import { useArtView, ArtViewToggle, ArtCard } from './ChatSidePanel.jsx';
 import StartComposer from './StartComposer.jsx';
-import { useItemMenu, artItem, autoItem } from './ItemMenu.jsx';
+import { useItemMenu, artItem, autoItem, agentItem, ItemMore } from './ItemMenu.jsx';
 import { StatusMark, tipOf } from '../status.jsx';
 import './agentPage.css';
 
@@ -109,6 +109,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
             <Inline value={p.role || ''} cls="ag-desc" tip="설명 바꾸기" ph="설명 추가" max={200} onSave={(role) => patch({ role })} />
             <button className="aw-btn ag-prof" onClick={() => setProf(true)}><IconUser size={13} />agent profile</button>
           </div>
+          <div className="ag-more"><ItemMore item={agentItem(p, ME)} /></div>
         </div>
         <div className="pp-new"><StartComposer ME={ME} agent={p} dkey={`start:${id}`} flash={flash} onStart={onStart} /></div>
         <div className="ag-grid">

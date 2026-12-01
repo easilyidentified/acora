@@ -15,8 +15,8 @@
 // 엔진에 든 것(source 'builtin')은 목록에 넣지 않음 (보여 줄 내용이 없음)
 //
 // mergeInUse({ acora, engines, updates, curated, links }) → { engines, items, plugins }
-//   acora = server/plugins.mjs list() · engines = [{ id, label, installed, account, mcpManage, caps:{mcp, skills}, inv(번역기 inventory 결과)|null, error, seen(engine.mjs mcpSeen: 마지막 mcp_status)|null }]
-//   커넥터 줄 tools = 그 엔진의 seen에서 줄의 server와 이름이 정확히 같은 서버의 도구 (12-01 A. 엔진 목록에 있는 줄에만, 비슷한 이름 짝짓기 없음) · 플러그인이 준 커넥터 줄 description = 그 플러그인 설명
+//   acora = server/plugins.mjs list() · engines = [{ id, label, installed, account, mcpManage, caps:{mcp, skills}, inv(번역기 inventory 결과)|null, error }]
+//   커넥터 줄 tools = 엔진이 그 줄에 준 도구 그대로 (번역기의 '마지막 결과 파일', 12-02 C3) · 플러그인이 준 커넥터 줄 description = 그 플러그인 설명
 //   curated = 추천 커넥터 목록 (shared/connectors.json items): 계정 커넥터 줄의 설명은 여기서 (엔진은 이름·상태만 알려 줌)
 //   links = capabilities links() [{kind:'skill', path, engines}] ·
 //   updates = 새 판이 있는 Acora 플러그인 이름들 (둘러보기 목록과 비교, Q2)
@@ -27,7 +27,6 @@ const norm = (p) => String(p || '').replace(/[\\/]+/g, '/').replace(/\/$/, '').t
 const uniq = (xs) => [...new Set(xs)];
 const ORDER = { account: 0, user: 1, personal: 1, acora: 2, plugin: 3 };
 const byOrder = (a, b) => (ORDER[a.origin] - ORDER[b.origin]) || a.name.localeCompare(b.name);
-const toolsOf = (seen, server) => (server && seen?.servers?.find((s) => s.name === server)?.tools) || [];
 
 export function mergeInUse({ acora, engines = [], updates = new Set(), curated = [], links = [] }) {
   const about = new Map(curated.map((c) => [String(c.name).toLowerCase(), c.description || '']));
@@ -52,7 +51,7 @@ export function mergeInUse({ acora, engines = [], updates = new Set(), curated =
     const pref = (origin) => { const id = String(origin).startsWith('plugin:') ? origin.slice(7) : null; return id ? shown.get(id) || { id, name: id.split('@')[0], enabled: true, source: 'user' } : null; };
     for (const c of inv.connectors || []) {
       const key = `conn:${e.id}:${c.name.toLowerCase()}`;
-      items.set(key, { ...base, key, kind: 'connector', name: c.name, service: c.service, description: about.get(c.service.toLowerCase()) || '', origin: 'account', engines: [e.id], enabled: true, on: true, status: c.status, error: c.error || '', manage: inAccount, tools: toolsOf(e.seen, c.server) });
+      items.set(key, { ...base, key, kind: 'connector', name: c.name, service: c.service, description: about.get(c.service.toLowerCase()) || '', origin: 'account', engines: [e.id], enabled: true, on: true, status: c.status, error: c.error || '', manage: inAccount, tools: c.tools || [] });
     }
     for (const m of inv.mcp || []) {
       const p = pref(m.origin);
@@ -60,7 +59,7 @@ export function mergeInUse({ acora, engines = [], updates = new Set(), curated =
       const key = `mcp:${e.id}:${p ? `plugin:${p.id}:` : ''}${m.name}`;
       const on = p ? p.enabled : m.enabled !== false; // 내 MCP = 엔진 설정에서 꺼 둔 서버는 꺼짐으로 (엔진이 알려 줄 때만)
       items.set(key, { ...base, key, kind: 'connector', name: m.name, description: p?.description || '', origin: p ? 'plugin' : 'user', plugin: p ? { key: `plugin:${p.id}`, name: p.name } : null, engines: [e.id], enabled: on, on,
-        status: m.status || 'unknown', error: m.error || '', url: m.url || '', command: m.command || '', local: !m.url && !!m.command, manage: p?.source === 'synced' ? inAccount : inEngine, tools: toolsOf(e.seen, m.server) });
+        status: m.status || 'unknown', error: m.error || '', url: m.url || '', command: m.command || '', local: !m.url && !!m.command, manage: p?.source === 'synced' ? inAccount : inEngine, tools: m.tools || [] });
     }
     for (const s of inv.skills || []) {
       const p = pref(s.origin), key = `skill:${norm(s.path)}`;

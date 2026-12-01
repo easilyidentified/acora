@@ -362,10 +362,8 @@ export function createWorkspace(ctx) {
 ${PROJECT_PERSONA}${projNote(store, a.id)}`
     : `너는 협업툴 Acora의 기본 비서 AI다. 주인과 1:1 대화를 한다. 질문이면 짧게 답하고, 일을 맡기면 도구를 써서 처리한다.
 너의 마지막 답 글이 그대로 대화에 올라가니 결론부터 짧게 쓴다. 마크다운 강조(**)는 쓰지 않는다.`) + (ph.cmdNote ? '\n' + ph.cmdNote : '');
-  const workDir = (a) => {
-    if (a?.folder && fs.existsSync(a.folder)) return a.folder;
-    const dir = a ? store.agentPaths(a.id).files : store.assistantDir(); fs.mkdirSync(dir, { recursive: true }); return dir; // agent 폴더iles (기본 비서 = HOMEiles)
-  };
+  const workDirOf = (a) => (a?.folder && fs.existsSync(a.folder) ? a.folder : a ? store.agentPaths(a.id).files : store.assistantDir()); // agent 폴더iles (기본 비서 = HOMEiles)
+  const workDir = (a) => { const dir = workDirOf(a); fs.mkdirSync(dir, { recursive: true }); return dir; };
 
   // 지침.md를 손으로 고쳤으면 새 세션부터 그 글 (P2: 세션을 열 때마다 파일에서 읽음). 다르면 도메인에도 맞춰 화면·저장이 같은 글을 봄
   async function freshInstructions(a) {
@@ -453,7 +451,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     } else if (n === 'text') {
       if (v.delta !== undefined) { if (p.partial.length < 200000) { p.partial += v.delta; deltaSoon(p); } }
       else if (v.text) p.texts.push(v.text);
-    } else if (n === 'mcp_status') noteMcpStatus(p.engine, v.servers); // 엔진이 알려 준 MCP 도구 = 엔진별 마지막 것 하나 (Plugins 커넥터 줄 도구 칸, 12-01 A)
+    } else if (n === 'mcp_status') noteMcpStatus(p.engine, v.servers); // 엔진이 알려 준 MCP 상태·도구 → 그 엔진의 '마지막 결과 파일' (Plugins 커넥터 줄, 12-02 C3)
     else if (/^agent_(start|update|end|message)$/.test(n)) await agentEvent(p, n, v); // 하위 agent (채팅 옆 패널 Sub Agent, 12-01 E)
     else if (n === 'todo') setTodos({ convId: p.convId, todos: v.todos }).catch(log); // 엔진 내장 할 일 목록 (앱 도구 todo_set과 같은 길. Claude는 내장을 끄고 todo_set만)
     else if (n === 'tool_use') {
@@ -967,6 +965,12 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       if (origin) await mutateDomain((dd) => { const c = findConv(dd, conv.id); if (c) c.origin = origin; });
       sendJson(res, 201, { ok: true, conv: origin ? { ...conv, origin } : conv }); return true;
     }
+    // 대화 지우기 (B3a, 주인·사람만): DELETE /api/convs/:id {as} → {ok} · Automation 전용 대화 409 CONV_OWNED (Automation을 지우면 같이 지워짐) · SSE CONV_DELETED {convId}
+    const dcm = p.match(/^\/api\/convs\/([^/]+)$/);
+    if (dcm && M === 'DELETE') {
+      humanOnly(req); const b = await readJsonBody(req);
+      await deleteConv(dcm[1], b.as); sendJson(res, 200, { ok: true }); return true;
+    }
     // 빠진 글 요약 채우기 (주인만): POST /api/convs/:id/briefs {as} → {updated, missing} · 동시 실행 409 BRIEF_RUNNING · 실패 502 BRIEF_FAILED 뒤 15초 429
     const brm = p.match(/^\/api\/convs\/([^/]+)\/briefs$/);
     if (brm && M === 'POST') {
@@ -1138,14 +1142,14 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       sendJson(res, 200, { ok: true, engine: convEngine(c), model: c.model || null, effort: c.effort || null }); return true;
     }
     // 기본 엔진·모델·생각 깊이 (P4): PUT /api/agents/:id/ai {as, engine|null, model?, effort?} (engine null = 앱 기본값 따름) · 주인·사람만
-    //   GET /api/settings/ai → {ok, ai, appAi} · PUT {as, ai?: {engine, model?, effort?}|null, appAi?: {engine, model?}|null} (ai = 앱 기본값, appAi = 공통 AI: 제목·요약·Workflows 도우미)
+    //   GET /api/settings/ai → {ok, ai} · PUT {as, ai: {engine, model?, effort?}|null} (ai = 앱 기본값. 공통 AI(제목·요약·Workflows 도우미)도 이 엔진을 따름, server/ai/llm.mjs)
     //   모델·생각 깊이는 엔진과 함께만 저장 (다른 엔진의 모델 이름이 남지 않게). 바뀌면 쉬는 세션은 끝냄 → 다음 말부터 새 값
-    const cleanAi = (v, withEffort = true) => {
+    const cleanAi = (v) => {
       if (v === null) return null;
       if (!v || typeof v !== 'object' || !isEngine(v.engine)) throw err(400, 'INVALID_ENGINE');
       if (v.model != null && !(typeof v.model === 'string' && MODEL_RE.test(v.model))) throw err(400, 'INVALID_MODEL');
-      if (v.effort != null && (!withEffort || !isEffort(v.effort))) throw err(400, 'INVALID_EFFORT');
-      return { engine: v.engine, ...(v.model ? { model: v.model } : {}), ...(withEffort && v.effort ? { effort: v.effort } : {}) };
+      if (v.effort != null && !isEffort(v.effort)) throw err(400, 'INVALID_EFFORT');
+      return { engine: v.engine, ...(v.model ? { model: v.model } : {}), ...(v.effort ? { effort: v.effort } : {}) };
     };
     const aim = p.match(/^\/api\/agents\/([^/]+)\/ai$/);
     if (aim && M === 'PUT') {
@@ -1156,14 +1160,14 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       for (const q of [...procs.values()]) if (q.agent?.id === a.id) { q.agent = { ...q.agent, ai: a.ai }; arm(q); }
       sendJson(res, 200, { ok: true, ai: a.ai || null }); return true;
     }
-    if (p === '/api/settings/ai' && M === 'GET') { const d = await loadDomainStore(); sendJson(res, 200, { ok: true, ai: d.ai || null, appAi: d.appAi || null }); return true; }
+    if (p === '/api/settings/ai' && M === 'GET') { const d = await loadDomainStore(); sendJson(res, 200, { ok: true, ai: d.ai || null }); return true; }
     if (p === '/api/settings/ai' && M === 'PUT') {
       const b = await readJsonBody(req);
       humanOnly(req, { desktop: false });
-      const ai = b.ai !== undefined ? cleanAi(b.ai) : undefined, appAi = b.appAi !== undefined ? cleanAi(b.appAi, false) : undefined;
-      const d1 = await mutate('SETTINGS_UPDATED', (d) => { person(d, b.as); for (const [k, v] of [['ai', ai], ['appAi', appAi]]) if (v !== undefined) { if (v) d[k] = v; else delete d[k]; } return { ai: d.ai || null, appAi: d.appAi || null }; });
+      const ai = b.ai !== undefined ? cleanAi(b.ai) : undefined;
+      const d1 = await mutate('SETTINGS_UPDATED', (d) => { person(d, b.as); if (ai !== undefined) { if (ai) d.ai = ai; else delete d.ai; } return { ai: d.ai || null }; });
       appDef = d1.ai;
-      broadcastSse({ type: 'SETTINGS_UPDATED', ai: d1.ai, appAi: d1.appAi });
+      broadcastSse({ type: 'SETTINGS_UPDATED', ai: d1.ai });
       for (const q of [...procs.values()]) arm(q);
       sendJson(res, 200, { ok: true, ...d1 }); return true;
     }
@@ -1216,21 +1220,22 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       applyModes((cv, ag) => ag?.id === a.id);
       sendJson(res, 200, { ok: true, mode: a.permMode || null }); return true;
     }
-    // agent 할당: agent 없는 대화를 내 기존 agent 대화로 옮김 (promote와 같은 방식, agent를 새로 만들지 않음)
+    // agent 할당: 대화를 내 다른 agent 대화로 옮김 · agentId null = 할당 없음(기본 비서) (promote와 같은 방식, agent를 새로 만들지 않음)
+    //   입구 = 대화 머리 'agent 할당' · 대화 항목 메뉴 [다른 agent에 할당 ›] (B3a). 같은 agent면 그대로 200 · Automation 전용 대화 409 CONV_OWNED
     const asm = p.match(/^\/api\/convs\/([^/]+)\/assign$/);
     if (asm && M === 'POST') {
-      const b = await readJsonBody(req);
+      const b = await readJsonBody(req), to = b.agentId || null;
       const d0 = await loadDomainStore(), c0 = ownConv(d0, asm[1], b.as);
-      if (c0.projectId) throw err(409, 'ALREADY_PROJECT');
-      if (!(d0.agents || []).some((a) => a.id === b.agentId && a.owner === b.as)) throw err(403, 'NOT_OWNER');
-      const dp = procs.get(`default:${c0.id}`);
+      if (c0.automationId && (d0.automations || []).some((a) => a.id === c0.automationId)) throw err(409, 'CONV_OWNED');
+      if (to && !(d0.agents || []).some((a) => a.id === to && a.owner === b.as)) throw err(403, 'NOT_OWNER');
+      if (to === (c0.projectId || null)) { sendJson(res, 200, { ok: true, conv: c0 }); return true; }
+      const from = `${c0.projectId || 'default'}:${asm[1]}`;
+      const dp = procs.get(from);
       if (dp && (busy(dp) || dp.pending.size)) throw err(409, 'CONV_BUSY');
       await mutate('CONVS_UPDATED', (d) => {
         const c = ownConv(d, asm[1], b.as);
-        if (c.projectId) throw err(409, 'ALREADY_PROJECT');
-        c.projectId = b.agentId; c.updatedAt = new Date().toISOString();
+        c.projectId = to; c.updatedAt = new Date().toISOString();
       });
-      const from = `default:${asm[1]}`;
       const q = procs.get(from); if (q) retire(q);
       dropSess((k) => k === from);
       broadcastSse({ type: 'CONV_UPDATED', convId: asm[1], working: false, steps: [] });
@@ -1317,6 +1322,30 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   const quit = () => { clearInterval(tick); for (const q of procs.values()) q.s.kill(); };
   // 지운 대화(아티팩트 삭제 때 projects.mjs가 저장소에서 지움)의 세션 끝냄 + 이어가기 정보 지움
   const dropConvs = (ids) => { try { ctx.onDropConvs?.(ids); } catch (e) { log(e); } for (const id of ids) caps.dropConv(id); /* run\settings·run\mcp 인자 파일 */ /* 그 대화의 사진 (server/media.mjs) */ for (const q of [...procs.values()]) if (ids.includes(q.convId)) { q.inbox = []; q.cur = null; q.s.kill(); } /* 지운 대화에 '작업 중 종료' 글을 남기지 않게 */ dropSess((k) => ids.includes(k.slice(k.indexOf(':') + 1))); };
+  // ---------- 대화 지우기 (B3a, docs/specs/next-build-v3.md 1절) ----------
+  // 대화 id를 들고 있는 곳 = 이 표 하나 (+ 메모리·파일 쪽은 아래 deleteConv 머리 주석). 대화를 지우면 표를 모두 돈다. 새 곳이 생기면 여기에 한 줄
+  //   화면 쪽(이 PC 저장: 본 시각·탭·초안·패널 기억)은 SSE CONV_DELETED를 받아 src/slots/convForget.js 표가 지움
+  const CONV_REFS = [
+    ['대화 기록 (convs\\<묶음>\\index.json: 계획·실행 상태·하위 agent·btw 포함)', (d, id) => { d.convs = (d.convs || []).filter((c) => c.id !== id); }],
+    ['글 (convs\\<묶음>\\<id>.jsonl)', (d, id) => { d.messages = (d.messages || []).filter((m) => m.channelId !== 'conv:' + id); }],
+    ['승인·질문 기록 (approvals.jsonl)', (d, id) => { d.approvals = (d.approvals || []).filter((a) => a.convId !== id); }],
+    ['설정 제안 (proposals.jsonl)', (d, id) => { d.proposals = (d.proposals || []).filter((x) => x.convId !== id); }],
+    ['아티팩트에 적힌 만든 대화 (meta.json convId) — 아티팩트는 남김', (d, id) => { for (const x of d.dashboards || []) if (x.convId === id) delete x.convId; }],
+  ];
+  // 메모리·파일 쪽: 계획 차례(planOn·gen) · 도는 세션·엔진 세션 표(engines\<엔진>\sessions.json)·run\ 인자 파일·사진(media) = dropConvs · 첨부 폴더 <작업 폴더>\attachments\<id>
+  // 주인이 있는 대화(Automation 전용 conv.automationId, 그 Automation이 있음)는 주인을 지울 때만 (owned = 주인 쪽이 부름). 아니면 409 CONV_OWNED
+  async function deleteConv(id, as, { owned = false } = {}) {
+    const d = await loadDomainStore(), c = ownConv(d, id, as);
+    if (!owned && c.automationId && (d.automations || []).some((a) => a.id === c.automationId)) throw err(409, 'CONV_OWNED');
+    planOn.delete(id); nextGen(id); // 도는 workflow 차례가 다음 단계를 보내지 않게
+    dropConvs([id]);
+    const a = c.projectId && (d.agents || []).find((x) => x.id === c.projectId);
+    let att = null; try { att = path.join(workDirOf(a || null), 'attachments', c.id); } catch { /* agent 폴더 없음 */ }
+    if (att) fs.rmSync(att, { recursive: true, force: true });
+    await mutate('CONVS_UPDATED', (dd) => { for (const [, drop] of CONV_REFS) drop(dd, id); return { id }; });
+    gen.delete(id);
+    toOwner(c.owner, { type: 'CONV_DELETED', convId: id });
+  }
   // Mode가 바뀜 (앱 기본값·agent·대화, 11-26): 도는 세션은 session.setMode로 바로 바꿈 (Claude 앱의 Mode 전환과 같음, 하던 일은 멈추지 않음)
   // 엔진이 바로 못 바꾸면(예: 'claude' = 엔진 기본으로 돌아감, false) → 쉬면 세션을 다시 띄움 (arm, 이어 가기로 맥락 유지)
   const applyModes = (only = () => true) => {
@@ -1330,5 +1359,5 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   const stopByConv = (convId) => { const q = [...procs.values()].find((x) => x.convId === convId); return !!q && stopConv(q, true); };
   const renameConv = (convId, title) => mutate('CONVS_UPDATED', (d) => { const c = (d.convs || []).find((x) => x.id === convId); if (!c) return null; c.title = title; delete c.autoTitle; return c; }); // 직접 붙인 제목은 자동 제목이 덮지 않음
   const uiChanged = () => { for (const q of [...procs.values()]) arm(q); }; // 생성형 UI 설정이 바뀜: 쉬는 세션은 지금 끝냄, 일하는 세션은 이 턴 뒤 (다음 말부터 새 지시)
-  return { startPlan, resumePlan, propose, showParts, askUser, setTodos, setWfPacks: (f) => { wfPacks = f; }, uiChanged, route, quit, dashConv, dropConvs, permChanged, newConv, appSay, stopByConv, renameConv, modeFor, setTools: (f) => { tools = f; }, convWorking: (id) => [...procs.values()].some((q) => q.convId === id && busy(q)) };
+  return { startPlan, resumePlan, propose, showParts, askUser, setTodos, setWfPacks: (f) => { wfPacks = f; }, uiChanged, route, quit, dashConv, dropConvs, deleteConv, permChanged, newConv, appSay, stopByConv, renameConv, modeFor, setTools: (f) => { tools = f; }, convWorking: (id) => [...procs.values()].some((q) => q.convId === id && busy(q)) };
 }

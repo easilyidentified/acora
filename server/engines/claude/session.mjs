@@ -1,12 +1,14 @@
 // Claude 번역기 세션: Claude Code 대화형 프로세스 1개 (stream-json 파이프, agent-desk에서 검증한 방식) ↔ 공통 이벤트 (server/engines/engine.mjs)
 // P3에서 옮겨 옴: server/agents/claude.mjs startSession·topText, workspace onMsg의 Claude 글 읽기 (system init·replay·stream_event·assistant·control_request·result)
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import osx from '../../../shared/os.cjs';
 import { spawnClaude, onLines } from './bin.mjs';
 import { buildArgv, alwaysLoad, claudeMcp } from './args.mjs';
 import { resolveMode } from '../engine.mjs';
 import { AGENT_TEXT_MAX, agentText, agentTool, agentResult } from '../tools.mjs';
+import { mcpTarget } from '../invutil.mjs';
 
 // 최상위(하위 agent 아님) assistant 글
 const topText = (m) => m.message.content.filter((b) => b.type === 'text' && b.text.trim()).map((b) => b.text).join('\n');
@@ -18,11 +20,12 @@ export const claudeDecision = (d, input) => (d?.behavior === 'allow'
   ? { behavior: 'allow', updatedInput: d.answers ? { ...input, answers: d.answers } : input, ...(d.remember ? { updatedPermissions: d.remember } : {}) }
   : { behavior: 'deny', message: String(d?.message || '거부됨') });
 
-// MCP 상태 (공식 control_request mcp_status, 2.1.333 확인 12-01): 응답 mcpServers[{name, status, tools:[{name, description?}]}] → 공통 mcp_status 칸
+// MCP 상태 (공식 control_request mcp_status, 2.1.333 확인 12-01): 응답 mcpServers[{name, status, error?, config?, tools:[{name, description?}]}] → 공통 mcp_status 칸
 //   name = `claude mcp list` 줄 이름 그대로 (도구 이름 머리 mcp__x__ 는 바꾸기 규칙이 공개 안 돼 안 씀) · status 낱말 = inventory와 같게
+//   config {url | command, args}가 오면 주소·명령도 (없으면 안 씀 = 앞 결과의 것을 이어 씀, invutil keepKnown) · error = 실패 이유 한 줄
 const MCP_ST = { connected: 'ok', 'needs-auth': 'auth', failed: 'failed', pending: 'pending' };
 export const mcpServersOf = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s.name === 'string').slice(0, 300).map((s) => ({
-  name: s.name, status: MCP_ST[s.status] || 'unknown',
+  name: s.name, status: MCP_ST[s.status] || 'unknown', ...mcpTarget(s.config), ...(typeof s.error === 'string' && s.error ? { error: s.error.slice(0, 200) } : {}),
   tools: (Array.isArray(s.tools) ? s.tools : []).filter((t) => t && typeof t.name === 'string').slice(0, 500).map((t) => ({ name: t.name, description: typeof t.description === 'string' ? t.description.slice(0, 300) : '' })) }));
 
 // 하위 agent (12-01 E, 2.1.333 0단계 확인 · docs/specs/sidebar-automation-build-v1.md 2-1절): 원본 = stream 하나
@@ -131,7 +134,7 @@ export function translate(m, st, { emit, reply, mcp, status, side }) {
 export function startSession(o, ctx) {
   if (!o.caps) throw new Error('Claude 세션에는 caps(규칙 묶음)가 꼭 있어야 함'); // 닫힌 쪽: 규칙 없이(앱 자체 금지 없이) 띄우지 않음
   const resumed = !!o.resume?.started, state = resumed ? { ...o.resume } : { sid: crypto.randomUUID(), started: false };
-  const { argv, env, skillsRoot } = buildArgv(o, { sid: state.sid, resumed, port: ctx.port() });
+  const { argv, env, skillsRoot, mcpNames } = buildArgv(o, { sid: state.sid, resumed, port: ctx.port() });
   const child = spawnClaude(argv, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const ev = new EventEmitter();
   const st = { cur: null, echo: false, mine: false, started: false, inputs: new Map(), sides: new Set() };
@@ -160,6 +163,7 @@ export function startSession(o, ctx) {
   s.close = () => { child.stdin.end(); setTimeout(() => s.alive && s.kill(), 5000); };
   onLines(child.stdout, (m) => {
     translate(m, st, { emit: (n, v) => {
+      if (n === 'mcp_status') { emit(n, { servers: v.servers.filter((x) => !mcpNames.includes(x.name)) }); return; } // Acora가 넣은 서버(앱 도구·Acora에서 추가한 MCP)는 엔진 것이 아님
       if (n !== 'session_start') { emit(n, v); return; }
       if (!s.state.started) { s.state = { ...s.state, started: true }; emit('session_start', { state: s.state }); } // 상태가 바뀔 때만 (이어 간 세션의 init마다 다시 쓰지 않음)
     }, reply, mcp: o.appTools, status: () => control('mcp_status_', { subtype: 'mcp_status' }), side: (id, a) => { sideWait.get(id)?.(a); sideWait.delete(id); } });
@@ -169,4 +173,32 @@ export function startSession(o, ctx) {
   child.on('exit', done);
   child.on('error', (e) => { emit('error', { message: `claude를 띄우지 못함: ${e.code || e.message}` }); done(-1); });
   return s;
+}
+
+// MCP 상태 조회 (Plugins 커넥터 줄, inventory.mjs): 모델을 안 부르는 control-only 세션 하나 → mcp_status를 물어 상태·도구를 한 번에 (`claude mcp list` 글 대신)
+//   사람 글을 보내지 않음 = 모델 호출 없음. 사용자 훅이 돌지 않게 이 프로세스만 disableAllHooks (대화 세션은 그대로)
+//   연결 중(pending)인 서버가 있으면 every마다 다시 묻고, 첫 답부터 waitPending이 지나면 그대로 돌려줌. 전체 timeoutMs 안에 답이 없으면 실패
+export const PROBE_ARGV = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--settings', JSON.stringify({ disableAllHooks: true })];
+export function probeMcpStatus({ waitPending = 20_000, every = 1000, timeoutMs = 90_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawnClaude(PROBE_ARGV, { cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    let done = false, first = 0, asked = '', stderr = '', again = null;
+    const end = (e, v) => { if (done) return; done = true; clearTimeout(t); clearTimeout(again); try { child.stdin.end(); } catch {} osx.killTree(child); e ? reject(e) : resolve(v); };
+    const t = setTimeout(() => end(new Error('MCP 상태 조회 시간 초과')), timeoutMs);
+    const ask = () => { asked = 'mcp_status_' + crypto.randomUUID(); if (child.stdin.writable) child.stdin.write(JSON.stringify({ type: 'control_request', request_id: asked, request: { subtype: 'mcp_status' } }) + '\n'); };
+    child.stdin.on('error', () => {});
+    child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-500); });
+    child.on('error', (e) => end(new Error(`claude를 띄우지 못함: ${e.code || e.message}`)));
+    child.on('exit', (code) => end(new Error(`claude가 끝남 (${code}) ${stderr.trim().split('\n').pop() || ''}`.trim())));
+    onLines(child.stdout, (m) => {
+      const r = m?.type === 'control_response' ? m.response : null;
+      if (!r || r.request_id !== asked) return;
+      if (r.subtype !== 'success' || !Array.isArray(r.response?.mcpServers)) { end(new Error(String(r.error || 'MCP 상태를 받지 못함').slice(0, 200))); return; }
+      const servers = mcpServersOf(r.response.mcpServers);
+      first ||= Date.now();
+      if (servers.some((x) => x.status === 'pending') && Date.now() - first < waitPending) { again = setTimeout(ask, every); return; }
+      end(null, servers);
+    });
+    ask();
+  });
 }

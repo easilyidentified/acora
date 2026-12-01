@@ -3,6 +3,7 @@
 //   실행: node tests/run.mjs plan_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… [SHOTS=docs/shots/plan] node tests/plan_ui.mjs)
 // 항목: [글|단계] 전환 · 시작점(왼쪽 1/3·못 지움·언제 팝오버)·갈래 출구 여러 화살표 (11-28 C2) · 더블클릭 메뉴로 단계 · '+'로 갈래(맞음/아님 출구) · 항목 줄 드롭다운(5종, blank 라벨)·더하기·지우기 · 화살표 끌기 · Delete로 지우기 · 보내기 → 저장 · bar 칩 · 단계 카드
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -27,6 +28,7 @@ const drag = async (a, b) => { await mouse('mouseMoved', a.cx, a.cy, { button: '
   for (let i = 1; i <= 8; i++) await mouse('mouseMoved', a.cx + ((b.cx - a.cx) * i) / 8, a.cy + ((b.cy - a.cy) * i) / 8, { buttons: 1 }); await mouse('mouseReleased', b.cx, b.cy, { clickCount: 1 }); await sleep(200); };
 const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 

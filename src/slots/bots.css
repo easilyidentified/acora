@@ -32,13 +32,12 @@
 .bf-hex { border-radius: 0; clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%); }
 .bf-eyes { display: flex; gap: 18%; width: 46%; justify-content: center; margin-top: -6%; }
 .bf-eyes i { width: 22%; aspect-ratio: 1 / 1.3; border-radius: 50%; background: #fff; flex: none; min-width: 3px; }
-.bf-working { animation: bf-breathe 1.6s ease-in-out infinite; }
-.bf-working .bf-eyes i { animation: bf-look 1.6s ease-in-out infinite; }
+.bf-working { animation: bf-breathe calc(1.6s * var(--m-loop)) ease-in-out infinite; }
+.bf-working .bf-eyes i { animation: bf-look calc(1.6s * var(--m-loop)) ease-in-out infinite; }
 .bf-attention { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--warn); }
 .bf-hex.bf-attention { outline: 2px solid var(--warn); outline-offset: 2px; }
 @keyframes bf-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(.92); } }
 @keyframes bf-look { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(60%); } }
-@media (prefers-reduced-motion: reduce) { .bf-working, .bf-working .bf-eyes i { animation: none; } }
 /* 상세 */
 .bots-details { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: calc(12px + var(--tb, 0px)) 14px 12px; display: flex; flex-direction: column; gap: 6px; }
 .bots-det-h { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted); }
@@ -50,7 +49,7 @@
 .bots-det-row:hover { background: var(--hover); } .bots-det-row > span { flex: 1; min-width: 0; }
 .bots-det-empty { font-size: 12px; color: var(--faint); padding: 4px 8px; }
 .bots-tg { flex: none; width: 30px; height: 18px; border-radius: 9px; border: 0; background: var(--border-2); position: relative; cursor: pointer; padding: 0; }
-.bots-tg i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: left .12s; }
+.bots-tg i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: left var(--d-fast) var(--e-out); }
 .bots-tg.on { background: var(--accent); } .bots-tg.on i { left: 14px; background: var(--on-accent); }
 /* 새 봇 */
 .bots-dlg-bg { position: fixed; inset: var(--tb, 0px) 0 0 0; z-index: 100; background: var(--overlay); display: grid; place-items: center; }

@@ -22,6 +22,7 @@ if (PORT === 4200 || !(PORT >= 4300 && PORT < 4400)) throw new Error('시험 포
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-perm-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
 await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }] }));
+{ const sf = path.join(DIR, 'state.json'), st = JSON.parse(fs.readFileSync(sf, 'utf8')); fs.writeFileSync(sf, JSON.stringify({ ...st, schema: 1, appAi: { engine: 'claude', model: 'haiku' } })); } // 옛 버전 앱의 앱 AI 값 (v3 S5: 불러올 때 지움, P22)
 const LOG = path.join(DIR, 'fake-claude-argv.txt'), V = engineView(LOG), EID = V.engine;
 // 엔진마다 다른 값 (가짜 엔진이 주는 것): 고를 모델 · 앱 기본 모델 · '다시 묻지 않음' 제안 글 · 입력칸 정보
 const X = { claude: { model: 'sonnet', base: 'haiku', always: 'Bash(npm test:*)', info: (b) => b.models?.[1]?.value === 'sonnet' && b.models[0].efforts.length === 5 && b.commands?.[0]?.name === '리뷰분석' && b.usage?.session?.percent === 13 && b.usage.weekly.percent === 57 },
@@ -183,10 +184,12 @@ try {
     const v = (await api('GET', `/api/convs/${c.id}/messages?as=${encodeURIComponent(ME)}`)).body;
     const noAi = await api('PUT', '/api/settings/ai', { as: ME, ai: null }, { ...H, 'x-agent-id': 'x' });
     await api('PUT', '/api/settings/ai', { as: ME, ai: null }, H);
+    const old = await api('PUT', '/api/settings/ai', { as: ME, appAi: { engine: EID } }, H), g22 = await api('GET', '/api/settings/ai'), stFile = JSON.parse(fs.readFileSync(path.join(DIR, 'state.json'), 'utf8')); // v3 S5: 앱 AI 따로 없음
     const cl = el.body.engines?.find((e) => e.id === EID), inst = (el.body.engines || []).filter((e) => e.installed).map((e) => e.id);
-    log('P22 엔진 목록(설치된 엔진·모델) · 앱 기본 모델·깊이 medium → 세션이 받음 · aiBase · AI는 못 바꿈', el.body.ok === true && cl?.installed === true && cl.models?.some((m) => m.id === X.model) && inst.join() === ['claude', 'codex'].filter((e) => ENGINES.includes(e)).join() && el.body.default === EID
-      && s22.status === 200 && c.engine === EID && a0.model === X.base && a0.effort === 'medium' && v.conv?.aiBase?.model === X.base && noAi.status === 403,
-      JSON.stringify({ inst, def: el.body.default, s22: s22.status, m: a0.model, e: a0.effort, base: v.conv?.aiBase, noAi: noAi.status }));
+    log('P22 엔진 목록(설치된 엔진·모델) · 앱 기본 모델·깊이 medium → 세션이 받음 · aiBase · AI는 못 바꿈 · appAi 없음(옛 값은 불러올 때 지움·PUT은 무시)', el.body.ok === true && cl?.installed === true && cl.models?.some((m) => m.id === X.model) && inst.join() === ['claude', 'codex'].filter((e) => ENGINES.includes(e)).join() && el.body.default === EID
+      && s22.status === 200 && c.engine === EID && a0.model === X.base && a0.effort === 'medium' && v.conv?.aiBase?.model === X.base && noAi.status === 403
+      && !('appAi' in s22.body) && old.status === 200 && !('appAi' in old.body) && !('appAi' in g22.body) && !('appAi' in stFile) && stFile.schema === 2,
+      JSON.stringify({ inst, def: el.body.default, s22: s22.status, m: a0.model, e: a0.effort, base: v.conv?.aiBase, noAi: noAi.status, old: old.body, g22: g22.body, stFile: { schema: stFile.schema, appAi: stFile.appAi } }));
   }
 
   // P23 (S1) 대화 만들 때 고른 값 함께: Mode·모델·생각 깊이·엔진 → 대화에 저장 + 첫 세션 인자 · 검사 = /mode·/opts와 같음 (잘못된 값 400 · 없는 엔진 400 · AI 요청 403 · 값 없으면 옛 그대로)

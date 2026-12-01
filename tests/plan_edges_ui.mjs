@@ -5,6 +5,7 @@
 //       꺾는 점 끌기 → bend 저장 · 닫았다 열어도 남음 · 두 번 누르면 처음대로 · 꺾는 점 되돌리기(Ctrl+Z 한 번씩) · 보내면 plan.edges[].bend
 import fs from 'node:fs';
 import path from 'node:path';
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -33,6 +34,7 @@ const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.s
 const SHOTS = process.env.SHOTS;
 const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const s = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(s.result.data, 'base64')); };
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 

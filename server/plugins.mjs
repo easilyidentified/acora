@@ -185,8 +185,7 @@ const writeTree = (files, from, to) => { const pre = from ? from + '/' : ''; for
 // ---------- 모듈 ----------
 // engines() = 등록된 번역기들 (server.mjs가 넘김. 이 파일은 엔진 연결층을 들이지 않음: 번역기가 inspectPlugin을 씀)
 // fetchGh = GitHub에서만 받기 (둘러보기 추가·마켓 안 다른 저장소. 시험은 가짜)
-// mcpSeen(엔진 id) = 그 엔진이 마지막으로 알려 준 MCP 도구 (engine.mjs, server.mjs가 넘김. 커넥터 줄 도구 칸)
-export function createPlugins({ dataDir, caps, engines = () => [], mcpSeen = () => null, fetchGh = fetchGithubOnly, registry = createRegistry({ dataDir }) }) {
+export function createPlugins({ dataDir, caps, engines = () => [], fetchGh = fetchGithubOnly, registry = createRegistry({ dataDir }) }) {
   const actFile = path.join(dataDir, 'plugins_activity.json');
   const pluginsDir = path.join(caps.dir, 'plugins');
   const previews = new Map(); // token → { files, items, source, at }
@@ -213,7 +212,7 @@ export function createPlugins({ dataDir, caps, engines = () => [], mcpSeen = () 
   // '사용 중' 한 벌. 엔진 하나가 실패해도 나머지는 보임 (그 엔진 줄에 오류 한 줄)
   async function inUse({ fresh = false } = {}) {
     const engs = await Promise.all(engines().map(async (e) => {
-      const installed = !!e.installed(), base = { id: e.id, label: e.short || e.label, installed, account: e.account || null, mcpManage: e.mcpManage || null, caps: installed ? e.capabilities() : {}, inv: null, seen: mcpSeen(e.id) };
+      const installed = !!e.installed(), base = { id: e.id, label: e.short || e.label, installed, account: e.account || null, mcpManage: e.mcpManage || null, caps: installed ? e.capabilities() : {}, inv: null };
       if (!installed) return base;
       try { return { ...base, inv: await e.inventory({ fresh }) }; } catch (err) { return { ...base, error: String(err.reason || err.message).slice(0, 200) }; }
     }));

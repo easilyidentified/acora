@@ -305,14 +305,14 @@ try {
   log('P13 promote 성공 (이름 파생·projectId 연결)', pr.status === 200 && pr.body.agent?.owner === '@나' && /^주간보고/.test(pr.body.agent.name) && pconv.projectId === pr.body.agent.id && prNamed.body.agent?.name === '직접지은이름', `${pr.status} ${pr.body.agent?.name}`);
   log('P13 promote 이미 프로젝트 409', pr409.status === 409 && pr409.body.error === 'ALREADY_PROJECT', `${pr409.status} ${pr409.body.error}`);
   log('P13 promote 남의 대화 403 · 잘못된 이름 400', pr403.status === 403 && prBad.status === 400, `${pr403.status} ${prBad.status}`);
-  // P13b agent 할당 (assign): 기존 내 agent로 옮김 · 이미 agent 대화 409 · 남의 agent 403 · 남의 대화 403
+  // P13b agent 할당 (assign): 기존 내 agent로 옮김 · 같은 agent로 다시 = 200(v3 B3a: 다른 agent로 옮기기 허용) · 남의 agent 403 · 남의 대화 403
   const ac = (await api('POST', '/api/convs', { as: '@나' })).body.conv;
   const as403c = await api('POST', `/api/convs/${ac.id}/assign`, { as: '@동료', agentId: pr.body.agent.id });
   const as403a = await api('POST', `/api/convs/${ac.id}/assign`, { as: '@나', agentId: 'AG-없음' });
   const asOk = await api('POST', `/api/convs/${ac.id}/assign`, { as: '@나', agentId: pr.body.agent.id });
-  const as409 = await api('POST', `/api/convs/${ac.id}/assign`, { as: '@나', agentId: pr.body.agent.id });
-  log('P13b assign 성공 · 409 · 403', asOk.status === 200 && asOk.body.conv?.projectId === pr.body.agent.id && as409.status === 409 && as403c.status === 403 && as403a.status === 403,
-    `${asOk.status} ${as409.status} ${as403c.status} ${as403a.status}`);
+  const asAgain = await api('POST', `/api/convs/${ac.id}/assign`, { as: '@나', agentId: pr.body.agent.id });
+  log('P13b assign 성공 · 다시 200 · 403', asOk.status === 200 && asOk.body.conv?.projectId === pr.body.agent.id && asAgain.status === 200 && as403c.status === 403 && as403a.status === 403,
+    `${asOk.status} ${asAgain.status} ${as403c.status} ${as403a.status}`);
 
   // P14 agent 이름 바꾸기 (PATCH /api/agents/:id {name}): 성공 · 형식 위반 400 · 겹침 409 · 남 403 · 목록·상세에 반영 · AGENTS_UPDATED. 이름 없이 만들면 기본 이름 '새agent…'
   const evBefore = wMe.events.length;

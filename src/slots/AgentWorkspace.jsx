@@ -1,33 +1,31 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useExit, useExitList, useRise } from '../motion.js';
 import './agent.css';
 import { modKey } from './keys.js';
-import '../../desktop/engine-rows.css';
-import '../../desktop/engine-rows.js'; // 엔진 줄 부품 (첫 실행 창과 원본 하나, window.AcoraEngineRows)
 import { api } from './awUtil.js';
-import AiPick from './AiPick.jsx';
-import { useEngines, setAiLocal } from './engines.js';
-import { useUiPrefs, setUiPrefsLocal } from '../genui/prefs.js';
-import { ACCENTS, SIZES, DENSITY, RADII, accentOk, loadThemePrefs, saveThemePrefs, applyThemePrefs } from '../themePrefs.js';
+import { applyTheme } from '../themePrefs.js';
+import SettingsWindow, { MODE_OPTS } from './Settings.jsx'; // 설정 = 앱 위에 뜨는 창 (v3 S1)
 import ProjectPage from './ProjectPage.jsx';
 import DashboardTab from './DashboardTab.jsx';
 import AutomationTab from './AutomationTab.jsx';
 import ChatMessage, { ArtifactBlock, splitArtifacts, artInPanel } from './ChatMessage.jsx';
 import { PlanEditor, PlanBar, PlanMsg, PlanPauseCard, usePlanTestConv, loadPlanDraft, pastePlanDraft, PLAN_ERR } from './Plan.jsx';
-import Composer, { MODE_ITEMS, uploadPart } from './Composer.jsx';
+import Composer, { uploadPart } from './Composer.jsx';
 import { StartScreen } from './StartComposer.jsx';
 import WorkflowsPage from '../apps/WorkflowsPage.jsx';
 import PluginsPage from '../apps/PluginsPage.jsx';
 import AutomationsPage from '../apps/AutomationsPage.jsx';
-import { ItemMenuHost, menuProps } from './ItemMenu.jsx'; // 항목 메뉴(⋮·우클릭)·삭제 확인 창 하나 (12-01 G3)
+import { ItemMenuHost, ItemMore, menuProps, convItem, agentItem } from './ItemMenu.jsx'; // 항목 메뉴(⋮·우클릭)·삭제 확인 창 하나 (12-01 G3)
+import './convForget.js'; // 지운 대화의 이 PC 저장 정리 (SSE CONV_DELETED, 12-02 B3a)
 import WfStart from './WfStart.jsx';
 import ProposalCard from './ProposalCard.jsx';
-import ApprovalCard, { setPermMode } from './ApprovalCard.jsx';
+import ApprovalCard from './ApprovalCard.jsx';
 import QuestionCard, { withAnswered } from './QuestionCard.jsx';
 import { LiveLine, QueuedMsg, splitQueued } from './PanelChat.jsx';
 import ChatSidePanel, { useSidePanelOpen, useConvAgents } from './ChatSidePanel.jsx'; // 채팅 옆 패널 (12-01 E)
 import { IconPanelR } from './icons.jsx';
 import { IconPlus, IconX, IconChat, IconAgent, IconChevron, IconShield, IconPlug, IconCompass, IconClock } from './icons.jsx';
-import { convState, autoState, seenOf, loadSeen, useSeen, markConvSeen, winFocused, convVisible, visibleConvs, notifyChanges, notifyOn, setNotifyOn, askNotifyPermission, openConv, StatusMark } from '../status.jsx';
+import { convState, autoState, seenOf, loadSeen, useSeen, markConvSeen, winFocused, convVisible, visibleConvs, notifyChanges, openConv, StatusMark } from '../status.jsx';
 
 /**
  * AgentWorkspace — Agent 모드 화면 전체 (자체 왼쪽 패널 + 탭 + agent 페이지·채팅·아티팩트). 계약: docs/v4_PLAN.md "A Agent 작업공간"
@@ -84,8 +82,12 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
   const setTabs = useCallback((f) => { const n = typeof f === 'function' ? f(tabsRef.current) : f; tabsRef.current = n; setTabsRaw(n); }, []);
   const setActive = useCallback((f) => { const n = typeof f === 'function' ? f(activeRef.current) : f; activeRef.current = n; setActiveRaw(n); }, []);
   const [dd, setDd] = useState(false);
-  const [settings, setSettings] = useState(false); // 설정 화면 (탭 아님)
+  const recentBox = useRef(null);
+  const recent = useExitList(convs.slice(0, 30), (c) => c.id, recentBox); // 지운 대화 줄 = 흐려진 뒤 빠짐 (src/motion.js)
+  const [ddShown, ddLeaving, ddBox] = useExit(dd);
+  const [settings, setSettings] = useState(false); // 설정 창 (앱 위에 뜸, 탭 아님)
   const settingsRef = useRef(false); settingsRef.current = settings;
+  const closeSettings = useCallback(() => setSettings(false), []);
   const [tree, setTree] = useState({}); // 프로젝트 줄 펼침 (그 프로젝트 대화 보기)
   const [toast, setToast] = useState('');
   const [perm, setPerm] = useState('claude'); // AI 권한 모드 'claude'(엔진 기본 설정 따름, 기본. 값 이름은 저장 형식이라 그대로)|'manual'|'auto' (GET /api/settings/permission, SSE SETTINGS_UPDATED)
@@ -95,7 +97,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
     window.addEventListener('mousedown', noteClick, true); window.addEventListener('click', noteClick, true); window.addEventListener('auxclick', aux, true);
     return () => { window.removeEventListener('mousedown', noteClick, true); window.removeEventListener('click', noteClick, true); window.removeEventListener('auxclick', aux, true); };
   }, []);
-  useEffect(() => { applyTheme(document.documentElement.dataset.theme); }, []); // 바탕화면 앱 창 버튼 색을 지금 테마로
+  useEffect(() => { applyTheme(); }, []); // 바탕화면 앱 창 버튼 색을 지금 테마로
   // 떠 있는 메뉴(새로 만들기): 바깥 클릭·Esc로 닫음
   useEffect(() => {
     if (!dd) return undefined;
@@ -106,6 +108,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [dd]);
   const toastTimer = useRef();
+  const [toastShown, toastLeaving, toastBox] = useExit(toast); // 사라질 때 움직임 뒤 지움 (src/motion.js)
   const flash = useCallback((t) => { setToast(t); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 2600); }, []);
 
   // 실패하면 null (복원 때 실패를 '없어짐'으로 오해하지 않게)
@@ -137,7 +140,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
     else {
       const curT = ts.find((t) => key(t) === activeRef.current);
       // agent(묶음 머리)를 열거나 다른 agent 묶음의 것을 열면 새 탭: 탭이 다른 묶음으로 옮겨 가지 않게 (11-24)
-      if (nw || !curT || settingsRef.current) setTabs([...ts, { kind, id, ...extra }]); // 11-27: 다른 agent 것도 지금 탭에서 (탭이 그 agent 묶음으로 옮겨 감)
+      if (nw || !curT) setTabs([...ts, { kind, id, ...extra }]); // 11-27: 다른 agent 것도 지금 탭에서 (탭이 그 agent 묶음으로 옮겨 감)
       else {
         const h = [...(curT.h || [ent(curT)]).slice(0, (curT.i ?? 0) + 1), { kind, id, ...extra }];
         setTabs(ts.map((t) => (t === curT ? { kind, id, ...extra, h, i: h.length - 1 } : t)));
@@ -206,6 +209,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
         if (m.mutation === 'AUTOMATIONS_UPDATED') loadAutos();
       }
       if (m.type === 'CONV_UPDATED') loadConvs();
+      if (m.type === 'CONV_DELETED') { const t = tabsRef.current.find((x) => x.kind === 'conv' && x.id === m.convId); if (t) close(t); loadConvs(); } // 지운 대화 탭 닫기 (어느 입구에서 지웠든: 대화 메뉴·Automation·agent 지우기)
       if (m.type === 'AUTOMATIONS_UPDATED') loadAutos();
       if (m.type === 'SSE_OPEN') { loadConvs(); loadAutos(); }
       if (m.type === 'DASHBOARD_UPDATED') loadProjects();
@@ -278,9 +282,13 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
   const openDash = useCallback((b, nw) => open('dash', b.id, { g: b.projectId, title: b.title }, nw), [open]);
   const openAuto = useCallback((a, nw) => open('auto', a.id, { g: a.agentId, title: a.title }, nw), [open]); // Automation 화면 (A3)
   // 항목을 지운 뒤 (ItemMenu): 그 항목의 탭을 닫음. 목록은 각 화면이 서버 알림(SSE)·다시 읽기로
-  const TAB_OF = { artifact: 'dash', auto: 'auto' };
+  //   agent = 그 agent 묶음의 탭 전부 (대화 탭은 CONV_DELETED로도 닫힘)
+  const TAB_OF = { artifact: 'dash', auto: 'auto', conv: 'conv', agent: 'project' };
   const showMenu = useRef(null);
-  const onRemoved = (it) => { const t = tabsRef.current.find((x) => x.kind === TAB_OF[it.kind] && x.id === it.id); if (t) close(t); };
+  const onRemoved = (it) => {
+    const gone = tabsRef.current.filter((x) => (x.kind === TAB_OF[it.kind] && x.id === it.id) || (it.kind === 'agent' && grp(x) === it.id));
+    for (const t of gone) close(t);
+  };
   const grp = (t) => (t.kind === 'project' ? t.id : t.kind === 'conv' ? convs.find((c) => c.id === t.id)?.projectId || t.g : t.kind === 'dash' || t.kind === 'auto' || t.kind === 'blank' ? t.g : null) || null;
   grpRef.current = grp;
   // ---------- 상태판 (P6): 대화 id → 상태 4종. 대화 목록·Automation·배지·알림이 모두 이것 하나를 씀 ----------
@@ -345,7 +353,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
     setTabs((ts) => { const moved = ts.find((x) => key(x) === k); const rest = ts.filter((x) => key(x) !== k); const i = rest.findIndex((x) => key(x) === key(target)); rest.splice(i, 0, moved); return rest; });
   };
   const tabEl = (t) => (
-    <div key={key(t)} className={`aw-tab ${active === key(t) && !settings ? 'on' : ''}`} data-tab={key(t)} title={t.kind === 'blank' ? '새 탭' : `${KIND[t.kind]} · ${tabLabel(t)}`} onClick={() => { setActive(key(t)); setSettings(false); }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close(t); } }}
+    <div key={key(t)} className={`aw-tab ${active === key(t) ? 'on' : ''}`} data-tab={key(t)} title={t.kind === 'blank' ? '새 탭' : `${KIND[t.kind]} · ${tabLabel(t)}`} onClick={() => { setActive(key(t)); setSettings(false); }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close(t); } }}
       draggable onDragStart={(e) => e.dataTransfer.setData(DT, key(t))} onDragOver={(e) => e.dataTransfer.types.includes(DT) && e.preventDefault()} onDrop={(e) => dropOn(e, t)}>
       <span className="aw-ellipsis">{tabLabel(t)}</span>
       {t.kind !== 'blank' && <span className="k">{KIND[t.kind]}</span>}
@@ -374,17 +382,17 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
           {/* 맨 위 줄 자리 (App.jsx가 그 위에 그림) */}<div className="app-head-sp" />
           <div className="aw-newwrap">
             <button className={`aw-newbtn ${dd ? 'on' : ''}`} data-new-btn title="새로 만들기" aria-haspopup="menu" aria-expanded={dd} onClick={() => setDd(!dd)}><IconPlus size={16} /><span>New</span></button>
-            {dd && (
-              <div className="aw-dd aw-new-menu" role="menu">
+            {ddShown && (
+              <div ref={ddBox} className="aw-dd aw-new-menu" role="menu" data-leaving={ddLeaving || undefined}>
                 <button role="menuitem" data-new="conv" title="그냥 대화. 일을 맡기면 AI가 알아서 작업으로 전환" onClick={() => { setDd(false); newConv(null); }}><IconChat size={16} /><span>대화</span></button>
                 <button role="menuitem" data-new="agent" title="지침·메모리를 가진 AI 하나. 만든 뒤 이름·설정" onClick={newAgent}><IconAgent size={16} /><span>agent</span></button>
               </div>
             )}
           </div>
           <div className="aw-quick">
-            <div className={`aw-row ${active === 'page:workflows' && !settings ? 'on' : ''}`} role="button" tabIndex={0} data-side-workflows title="할 수 있는 일 찾기 · 바로 써보기" onClick={() => open('page', 'workflows')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'workflows'); }}><IconCompass size={16} /><span className="aw-ellipsis">Workflows</span></div>
-            <div className={`aw-row ${active === 'page:automations' && !settings ? 'on' : ''}`} role="button" tabIndex={0} data-side-automations title="내 Automation 전부" onClick={() => open('page', 'automations')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'automations'); }}><IconClock size={16} /><span className="aw-ellipsis">Automation</span></div>
-            <div className={`aw-row ${active === 'page:plugins' && !settings ? 'on' : ''}`} role="button" tabIndex={0} data-side-plugins title="플러그인 보기" onClick={() => open('page', 'plugins')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'plugins'); }}><IconPlug size={16} /><span className="aw-ellipsis">Plugins</span></div>
+            <div className={`aw-row ${active === 'page:workflows' ? 'on' : ''}`} role="button" tabIndex={0} data-side-workflows title="할 수 있는 일 찾기 · 바로 써보기" onClick={() => open('page', 'workflows')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'workflows'); }}><IconCompass size={16} /><span className="aw-ellipsis">Workflows</span></div>
+            <div className={`aw-row ${active === 'page:automations' ? 'on' : ''}`} role="button" tabIndex={0} data-side-automations title="내 Automation 전부" onClick={() => open('page', 'automations')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'automations'); }}><IconClock size={16} /><span className="aw-ellipsis">Automation</span></div>
+            <div className={`aw-row ${active === 'page:plugins' ? 'on' : ''}`} role="button" tabIndex={0} data-side-plugins title="플러그인 보기" onClick={() => open('page', 'plugins')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'plugins'); }}><IconPlug size={16} /><span className="aw-ellipsis">Plugins</span></div>
           </div>
           <nav className="aw-nav">
             <section>
@@ -393,14 +401,14 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
                 const sub = convs.filter((c) => c.projectId === a.id).slice(0, 6);
                 return (
                   <React.Fragment key={a.id}>
-                    <div className={`aw-row aw-proj ${active === `project:${a.id}` && !settings ? 'on' : ''}`} data-project={a.id} onClick={() => openProject(a.id)} title="agent 열기" {...menuProps(showMenu, { kind: 'agent', id: a.id, name: a.name, open: () => open('project', a.id, undefined, true) })}>
+                    <div className={`aw-row aw-proj ${active === `project:${a.id}` ? 'on' : ''}`} data-project={a.id} onClick={() => openProject(a.id)} title="agent 열기" {...menuProps(showMenu, agentItem(a, ME, (x) => open('project', x.id, undefined, true)))}>
                       <button className={`aw-chev ${openT(a.id) ? 'open' : ''}`} title={openT(a.id) ? '접기' : '대화 보기'} aria-expanded={openT(a.id)} aria-disabled={!sub.length || undefined}
                         onClick={(e) => { if (!sub.length) return; e.stopPropagation(); toggleTree(a.id); }}><IconChevron size={14} /></button>
                       <AgentAv a={a} />
                       <span className="aw-ellipsis">{a.name}</span>
                     </div>
                     {openT(a.id) && sub.map((c) => (
-                      <div key={c.id} className={`aw-row aw-sub ${active === `conv:${c.id}` && !fromRecent && !settings ? 'on' : ''}`} data-conv-sub={c.id} onClick={() => open('conv', c.id, { g: a.id, side: 'tree' })} {...menuProps(showMenu, { kind: 'conv', id: c.id, name: c.title, open: () => open('conv', c.id, { g: a.id, side: 'tree' }, true) })}>
+                      <div key={c.id} className={`aw-row aw-sub ${active === `conv:${c.id}` && !fromRecent ? 'on' : ''}`} data-conv-sub={c.id} onClick={() => open('conv', c.id, { g: a.id, side: 'tree' })} {...menuProps(showMenu, convItem(c, ME, agents))}>
                         <span className="aw-ellipsis">{c.title}</span>
                       </div>
                     ))}
@@ -408,7 +416,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
                 );
               })}
               {projects.shared.map((p) => (
-                <div key={p.id} className={`aw-row aw-proj aw-shared ${active === `project:${p.id}` && !settings ? 'on' : ''}`} data-project={p.id} onClick={() => openProject(p.id)} title={`주인 ${p.owner} · 아티팩트만 보여요`} {...menuProps(showMenu, { kind: 'agent', id: p.id, name: p.name, open: () => open('project', p.id, undefined, true) })}>
+                <div key={p.id} className={`aw-row aw-proj aw-shared ${active === `project:${p.id}` ? 'on' : ''}`} data-project={p.id} onClick={() => openProject(p.id)} title={`주인 ${p.owner} · 아티팩트만 보여요`} {...menuProps(showMenu, { kind: 'agent', id: p.id, name: p.name, open: () => open('project', p.id, undefined, true) })}>
                   <span className="aw-chev-sp" />
                   <AgentAv a={p} />
                   <span className="aw-ellipsis">{p.name}</span>
@@ -418,10 +426,10 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
               {!agents.length && !projects.shared.length && <div className="aw-muted aw-none">아직 없음</div>}
             </section>
 
-            <section>
+            <section ref={recentBox}>
               {cap('최근 대화')}
-              {convs.slice(0, 30).map((c) => (
-                <div key={c.id} className={`aw-row aw-convrow ${active === `conv:${c.id}` && !settings ? 'on' : ''}`} data-conv={c.id} onClick={() => open('conv', c.id, { side: 'recent' })} {...menuProps(showMenu, { kind: 'conv', id: c.id, name: c.title, open: () => open('conv', c.id, { side: 'recent' }, true) })}>
+              {recent.map(({ item: c, leaving }) => (
+                <div key={c.id} className={`aw-row aw-convrow ${active === `conv:${c.id}` ? 'on' : ''}`} data-conv={leaving ? undefined : c.id} data-leaving={leaving || undefined} onClick={() => open('conv', c.id, { side: 'recent' })} {...menuProps(showMenu, convItem(c, ME, agents))}>
                   <span className="aw-ellipsis">{c.title}{c.projectId && c.title !== projName(c.projectId) && <small className="aw-pn"> · {projName(c.projectId)}</small>}</span><StatusMark st={stOf(c.id)} />
                 </div>
               ))}
@@ -444,7 +452,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
           </header>
         <main className="aw-main">
           {tabs.map((t) => (
-            <div key={key(t)} className="aw-pane" data-pane={key(t)} style={{ display: active === key(t) && !settings ? 'flex' : 'none' }}>
+            <div key={key(t)} className="aw-pane" data-pane={key(t)} style={{ display: active === key(t) ? 'flex' : 'none' }}>
               {t.kind === 'conv' && <ConvPane convId={t.id} ME={ME} agents={agents} flash={flash}
                 onOpenProject={openProject} onOpenDash={openDash}
                 onPromoted={async (a, cid) => { setTabs((ts) => ts.map((x) => (x.kind === 'conv' && x.id === cid ? { ...x, g: a.id } : x))); await Promise.all([loadConvs(), loadAgents(), loadProjects()]); open('project', a.id, undefined, true); open('conv', cid, { g: a.id }); flash(`"${a.name}" agent를 만들었어요`); }}
@@ -467,203 +475,20 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
               )}
             </div>
           ))}
-          {settings && <SettingsView ME={ME} perm={perm} onPerm={setPerm} />}
-          {!cur && !settings && startScreen('start:first')}
-          {toast && <div className="aw-toast">{toast}</div>}
+          {!cur && startScreen('start:first')}
+          {toastShown && <div ref={toastBox} className="aw-toast" data-leaving={toastLeaving || undefined}>{toastShown}</div>}
           </main>
         </div>
       </div>
     </div>
+    {settings && <SettingsWindow ME={ME} perm={perm} onPerm={setPerm} onClose={closeSettings} />}
     </ItemMenuHost>
   );
 }
 
-// ---------------- 설정 ----------------
-const THEME_KEY = 'acora.theme';
-export const applyTheme = (t) => {
-  if (t === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
-  window.acoraDesktop?.setTheme?.(t === 'light' ? 'light' : 'dark'); // 바탕화면 앱: 창 버튼 영역 색 맞춤
-  applyThemePrefs(); // 강조색 대비는 바탕에 따라 다름 → 다시 계산
-};
-// 테마 조절 (T1): 강조색 · 글자 크기 · 간격 · 모서리. 이 PC에만
-function ThemeSettings({ theme }) {
-  const [p, setP] = useState(loadThemePrefs);
-  const set = (k, v) => { const n = { ...p, [k]: v }; setP(n); saveThemePrefs(n); };
-  const seg = (k, label, opts) => (
-    <div className="aw-seg" role="radiogroup" aria-label={label} data-theme-seg={k}>
-      {opts.map(([v, l]) => <button key={v} role="radio" aria-checked={p[k] === v} className={p[k] === v ? 'on' : ''} data-theme-opt={`${k}:${v}`} title={label} onClick={() => set(k, v)}>{l}</button>)}
-    </div>
-  );
-  return (
-    <section data-theme-prefs>
-      <div className="aw-sec">강조색</div>
-      <div className="aw-swatches" role="radiogroup" aria-label="강조색">
-        {ACCENTS.map(([v, l, c]) => { const ok = accentOk(c, theme); return (
-          <button key={v} role="radio" aria-checked={p.accent === v} className={`aw-swatch ${p.accent === v ? 'on' : ''}`} data-accent={v} disabled={!ok} title={ok ? l : `${l} · 이 바탕에서 잘 안 보여 고를 수 없음`}
-            style={{ '--sw': c || 'var(--text)' }} onClick={() => set('accent', v)} />); })}
-      </div>
-      <div className="aw-sec">글자 크기</div>{seg('size', '글자 크기 (대화 글·부품)', SIZES)}
-      <div className="aw-sec">간격</div>{seg('density', '간격 (대화 글·부품 사이)', DENSITY)}
-      <div className="aw-sec">모서리</div>{seg('radius', '모서리', RADII)}
-    </section>
-  );
-}
-// 앱 기본 Mode (11-26): 입력칸과 같은 4개(MODE_ITEMS) + 'claude'(엔진 기본 설정 따름. 값 이름은 저장 형식이라 그대로, 글자만 엔진 중립). 대화·agent Mode가 있으면 그쪽이 먼저
-export const MODE_OPTS = [['claude', '엔진 기본 설정', '엔진의 기본 모드·허용 목록을 그대로'], ...MODE_ITEMS];
+// 설정 창 = Settings.jsx (v3 S1) · 테마 적용 = src/themePrefs.js
+// 기본 Mode 값: 'claude'(엔진 기본 설정) + 입력칸 4개 (MODE_OPTS, Settings.jsx)
 const PERM_OF = (m) => (MODE_OPTS.some(([k]) => k === m) ? m : 'claude');
-// 생성형 UI 설정 (docs/specs/generative-ui-v0.md 10절): 시각화 정도 [끔|보통|많이] + 사진 포함. 사람만 (화면 비밀값 머리). 다음 말부터 적용
-function VizSettings({ ME }) {
-  const p = useUiPrefs();
-  const [err, setErr] = useState('');
-  const save = async (patch) => {
-    setErr('');
-    try { const d = await api('PUT', '/api/settings/ui', { as: ME, ...patch }); setUiPrefsLocal(d); }
-    catch (e) { setErr(`바꾸지 못했어요 (${e.reason || e.message})`); }
-  };
-  return (
-    <section data-viz-settings>
-      <div className="aw-sec">시각화</div>
-      <div className="aw-seg" role="radiogroup" aria-label="시각화 정도">
-        {[['off', '끔', '글과 표만'], ['normal', '보통', '글보다 그림이 빠를 때만 사진·카드·비교'], ['more', '많이', '비교·숫자·사진이 있으면 적극적으로 · 답이 길어져 사용량이 늘어남']].map(([k, l, tip]) => (
-          <button key={k} role="radio" aria-checked={p.viz === k} className={p.viz === k ? 'on' : ''} data-viz-pick={k} title={tip} onClick={() => p.viz !== k && save({ viz: k })}>{l}</button>
-        ))}
-      </div>
-      <label className="aw-check" title="끄면 사진을 받거나 보여 주지 않음">
-        <input type="checkbox" data-viz-photos checked={p.photos} disabled={p.viz === 'off'} onChange={(e) => save({ photos: e.target.checked })} />사진 포함
-      </label>
-      {err && <div className="aw-error" data-viz-err>{err}</div>}
-    </section>
-  );
-}
-// 기본 엔진·모델 (P4): 앱 기본값(agent·대화에서 고르지 않았을 때) · 앱 AI(제목·요약·Workflows 도우미). 사람만, 다음 말부터
-function AiSettings({ ME }) {
-  const { ai } = useEngines();
-  const [err, setErr] = useState('');
-  const save = async (patch) => { setErr(''); try { setAiLocal(await api('PUT', '/api/settings/ai', { as: ME, ...patch })); } catch (e) { setErr(`바꾸지 못했어요 (${e.reason || e.message})`); } };
-  return (<>
-    <section data-ai-settings="default">
-      <div className="aw-sec" title="agent·대화에서 따로 고르지 않았을 때">기본 모델</div>
-      <AiPick value={ai?.ai || null} onPick={(v) => save({ ai: v })} label="기본 엔진·모델" />
-    </section>
-    <section data-ai-settings="app">
-      <div className="aw-sec" title="대화 제목·요약·Workflows 도우미">앱 AI</div>
-      <AiPick value={ai?.appAi || null} onPick={(v) => save({ appAi: v })} withEffort={false} label="앱 AI 엔진·모델" />
-      {err && <div className="aw-error" data-ai-err>{err}</div>}
-    </section>
-  </>);
-}
-// workflow 반복 상한 (12-01 F): GET/PUT /api/settings/plan {loopMax 1~100}. 사람만, 바꾼 값으로 저장 (다음 반복부터)
-function PlanSettings({ ME }) {
-  const [n, setN] = useState('');
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    api('GET', '/api/settings/plan').then((d) => setN(String(d.loopMax))).catch(() => {});
-    const on = (e) => { const x = e.detail || {}; if (x.type === 'SETTINGS_UPDATED' && x.plan) setN(String(x.plan.loopMax)); };
-    window.addEventListener('mmp:sse', on); return () => window.removeEventListener('mmp:sse', on);
-  }, []);
-  const change = (v) => {
-    setN(v); setErr('');
-    const k = Number(v); if (!(Number.isInteger(k) && k >= 1 && k <= 100)) return;
-    api('PUT', '/api/settings/plan', { as: ME, loopMax: k }).catch((e) => setErr(`바꾸지 못했어요 (${e.reason || e.message})`));
-  };
-  return (
-    <section data-plan-settings>
-      <div className="aw-sec" title="같은 단계로 되돌아가는 반복이 이 횟수를 넘으면 멈춤">반복 상한</div>
-      <input type="number" className="aw-num" data-loop-max min={1} max={100} value={n} title="같은 단계로 되돌아가는 반복이 이 횟수를 넘으면 멈춤" aria-label="반복 상한" onChange={(e) => change(e.target.value)} />
-      {err && <div className="aw-error" data-plan-err>{err}</div>}
-    </section>
-  );
-}
-// 앱 데이터 백업 (G7): GET /api/backup {last, count, dir} · POST (사람만) = 지금 백업. 폴더 열기 = 바탕화면 앱 다리만 (브라우저는 버튼 없음)
-const BACKUP_TIP = '하루 한 번 자동 · 최근 7개 · 복원 = 앱을 끄고 이 폴더의 data·home을 제자리에 복사';
-const fmtTime = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
-function BackupSettings({ ME }) {
-  const [st, setSt] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const open = window.acoraDesktop?.openBackups;
-  const load = () => api('GET', '/api/backup').then(setSt).catch(() => {});
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const now = () => { setBusy(true); setErr(''); api('POST', '/api/backup', { as: ME }).then(load).catch((e) => setErr(`백업하지 못했어요 (${e.reason || e.message})`)).finally(() => setBusy(false)); };
-  return (
-    <section data-backup-settings title={BACKUP_TIP}>
-      <div className="aw-sec">백업</div>
-      <div className="aw-setrow">
-        <span data-backup-last>{st ? (st.last ? fmtTime(st.last) : '없음') : '확인 중…'}</span>
-        <button className="aw-btn" data-backup-now disabled={busy} onClick={now}>{busy ? '백업 중…' : '지금 백업'}</button>
-        {open && <button className="aw-btn" data-backup-open onClick={() => open()}>백업 폴더 열기</button>}
-      </div>
-      {err && <div className="aw-error" data-backup-err>{err}</div>}
-    </section>
-  );
-}
-// OS 알림 (P6): 나를 기다림·실패만. 이 PC에만 (기본 켬)
-// 설정 'AI 엔진' = 첫 실행 창과 같은 엔진 줄 부품 (desktop/engine-rows.js). 다리 = 바탕화면 앱 preload의 acoraDesktop.engines (없으면 = 브라우저, 줄 없음)
-function EngineSettings() {
-  const box = useRef(null);
-  const bridge = window.acoraDesktop?.engines;
-  useEffect(() => { if (!bridge) return undefined; const rows = window.AcoraEngineRows.mount(box.current, bridge); return () => rows.destroy(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!bridge) return null;
-  return <section data-engine-settings><div className="aw-sec">AI 엔진</div><div ref={box} /></section>;
-}
-function NotifySettings() {
-  const [on, setOn] = useState(notifyOn);
-  return (
-    <section data-notify-settings>
-      <div className="aw-sec">알림</div>
-      <label className="aw-check" title="창을 안 보고 있을 때 확인이 필요하거나 실패하면 Windows 알림 · 끝난 대화는 초록 점만">
-        <input type="checkbox" data-notify-toggle checked={on} onChange={(e) => { setNotifyOn(e.target.checked); setOn(e.target.checked); if (e.target.checked) askNotifyPermission(); }} />OS 알림
-      </label>
-    </section>
-  );
-}
-function SettingsView({ ME, perm, onPerm }) {
-  const [theme, setTheme] = useState(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
-  const [info, setInfo] = useState(null);
-  const [permErr, setPermErr] = useState('');
-  // 앱 기본 Mode. 사람만 바꿈 (서버 humanOnly). 도는 세션도 바로 바뀜 (서버 applyModes)
-  const pickPerm = (m) => { if (m === perm) return; setPermErr(''); setPermMode(m, ME).then((d) => onPerm(d.mode)).catch((e) => setPermErr(`바꾸지 못했어요 (${e.reason || e.message})`)); };
-  useEffect(() => { api('GET', '/api/app/info').then(setInfo).catch(() => setInfo({})); }, []);
-  const pick = (t) => { setTheme(t); applyTheme(t); try { localStorage.setItem(THEME_KEY, t); } catch {} };
-  return (
-    <div className="aw-settings" data-settings>
-      <div className="aw-head"><span className="aw-head-title">설정</span></div>
-      <div className="aw-settings-body">
-        <EngineSettings />
-        <section>
-          <div className="aw-sec">화면 테마</div>
-          <div className="aw-seg" role="radiogroup" aria-label="화면 테마">
-            {[['dark', '어두움'], ['light', '밝음']].map(([k, l]) => (
-              <button key={k} role="radio" aria-checked={theme === k} className={theme === k ? 'on' : ''} data-theme-pick={k} onClick={() => pick(k)}>{l}</button>
-            ))}
-          </div>
-          <div className="aw-muted">이 PC에만 저장돼요</div>
-        </section>
-        <ThemeSettings theme={theme} />
-        <section>
-          <div className="aw-sec" title="agent·대화에서 따로 고르지 않았을 때">기본 Mode</div>
-          <div className="aw-seg" role="radiogroup" aria-label="기본 Mode">
-            {MODE_OPTS.map(([k, l, tip]) => (
-              <button key={k} role="radio" aria-checked={perm === k} className={perm === k ? 'on' : ''} data-perm-pick={k} title={tip} onClick={() => pickPerm(k)}>{l}</button>
-            ))}
-          </div>
-          {permErr && <div className="aw-error" data-perm-err>{permErr}</div>}
-        </section>
-        <AiSettings ME={ME} />
-        <PlanSettings ME={ME} />
-        <BackupSettings ME={ME} />
-        <VizSettings ME={ME} />
-        <NotifySettings />
-
-        <section>
-          <div className="aw-sec">데이터 폴더</div>
-          <code className="aw-path" data-datadir>{info ? info.dataDir || '알 수 없음' : '확인 중…'}</code>
-          <div className="aw-muted">대화·agent·보드·Automation이 여기에 저장돼요. 폴더를 바꾸려면 환경변수 ACORA_DATA_DIR</div>
-        </section>
-      </div>
-    </div>
-  );
-}
 
 // ---------------- 채팅 탭 ----------------
 const PROMOTE_ERR = { ...ERR, CONV_BUSY: 'AI가 일하는 중이에요. 끝난 뒤 다시 눌러 주세요', ALREADY_PROJECT: '이미 agent의 대화예요' };
@@ -683,6 +508,8 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
   const [testMsgs, setTestMsgs] = useState([]);
   const [partial, setPartial] = useState(''); // 흘려보내는 중인 답 글
   const end = useRef();
+  const msgsBox = useRef(null);
+  useRise(msgsBox, !!data.conv); // 새 메시지·새 줄만 6px 아래에서 올라옴 (src/motion.js)
   useEffect(() => {
     if (!testMode()) return undefined;
     const on = (e) => { const d = e.detail || {}; if (d.convId === convId && d.msg?.id) { setTestMsgs((l) => [...l, d.msg]); setPartial(''); } };
@@ -820,11 +647,12 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
           </span>}
           {data.conv && <button className={`aw-side-btn ${side ? 'on' : ''}`} data-side-toggle aria-pressed={side} aria-label="패널" title="패널 (Sub Agent · 아티팩트 · btw)" onClick={() => setSide(!side)}>
             <IconPanelR size={16} />{subAgents.some((a) => a.status === 'running') && <span className="csp-badge" data-side-dot />}</button>}
+          {data.conv && <ItemMore item={convItem(data.conv, ME, mine)} />}
         </div>}
         <PlanBar conv={data.conv} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
           onImport={(plan) => { loadPlanDraft(`conv:${convId}`, plan); setMode('plan'); }} />
         <div className="aw-msgs-scroll">
-          <div className="aw-msgs">
+          <div className="aw-msgs" ref={msgsBox}>
             {withAnswered(shown, data.approvals).map((x) => (x.q ? <QuestionCard key={x.q.id} a={x.q} as={ME} flash={flash} onDone={load} />
               : x.m.planStep || x.m.planJudge ? <PlanMsg key={x.m.id} msg={x.m} />
               : x.m.proposal ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><ProposalCard msg={x.m} ME={ME} onDone={load} /></div>

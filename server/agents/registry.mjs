@@ -1,6 +1,7 @@
 // 사람·프로젝트(agent) 등록과 AI 프로세스 상한. 협업툴 hub.mjs에서 채널 agent·총괄 AI를 빼고 남긴 부분
 // API: GET /api/org, POST /api/agents, PATCH|DELETE /api/agents/:id (PATCH {as, name?, role?, folder?, instructions?, schedule?, visibility?, cover?, coverY?})
-// agent 지우기: 대화·아티팩트를 함께 지움 (server.mjs dropAgentData). 옛 Automation·보드 확인(409)은 11-28 제거
+// agent 지우기 (B3b): 딸린 Automation·대화·아티팩트를 함께 지움 (server.mjs beforeAgentDelete·afterAgentDelete, 종류마다 하나뿐인 지우기 함수). agent 폴더는 저장소가 HOME\.deleted로
+import { humanOnly } from '../uisecret.mjs';
 import crypto from 'node:crypto';
 
 const MAX_PROCS = +(process.env.AGENT_MAX_PROCS || 4); // 대화 세션 합계
@@ -25,7 +26,7 @@ export function addAgent(d, { name, owner, role = '', folder = '', visibility = 
   (d.agents ||= []).push(a); return a;
 }
 
-export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, onDelete = null }) { // onDelete(id): agent를 지운 뒤 부름 (예: 프로필 사진 avatars.drop)
+export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, beforeDelete = null, onDelete = null }) { // beforeDelete(id): 주인 확인 뒤·지우기 전 (백업·딸린 것) · onDelete(id): agent를 지운 뒤 (예: 프로필 사진 avatars.drop)
   let ext = { count: () => 0, evictIdle: () => false, killAgent: async () => {}, agentBusy: () => false }; // 세션을 가진 모듈(Agent 작업공간)이 share()로 넣어 줌
   // 상한에 닿으면 놀고 있는 세션부터 끝내 자리를 만듦. 그래도 없으면 false
   const room = () => {
@@ -64,15 +65,17 @@ export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, on
     }
     const am = p.match(/^\/api\/agents\/([^/]+)$/);
     if (am && (req.method === 'PATCH' || req.method === 'DELETE')) {
-      const b = req.method === 'PATCH' ? await readJsonBody(req) : {};
+      const b = await readJsonBody(req); // DELETE도 {as} 본문 가능 (없으면 ?as=)
       const rename = typeof b.name === 'string' ? b.name.trim() : null; // 이름 바꾸기 (화면 agent 페이지). 대화·세션·Workflow는 id로 이어져 따로 고칠 것 없음
       if (rename !== null && badAgentName(rename)) throw err(400, 'INVALID_AGENT_NAME', NAME_BAD);
+      if (req.method === 'DELETE') humanOnly(req); // agent 지우기는 딸린 대화·Automation·아티팩트까지 지움 → 사람(Acora 화면)만 (대화 지우기와 같은 규칙)
       const self = req.headers['x-agent-id']; // agent 도구가 보낸 요청: 자기 것만 (역할·일정·지침 모두 페르소나·매일 실행에 들어감. 기본 비서 'assistant'는 어떤 프로젝트도 못 고침)
       if (self && self !== am[1]) throw err(403, 'NOT_SELF');
       // agent 폴더 이름이 바뀌거나 지워지면(.deleted로 옮김) 그 폴더를 작업 폴더로 쓰는 세션을 먼저 끝냄 (Windows는 쓰는 중인 폴더 이름을 못 바꿈). 일하는 중이면 이름 바꾸기는 거절
       const before = (await loadDomainStore()).agents?.find((a) => a.id === am[1] && a.owner === (b.as || url.searchParams.get('as')));
       if (before && (req.method === 'DELETE' || (rename !== null && rename !== before.name))) {
         if (req.method === 'PATCH' && ext.agentBusy?.(am[1])) throw err(409, 'AGENT_BUSY', '일하는 중에는 이름을 바꿀 수 없어요.');
+        if (req.method === 'DELETE') await beforeDelete?.(am[1]); // 실패(백업 등)면 지우지 않음
         await ext.killAgent?.(am[1]);
       }
       const agent = await mutate('AGENTS_UPDATED', (d) => {

@@ -44,6 +44,11 @@
 .cmp-mf button { border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0; }
 .cmp-slash { left: 0; right: 0; bottom: calc(100% + 6px); max-height: min(300px, var(--cmp-room, 300px)); }
 .cmp-menu[data-side="down"] { top: calc(100% + 6px); bottom: auto; }
+/* 펼침 기준점 = 버튼 쪽 모서리: 위로 열리면 아래, + · / 명령은 왼쪽 (src/shell.css 펼침 목록) */
+.cmp-menu { --m-origin: bottom right; }
+.cmp-menu[data-side="down"] { --m-origin: top right; }
+.cmp-menu:is([data-cmp-menu="plus"], [data-cmp-menu="slash"]) { --m-origin: bottom left; }
+.cmp-menu:is([data-cmp-menu="plus"], [data-cmp-menu="slash"])[data-side="down"] { --m-origin: top left; }
 .cmp-slash > button { gap: 12px; }
 .cmp-slash b { flex: none; font-weight: 600; }
 .cmp-slash span { color: var(--muted); font-size: 12px; }

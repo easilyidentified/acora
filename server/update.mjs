@@ -28,5 +28,5 @@ export function createUpdate({ repo = process.env.ACORA_RELEASES_REPO ?? RELEASE
     if (url.pathname !== '/api/app/update' || req.method !== 'GET') return false;
     sendJson(res, 200, { ok: true, current, ...(await check()) }); return true;
   }
-  return { route };
+  return { route, current };
 }

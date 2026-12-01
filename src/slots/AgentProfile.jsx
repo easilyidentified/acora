@@ -8,6 +8,7 @@ import AiPick from './AiPick.jsx';
 import { modKey, kbd } from './keys.js';
 import { IconX, IconCheck, IconDown, IconChevron } from './icons.jsx';
 import './agentProfile.css';
+import { useTabLine } from '../motion.js';
 
 /**
  * agent 프로필 창 (지침 · 메모리 · Mode·모델 · 공유). 자료는 agent 화면 '파일' 칸으로 옮김 (12-01 G4, AgentFiles.jsx)
@@ -45,6 +46,8 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), textar
 export default function AgentProfile({ agent, as, initialTab = 'instructions', onClose, onChanged }) {
   const id = agent.id;
   const [tab, setTab] = useState(TABS.some((t) => t.k === initialTab) ? initialTab : 'instructions');
+  const tabsRef = useRef(null);
+  useTabLine(tabsRef, tab);
   const [proj, setProj] = useState(agent);
   const [memory, setMemory] = useState(null); // { text, updatedAt }
   const [role, setRole] = useState('owner');
@@ -119,7 +122,7 @@ export default function AgentProfile({ agent, as, initialTab = 'instructions', o
           <span className="ap-t"><b className="aw-ellipsis" title={name}>{name}</b>{proj.role && <span className="ap-sub aw-ellipsis" title={proj.role}>{proj.role}</span>}</span>
           <button className="ap-ib" data-ap-close title="닫기 (Esc)" aria-label="닫기" onClick={close}><IconX size={16} /></button>
         </div>
-        <div className="ap-tabs" role="tablist" aria-label="프로필" onKeyDown={tabKey}>
+        <div className="ap-tabs m-tabs" role="tablist" aria-label="프로필" onKeyDown={tabKey} ref={tabsRef}>
           {TABS.map((t) => (
             <button key={t.k} role="tab" id={`ap-tab-${t.k}`} aria-controls={`ap-panel-${t.k}`} data-ap-tab={t.k} aria-selected={tab === t.k} tabIndex={tab === t.k ? 0 : -1}
               className={`ap-tab ${tab === t.k ? 'on' : ''}`} title={t.tip} onClick={() => setTab(t.k)}>
@@ -129,7 +132,7 @@ export default function AgentProfile({ agent, as, initialTab = 'instructions', o
           ))}
         </div>
         {warn && <div className="ap-warn" role="alert">{warn}</div>}
-        <div className="ap-body" role="tabpanel" id={`ap-panel-${tab}`} aria-labelledby={`ap-tab-${tab}`}>
+        <div className="ap-body m-swap" key={tab} role="tabpanel" id={`ap-panel-${tab}`} aria-labelledby={`ap-tab-${tab}`}>
           {loadErr ? <div className="ap-err">불러오기 실패 · {loadErr}<button className="aw-btn" onClick={load}>다시</button></div>
             : role !== 'owner' ? <div className="ap-empty">주인만 볼 수 있음</div>
             : tab === 'instructions' ? <Instructions id={id} as={as} v={instr} setV={setInstr} saved={savedInstr} onSaved={(t) => changed({ instructions: t })} />

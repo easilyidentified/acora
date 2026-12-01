@@ -2,7 +2,7 @@
 .av-gap { flex: 1; }
 .db-bar .db-ib.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text); }
 
-.av-body { flex: 1; min-height: 0; display: flex; }
+.av-body { flex: 1; min-height: 0; display: flex; overflow-x: clip; }
 .av-left { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 .av-left.picking { box-shadow: inset 0 0 0 2px #3b82f6; }
 .av-left .db-frame { flex: 1; }
@@ -17,12 +17,12 @@
 .av-memo-row .db-ib { flex: none; }
 
 /* 오른쪽 AI 패널 */
-.av-panel { flex: none; width: 380px; min-width: 0; border-left: 1px solid var(--line); flex-direction: column; min-height: 0; background: var(--bg); }
+.av-panel { --panel-w: 380px; flex: none; width: var(--panel-w); min-width: 0; border-left: 1px solid var(--line); flex-direction: column; min-height: 0; background: var(--bg); }
 .av-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .av-msgs { max-width: none; padding: 20px 16px; gap: 20px; }
 .av-composer { flex: none; padding: 8px 12px 14px; }
 .av-composer .aw-composer { max-width: none; }
-@media (max-width: 1000px) { .av-panel { width: 320px; } }
+@media (max-width: 1000px) { .av-panel { --panel-w: 320px; } }
 
 /* Automation 화면 (AutomationTab, A3): 같은 배치 — 왼쪽 = workflow 편집기 전체, 오른쪽 = 전용 대화 */
 .au-when { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border-2); border-radius: var(--r-md); font-size: 12px; color: var(--muted); }

@@ -8,6 +8,7 @@
 //         엔진이 받은 것은 tests/engine-view.mjs로 읽음 (엔진마다 그 엔진의 번역으로). docs/specs/engine-neutral-build-v1.md R4
 import { startFakeSupabase } from './fake-supabase.mjs';
 import { seedStore, homeOf } from './seed.mjs';
+import { reduceMotion } from './reduce-motion.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import osx from '../shared/os.cjs';
 import fs from 'node:fs';
@@ -41,6 +42,7 @@ API.push('btw_api'); // btw (12-01 G5): Claude /btw = side_question · 메인 �
 API.push('backup_api'); // 앱 데이터 백업 (12-01 G7): data(캐시 제외)+home · 정션 안 따라감 · 최근 7개 · 임시 이름 → 이름 바꿈 · 하루 한 번(가짜 시계) · GET/POST 사람만
 API.push('caps_api'); // 플러그인·지침·도구 = Acora 주인 (P2): --settings·--mcp-config·스킬 인자 · ask_user·todo_set = 같은 카드·bar · 훅 끝점 · 지침.md 다시 읽기 · 모드 = rules.json
 API.push('plan_simple_api'); // 간단히 보기 (12-01 G6): 노드마다 몇 단어 · 같은 판 = AI 안 부름 · 글 바뀜 = 새로 · 동시 1회 · 실패 저장 안 함 · 사람만 (가짜 claude)
+API.push('conv_delete_api'); // 지우기 (12-02 B3a·E1·B3b): 대화 지우기 주인·사람만 · 지운 id가 데이터 폴더 어디에도 없음 · Automation 전용 대화 409 · Automation 지우기 = 전용 대화도 · 할당 바꾸기 · agent 지우기 개수·백업·딸린 것·.deleted (가짜 claude)
 const UI = ['project_ui', 'agent_ui', 'chat_html_ui']; // 아래에서 띄운 서버 1개 + Edge 1개를 함께 씀
 UI.push('widget_ui'); // 채팅 위젯 (D, 2차)
 UI.push('artifact_view_ui'); // 아티팩트 보기 화면 (F, 2차)
@@ -73,6 +75,8 @@ UI.push('backup_ui'); // 설정 '백업' 줄 (12-01 G7): 마지막 시각·툴�
 UI.push('automations_page_ui'); // Automation 화면 목록 (12-01 C): agent별 묶음·소속 없음 · 줄(언제·상태·지금 실행·스위치) · 전용 대화 목록에 없음 · 줄 → 탭 → 맨 위 ←
 UI.push('plan_simple_ui'); // 간단히 보기 (12-01 G6): 눈 → 같은 노드·화살표, 글만 짧게 · 보기 전용 · 다시 누르면 원래 · 목록 보기로 넘기면 원래 · 도는 고리 · 실패 한 줄
 UI.push('item_menu_ui'); // 항목 메뉴·삭제 확인 창 (12-01 G3): 우클릭(아티팩트 줄·카드·Automation 줄·목록·파일·왼쪽 메뉴) · 보기 ⋮ · 확인 창 Esc·바깥·취소·삭제 · 탭 닫힘
+UI.push('settings_ui'); // 설정 창 (v3 S1~S5): 창 열고 닫기·범주 7개·줄 '이름 | 값'·앱 AI 줄 없음·정보·슬라이더 → 토큰·테마 시스템(OS 따라)·원하는 색·대비 오류 한 줄·옛 저장값 별칭
+UI.push('motion_ui'); // 화면 움직임 (12-02 M1~M3): 줄이기 = 토큰 0 · --m 곱하기 · 닫힌 메뉴는 움직임 뒤 지움 · 도는 단계 빛
 process.env.CODEX_BIN ||= path.join(os.tmpdir(), 'acora-no-codex.exe'); // 시험은 진짜 codex를 부르지 않음 (가짜 엔진 시험은 fakeEngineEnv가 다시 정함)
 const UI_SECRET = 'ui-test-' + Math.random().toString(36).slice(2); // 화면 비밀값 (바탕화면 앱 흉내). 화면 시험은 localStorage 'acora.uiSecret'로 씀
 const args = process.argv.slice(2);
@@ -128,10 +132,11 @@ if (ui.length) {
   const edge = spawn(edgeExe, ['--headless=new', `--remote-debugging-port=${CDP}`, `--user-data-dir=${path.join(DIR, 'edge')}`, '--window-size=1500,950', '--no-first-run', '--disable-gpu', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--renderer-process-limit=3', 'about:blank'], { stdio: 'ignore' });
   children.add(edge);
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${CDP}/json`)).ok) break; } catch {} await sleep(250); }
+  const calm = await reduceMotion(CDP); // 모든 창 = OS '움직임 줄이기' (8절: 자리 재기 시험이 움직임에 흔들리지 않게, 시험용 스위치 없이)
   try {
     for (const f of ui) results.push(await run(f, { BASE, CDP_PORT: String(CDP), TEST_PORT: String(PORT), TEST_CDP: String(CDP), DATA_DIR: DIR, HOME_DIR: homeOf(DIR), UI_SECRET }));
   } finally {
-    killAll(); await FK.close();
+    calm.close(); killAll(); await FK.close();
     if (results.some((r) => r.code) && srvLog) console.log('[srv]', srvLog.slice(-1500));
   }
 }

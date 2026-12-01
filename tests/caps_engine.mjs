@@ -14,7 +14,8 @@ import { fetchSource, discover, sourceKind, fetchGithubOnly, resolveRemotes, rel
 import { readRegistry } from '../server/mcpregistry.mjs';
 import { READONLY_TOOLS } from '../server/agents/apptools.mjs';
 import { mergeInUse } from '../server/pluginlist.mjs';
-import { parseMcpLine, splitMcp, catalogSource, readCatalog } from '../server/engines/claude/inventory.mjs'; // K20 사용 중 합치기 (Q1) · K21 `claude mcp list` 줄 읽기
+import { splitMcp, catalogSource, readCatalog } from '../server/engines/claude/inventory.mjs'; // K20 사용 중 합치기 (Q1) · K21 MCP 상태 → 줄
+import { keepKnown, lastResult } from '../server/engines/invutil.mjs'; // K21 '마지막 결과 파일' (12-02 C3)
 
 const r = {};
 const log = (k, ok, extra = '') => { r[k] = !!ok; console.log(`${ok ? 'PASS' : 'FAIL'} ${k}${extra && !ok ? ' — ' + extra : ''}`); };
@@ -228,17 +229,20 @@ log('K13 sessionArgv: 모드 manual = --permission-mode · claude = 없음 · �
     && it('skill:acora:ks').engines.join() === 'a,b,d' && it('skill:acora:ks').plugin.key === 'plugin:acora:kit' && named('kit').length === 0 && m.plugins.filter((p) => p.name === 'kit').length === 2
     && m.engines.map((e) => [e.id, e.installed, e.error, e.checking].join(':')).join() === 'a:true::false,b:true::true,c:false::false,d:true:엔진 오류:false', JSON.stringify({ p: pl('plugin:acora:kit'), e: m.engines }).slice(0, 700));
 }
-// K21 `claude mcp list` 줄 읽기 (Q0 출력 예시)
+// K21 MCP 상태 → 줄 (12-02 C3): mcp_status 서버 이름 그대로 → 계정 커넥터·플러그인 MCP·내 MCP (도구 칸 따라감) · keepKnown = 새 목록이 목록, 없는 칸만 앞 줄에서 · lastResult.put = 같은 파일 덮어씀 (새로 받기 안 띄움)
 {
-  const P = parseMcpLine;
-  const fl = P('claude.ai Higgsfield: https://mcp.higgsfield.ai - ✘ Failed to connect — HTTP 404: Error {"a":"x - y"}');
-  const sp = splitMcp([P('claude.ai Higgsfield (2): https://h.example/mcp - ✔ Connected'), P('plugin:data:hex: https://app.hex.tech/mcp (HTTP) - ! Needs authentication'), P('plugin:zzz:srv: https://z.example/mcp (HTTP) - ✔ Connected'), P('chrome: npx -y x --url http://127.0.0.1:9 - ✔ Connected')], [{ id: 'data@synced', name: 'data' }]);
-  log('K21 mcp list 줄: 연결됨·로그인 필요·설정 안 됨·실패(긴 오류)·승인 대기 · 못 읽은 줄 = 그 줄만 모름 · 머리 줄·이름 없는 줄은 뺌', same(P('claude.ai Notion: https://mcp.notion.com/mcp - ✔ Connected'), { name: 'claude.ai Notion', url: 'https://mcp.notion.com/mcp', status: 'ok' })
-    && same(P('plugin:canva:canva: https://mcp.canva.com/mcp (HTTP) - ! Needs authentication'), { name: 'plugin:canva:canva', url: 'https://mcp.canva.com/mcp', status: 'auth' })
-    && same(P('plugin:productivity:google calendar:  (HTTP) - - Not configured'), { name: 'plugin:productivity:google calendar', status: 'unconfigured' })
-    && fl.status === 'failed' && fl.url === 'https://mcp.higgsfield.ai' && fl.error.startsWith('HTTP 404') && P('files: node s.js - ⏸ Pending approval').status === 'pending' && P('chrome: npx -y x --url http://127.0.0.1:9 - ✔ Connected').command === 'npx -y x --url http://127.0.0.1:9'
-    && same(P('new: https://n.example - ? Something else'), { name: 'new', status: 'unknown' }) && P('Checking MCP server health…') === null && P('아무 뜻 없는 줄') === null && P('') === null
-    && same(sp.connectors.map((c) => [c.name, c.service]), [['Higgsfield (2)', 'Higgsfield']]) && same(sp.mcp.map((x) => [x.name, x.origin]), [['hex', 'plugin:data@synced'], ['srv', 'plugin:zzz'], ['chrome', 'user']]), JSON.stringify({ fl, sp }));
+  const T = [{ name: 't', description: '' }];
+  const sp = splitMcp([{ name: 'claude.ai Higgsfield (2)', url: 'https://h.example/mcp', status: 'ok', tools: T }, { name: 'plugin:data:hex', status: 'auth', tools: [] }, { name: 'plugin:zzz:srv', status: 'ok', tools: [] }, { name: 'chrome', command: 'npx -y x', status: 'ok', tools: T }], [{ id: 'data@synced', name: 'data' }]);
+  const kk = keepKnown([{ name: 'a', url: 'https://a', tools: T, status: 'ok' }, { name: 'gone', status: 'ok' }], [{ name: 'a', status: 'auth' }, { name: 'b', status: 'ok', tools: [] }]);
+  const f21 = path.join(tmp, 'k21', 'mcp-status.json'); let fetched = 0;
+  const lr = lastResult({ file: () => f21, ttl: 60_000, valid: (j) => Array.isArray(j.servers), fetch: async (prev) => { fetched++; return { servers: keepKnown(prev?.servers, [{ name: 'a', status: 'ok' }]) }; } });
+  lr.put((prev) => ({ servers: keepKnown(prev?.servers, [{ name: 'a', status: 'ok', tools: T }]) }));
+  const onDisk = JSON.parse(fs.readFileSync(f21, 'utf8')), r1 = lr();
+  const lr2 = lastResult({ file: () => f21, ttl: 60_000, valid: (j) => Array.isArray(j.servers), fetch: async () => { fetched++; return { servers: [] }; } }), r2 = lr2(); // 다시 켠 것처럼: 파일에서 바로 (도구 포함)
+  log('K21 MCP 상태 → 줄 · 도구 칸 따라감 · keepKnown · 마지막 결과 파일 put (새로 받기 없음) → 다시 켜도 파일에서 도구까지', same(sp.connectors.map((c) => [c.name, c.service, c.server, c.tools.length]), [['Higgsfield (2)', 'Higgsfield', 'claude.ai Higgsfield (2)', 1]])
+    && same(sp.mcp.map((x) => [x.name, x.origin, x.tools.length]), [['hex', 'plugin:data@synced', 0], ['srv', 'plugin:zzz', 0], ['chrome', 'user', 1]])
+    && same(kk, [{ name: 'a', url: 'https://a', tools: T, status: 'auth' }, { name: 'b', status: 'ok', tools: [] }])
+    && fetched === 0 && same(onDisk.servers, [{ name: 'a', status: 'ok', tools: T }]) && typeof onDisk.at === 'string' && r1.running === false && same(r2.servers, onDisk.servers) && r2.at === onDisk.at && r2.running === false, JSON.stringify({ sp, kk, onDisk, r1, r2, fetched }));
 }
 // K22 둘러보기에서 플러그인 추가 → 새 판 표시 → 올리기 (Q2): 가짜 엔진 목록 + 가짜 GitHub 받기 (바깥으로 안 나감). 출처가 GitHub가 아니면 받으러 가지 않음
 {

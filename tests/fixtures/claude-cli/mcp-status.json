@@ -1,0 +1,158 @@
+{
+ "//": "가짜 claude의 control_request mcp_status 답 (진짜 2.1.333 모양: mcpServers[{name, status, error?, config?, scope, tools}]). pendingMs = 프로세스 시작 뒤 그만큼 pending (FAKE_CLAUDE_PENDING_MS가 있으면 그 값)",
+ "mcpServers": [
+  {
+   "name": "claude.ai Gmail",
+   "status": "connected",
+   "config": {
+    "type": "http",
+    "url": "https://gmailmcp.googleapis.com/mcp/v1"
+   },
+   "scope": "claudeai",
+   "tools": [
+    {
+     "name": "search_threads",
+     "description": "search_threads 설명",
+     "annotations": {}
+    },
+    {
+     "name": "get_thread",
+     "annotations": {}
+    },
+    {
+     "name": "get_message",
+     "description": "get_message 설명",
+     "annotations": {}
+    },
+    {
+     "name": "create_draft",
+     "annotations": {}
+    },
+    {
+     "name": "send_message",
+     "description": "send_message 설명",
+     "annotations": {}
+    },
+    {
+     "name": "list_labels",
+     "annotations": {}
+    },
+    {
+     "name": "label_thread",
+     "description": "label_thread 설명",
+     "annotations": {}
+    },
+    {
+     "name": "trash_thread",
+     "annotations": {}
+    },
+    {
+     "name": "list_drafts",
+     "description": "list_drafts 설명",
+     "annotations": {}
+    },
+    {
+     "name": "forward",
+     "annotations": {}
+    },
+    {
+     "name": "reply",
+     "description": "reply 설명",
+     "annotations": {}
+    }
+   ]
+  },
+  {
+   "name": "claude.ai Higgsfield",
+   "status": "failed",
+   "error": "HTTP 404: Error POSTing to endpoint: {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"No MCP endpoint was found\"}}",
+   "config": {
+    "type": "http",
+    "url": "https://mcp.higgsfield.ai"
+   },
+   "scope": "claudeai"
+  },
+  {
+   "name": "claude.ai Higgsfield (2)",
+   "status": "connected",
+   "config": {
+    "type": "http",
+    "url": "https://mcp.higgsfield.ai/mcp"
+   },
+   "scope": "claudeai",
+   "tools": []
+  },
+  {
+   "name": "claude.ai Notion",
+   "status": "needs-auth",
+   "config": {
+    "type": "http",
+    "url": "https://mcp.notion.com/mcp"
+   },
+   "scope": "claudeai"
+  },
+  {
+   "name": "plugin:demo-kit:demo-web",
+   "status": "needs-auth",
+   "config": {
+    "type": "http",
+    "url": "https://example.com/mcp"
+   },
+   "scope": "dynamic"
+  },
+  {
+   "name": "plugin:demo-kit:demo-notes",
+   "status": "failed",
+   "error": "spawn node ENOENT",
+   "config": {
+    "type": "stdio",
+    "command": "node",
+    "args": [
+     "server.js"
+    ]
+   },
+   "scope": "dynamic"
+  },
+  {
+   "name": "plugin:m-one:google calendar",
+   "status": "disabled",
+   "scope": "dynamic"
+  },
+  {
+   "name": "chrome",
+   "status": "connected",
+   "pendingMs": 1200,
+   "config": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+     "-y",
+     "chrome-devtools-mcp@latest",
+     "--browser-url",
+     "http://127.0.0.1:9222"
+    ]
+   },
+   "scope": "user",
+   "tools": [
+    {
+     "name": "click",
+     "description": "click 설명",
+     "annotations": {}
+    },
+    {
+     "name": "navigate",
+     "annotations": {}
+    }
+   ]
+  },
+  {
+   "name": "odd-one",
+   "status": "something-new",
+   "config": {
+    "type": "http",
+    "url": "https://odd.example.com/mcp"
+   },
+   "scope": "user"
+  }
+ ]
+}

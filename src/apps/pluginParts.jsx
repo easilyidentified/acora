@@ -1,5 +1,5 @@
 import React from 'react';
-import { IconOpen } from '../slots/icons.jsx';
+import { IconOpen, IconLock } from '../slots/icons.jsx';
 
 // 플러그인 화면 공용 조각 (목록 PluginsPage.jsx · 자세히 보기 PluginDetail.jsx가 같이 씀)
 const ERR = {
@@ -38,3 +38,11 @@ export function sourceText(it, engines) {
 // 스위치 툴팁 = 적는 곳
 export const switchTitle = (toggle, engines) => (toggle[0].target === 'acora' ? 'Acora에서 켜고 끔 (모든 엔진)'
   : `${toggle.map((t) => engines.find((e) => e.id === t.target)?.label || t.target).join('·')} 설정에서 켜고 끔`);
+// 줄의 스위치 자리 (원본 한 곳): 켜고 끄는 곳이 있으면 스위치 · 계정 소유(origin 'account')면 자물쇠 '계정' (계정 앱·웹에서만 켜고 끔) · 그 밖 = 빈 자리
+//   x = 사용 중 줄 또는 플러그인 묶음 · rest = 스위치 칸 (data-pg-toggle 등)
+export function SwitchSlot({ x, engines, on, disabled, onChange, ...rest }) {
+  if (x.toggle) return <Switch on={on} disabled={disabled} title={switchTitle(x.toggle, engines)} onChange={onChange} {...rest} />;
+  if (x.origin !== 'account') return <span className="pg-sw-sp" />;
+  const names = engines.filter((e) => x.engines.includes(e.id)).map((e) => e.label).join('·');
+  return <span className="pg-st pg-acct" data-pg-acct={x.key} title={`계정에 연결된 항목은 ${names} 앱·웹에서만 켜고 꺼요`}><IconLock size={11} />계정</span>;
+}

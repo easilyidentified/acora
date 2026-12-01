@@ -16,5 +16,5 @@
 .pc-banner .aw-btn { height: 28px; padding: 0 10px; }
 .wf-chat .pc-banner { margin: 8px 0 0; }
 .pc-menu .pc-all { border-top: 1px solid var(--border); border-radius: 0 0 var(--r-ctl) var(--r-ctl); margin-top: 4px; color: var(--muted); }
-.pc-menu .pc-all .ic { transition: transform .12s; }
+.pc-menu .pc-all .ic { transition: transform var(--d-fast) var(--e-out); }
 .pc-menu .pc-all.open .ic { transform: rotate(90deg); }

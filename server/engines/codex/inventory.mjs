@@ -4,6 +4,7 @@
 //              안에 든 스킬·MCP·훅 개수 = <CODEX_HOME>/plugins/cache/<마켓>/<이름>/<판>/ (.codex-plugin/plugin.json · .mcp.json · skills/, core-plugins/src/loader_tests.rs:69-84). 읽기는 server/plugins.mjs inspectPlugin 하나
 //   스킬     : 개인 제작 = ~/.agents/skills/<이름>/SKILL.md · <CODEX_HOME>/skills/<이름>/SKILL.md (ext/skills/src/host_roots.rs:109-178)
 //   MCP      : `codex mcp list --json` → [{name, enabled, transport{type, command, args | url}, auth_status}] (cli/src/mcp_cmd.rs:718-745). 로그인 상태를 알아보느라 느릴 수 있어 뒤에서 돌리고 마지막 결과 (checkedAt)
+//              '마지막 결과 파일' 하나 = DATA\engines\codex\mcp-status.json {at, servers}. 대화 세션의 mcpServerStatus/list(mcp_status → noteMcpStatus)도 같은 파일을 덮어씀 (상태·도구). 칸이 없는 쪽은 앞 결과의 것을 이어 씀 (invutil keepKnown)
 //              상태: auth_status not_logged_in = 로그인 필요, 그 밖 = 모름 (이 명령은 연결을 확인하지 않음)
 //   계정 커넥터 : 목록 명령 없음 → 없음
 // 켜고 끄기: 엔진 명령이 없음 (plugin enable/disable 없음) → <CODEX_HOME>/config.toml `[plugins."이름@마켓"] enabled = true|false` 그 한 줄만 고침 (config/src/types.rs:1201-1210, 나머지 글은 그대로 = tomlSetPluginEnabled)
@@ -14,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnCodex } from './bin.mjs';
 import { inspectPlugin } from '../../plugins.mjs';
-import { fail, runCli, lastJson, subdirs, readSkills, pluginFiles, mcpTarget, ghRepo, githubSource, lastResult } from '../invutil.mjs';
+import { fail, runCli, lastJson, subdirs, readSkills, pluginFiles, mcpTarget, ghRepo, githubSource, lastResult, keepKnown } from '../invutil.mjs';
 
 const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const MCP_TTL = 5 * 60_000, CAT_TTL = 24 * 3600_000;
@@ -79,7 +80,8 @@ export function readCatalog(available) {
 export function createCodexInventory({ dataDir = () => null } = {}) {
   const fileOf = (n) => () => (dataDir() ? path.join(dataDir(), 'engines', 'codex', n) : null);
   const mcpStatus = lastResult({ file: fileOf('mcp-status.json'), ttl: MCP_TTL, tag: '[codex] mcp list', valid: (j) => Array.isArray(j.servers),
-    fetch: async () => { const j = lastJson(await cli(['mcp', 'list', '--json'], 90_000)); if (!Array.isArray(j)) throw new Error('목록 형식 오류'); return { servers: readMcpList(j) }; } });
+    fetch: async (prev) => { const j = lastJson(await cli(['mcp', 'list', '--json'], 90_000)); if (!Array.isArray(j)) throw new Error('목록 형식 오류'); return { servers: keepKnown(prev?.servers, readMcpList(j)) }; } });
+  const noteMcpStatus = (servers) => { mcpStatus.put((prev) => ({ servers: keepKnown(prev?.servers, servers) })); };
   async function plugins() {
     const j = lastJson(await cli(['plugin', 'list', '--json']));
     if (!Array.isArray(j?.installed)) throw fail(502, 'ENGINE_FAILED', '플러그인 목록을 읽지 못했어요');
@@ -112,5 +114,5 @@ export function createCodexInventory({ dataDir = () => null } = {}) {
   const cat = lastResult({ file: fileOf('catalog.json'), ttl: CAT_TTL, tag: '[codex] plugin list --available', valid: (j) => Array.isArray(j.items), fallback: { items: [] }, // 실패 = 빈 목록으로 두고 하루 뒤 다시
     fetch: async () => { const j = lastJson(await cli(['plugin', 'list', '--available', '--json'], 60_000)); if (!Array.isArray(j?.available)) throw new Error('목록 형식 오류'); return { items: readCatalog(j.available) }; } });
   const catalog = async (o) => { const c = cat(o); return { items: c.items || [], at: c.at, refreshing: c.running }; };
-  return { inventory, setEnabled, catalog };
+  return { inventory, setEnabled, catalog, noteMcpStatus };
 }

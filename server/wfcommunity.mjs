@@ -183,5 +183,6 @@ export function createWfCommunity({ loadDomainStore, dataDir, url = process.env.
     }
     return false;
   }
-  return { route };
+  // Community 목록 (카드 정보) = Workflow 도우미가 Community 화면에서 고르는 목록 (server/wfhelper.mjs scope 'comm')
+  return { route, items: async () => (on ? list(false) : []) };
 }

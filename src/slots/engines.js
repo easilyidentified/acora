@@ -1,7 +1,7 @@
 // 엔진 목록 · 엔진별 입력칸 정보 · 앱 기본값 (앱 전체 한 번씩 받아 나눠 씀, P4)
 //   GET /api/engines → engines [{id, label, installed, models:[{id, label, desc, efforts}]}] · def = 아무것도 안 골랐을 때 서버가 쓰는 엔진 id (pickEngine)
 //   GET /api/engines/<id>/info → info[id] {models:[{value,name,desc,efforts}], commands, usage, plan, defaults}
-//   GET /api/settings/ai → ai {ai: 앱 기본값 {engine, model?, effort?}, appAi: 공통 AI {engine, model?}} · SSE SETTINGS_UPDATED {ai, appAi}
+//   GET /api/settings/ai → ai {ai: 앱 기본값 {engine, model?, effort?}} (공통 AI도 이 엔진을 따름) · SSE SETTINGS_UPDATED {ai}
 // 시험 고리 (진짜 엔진 없이): 'acora:test-engines' (engines 목록) · 'acora:test-engine-info' ({engine?, ...info})
 import { useEffect, useState } from 'react';
 import { api, testMode } from './awUtil.js';
@@ -24,15 +24,15 @@ export const loadInfo = (id, fresh = false) => {
 };
 export const loadAi = (fresh = false) => {
   if (!fresh && aiP) return aiP;
-  aiP = api('GET', '/api/settings/ai').then((d) => { if (d?.ok) { st.ai = { ai: d.ai || null, appAi: d.appAi || null }; emit(); } }).catch(() => {});
+  aiP = api('GET', '/api/settings/ai').then((d) => { if (d?.ok) { st.ai = { ai: d.ai || null }; emit(); } }).catch(() => {});
   return aiP;
 };
-export const setAiLocal = (d) => { st.ai = { ai: d.ai || null, appAi: d.appAi || null }; emit(); };
+export const setAiLocal = (d) => { st.ai = { ai: d.ai || null }; emit(); };
 
 if (typeof window !== 'undefined') {
   window.addEventListener('acora:test-engines', (e) => { st.engines = e.detail || []; emit(); });
   window.addEventListener('acora:test-engine-info', (e) => { const { engine = 'claude', ...info } = e.detail || {}; st.info = { ...st.info, [engine]: info }; emit(); });
-  window.addEventListener('mmp:sse', (e) => { const x = e.detail || {}; if (x.type === 'SETTINGS_UPDATED' && ('ai' in x || 'appAi' in x)) setAiLocal(x); });
+  window.addEventListener('mmp:sse', (e) => { const x = e.detail || {}; if (x.type === 'SETTINGS_UPDATED' && 'ai' in x) setAiLocal(x); });
 }
 
 // engine = 입력칸 정보가 필요한 엔진 id (없으면 목록만)

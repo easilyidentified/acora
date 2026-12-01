@@ -22,8 +22,8 @@ import { createMedia } from './server/media.mjs';
 import { createApps } from './server/apps.mjs';
 import { createPlugins } from './server/plugins.mjs';
 import { createCapabilities } from './server/capabilities.mjs';
-import { setupEngines, enginesRoute, engines, mcpSeen } from './server/engines/index.mjs';
-import { setAppAiSource } from './server/ai/llm.mjs';
+import { setupEngines, enginesRoute, engines } from './server/engines/index.mjs';
+import { setDefaultAiSource } from './server/ai/llm.mjs';
 import { APP_HEADER, apiAllowed } from './server/uisecret.mjs';
 import { DATA_DIR, HOME, HOME_RECORD, backupDir } from './server/store/paths.mjs';
 import { createRepo } from './server/store/repo.mjs';
@@ -195,25 +195,33 @@ function isSafeSubPath(rootDir, targetPath) {
 }
 
 
-// agent를 지운 뒤: 그 agent의 대화(+글·승인 기록·세션)와 아티팩트 기록을 함께 지움 (agent 폴더는 repo가 HOME\.deleted로 옮김)
-async function dropAgentData(id) {
-  let convIds = [];
-  await mutateDomain((d) => {
-    convIds = (d.convs || []).filter((c) => c.projectId === id).map((c) => c.id);
-    d.convs = (d.convs || []).filter((c) => c.projectId !== id);
-    d.messages = (d.messages || []).filter((m) => !convIds.some((c) => m.channelId === 'conv:' + c));
-    d.approvals = (d.approvals || []).filter((a) => !convIds.includes(a.convId));
-    d.dashboards = (d.dashboards || []).filter((x) => x.projectId !== id);
-  });
-  workspace?.dropConvs(convIds);
+// ---------- agent 지우기 (B3b, docs/specs/next-build-v3.md 1절) ----------
+// 딸린 것 = 이 표 하나: 확인 창 개수(GET /api/agents/:id/cascade)와 지우기가 같은 것을 셈. 지우기는 종류마다 하나뿐인 함수를 부름
+//   Automation = automations.remove (E1: 전용 대화도) · 대화 = workspace.deleteConv (B3a) · 아티팩트 = projects.removeDash · agent 폴더 = 저장소가 HOME\.deleted로 옮김 (파일·지침·메모리)
+function agentParts(d, id) {
+  const automations = (d.automations || []).filter((a) => a.agentId === id), own = new Set(automations.map((a) => a.convId));
+  return { automations, convs: (d.convs || []).filter((c) => c.projectId === id && !own.has(c.id)), artifacts: (d.dashboards || []).filter((x) => x.projectId === id) };
+}
+const agentFiles = (id) => { try { return projects.files(id).length; } catch { return 0; } };
+// 지우기 직전 (주인 확인은 registry): 자동 백업 한 번 → Automation → 대화. 백업이 안 되면 지우지 않음
+async function beforeAgentDelete(id) {
+  try { await backup.run(); } catch (e) { throw Object.assign(new Error('BACKUP_FAILED'), { statusCode: 500, reason: e.message }); }
+  const parts = agentParts(await loadDomainStore(), id);
+  for (const a of parts.automations) await automations.remove(a.id, a.owner);
+  for (const c of parts.convs) await workspace.deleteConv(c.id, c.owner, { owned: true });
+}
+// 지운 뒤: agent 폴더는 저장소가 .deleted로 옮김 (아티팩트 폴더도 그 안) → 아티팩트 기록 · 프로필 사진
+async function afterAgentDelete(id) {
+  avatars.drop(id);
+  for (const x of agentParts(await loadDomainStore(), id).artifacts) await projects.removeDash(x);
 }
 
 export function createAppServer() {
   avatars ||= createAvatars({ loadDomainStore, mutateDomain, broadcastSse, dataDir: DATA_DIR });
-  registry ||= createRegistry({ loadDomainStore, mutateDomain, broadcastSse, onDelete: (id) => { avatars.drop(id); return dropAgentData(id); } });
+  registry ||= createRegistry({ loadDomainStore, mutateDomain, broadcastSse, beforeDelete: beforeAgentDelete, onDelete: afterAgentDelete });
   caps ||= createCapabilities({ dataDir: DATA_DIR, home: HOME });
   setupEngines({ dataDir: DATA_DIR, port: () => PORT, caps }); // 엔진 연결층 (server/engines/): 번역기에 훅 끝점 주소·출입증·모델 목록 캐시 위치
-  setAppAiSource(async () => (await loadDomainStore()).appAi); // 공통 AI = 앱 AI 설정 (state.json appAi, PUT /api/settings/ai)
+  setDefaultAiSource(async () => (await loadDomainStore()).ai); // 공통 AI = 앱 기본 엔진을 따름 (state.json ai, PUT /api/settings/ai)
   settings ||= createSettings({ dataDir: DATA_DIR, caps, loadDomainStore, broadcastSse, onChange: (m) => workspace?.permChanged(m), onUiChange: () => workspace?.uiChanged() }); // 권한 모드·생성형 UI 설정을 바꾸면 쉬는 대화 세션을 끝냄 (다음 말부터 새 모드·지시)
   media ||= createMedia({ dataDir: DATA_DIR });
   backup ||= createBackup({ dataDir: DATA_DIR, home: HOME, dir: backupDir() });
@@ -221,11 +229,11 @@ export function createAppServer() {
   automations ||= createAutomations({ loadDomainStore, mutateDomain, broadcastSse, workspace }); // 정해진 때 전용 대화에 workflow를 보냄 (채팅과 같은 실행기)
   projects ||= createProjects({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, store: repo, workspace });
   wfCatalog ||= createWfCatalog({ loadDomainStore, mutateDomain, sendSseTo, dataDir: DATA_DIR }); workspace.setWfPacks(wfCatalog.find); // Workflows 목록·바로 써보기 (11-27)
-  wfHelper ||= createWfHelper({ dataDir: DATA_DIR, loadDomainStore, packs: wfCatalog.all }); // Workflow 도우미 (11-27 I)
+  wfHelper ||= createWfHelper({ dataDir: DATA_DIR, loadDomainStore, packs: wfCatalog.all, commPacks: () => wfCommunity.items() }); // Workflow 도우미 (11-27 I)
   planSimplify ||= createPlanSimplify({ dataDir: DATA_DIR, loadDomainStore }); // 간단히 보기 (12-01 G6): 노드마다 몇 단어, 판마다 한 번
   wfCommunity ||= createWfCommunity({ dataDir: DATA_DIR, loadDomainStore }); // Community (11-27 J, 읽기 전용 목록 + 내려받기)
   apps ||= createApps({ loadDomainStore, dataDir: DATA_DIR, workspace });
-  plugins ||= createPlugins({ dataDir: DATA_DIR, caps, engines, mcpSeen });
+  plugins ||= createPlugins({ dataDir: DATA_DIR, caps, engines });
   if (!registry.toolsSet) { workspace.setTools(createAppTools({ loadDomainStore, port: () => PORT, projects: projects.tools, media, ui: () => settings.ui(), home: HOME, propose: (x) => workspace.propose(x), show: (x) => workspace.showParts(x), automations, resume: (convId, as) => workspace.resumePlan(convId, as), ask: (x) => workspace.askUser(x), todos: (x) => workspace.setTodos(x) })); registry.toolsSet = true; }
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -272,7 +280,7 @@ export function createAppServer() {
 
       if (await enginesRoute(req, res, url, { readJsonBody, sendJson })) return; // 엔진 연결층: GET /api/engines · 번역기 전용 (Claude http 훅 /hook/claude = hooks.json 판정·출입증 머리, /api 밖 · 입력칸 정보 /api/engines/<id>/info)
       if (await appUpdate.route(req, res, url, { sendJson })) return; // 새 버전 알림 (11-27, 자동 설치 없음)
-      if (req.method === 'GET' && url.pathname === '/api/app/info') { sendJson(res, 200, { ok: true, dataDir: DATA_DIR, home: HOME }); return; } // 설정 화면: 데이터 폴더 표시 (home = 사용자 자산 폴더)
+      if (req.method === 'GET' && url.pathname === '/api/app/info') { sendJson(res, 200, { ok: true, dataDir: DATA_DIR, home: HOME, version: appUpdate.current }); return; } // 설정 화면: 데이터 폴더·버전 표시 (home = 사용자 자산 폴더)
 
       if (await apps.route(req, res, url, { readJsonBody: (r, max) => readJsonBody(r, max || 1024 * 1024), sendJson })) return; // 앱 목록·파일·통로 (저장 1회 1MB, 전체 5MB) · 앱 설치 zip만 30MB
       if (await avatars.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, AVATAR_BODY_MAX), sendJson })) return; // 사진 5MB (base64)
@@ -287,6 +295,13 @@ export function createAppServer() {
       if (await automations.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 512 * 1024), sendJson })) return; // Automation 목록·켜기·언제·지금 실행·지우기 (바꾸기는 사람만)
       if (await workspace.route(req, res, url, { readJsonBody: (r, max) => readJsonBody(r, max || 2 * 1024 * 1024), sendJson })) return; // 대화 승인·대화 읽기 권한
       if (await projects.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 15 * 1024 * 1024), sendJson })) return; // 자료 파일(base64, 10MB) 때문에 본문 상한 15MB
+      const acm = req.method === 'GET' && url.pathname.match(/^\/api\/agents\/([^/]+)\/cascade$/); // agent 지우기 확인 창 개수 (주인만): {convs, automations, artifacts, files}
+      if (acm) {
+        const d = await loadDomainStore(), a = (d.agents || []).find((x) => x.id === acm[1]);
+        if (!a || a.owner !== url.searchParams.get('as')) { sendJson(res, 404, { ok: false, error: 'AGENT_NOT_FOUND' }); return; }
+        const x = agentParts(d, a.id);
+        sendJson(res, 200, { ok: true, convs: x.convs.length, automations: x.automations.length, artifacts: x.artifacts.length, files: agentFiles(a.id) }); return;
+      }
       if (await registry.route(req, res, url, { readJsonBody, sendJson })) return;
 
       // 없는 API는 404 (화면 index.html로 넘기지 않음)

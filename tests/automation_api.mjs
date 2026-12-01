@@ -2,7 +2,7 @@
 // A0 규격(서버 없음): 언제 없음·닿지 않는 노드 = 오류, 다음 시각 계산 · A1 AI 제안(automation_create) = 언제 + 단계 카드, 아직 안 만들어짐
 // A2 [적용] → Automation + 전용 대화, 켜짐·다음 시각 · A3 정해진 때(가짜 시각 _tick) 전용 대화에 workflow를 보냄 = 채팅과 같은 실행 → 끝남 · 다음 시각은 다음 날
 // A4 같은 시각 다시 판정 = 안 돎 · A5 지금 실행 (사람만) · A6 끄기 = 안 돎 · A7 언제 바꾸기 · A8 늦은 예약(앱 꺼져 있었음) = 안 돌리고 missed
-// A9 남은 못 봄·못 바꿈 · A10 지우기 (사람만, 전용 대화는 남음)
+// A9 남은 못 봄·못 바꿈 · A10 지우기 (사람만, 전용 대화도 지움 E1)
 // A11 workflow 저장 (Automation 화면 [저장], A3): 사람만 · 같은 검사(틀리면 400) · 도는 실행은 보낼 때의 workflow 그대로 · 다음 실행부터 새 workflow
 // A12 Automation 화면 패널 맥락 (ctx automation): 세션에만 id + 지금 저장된 workflow (저장되는 글은 그대로) · 남의 것·없는 id = 맥락 없음
 // 사용: node tests/automation_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
@@ -136,9 +136,9 @@ try {
   const o9 = await list('@동료'), p9 = await api('PUT', `/api/automations/${a.id}`, { as: '@동료', enabled: false }, H), d9 = await api('DELETE', `/api/automations/${a.id}`, { as: '@동료' }, H);
   log('A9 남은 못 봄·못 바꿈', o9.length === 0 && p9.status === 403 && d9.status === 403, `${o9.length} ${p9.status} ${d9.status}`);
 
-  // A10 지우기 (사람만, 전용 대화는 남음)
+  // A10 지우기 (사람만, 전용 대화도 지움 E1)
   const d10x = await api('DELETE', `/api/automations/${a.id}`, { as: ME }), d10 = await api('DELETE', `/api/automations/${a.id}`, { as: ME }, H);
-  log('A10 지우기', d10x.status === 403 && d10.status === 200 && (await list()).length === 0 && !!(await msgs(a.convId)).conv, `${d10x.status} ${d10.status}`);
+  log('A10 지우기', d10x.status === 403 && d10.status === 200 && (await list()).length === 0 && !(await msgs(a.convId)).conv, `${d10x.status} ${d10.status}`);
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {

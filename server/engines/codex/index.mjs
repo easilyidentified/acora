@@ -18,6 +18,7 @@ export const codexEngine = {
   inventory: (o) => inv.inventory(o),
   setEnabled: (kind, id, on) => inv.setEnabled(kind, id, on),
   catalog: (o) => inv.catalog(o),
+  noteMcpStatus: (servers) => inv.noteMcpStatus(servers),
   setup(c) { ctx = { ...ctx, ...c }; },
   start: (opts) => startSession(opts, ctx),
   models: () => info.models(),

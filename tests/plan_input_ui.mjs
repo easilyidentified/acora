@@ -2,6 +2,7 @@
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행 (dist 서빙)
 //   실행: node tests/run.mjs plan_input_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… node tests/plan_input_ui.mjs)
 // 항목: 가운데 커서 입력(끝으로 안 튐) · 한글 조합(Input.imeSetComposition) · 전환 뒤 값 남음 · 휠/Shift+휠/Space+휠 · 네모 고르기 · 오른쪽 메뉴 삭제(여럿)·복제·화살표 삭제 · 빈 곳 오른쪽 = [단계|갈래] · 시작점 Ctrl+→·못 지움·메뉴 없음 (11-28 C2)
+import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -28,6 +29,7 @@ const wheel = async (x, y, dy, modifiers = 0) => { await call('Input.dispatchMou
 const key = async (type, k, code, vk) => call('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && k === ' ' ? { text: ' ' } : {}) });
 const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 

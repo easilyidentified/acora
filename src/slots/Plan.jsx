@@ -58,6 +58,13 @@ function persist(dkey, d) {
   saveWait.set(dkey, { t: setTimeout(run, 400), run });
 }
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', () => { for (const w of [...saveWait.values()]) { clearTimeout(w.t); w.run(); } });
+// 지운 대화의 초안 (convForget.js): 열쇠가 맞는 것을 메모리·이 PC 저장에서 지움
+export function dropPlanDrafts(match) {
+  for (const m of [drafts, live, saveWait]) for (const k of [...m.keys()]) if (match(k)) { if (m === saveWait) clearTimeout(m.get(k).t); m.delete(k); }
+  const all = savedAll(), ks = Object.keys(all).filter(match); if (!ks.length) return;
+  for (const k of ks) delete all[k];
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(all)); } catch { /* 저장소 못 씀 */ }
+}
 const restore = (dkey) => { if (drafts.has(dkey) || live.has(dkey)) return; const s = savedAll()[dkey]; if (s?.plan?.nodes?.length) try { drafts.set(dkey, toDraft(s.plan)); } catch { /* 깨진 초안은 버림 */ } };
 const Ctx = PlanCtx;
 

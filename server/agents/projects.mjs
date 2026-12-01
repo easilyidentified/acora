@@ -360,19 +360,21 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
         after(domain, result, false); // 제목만: 화면은 iframe을 다시 읽지 않음
         return ok({ dashboard: dashSum(result) });
       }
-      if (M === 'DELETE') {
-        // 패널 대화는 agent의 일반 대화라 남김 (아티팩트 표시만 떼어 냄). 사용자 대화 기록을 아티팩트와 함께 지우지 않음
-        // 데이터 쓰기 중이면 끝난 뒤 지움. 폴더(data.json 포함)는 저장소가 기록이 없어진 것을 보고 폴더째 지움
-        const { domain } = await dataLock(x.id, () => mutateDomain((dd) => {
-          dd.dashboards = (dd.dashboards || []).filter((y) => y.id !== x.id);
-          for (const c of dd.convs || []) if (c.dashboardId === x.id) delete c.dashboardId;
-        }));
-        locks.delete(x.id);
-        after(domain, x, false);
-        return ok({});
-      }
+      if (M === 'DELETE') { await removeDash(x); return ok({}); }
     }
     return false;
+  }
+
+  // 아티팩트 지우기 (하나뿐인 함수: DELETE /api/dashboards/:id · agent 지우기 B3b가 같이 씀)
+  // 패널 대화는 agent의 일반 대화라 남김 (아티팩트 표시만 떼어 냄). 사용자 대화 기록을 아티팩트와 함께 지우지 않음
+  // 데이터 쓰기 중이면 끝난 뒤 지움. 폴더(data.json 포함)는 저장소가 기록이 없어진 것을 보고 폴더째 지움 (agent를 먼저 지웠으면 폴더는 agent 폴더와 함께 .deleted에)
+  async function removeDash(x) {
+    const { domain } = await dataLock(x.id, () => mutateDomain((dd) => {
+      dd.dashboards = (dd.dashboards || []).filter((y) => y.id !== x.id);
+      for (const c of dd.convs || []) if (c.dashboardId === x.id) delete c.dashboardId;
+    }));
+    locks.delete(x.id);
+    after(domain, x, false);
   }
 
   // agent 도구용 (apptools.mjs): 자기 agent id로만 부름
@@ -398,5 +400,5 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     if (x.kind !== 'html') throw new Error('웹 주소 아티팩트에는 데이터 칸이 없음');
     return x;
   }
-  return { route, tools };
+  return { route, tools, removeDash, files }; // removeDash·files = agent 지우기 (server.mjs B3b)
 }

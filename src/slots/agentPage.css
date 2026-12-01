@@ -53,7 +53,7 @@ button.ag-av:hover { border-color: var(--dim); }
 .ag-wfrow .aw-ellipsis { flex: 1; }
 .ag-wfrow small { flex: none; font-size: 11px; color: var(--muted); }
 .ag-sw { position: relative; width: 28px; height: 16px; flex: none; padding: 0; border: 0; border-radius: 8px; background: var(--border-2); cursor: pointer; }
-.ag-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 6px; background: var(--faint); transition: left .12s; }
+.ag-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 6px; background: var(--faint); transition: left var(--d-fast) var(--e-out); }
 .ag-sw.on { background: var(--ok); }
 .ag-sw.on::after { left: 14px; background: var(--bg); }
 /* Automation 줄: 지금 실행 버튼 (11-28 C5) */
@@ -71,13 +71,13 @@ button.ag-av:hover { border-color: var(--dim); }
 .pp-center.ag > .ag-cover { position: relative; width: calc(100% + 64px); max-width: none; height: 200px; margin: -28px -32px 0; background: var(--surface); }
 .ag-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
 .ag-cover.moving { cursor: ns-resize; }
-.ag-cover-act { position: absolute; right: 32px; bottom: 12px; display: flex; gap: 6px; opacity: 0; transition: opacity .12s; }
+.ag-cover-act { position: absolute; right: 32px; bottom: 12px; display: flex; gap: 6px; opacity: 0; transition: opacity var(--d-fast) var(--e-out); }
 .ag-cover:hover .ag-cover-act, .ag-cover.picking .ag-cover-act, .ag-cover-act.on, .ag-cover-act:focus-within { opacity: 1; }
 .ag-cover-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); cursor: pointer;
   background: rgba(20, 20, 22, .72); color: #ececef; font: inherit; font-size: 12px; }
 .ag-cover-btn:hover, .ag-cover-btn:focus-visible { background: rgba(20, 20, 22, .9); }
 .pp-center.ag > .ag-cover-none { height: 28px; margin: -12px 0 4px; display: flex; align-items: center; }
-.ag-cover-none .ag-cover-btn { margin-left: -4px; background: transparent; color: var(--faint); opacity: 0; transition: opacity .12s; }
+.ag-cover-none .ag-cover-btn { margin-left: -4px; background: transparent; color: var(--faint); opacity: 0; transition: opacity var(--d-fast) var(--e-out); }
 .ag:hover .ag-cover-none .ag-cover-btn, .ag-cover-none .ag-cover-btn:focus-visible { opacity: 1; }
 .ag-cover-none .ag-cover-btn:hover { background: var(--hover); color: var(--text); }
 .ag-cover-pick { position: absolute; z-index: 30; right: 32px; top: calc(100% - 8px); width: 280px; padding: 12px; background: var(--surface-2);
@@ -107,3 +107,6 @@ button.ag-av:hover { border-color: var(--dim); }
 .ag-ftype { flex: none; min-width: 36px; height: 20px; padding: 0 4px; display: grid; place-items: center; border: 1px solid var(--border-2); border-radius: var(--r-ctl); font-size: 10px; font-weight: 600; color: var(--muted); }
 .ag-frow .ag-act { width: 24px; height: 24px; opacity: 0; }
 .ag-frow:hover .ag-act, .ag-frow .ag-act:focus-visible { opacity: 1; }
+/* agent ⋮ = 머리 오른쪽 위 (12-02 B3b: 삭제) */
+.ag-head { position: relative; }
+.ag-head .ag-more { position: absolute; top: 0; right: 0; z-index: 1; }

@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motionMs, motionEase } from './motion.js';
 import AgentWorkspace from './slots/AgentWorkspace.jsx';
 import AppSwitcher from './apps/AppSwitcher.jsx';
 import BotsView from './slots/BotsView.jsx';
@@ -96,10 +97,24 @@ export default function App() {
       <button className="aw-navb" data-nav="fwd" title="앞으로" aria-label="앞으로" disabled={!agentCan(1) && !appCan(1)} onClick={() => go(1)}><IconFwd size={16} /></button>
     </div>
   );
+  // 메뉴 접기 움직임 (M2, 8절 1): 접을 때 = CSS(appshell.css, data-side-from=open일 때만 폭이 줄고 글이 먼저 흐려진 뒤 숨김)
+  //   펼칠 때·떠서 볼 때 = 숨김에서 나오므로 여기서 Web Animations로 왼쪽에서 밀어 넣음 (본문은 폭만 줄어듦). 시간·곡선 = 토큰
+  const side = !folded ? 'open' : peek ? 'peek' : 'closed';
+  const sideWas = useRef({ now: side, from: side });
+  if (sideWas.current.now !== side) sideWas.current = { now: side, from: sideWas.current.now };
+  const sideFrom = sideWas.current.from;
+  useLayoutEffect(() => {
+    if (sideFrom !== 'closed' || side === 'closed') return;
+    const el = document.querySelector('[data-app-view="agent"]:not([hidden]) .aw-side'); // Bots 칸(격자)은 그대로
+    const ms = motionMs('--d-slow');
+    if (!el || !ms) return;
+    el.animate([{ marginLeft: `-${el.offsetWidth}px` }, { marginLeft: '0px' }], { duration: ms, easing: motionEase('--e-out') });
+    for (const c of el.children) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: motionMs('--d-mid'), delay: motionMs('--d-fast'), easing: motionEase('--e-out'), fill: 'backwards' });
+  }, [side, sideFrom]);
   // 떠서 보이는 메뉴: 마우스가 메뉴·맨 위 줄 밖으로 나가면 닫힘
   const leave = (e) => { if (peek && !e.target.closest?.('[data-side-menu], [data-side-head]')) setPeek(false); };
   return (
-    <div className="app-agent" data-slot="AgentWorkspace" data-side={!folded ? 'open' : peek ? 'peek' : 'closed'} onMouseOver={leave} onMouseLeave={() => setPeek(false)}>
+    <div className="app-agent" data-slot="AgentWorkspace" data-side={side} data-side-from={sideFrom} onMouseOver={leave} onMouseLeave={() => setPeek(false)}>
       <div className="app-view" data-app-view="agent" hidden={!inAgent}>
         <AgentWorkspace ME={ME} navRef={agentNav} onNav={rerender} />
       </div>

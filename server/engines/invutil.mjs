@@ -57,19 +57,28 @@ export function githubSource(repo, ref = '', sub = '') {
 
 // ---------- 마지막으로 받은 것 + 뒤에서 새로 ----------
 // 느린 엔진 명령의 결과: 마지막 것을 바로 주고(파일에도 남겨 다음 실행 때 바로 보임), 낡았거나(ttl) fresh면 뒤에서 새로 받음
-//   file() = 남길 곳 (null이면 안 남김) · fetch() → Promise<{…값}> · valid(읽은 것) · fallback = 실패했고 받은 것이 없을 때 둘 값 (있으면 ttl 동안 되풀이하지 않음, 없으면 다음에 또 해 봄)
-//   → read({fresh}) = { …값, at(ISO|null), running }
+//   file() = 남길 곳 (null이면 안 남김) · fetch(앞 값|null) → Promise<{…값}> · valid(읽은 것) · fallback = 실패했고 받은 것이 없을 때 둘 값 (있으면 ttl 동안 되풀이하지 않음, 없으면 다음에 또 해 봄)
+//   → read({fresh}) = { …값, at(ISO|null), running } · read.put(앞 값 → 새 값) = 다른 길로 알게 된 새 값으로 덮어씀 (같은 파일, at = 지금. 새로 받기를 띄우지 않음)
 export function lastResult({ file, ttl, fetch, valid, fallback = null, tag = '[engine]' }) {
   let cur, run = null; // cur = { at, …값 } | null (undefined = 아직 파일을 안 읽음)
   const load = () => { if (cur !== undefined) return cur; cur = null; try { const j = JSON.parse(fs.readFileSync(file(), 'utf8')); if (typeof j.at === 'string' && valid(j)) cur = j; } catch {} return cur; };
-  return ({ fresh = false } = {}) => {
+  const save = (v) => {
+    cur = { at: new Date().toISOString(), ...v };
+    try { const f = file(); if (f) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(cur)); } } catch {}
+  };
+  const read = ({ fresh = false } = {}) => {
     const c = load();
     if (!run && (fresh || !c || Date.now() - Date.parse(c.at) > ttl)) {
-      run = fetch().then((v) => {
-        cur = { at: new Date().toISOString(), ...v };
-        try { const f = file(); if (f) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(cur)); } } catch {}
-      }).catch((e) => { console.error(tag, e.message); if (fallback) cur ||= { at: new Date().toISOString(), ...fallback }; }).finally(() => { run = null; });
+      run = fetch(c).then(save).catch((e) => { console.error(tag, e.message); if (fallback) cur ||= { at: new Date().toISOString(), ...fallback }; }).finally(() => { run = null; });
     }
     return { ...(c || {}), at: c?.at || null, running: !!run };
   };
+  read.put = (make) => { save(make(load())); };
+  return read;
 }
+// MCP 상태 '마지막 결과' 한 벌 = 서버마다 [{name, status, error?, url?|command?, enabled?, tools?}] (엔진마다 파일 하나, 번역기 inventory.mjs)
+//   새로 알게 된 목록이 그대로 목록이 됨 (없어진 서버는 빠짐). 새 줄에 없는 칸(예: 상태 조회에는 주소가 없음 · 설정 목록에는 도구가 없음)만 같은 이름의 앞 줄에서 이어 씀
+export const keepKnown = (prev, next) => {
+  const old = new Map((Array.isArray(prev) ? prev : []).map((s) => [s.name, s]));
+  return (Array.isArray(next) ? next : []).map((s) => ({ ...old.get(s.name), ...s }));
+};

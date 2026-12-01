@@ -51,7 +51,7 @@
 
 /* H1 생성형 UI 블록 (WidgetCard bare): 테두리 없이, 머리는 마우스를 올리면 오른쪽 위에 */
 .cm-wg.bare { position: relative; border: 0; background: none; overflow: visible; }
-.cm-wg.bare > .cm-art-bar { position: absolute; top: -34px; right: 0; height: 30px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); opacity: 0; transition: opacity .12s; z-index: 2; }
+.cm-wg.bare > .cm-art-bar { position: absolute; top: -34px; right: 0; height: 30px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); opacity: 0; transition: opacity var(--d-fast) var(--e-out); z-index: 2; }
 .cm-wg.bare > .cm-art-bar .cm-art-title { display: none; }
 .cm-wg.bare:hover > .cm-art-bar, .cm-wg.bare > .cm-art-bar:focus-within { opacity: 1; }
 .cm-wg.bare .wg-body { padding: 0; }

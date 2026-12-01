@@ -12,7 +12,7 @@ import { KIND, statusTag, sourceText, switchTitle, openOut, hostOf, Switch, EngL
  * 내용 한 벌 detailOf(): 사용 중 줄(item) · 플러그인 묶음(plugin) · 둘러보기 카드(browse)를 같은 모양으로. 작은 창과 전체 화면이 같은 내용을 그림
  *   들어 있는 것 = MCP(주소·명령) · 스킬 · 엔진 전용(명령·훅 개수, 다른 엔진에 안 넣음). 둘러보기 플러그인은 열 때 받아서 보여 줌 (POST /api/plugins/contents)
  *   커넥터 (12-01 단순화) = 엔진이 알려 준 것 그대로: 이름·주소·상태 + [<엔진>에서 관리] (바깥 브라우저). 스위치·권한 탭 없음 (연결·도구 권한은 엔진 앱에서, 도구별 허용 = 대화 승인 카드 '다시 묻지 않음')
- *   커넥터 도구 (12-01 A, 시안 1번 장) = 줄의 tools (엔진이 마지막 대화에서 알려 준 이름 그대로): 들어 있는 것 아래 '도구 n' + 칩 8개 · [+n] = 같은 칸에서 모두 (칸 안 스크롤). 없으면 칸 없음
+ *   커넥터 도구 (12-01 A, 시안 1번 장) = 줄의 tools (엔진이 마지막으로 알려 준 이름 그대로: 상태 확인 · 대화 세션, 12-02 C3): 들어 있는 것 아래 '도구 n' + 칩 8개 · [+n] = 같은 칸에서 모두 (칸 안 스크롤). 없으면 칸 없음
  *   Acora에 넣는 플러그인(둘러보기 · Acora에서 추가한 것)의 MCP = '커넥터 · 엔진에서' 한 줄 (Acora에 넣지 않음). 둘러보기의 레지스트리 MCP = [열기] (저장소·홈페이지)
  *   둘러보기의 추천 커넥터 = 엔진 계정마다 [연결] (계정 화면, 바깥 브라우저)
  * [Ask] (R5): 링크(저장소·홈페이지)가 있는 항목만. 누르면 'agent → 대화' 고르기(src/slots/ConvPicker.jsx) → 고른 대화를 열고 입력칸에 "<링크> 이게 뭐야? 설치는 어떻게 해?"를 놓음 (붙이는 길 acora:attach 그대로, 보내지는 않음)
@@ -48,7 +48,7 @@ export function detailOf(t, { data, engines }) {
   const x = data?.items.find((i) => i.key === t.key); if (!x) return null;
   const base = { key: x.key, name: x.name, meta: sourceText(x, engines), description: x.description, engines: x.engines, linked: x.linked || [], toggle: x.toggle, on: x.on ?? x.enabled, manage: x.manage, from: [], version: '', links: [] };
   if (x.kind === 'connector') return { ...base, inc: mcpRows([{ k: x.origin === 'account' ? '커넥터' : 'MCP', name: x.name, url: x.url, command: x.command, tag: statusTag(x) }]), error: x.status === 'failed' ? x.error : '',
-    tools: x.tools?.length ? { list: x.tools, title: `${label(x.engines[0])}${josa(label(x.engines[0]))} 마지막 대화에서 알려 준 도구` } : null };
+    tools: x.tools?.length ? { list: x.tools, title: `${label(x.engines[0])}${josa(label(x.engines[0]))} 마지막으로 알려 준 도구` } : null };
   return { ...base, inc: x.path ? [{ k: '폴더', v: x.path, mono: true }] : [], skill: x.kind === 'skill' && x.path ? x.key : '' };
 }
 

@@ -4,6 +4,7 @@
 // K3 [가져오기] = 고친 판이 입력칸 캔버스로 + 화면에 노드가 보임 · K4 다시 가져오기(덧붙임) = 화면이 붙인 노드로 옮겨 감
 // K5 시작점과 안 이은 노드 = 번호 없음 + 표시 · K6 Automation 제안 카드 = 편집기 + 언제 · K7 고친 뒤 [적용] = 고친 판으로 Automation · 그 뒤 보기만
 import fs from 'node:fs';
+import { reduceMotionOn } from './reduce-motion.mjs';
 
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -28,6 +29,7 @@ const type = (sel, v) => ev(`(() => { const t = document.querySelector(${JSON.st
 const inView = (ed, sel) => `(() => { const e = document.querySelector(${JSON.stringify(ed)}); if (!e) return false; const b = e.getBoundingClientRect(), ns = [...e.querySelectorAll(${JSON.stringify(sel)})];
   return ns.length > 0 && ns.every((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.left >= b.left - 1 && r.right <= b.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1; }); })()`;
 await call('Emulation.setDeviceMetricsOverride', { width: 1400, height: 950, deviceScaleFactor: 1, mobile: false });
+await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`, r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 const plan = (k, p = 's') => ({ nodes: Array.from({ length: k }, (_, i) => ({ id: p + i, kind: 'step', name: '단계' + i, items: [{ type: 'query', text: `할 일 ${i}` }] })), edges: Array.from({ length: k - 1 }, (_, i) => ({ from: [p + i, 'out'], to: [p + (i + 1), 'in'] })) });

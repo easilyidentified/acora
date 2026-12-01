@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useExit } from '../motion.js';
 import { api } from './awUtil.js';
 import { modKey, kbd } from './keys.js';
 import { ConvPane } from './AgentWorkspace.jsx';
 import { IconPlus, IconX, IconFlow, IconChart, IconSearch } from './icons.jsx';
-import { ACCENTS } from '../themePrefs.js';
+import { ACCENTS, accentId } from '../themePrefs.js';
 import './bots.css';
 
 /**
@@ -24,7 +25,7 @@ const writeLocal = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); 
 const when = (t) => { if (!t) return ''; const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toTimeString().slice(0, 5) : `${d.getMonth() + 1}/${d.getDate()}`; };
 
 export function BotFace({ look, state = 'idle', size = 32, name = '' }) {
-  const color = COLORS.find((c) => c[0] === look?.color)?.[2] || '#6b7280';
+  const color = COLORS.find((c) => c[0] === accentId(look?.color))?.[2] || '#6b7280'; // 옛 색 이름(blue 등)은 별칭 표로
   return (
     <span className={`bf bf-${look?.shape || 'circle'} bf-${state}`} style={{ '--bf': color, width: size, height: size }} aria-label={name} title={state === 'working' ? '일하는 중' : state === 'attention' ? '확인 필요' : name}>
       <span className="bf-eyes"><i /><i /></span>
@@ -43,6 +44,7 @@ export default function BotsView({ ME = '@나' }) {
   const [details, setDetails] = useState(false);
   const [dlg, setDlg] = useState(null); // 새 봇 {name, shape, color}
   const [toast, setToast] = useState('');
+  const [toastShown, toastLeaving, toastBox] = useExit(toast);
   const flash = useCallback((t) => { setToast(t); setTimeout(() => setToast(''), 2400); }, []);
   const saveLocal = (f) => setLocal((v) => { const n = f(v); writeLocal(n); return n; });
 
@@ -142,7 +144,7 @@ export default function BotsView({ ME = '@나' }) {
           </div>
         </div>
       )}
-      {toast && <div className="aw-toast">{toast}</div>}
+      {toastShown && <div ref={toastBox} className="aw-toast" data-leaving={toastLeaving || undefined}>{toastShown}</div>}
     </div>
   );
 }

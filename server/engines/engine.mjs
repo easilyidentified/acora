@@ -21,9 +21,10 @@
 //   mcpManage? { url, title }  이 엔진의 MCP 서버(내 MCP·플러그인이 준 것)를 관리하는 법 안내 (엔진 앱에 화면이 없으면 문서. Plugins 커넥터 줄의 [<엔진>에서 관리], title = 툴팁)
 //   inventory?({ fresh }) → Promise<{ plugins, mcp, skills, connectors, checkedAt, checking }>  이 엔진에 지금 있는 것 (Plugins '사용 중', server/pluginlist.mjs가 합침). 사본 없음: 부를 때마다 엔진에서 읽음
 //     plugins:[{ id('이름@마켓'), name, version, description, source:'user'|'synced'(계정 소유)|'builtin'(엔진에 든 것), enabled, mcp:[{name, url?|command?}], skills:[이름], only:{commands, hooks, agents}(그 엔진 전용, 개수) }]
-//     mcp:[{ name, url?|command?, status, error?, enabled?(엔진 설정에서 꺼 둔 내 MCP = false), origin:'user'|'plugin:<id>', server? }] · skills:[{ name, description, path, origin:'personal'|'plugin:<id>'|'synced' }] · connectors:[{ name, service, status, error?, server? }] (계정 커넥터)
-//     server = 엔진이 쓰는 서버 이름 그대로 (엔진의 MCP 목록 줄 이름 = mcp_status 이벤트의 name). 엔진 목록에서 온 줄에만 (도구 짝짓기는 이 글자가 정확히 같을 때만, 12-01 A)
-//     status = 'ok'|'auth'(로그인 필요)|'failed'|'unconfigured'|'pending'|'unknown'. 연결 상태만 느려서 마지막 결과: checkedAt(ISO|null) · checking(지금 새로 확인 중, fresh = 바로 다시)
+//     mcp:[{ name, url?|command?, status, error?, enabled?(엔진 설정에서 꺼 둔 내 MCP = false), origin:'user'|'plugin:<id>', server?, tools? }] · skills:[{ name, description, path, origin:'personal'|'plugin:<id>'|'synced' }] · connectors:[{ name, service, status, error?, server?, tools? }] (계정 커넥터)
+//     server = 엔진이 쓰는 서버 이름 그대로 (= mcp_status 이벤트의 name). 엔진의 MCP 상태에서 온 줄에만 · tools = [{name, description}] 그 서버의 도구 (엔진이 알려 준 것만)
+//     status = 'ok'|'auth'(로그인 필요)|'failed'|'unconfigured'|'pending'|'unknown'. 연결 상태·도구는 느려서 엔진마다 '마지막 결과 파일' 하나 (12-02 C3): checkedAt(ISO|null) · checking(지금 새로 확인 중, fresh = 바로 다시)
+//   noteMcpStatus?(servers)  대화 세션의 mcp_status를 그 '마지막 결과 파일'에 덮어씀 (아래 noteMcpStatus(id, servers)가 부름)
 //   setEnabled?(kind, id, on) → Promise  켜고 끄기를 엔진 자체 설정에 적음 (엔진 명령. kind 'plugin'). 계정 소유는 거절 (ACCOUNT_OWNED)
 //   catalog?({ fresh }) → Promise<{ items, at, refreshing }>  이 엔진의 마켓에서 추가할 수 있는 플러그인 (Plugins '둘러보기'). 마지막으로 받은 것을 바로 주고 낡았으면 뒤에서 새로
 //     items:[{ id('이름@마켓'), name, description, market, official(엔진 공식 마켓), installs(순서용), version, rev(새 판 비교: 버전 또는 커밋), source(GitHub 주소 글 | null = Acora에 못 넣음), link }]
@@ -68,10 +69,8 @@
 //   agent_message {id, role:'assistant'|'user', blocks:[{type:'text', text} | {type:'tool', name, input(무엇 한 줄)} | {type:'result', text, isError}]}  하위 agent 대화 한 덩이 (완성 메시지 단위, server/engines/tools.mjs agentText·agentTool·agentResult)
 export const EVENTS = ['session_start', 'turn_start', 'message_start', 'text', 'tool_use', 'tool_result', 'todo', 'question', 'permission_request', 'request_cancel', 'turn_end', 'usage', 'error', 'exit', 'mcp_status', 'agent_start', 'agent_update', 'agent_end', 'agent_message'];
 
-// 엔진별 '마지막으로 본 도구' 하나 (mcp_status, 12-01 A): 새로 오면 통째로 덮어씀 (메모리만, Acora가 고치지 않음). Plugins 커넥터 줄이 읽음 (server/plugins.mjs → pluginlist.mjs)
-const seenMcp = new Map();
-export const noteMcpStatus = (id, servers) => { seenMcp.set(id, { at: new Date().toISOString(), servers: Array.isArray(servers) ? servers : [] }); };
-export const mcpSeen = (id) => seenMcp.get(id) || null;
+// 대화 세션이 알려 준 MCP 상태 (mcp_status) → 그 엔진의 '마지막 결과 파일' (번역기 noteMcpStatus = inventory와 같은 파일, 12-02 C3). Plugins 커넥터 줄 상태·도구 칸이 읽음
+export const noteMcpStatus = (id, servers) => { reg.get(id)?.noteMcpStatus(Array.isArray(servers) ? servers : []); };
 
 // Acora 권한 모드 (11-26, Claude 앱과 같은 4개). 'claude' = 엔진 자체 기본 설정을 따름 (모드를 넘기지 않음). 그 밖의 값 = manual
 //   값 이름 'claude'는 저장된 설정과 맞추려고 그대로 둠 (뜻 = '엔진 기본'). P4 고르는 화면 때 이름 바꾸기 (옮기기 장치와 함께)
@@ -93,6 +92,7 @@ const NO_PLUGINS = {
   inventory: async () => ({ plugins: [], mcp: [], skills: [], connectors: [], checkedAt: null, checking: false }),
   catalog: async () => ({ items: [], at: null, refreshing: false }),
   setEnabled: async () => { throw Object.assign(new Error('INVALID_TARGET'), { statusCode: 400, reason: '이 엔진에는 켜고 끌 항목이 없어요' }); },
+  noteMcpStatus: () => {},
 };
 export const register = (adapter) => { for (const k of Object.keys(NO_PLUGINS)) adapter[k] ??= NO_PLUGINS[k]; reg.set(adapter.id, adapter); return adapter; };
 export const engines = () => [...reg.values()];

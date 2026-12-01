@@ -9,14 +9,17 @@
 // control_request side_question (btw, 12-01 G5) = 'btw 답: <질문> (앞 <history 수>)' · 질문에 'BTWFAIL' = 실패 답
 // 글에 'SUBAGENT:<n>'이 있으면 하위 agent n개 (tests/fixtures/claude-subagent.jsonl 줄을 id·설명만 바꿔 그대로: 시작·대화·진행·끝). 'SUBRUN'도 있으면 마지막 하나는 끝 줄 없이 도는 채로 (12-01 E)
 // FAKE_CLAUDE_LOG: 실행 인자를 한 줄 JSON으로 덧붙임 (시험이 --permission-mode·도구 묶음·--settings·--mcp-config·--add-dir 확인)
+// control_request mcp_status (12-02 C3) = tests/fixtures/claude-cli/mcp-status.json + --mcp-config로 받은 서버(연결됨, 진짜처럼). FAKE_CLAUDE_MCP_MS 만큼 늦게 답함
+//   fixture의 pendingMs = 프로세스 시작 뒤 그 시간 동안 pending·도구 없음 (FAKE_CLAUDE_PENDING_MS가 있으면 그 값)
+//   MCP 상태 조회 세션(--settings disableAllHooks, 세션 id 없음)의 인자는 FAKE_CLAUDE_LOG.cli 에 (대화 인자 기록과 섞이지 않게)
 import fs from 'node:fs';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
 // 대화가 아닌 명령 (Plugins 화면, server/engines/claude/inventory.mjs): 출력 = tests/fixtures/claude-cli/ ({FIX} → tests/fixtures 전체 경로)
-//   plugin list --json · plugin list --available --json · plugin marketplace list --json · mcp list (FAKE_CLAUDE_MCP_MS 만큼 늦게) · plugin enable|disable <id> --json -s user
+//   plugin list --json · plugin list --available --json · plugin marketplace list --json · plugin enable|disable <id> --json -s user
 //   켜고 끈 값은 FAKE_CLAUDE_STATE 파일에 (list가 그 값을 반영). 받은 인자는 FAKE_CLAUDE_LOG.cli 에 한 줄씩
-if (argv[0] === 'plugin' || argv[0] === 'mcp') {
+if (argv[0] === 'plugin') {
   const FIX = import.meta.dirname.split(path.sep).join('/') + '/fixtures', rd = (n) => fs.readFileSync(FIX + '/claude-cli/' + n, 'utf8').replaceAll('{FIX}', FIX);
   if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.cli', JSON.stringify(argv) + '\n');
   const stf = process.env.FAKE_CLAUDE_STATE, state = (() => { try { return JSON.parse(fs.readFileSync(stf, 'utf8')); } catch { return {}; } })();
@@ -28,12 +31,14 @@ if (argv[0] === 'plugin' || argv[0] === 'mcp') {
     const id = argv[2], on = argv[1] === 'enable', ok = list().some((p) => p.id === id) && argv.includes('--json') && argv[argv.indexOf('-s') + 1] === 'user';
     if (ok && stf) fs.writeFileSync(stf, JSON.stringify({ ...state, [id]: on }));
     console.log(JSON.stringify(ok ? { command: argv[1], outcome: 'ok', pluginId: id, scope: 'user', message: `Successfully ${on ? 'enabled' : 'disabled'} plugin` } : { command: argv[1], outcome: 'error', message: 'Plugin not found' }));
-  } else if (cmd === 'mcp list') { await new Promise((r) => setTimeout(r, +(process.env.FAKE_CLAUDE_MCP_MS || 0))); process.stdout.write(rd('mcp-list.txt')); }
-  else { console.error('unknown command'); process.exit(1); }
+  } else { console.error('unknown command'); process.exit(1); }
   process.exit(0);
 }
 const SCHEMA = argv.indexOf('--json-schema') >= 0 ? argv[argv.indexOf('--json-schema') + 1] : ''; // 구조화 출력 호출(server/ai/llm.mjs callModel)이면 JSON 스키마가 옴
-if (process.env.FAKE_CLAUDE_LOG && !SCHEMA) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify(argv) + '\n');
+const argOf = (f) => { const i = argv.indexOf(f); if (i < 0) return null; const v = argv[i + 1]; try { return JSON.parse(v.trim().startsWith('{') ? v : fs.readFileSync(v, 'utf8')); } catch { return null; } }; // 글 JSON 또는 파일 경로
+const PROBE = !argv.includes('--session-id') && !argv.includes('--resume') && argOf('--settings')?.disableAllHooks === true; // MCP 상태 조회 (server/engines/claude/session.mjs probeMcpStatus)
+if (process.env.FAKE_CLAUDE_LOG && !SCHEMA) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + (PROBE ? '.cli' : ''), JSON.stringify(argv) + '\n');
+const T0 = Date.now();
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const REPLAY = argv.includes('--replay-user-messages'); // 처리 시작한 사람 글을 uuid째 되보냄 (진짜 claude와 같음)
 const at = argv.indexOf('--session-id');
@@ -48,7 +53,7 @@ const mcpCall = (tool, args) => {
   out({ type: 'control_request', request_id: mcpWait, request: { subtype: 'mcp_message', server_name: 'acora', message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } } } });
 };
 // --settings (글 JSON 또는 파일 경로) → 객체
-const settingsArg = () => { const i = argv.indexOf('--settings'); if (i < 0) return null; const v = argv[i + 1]; try { return JSON.parse(v.trim().startsWith('{') ? v : fs.readFileSync(v, 'utf8')); } catch { return null; } };
+const settingsArg = () => argOf('--settings');
 const reply = (text) => {
   out({ type: 'assistant', message: { content: [{ type: 'text', text }] }, parent_tool_use_id: null });
   out({ type: 'result', subtype: 'success', result: text, duration_ms: 1, total_cost_usd: 0 });
@@ -124,16 +129,12 @@ function handle(m) {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'initialize') { // 11-27: 입력칸 정보 (server/engines/claude/info.mjs)
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { models: [{ value: 'default', displayName: 'Default (recommended)', description: 'Opus 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] }, { value: 'sonnet', displayName: 'Sonnet 5.5', description: '빠름', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] }], commands: [{ name: '리뷰분석', description: '리뷰를 분석한다' }], account: { email: 'x@y', subscriptionType: 'Claude Max' } } } });
-  } else if (m.type === 'control_request' && m.request?.subtype === 'mcp_status') { // 12-01 A: MCP 서버별 도구 (진짜 2.1.333 모양: mcpServers[{name, status, tools:[{name, description?}], …}]). 이름은 tests/fixtures/claude-cli/mcp-list.txt 줄 이름
-    const tl = (...ns) => ns.map((n, i) => ({ name: n, ...(i % 2 ? {} : { description: `${n} 설명` }), annotations: {} }));
-    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { mcpServers: [
-      { name: 'claude.ai Gmail', status: 'connected', tools: tl('search_threads', 'get_thread', 'get_message', 'create_draft', 'send_message', 'list_labels', 'label_thread', 'trash_thread', 'list_drafts', 'forward', 'reply'), scope: 'claudeai', source: 'claudeai' },
-      { name: 'claude.ai Notion', status: 'needs-auth', scope: 'claudeai' },
-      { name: 'chrome', status: 'connected', tools: tl('click', 'navigate'), scope: 'user' },
-      { name: 'plugin:demo-kit:demo-web', status: 'connected', tools: tl('web_fetch'), scope: 'dynamic', source: 'plugin' },
-      { name: 'Higgsfield (2)', status: 'connected', tools: tl('decoy_same_as_row_name') }, // 줄 이름(머리 뺀 것)과 같은 글자 = 서버 이름이 아님 → 안 붙어야 함
-      { name: 'gone-server', status: 'connected', tools: tl('old_tool') }, // 엔진 목록(mcp list)에 없는 서버 → 안 보여야 함
-    ] } } });
+  } else if (m.type === 'control_request' && m.request?.subtype === 'mcp_status') { // 12-02 C3: tests/fixtures/claude-cli/mcp-status.json (진짜 2.1.333 모양) + --mcp-config 서버
+    const fix = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'claude-cli', 'mcp-status.json'), 'utf8')).mcpServers;
+    const pendMs = (x) => (process.env.FAKE_CLAUDE_PENDING_MS ? +process.env.FAKE_CLAUDE_PENDING_MS : x);
+    const mine = Object.keys(argOf('--mcp-config')?.mcpServers || {}).map((name) => ({ name, status: 'connected', scope: 'dynamic', tools: [{ name: 'acora_tool' }] }));
+    const servers = [...fix.map(({ pendingMs, ...x }) => (pendingMs && Date.now() - T0 < pendMs(pendingMs) ? { ...x, status: 'pending', tools: [] } : x)), ...mine];
+    setTimeout(() => out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { mcpServers: servers } } }), +(process.env.FAKE_CLAUDE_MCP_MS || 0));
   } else if (m.type === 'control_request' && m.request?.subtype === 'get_settings') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: { effortLevel: 'high' }, applied: { model: 'claude-opus-5-5', effort: 'high' } } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'get_usage') {
