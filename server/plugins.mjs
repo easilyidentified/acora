@@ -97,11 +97,11 @@ async function fromGithub(input) {
   if (r.status !== 200) throw fail(502, `UPSTREAM_${r.status}`, '내려받지 못했어요');
   return { files: fromZip(r.body, sub), source: `github:${owner}/${repo}${sub ? '/' + sub : ''}@${sha.slice(0, 12)}` };
 }
-// 출처 종류 판정 한 곳 → 'folder'(이 PC 드라이브 경로만, \\서버\공유 거부) | 'github'(owner/repo·https://github.com/…, parseGithub 통과) | 'zip'(https …zip) | null
+// 출처 종류 판정 한 곳 → 'folder'(이 PC 절대 경로만: 드라이브 C:\… · Mac·Linux /…, \\서버\공유·//서버 거부) | 'github'(owner/repo·https://github.com/…, parseGithub 통과) | 'zip'(https …zip) | null
 export function sourceKind(input) {
   const s = String(input || '').trim();
   if (!s || s.length > 500) return null;
-  if (/^[A-Za-z]:[\\/]/.test(s)) return 'folder';
+  if (/^[A-Za-z]:[\\/]/.test(s) || /^\/(?![\\/])/.test(s)) return 'folder';
   if (/^[\w.-]+\/[\w.-]+(\/[\w./-]*)?(@[\w./-]+)?$/.test(s) || /^https:\/\/(www\.)?github\.com\//i.test(s)) { try { const g = parseGithub(s); return [g.owner, g.repo].some((x) => /^\.+$/.test(x)) ? null : 'github'; } catch { return null; } } // owner·repo가 점뿐(..)이면 거부
   const u = httpsOk(s); return u && /\.zip$/i.test(u.pathname) ? 'zip' : null;
 }

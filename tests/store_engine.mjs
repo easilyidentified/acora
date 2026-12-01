@@ -46,7 +46,7 @@ d = clone(d); d.agents[0].instructions = '고친 지침\n둘째 줄'; await repo
 const s5b = rd(md) === '고친 지침\n둘째 줄';
 fs.writeFileSync(md, '사람이 파일에서 고친 지침'); // 다시 읽으면 파일이 원본
 const back = (await createRepo(P).load());
-log('S5 지침 왕복', s5a && s5b && back.agents.find((a) => a.id === 'AG-1').instructions === '사람이 파일에서 고친 지침');
+log('S5 지침 왕복 · 다시 읽은 순서 = 폴더 이름순 (Mac APFS readdir 순서와 무관, 12-01 M2)', s5a && s5b && back.agents.find((a) => a.id === 'AG-1').instructions === '사람이 파일에서 고친 지침' && back.agents.map((a) => a.id).join() === 'AG-1,AG-2', back.agents.map((a) => a.id).join());
 
 // S4 이름 바꾸기: 폴더 바뀜, 안의 파일(작업 파일·아티팩트) 그대로, id·대화 참조 그대로
 repo = createRepo(P); d = clone((await repo.load()));

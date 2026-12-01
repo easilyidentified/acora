@@ -20,6 +20,7 @@
 // 파일은 세션을 열 때마다 다시 읽음 (손으로 고쳐도 다음 대화부터)
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { capsDir, runDir, safeName } from './store/paths.mjs';
 import { migrate, SCHEMA } from './store/migrations.mjs';
@@ -44,6 +45,19 @@ const SETTINGS_FILES = [...['~/AppData/Roaming/Acora/data', '**/Acora/data', '{D
   ...['**/Acora', '{HOME}'].flatMap((h) => [`${h}/agents/*/agent.json`, `${h}/agents/*/지침.md`, `${h}/agents/*/workflows/**`, `${h}/workflows/**`])];
 export const BASE_RULES = Object.freeze({ allow: AUTO_TOOLS.map(mcpRule), ask: [],
   deny: [...DENY_CMDS.flatMap((c) => cases(c).flatMap((x) => [`Bash(${x})`, `PowerShell(${x})`])), ...SETTINGS_FILES.flatMap((f) => [`Write(${f})`, `Edit(${f})`])] });
+// 경로 표기 한 곳 (Claude Code 권한 규칙 문법, code.claude.com/docs/en/permissions): 절대 경로 = '//' + 루트부터 · '/x' = 설정 위치 기준(절대 아님) · '~/' = 홈
+//   rulePath: 이 PC 절대 경로 → 규칙 경로. Windows C:\x → //c/x (드라이브 소문자) · Mac·Linux /Users/x → //Users/x (12-01 M2: 전에는 Mac에서 ///sers/… 로 깨짐)
+//   osPath: 규칙 경로 → 이 PC 절대 경로 (Codex 번역기). //c/x → C:/x (win32) · //x → /x (그 밖) · Windows 경로 C:\x 그대로 · 절대가 아니면 null
+const DRIVE = /^[A-Za-z]:[\\/]/;
+export const rulePath = (p) => { const s = DRIVE.test(p) ? p : path.resolve(p); return DRIVE.test(s) ? '//' + s[0].toLowerCase() + s.slice(2).replace(/\\/g, '/') : '/' + s; };
+export function osPath(p, { platform = process.platform, homedir = os.homedir() } = {}) {
+  p = String(p);
+  if (p === '~' || p.startsWith('~/')) return homedir + p.slice(1);
+  if (DRIVE.test(p)) return p;
+  if (!p.startsWith('//')) return null;
+  if (platform !== 'win32') return p.slice(1);
+  const m = p.match(/^\/\/([A-Za-z])(\/.*)?$/); return m ? `${m[1].toUpperCase()}:${m[2] || '/'}` : null;
+}
 // rules.json 처음 = 사용자 몫만 (빈 목록 + 모드)
 export const userRulesSeed = (mode = 'claude') => ({ mode: PERM_MODES.includes(mode) ? mode : 'claude', allow: [], ask: [], deny: [] });
 // 세션에 넣는 규칙 = 앱 자체 + 사용자 몫 (같은 규칙은 한 번)

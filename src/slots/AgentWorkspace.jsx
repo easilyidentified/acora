@@ -787,7 +787,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
                 </span>}
             </div>}
           </span>}
-          {data.conv && <button className={`aw-side-btn ${side ? 'on' : ''}`} data-side-toggle aria-pressed={side} aria-label="패널" title="패널 (Sub Agent · 아티팩트)" onClick={() => setSide(!side)}>
+          {data.conv && <button className={`aw-side-btn ${side ? 'on' : ''}`} data-side-toggle aria-pressed={side} aria-label="패널" title="패널 (Sub Agent · 아티팩트 · btw)" onClick={() => setSide(!side)}>
             <IconPanelR size={16} />{subAgents.some((a) => a.status === 'running') && <span className="csp-badge" data-side-dot />}</button>}
         </div>}
         <PlanBar conv={data.conv} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
@@ -814,7 +814,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
         </div>
       </div>
       {panel && <div className="aw-artpanel"><ArtifactBlock key={panel.key} fill title={panel.title} html={panel.html} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash('아티팩트로 저장했어요')} onClose={() => setPanel(null)} /></div>}
-      {!bare && side && data.conv && <ChatSidePanel convId={convId} ME={ME} agents={subAgents} agentId={agentId} agentName={proj?.name || ''} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
+      {!bare && side && data.conv && <ChatSidePanel convId={convId} conv={data.conv} ME={ME} agents={subAgents} agentId={agentId} agentName={proj?.name || ''} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
         onClose={() => setSide(false)} onOpenDash={onOpenDash} flash={flash} />}
     </div>
   );

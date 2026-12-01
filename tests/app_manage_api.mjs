@@ -169,7 +169,7 @@ try {
   const li = await hum('POST', '/api/apps/_/install', { token: lc.body.token, trust: true, permissions: ['notify'], agents: [] });
   fs.writeFileSync(path.join(LOCAL, 'index.html'), HTML.replace('app', 'live-edit'));
   const lf = await raw('GET', '/api/apps/me.dev/1.0.0/index.html'), lx = await raw('GET', '/api/apps/me.dev/1.0.0/tool.exe');
-  const ls1 = await hum('POST', '/api/apps/_/install/check', { kind: 'local', path: process.env.SystemRoot || 'C:\\Windows' });
+  const ls1 = await hum('POST', '/api/apps/_/install/check', { kind: 'local', path: process.platform === 'win32' ? process.env.SystemRoot || 'C:\\Windows' : '/usr' }); // 그 운영체제의 시스템 폴더 (12-01 M2)
   fs.mkdirSync(path.join(DIR, 'devapp'), { recursive: true }); fs.writeFileSync(path.join(DIR, 'devapp', 'app.json'), man('in.data')); fs.writeFileSync(path.join(DIR, 'devapp', 'index.html'), HTML);
   const ls2 = await hum('POST', '/api/apps/_/install/check', { kind: 'local', path: path.join(DIR, 'devapp') });
   const ls3 = await hum('POST', '/api/apps/_/install/check', { kind: 'local', path: 'relative\\dir' });

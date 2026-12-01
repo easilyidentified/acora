@@ -13,7 +13,8 @@
 //   fastModel  공통 AI 기본 모델 (앱 AI 설정에서 모델을 고르지 않았을 때, 예 Claude 'haiku')
 //   installed() → bool (실행 파일 있음) · status() → Promise<{ installed, signedIn?, plan? }>
 //   capabilities() → { rules: 1겹으로 번역되는 규칙 종류[], ask: 묻는 통로 있음, hooks: 훅 통로, mcp, skills, live: 도는 세션에서 바로 바꾸는 것[],
-//                      parallelSubagents: 한 턴 안에서 하위 agent로 여러 단계를 동시에 돌림 (true면 workspace가 병렬 묶음을 한 턴에 보냄, 아니면 단계를 하나씩 차례로) }
+//                      parallelSubagents: 한 턴 안에서 하위 agent로 여러 단계를 동시에 돌림 (true면 workspace가 병렬 묶음을 한 턴에 보냄, 아니면 단계를 하나씩 차례로),
+//                      side: 세션에 곁 질문(session.side, Claude /btw)이 있음 → 채팅 옆 패널 btw 탭 }
 //   phrases?  지시문 속 엔진 낱말 (아래 PHRASES 칸 중 이 엔진 도구 이름으로 바꿀 것만. 없는 칸 = 뜻으로 쓴 기본 글)
 //   complete({ model, system, prompt, schema?, effort?, timeoutMs }) → 공통 AI 한 번 호출 (제목·요약·Workflows 도우미). { ok, output, model, cost_usd, usage, error, … }
 //   short?  화면 라벨에 쓰는 짧은 이름 (예 'Claude'. 없으면 label) · account? { label, url }  계정 소유 항목을 관리하는 곳 (바깥 브라우저로 엶)
@@ -37,6 +38,8 @@
 //     decision = { behavior:'allow', answers?(질문 답), remember?(받은 suggestion.opaque = 다시 묻지 않음) } | { behavior:'deny', message }
 //   interrupt() · close() (입력을 닫고 5초 뒤 끝냄) · kill()
 //   setModel(m) · setEffort(e) · setMode(mode) → 도는 세션에 바로 반영했으면 true (false = 다음 세션부터, 쉴 때 다시 띄움)
+//   side?(question, history) → Promise<{text, synthetic} | {error}>  엔진 자체 곁 질문 (Claude Code /btw, 12-01 G5): 메인 턴과 따로, 대화 기록에 안 남고 도구 없음
+//     history = 앞 곁 질문 [{question, response}] (엔진은 기억하지 않음, 부르는 쪽이 줌) · 그런 기능이 없는 엔진은 이 칸 없음 + capabilities().side = false
 // }
 //
 // 이벤트 (EVENTS, agent_* 밖은 모두 최상위 대화만. 하위 agent 안의 것은 번역기가 거름)

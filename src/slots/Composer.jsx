@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, testMode } from './awUtil.js';
 import { modKey, kbd } from './keys.js';
 import { IconSend, IconPlus, IconFlow, IconKeyboard, IconMic, IconClip, IconSlash, IconCheck, IconDown } from './icons.jsx';
@@ -12,8 +12,9 @@ import './composer.css';
  *   [입력칸 ↵]
  *   + · workflow · 음성 ………… Mode ▾ · 모델 ▾ · 생각 깊이 ▾ · 사용량   (11-27 사용자 정정: workflow 아이콘은 가운데, Mode는 오른쪽)
  * - workflow 전환: 아래 줄 + 오른쪽. 누르면 workflow(단계 계획) 편집기, 같은 자리 아이콘이 키보드로 → 누르면 다시 글 (기본 = 글)
- *   켜면 위 상자(캔버스)만 넓어지고 아래 줄은 그대로
+ *   켜면 위 상자(캔버스)가 넓어지고 아래 줄도 늘 상자 넓이 (모드별 넓이 규칙 없음, 12-01 G2)
  *   data-mode = 누르면 갈 쪽 ('plan'|'text') · data-mode-toggle aria-pressed = workflow 켜짐
+ * - 펼침 목록(cmp-menu 전부): 열 때 위·아래 보이는 높이를 재서 넓은 쪽으로 (data-side=up|down), 최대 높이 = 그 높이, 넘치면 목록 안 스크롤
  * - +: 파일·사진 올리기(Ctrl+U, 붙여넣기·끌어 놓기도) → POST /api/convs/:id/files → 첨부 조각(파일·사진, 11-28 S3 shared/parts.mjs) · 명령·스킬(/) 목록 (Claude Code initialize의 commands)
  * - Ctrl+V: 복사한 조각(workflow 카드 [복사]·캔버스 Ctrl+C의 partToClip 글)이면 글 대신 칩으로 (A1)
  * - 첨부 = 조각 목록. 보내면 onSend(글, 조각들). 붙이는 길 하나 = window 'acora:attach' {convId, part?, text?}: 조각은 칩으로, 글은 입력 글로 (붙여넣기 대상 '입력칸', 구조 2 · A2)
@@ -23,6 +24,7 @@ import './composer.css';
  *   엔진은 모델 메뉴 위쪽, 설치된 엔진이 둘 이상이고 첫 말을 보내기 전에만 (보낸 뒤 고정)
  * - 모델·생각 깊이·명령·사용량·기본값 = GET /api/engines/<대화 엔진>/info (엔진이 주는 값, engines.js). 못 받으면 그 버튼만 숨김
  * - 접힘(fold, S1 시작 입력칸): 입력칸 + 보내기만. 아래 줄은 입력칸에 초점이 있을 때만 (초점이 나가면 늘 접힘, 쓴 글·칩은 칸에 그대로) · data-cmp-open
+ * - 곁 입력칸(lite, 채팅 옆 패널 btw 탭 12-01 G5): 아래 줄 = + · workflow · 마이크만 (Mode·모델·생각 깊이·사용량·/ 명령 없음) · 붙이는 길(acora:attach)은 받지 않음 (그 대화의 메인 입력칸 몫)
  * - 대화가 아직 없을 때(onPick, 시작 입력칸): Mode·엔진·모델·생각 깊이를 고르면 onPick({permMode|engine|model|effort})로만 알림 (대화를 만들 때 함께 보냄). 파일은 칩으로 들고 있다가 보낼 때 올림 (조각에 file)
  * 선택자: [data-composer] [data-mode-toggle] [data-cmp-plus] [data-cmp-file] [data-cmp-mic] [data-cmp-mode] [data-cmp-model] [data-cmp-effort] [data-cmp-usage] [data-cmp-menu=plus|mode|model|effort|usage|slash] [data-cmp-attach]
  */
@@ -48,13 +50,13 @@ if (typeof window !== 'undefined') window.addEventListener('acora:attach', (e) =
 const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); });
 const resetIn = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return ''; const h = Math.floor(ms / 3600000); return h >= 24 ? `${Math.floor(h / 24)}일 뒤 초기화` : h ? `${h}시간 뒤 초기화` : `${Math.ceil(ms / 60000)}분 뒤 초기화`; };
 
-export default function Composer({ convId, conv, agent, started = false, ME, mode, setMode, text, setText, onSend, onStop, working, placeholder, planEditor, flash, inputId, inputProps = {}, sendProps = {}, onChanged, fold = false, onPick }) {
+export default function Composer({ convId, conv, agent, started = false, ME, mode, setMode, text, setText, onSend, onStop, working, placeholder, planEditor, flash, inputId, inputProps = {}, sendProps = {}, onChanged, fold = false, onPick, lite = false }) {
   const eng = conv?.engine || 'claude' /* 엔진이 안 적힌 옛 대화 = claude */, E = useEngines(eng), info = E.info[eng] || null, appMode = useAppMode();
   const [menu, setMenu] = useState(null); // 'plus'|'mode'|'model'|'effort'|'usage'
   const [files, setFiles] = useState([]); // 첨부 조각 [{key, type, name, path?, media?, plan?, title?, busy?}]
   const [slashI, setSlashI] = useState(0);
   const [open, setOpen] = useState(false); // 접힘(fold)일 때 아래 줄 보임 = 입력칸 안에 초점
-  const pickable = !!convId || !!onPick;
+  const canUpload = !!convId || !!onPick, pickable = canUpload && !lite;
   const ta = useRef(null), fileIn = useRef(null), wrap = useRef(null);
   const desk = typeof window !== 'undefined' && typeof window.acoraDesktop?.voiceType === 'function';
   useEffect(() => {
@@ -71,7 +73,7 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   }, [fold, open]);
   const addPart = (p) => setFiles((l) => [...l, { ...p, key: `${Date.now()}-${l.length}` }]);
   useEffect(() => { // 붙여넣기 대상 '입력칸' (S3·S4·A2): 이 대화로 온 조각 = 칩, 글 = 입력 글. 뜨기 전에 온 몫도 받음
-    if (!convId) return undefined;
+    if (!convId || lite) return undefined;
     const take = (d) => { const k = KINDS[d.part?.type], p = k && k(d.part); if (p) addPart(p); if (typeof d.text === 'string' && d.text) setText(d.text); };
     const on = (e) => { const d = e.detail || {}; if (d.convId === convId) take(d); };
     attachLive.set(convId, (attachLive.get(convId) || 0) + 1);
@@ -79,7 +81,7 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
     attachWait.delete(convId);
     window.addEventListener('acora:attach', on);
     return () => { window.removeEventListener('acora:attach', on); attachLive.set(convId, attachLive.get(convId) - 1); };
-  }, [convId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [convId, lite]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mode: 대화 > agent > 앱 기본값 > ('claude' = 엔진 기본이면) 그 엔진의 기본 모드
   const agentMode = agent?.permMode || null;
@@ -105,12 +107,12 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   // 사용량 (이번 주 기준 원)
   const weekly = info?.usage?.weekly?.percent, session = info?.usage?.session?.percent;
   // 명령·스킬: 입력이 '/이름'(띄어쓰기 전)일 때
-  const slashQ = mode === 'text' && /^\/[^\s]*$/.test(text) ? text.slice(1).toLowerCase() : null;
+  const slashQ = !lite && mode === 'text' && /^\/[^\s]*$/.test(text) ? text.slice(1).toLowerCase() : null;
   const cmds = slashQ === null ? [] : (info?.commands || []).filter((c) => c.name.toLowerCase().includes(slashQ)).slice(0, 8);
   const pickCmd = (c) => { setText(`/${c.name} `); ta.current?.focus(); };
 
   const upload = async (list) => {
-    if (!pickable) return;
+    if (!canUpload) return;
     for (const f of [...list].slice(0, 10)) {
       if (f.size > 10 * 1024 * 1024) { flash?.(`${f.name}: 10MB까지 올릴 수 있어요`); continue; }
       const key = `${Date.now()}-${f.name}`;
@@ -146,6 +148,16 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   const voice = () => { ta.current?.focus(); window.acoraDesktop?.voiceType?.(); };
   const toggleMenu = (m) => { setMenu(menu === m ? null : m); if (m === 'usage' && menu !== 'usage' && !testMode()) loadInfo(eng, true); };
   const plan = mode === 'plan';
+  useLayoutEffect(() => { // 펼침 목록 자리 (모든 cmp-menu 한 곳, 12-01 G2): 붙은 줄 위·아래 보이는 높이를 재서 넓은 쪽으로 · 최대 높이 = 그 높이 (넘치면 목록 안 스크롤)
+    for (const el of wrap.current?.querySelectorAll('.cmp-menu') || []) {
+      const at = el.offsetParent?.getBoundingClientRect(); if (!at) continue;
+      let top = 0, bottom = window.innerHeight; // 보이는 범위 = 창 ∩ 잘라 내는 조상(overflow)
+      for (let p = el.offsetParent.parentElement; p; p = p.parentElement) { if (getComputedStyle(p).overflowY !== 'visible') { const b = p.getBoundingClientRect(); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); } }
+      const up = at.top - top, down = bottom - at.bottom;
+      el.dataset.side = down > up ? 'down' : 'up';
+      el.style.setProperty('--cmp-room', `${Math.max(0, Math.floor(Math.max(up, down)) - 14)}px`); // 띄움 6 + 여백 8
+    }
+  }, [menu, cmds.length]);
 
   return (
     <div className={`cmp ${plan ? 'cmp-plan' : ''} ${fold && !open ? 'cmp-shut' : ''}`} ref={wrap} data-composer {...(fold ? { tabIndex: -1, 'data-cmp-open': open ? '1' : '0', onFocus: () => setOpen(true), onBlur: (e) => { if (e.relatedTarget && !wrap.current.contains(e.relatedTarget)) shut(); } } : {})} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
@@ -178,13 +190,13 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
           {MODE_NAME[curMode] || 'Mode'}{override && <span className="cmp-dot" title="이 대화만 다른 Mode" />}<IconDown size={12} /></button>}
         {pickable && curModel && <button className="cmp-ib cmp-txt" data-cmp-model aria-haspopup="menu" aria-expanded={menu === 'model'} title={curModel.desc || '모델'} onClick={() => toggleMenu('model')}>{curModel.value === 'default' ? (curModel.desc.split('·')[0].trim() || curModel.name) : curModel.name}</button>}
         {pickable && efforts.length > 0 && <button className="cmp-ib cmp-txt" data-cmp-effort aria-haspopup="menu" aria-expanded={menu === 'effort'} title="생각 깊이" onClick={() => toggleMenu('effort')}>{EFFORT_NAME[curEffort] || '생각 깊이'}</button>}
-        {typeof weekly === 'number' && <button className="cmp-ib" data-cmp-usage aria-label={`사용량 이번 주 ${weekly}%`} title={`이번 주 ${weekly}%${typeof session === 'number' ? ` · 5시간 ${session}%` : ''}`} onClick={() => toggleMenu('usage')}>
+        {!lite && typeof weekly === 'number' && <button className="cmp-ib" data-cmp-usage aria-label={`사용량 이번 주 ${weekly}%`} title={`이번 주 ${weekly}%${typeof session === 'number' ? ` · 5시간 ${session}%` : ''}`} onClick={() => toggleMenu('usage')}>
           <span className="cmp-ring" style={{ '--p': `${Math.min(100, Math.max(0, weekly))}%` }} aria-hidden="true" /></button>}
 
         {menu === 'plus' && (
           <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="plus" style={{ left: 0 }}>
             <button role="menuitem" data-cmp-file onClick={() => { setMenu(null); fileIn.current?.click(); }}><IconClip size={15} /><span>파일·사진 올리기</span><kbd>{kbd('Ctrl+U')}</kbd></button>
-            <button role="menuitem" data-cmp-cmd disabled={plan} onClick={() => { setMenu(null); setText('/'); setTimeout(() => ta.current?.focus(), 0); }}><IconSlash size={15} /><span>명령·스킬</span><kbd>/</kbd></button>
+            {!lite && <button role="menuitem" data-cmp-cmd disabled={plan} onClick={() => { setMenu(null); setText('/'); setTimeout(() => ta.current?.focus(), 0); }}><IconSlash size={15} /><span>명령·스킬</span><kbd>/</kbd></button>}
           </div>
         )}
         {menu === 'mode' && (

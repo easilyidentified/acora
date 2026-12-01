@@ -1,4 +1,4 @@
-// agent 탭(왼쪽 대화 · 오른쪽 위 Automation · 오른쪽 아래 아티팩트)·아티팩트 탭·공유 화면 시험 (CDP, headless Edge). 계약 docs/CONTRACT_project_dashboard_1121.md 4·5절
+// agent 탭(2×2: 대화 · Automation / 아티팩트 · 파일)·아티팩트 탭·공유 화면 시험 (CDP, headless Edge). 계약 docs/CONTRACT_project_dashboard_1121.md 4·5절
 // 실서버(4200)에 쓰지 말 것: 시험 서버 + 시험 창을 먼저 띄운 뒤 실행
 //   저장소: 임시 폴더에 사람 @나·@동료 (tests/run.mjs가 seedStore로 깜)
 //   빌드:   npx vite build
@@ -49,13 +49,14 @@ r.프로젝트탭 = !!(await until(`(() => { const p = document.querySelector('$
 await sleep(500);
 await shot('1_project_owner.png');
 
-// 1b. 칸 (11-28 C5): 왼쪽 = 대화(두 줄 높이) · 오른쪽 위 = Automation · 오른쪽 아래 = 아티팩트. 머리 = 아이콘 + 한 단어. Automation API 없음(404) = 빈 칸
-const boxes = () => ev(`[...document.querySelectorAll('${pane} .ag-grid > .ag-box')].map((b) => { const r = b.getBoundingClientRect(); return { k: b.dataset.box, x: Math.round(r.left), y: Math.round(r.top), h: Math.round(r.height), cap: b.querySelector('.ag-cap').textContent.trim() }; })`);
+// 1b. 칸 (12-01 G4): CSS grid 2×2 — 윗줄 대화 · Automation, 아랫줄 아티팩트 · 파일 (줄마다 머리 높이 같음). 머리 = 아이콘 + 한 단어. Automation API 없음(404) = 빈 칸
+const boxes = () => ev(`[...document.querySelectorAll('${pane} .ag-grid > .ag-box')].map((b) => { const r = b.getBoundingClientRect(), c = b.querySelector('.ag-cap'); return { k: b.dataset.box, x: Math.round(r.left), y: Math.round(r.top), h: Math.round(r.height), capY: Math.round(c.getBoundingClientRect().top), cap: [...c.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() }; })`);
 const b0 = await boxes();
 const pageH0 = await ev(`document.querySelector('${pane} .pp-center').scrollHeight`);
-const [bc, ba, bd] = b0;
-r.칸_배치 = b0.length === 3 && b0.map((b) => b.k).join() === 'conv,auto,artifact' && b0.map((b) => b.cap).join() === '대화,Automation,아티팩트'
-  && bc.y === ba.y && ba.x > bc.x && bd.x === ba.x && bd.y > ba.y && Math.abs(ba.h - bd.h) <= 1 && ba.h >= 200 && bc.h > ba.h + bd.h
+const [bc, ba, bd, bf] = b0;
+r.칸_배치 = b0.length === 4 && b0.map((b) => b.k).join() === 'conv,auto,artifact,files' && b0.map((b) => b.cap).join() === '대화,Automation,아티팩트,파일'
+  && bc.capY === ba.capY && bd.capY === bf.capY && bd.capY > bc.capY // 줄마다 머리 높이 같음
+  && ba.x > bc.x && bd.x === bc.x && bf.x === ba.x && b0.every((b) => Math.abs(b.h - bc.h) <= 1) && bc.h >= 200
   && !!(await ev(`!!document.querySelector('${pane} [data-box="artifact"] .ag-cap .ag-adddash[title="주소로 추가"]') && !document.querySelector('${pane} [data-box="wf"], ${pane} [data-box="board"]') && !document.querySelector('${pane} [data-box="auto"] [data-auto]')`));
 if (!r.칸_배치) console.log('칸 배치', b0);
 // 1b-2. 미니멀: 칸 테두리·배경 없음 (여백 + 제목 + 가운데 얇은 구분선 = 격자의 ::before/::after 1px)
@@ -71,13 +72,13 @@ await until(`document.querySelectorAll('${pane} [data-box="conv"] .pp-conv').len
 const b1 = await boxes();
 const scroll = await ev(`(() => { const l = document.querySelector('${pane} [data-box="conv"] .ag-list'); const cs = getComputedStyle(l); return { sh: l.scrollHeight, ch: l.clientHeight, ov: cs.overflowY }; })()`);
 const pageH1 = await ev(`document.querySelector('${pane} .pp-center').scrollHeight`);
-r.칸_고정높이_안쪽스크롤 = b1.length === 3 && b1.every((b, i) => Math.abs(b.h - b0[i].h) <= 1) && scroll.sh > scroll.ch && /auto|scroll/.test(scroll.ov) && pageH1 === pageH0;
+r.칸_고정높이_안쪽스크롤 = b1.length === 4 && b1.every((b, i) => Math.abs(b.h - b0[i].h) <= 1) && scroll.sh > scroll.ch && /auto|scroll/.test(scroll.ov) && pageH1 === pageH0;
 if (!r.칸_고정높이_안쪽스크롤) console.log({ b0, b1, scroll, pageH0, pageH1 });
 // 1d. 좁은 창(900px 미만): 1열, 칸마다 같은 고정 높이
 await call('Emulation.setDeviceMetricsOverride', { width: 860, height: 950, deviceScaleFactor: 1, mobile: false });
 await sleep(400);
 const bn = await boxes();
-r.좁은창_1열 = bn.length === 3 && bn.every((b) => b.x === bn[0].x && Math.abs(b.h - bn[0].h) <= 1) && bn[1].y > bn[0].y && bn[2].y > bn[1].y;
+r.좁은창_1열 = bn.length === 4 && bn.every((b) => b.x === bn[0].x && Math.abs(b.h - bn[0].h) <= 1) && bn[1].y > bn[0].y && bn[2].y > bn[1].y && bn[3].y > bn[2].y;
 if (!r.좁은창_1열) console.log('narrow', bn);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
 await sleep(300);
@@ -155,6 +156,20 @@ await until(`document.querySelectorAll('${pane} .ag-dashsec .pp-dashrow').length
 const cnt0 = await ev(`document.querySelectorAll('${pane} .ag-dashsec .pp-dashrow').length`);
 await api('POST', `/api/projects/${pj.id}/dashboards`, { as: '@나', kind: 'html', title: 'SSE 시험', html: '<p>sse</p>' });
 r.SSE_목록갱신 = !!(await until(`document.querySelectorAll('${pane} .ag-dashsec .pp-dashrow').length === ${cnt0 + 1}`));
+
+// 5b. 아티팩트 칸 목록/갤러리 (12-01 G4): 패널과 같은 전환·카드 · 고른 보기 기억(새로고침 뒤에도) · 줄·카드 = 요소 하나 [data-dash]
+const nRows = await ev(`document.querySelectorAll('${pane} .ag-dashsec .pp-dashrow[data-dash]').length`);
+await click(`${pane} [data-box="artifact"] [data-art-viewmode="gallery"]`);
+const gal = await until(`(() => { const c = document.querySelectorAll('${pane} .ag-dashsec .csp-card[data-dash]'); return c.length === ${nRows} && !document.querySelector('${pane} .ag-dashsec .pp-dashrow') && { n: c.length, ls: localStorage.getItem('acora.agentPage.artView'), thumb: !!document.querySelector('${pane} .ag-dashsec .csp-card .csp-thumb') }; })()`);
+await shot('1e_artifact_gallery.png');
+await go(`${BASE}/?mode=agent`);
+await until(`!!document.querySelector('.aw-side [data-project="${pj.id}"]')`);
+await click(`.aw-side [data-project="${pj.id}"]`);
+const galKept = await until(`document.querySelectorAll('${pane} .ag-dashsec .csp-card[data-dash]').length === ${nRows} && document.querySelector('${pane} [data-art-viewmode="gallery"]')?.getAttribute('aria-pressed') === 'true'`);
+await click(`${pane} [data-box="artifact"] [data-art-viewmode="list"]`);
+const listBack = await until(`document.querySelectorAll('${pane} .ag-dashsec .pp-dashrow[data-dash]').length === ${nRows} && localStorage.getItem('acora.agentPage.artView') === 'list'`);
+r.아티팩트_갤러리_기억 = nRows >= 2 && !!gal && gal.ls === 'gallery' && gal.thumb && !!galKept && !!listBack;
+if (!r.아티팩트_갤러리_기억) console.log({ nRows, gal, galKept, listBack });
 
 // 6. 탭 범위: agent를 보면 그 agent 탭만, agent 없는 대화를 보면 agent 탭은 안 보임 (보드는 agent 소속이라 agent 밖 탭은 대화)
 const shown = () => ev(`[...document.querySelectorAll('.aw-tabs [data-tab]')].map((e) => e.dataset.tab)`);

@@ -7,7 +7,7 @@
 // 사용자 전역 설정(~/.claude, CLAUDE.md)에 쓰지 않음. 대화 세션은 --setting-sources·--strict-mcp-config를 넘기지 않음 (11-24 결정 "agent 대화는 개인 설정 그대로")
 import path from 'node:path';
 import { resolveMode } from '../engine.mjs';
-import { ACORA_MCP } from '../../capabilities.mjs';
+import { ACORA_MCP, rulePath } from '../../capabilities.mjs';
 import { mcpIdentity } from '../tools.mjs';
 
 export const HOOK_PATH = '/hook/claude', HOOK_HEADER = 'x-acora-hook', HOOK_ENV = 'ACORA_HOOK_TOKEN';
@@ -23,11 +23,9 @@ export const alwaysLoad = (msg, r) => (msg?.method === 'tools/list' && Array.isA
 export const claudeMcp = (name) => { const m = mcpIdentity(name); return m ? { mcp: { server: m.server.replace(/^claude_ai_/, '').replace(/^plugin_[^_]+_/, ''), tool: m.tool } } : {}; };
 
 // ---------- 규칙·훅 → --settings ----------
-const winAbs = (p) => '//' + p[0].toLowerCase() + p.slice(2).replace(/\\/g, '/'); // C:\x\** → //c/x/** (Claude 절대 경로 규칙)
-const posixAbs = (p) => winAbs(path.resolve(p));
-// 규칙 하나: {DATA}·{HOME} → 절대형, 괄호 안이 Windows 경로면 절대형
+// 규칙 하나: {DATA}·{HOME} → 절대형(//c/… · //Users/…), 괄호 안이 Windows 경로면 절대형 (경로 표기 원본 = capabilities.mjs rulePath)
 export function expandRule(r, { dataDir, home }) {
-  return r.replaceAll('{DATA}', posixAbs(dataDir)).replaceAll('{HOME}', posixAbs(home)).replace(/\(([A-Za-z]:[\\/][^)]*)\)$/, (_, p) => `(${winAbs(p)})`);
+  return r.replaceAll('{DATA}', rulePath(dataDir)).replaceAll('{HOME}', rulePath(home)).replace(/\(([A-Za-z]:[\\/][^)]*)\)$/, (_, p) => `(${rulePath(p)})`);
 }
 // hooks.json → Claude 설정 hooks (시점마다 http 훅 하나 → 이 서버. 판정은 서버가 hooks.json대로)
 export function claudeHooks(items, url) {

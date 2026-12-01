@@ -73,3 +73,7 @@
 .csp-btn:hover { background: var(--hover); }
 .csp-view-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
 .csp-view .cm-art.fill { flex: 1; min-height: 0; border-radius: 0; border: 0; }
+
+/* btw (12-01 G5): 위 = 질문·답 (Sub Agent 대화와 같은 말풍선) · 아래 = 입력칸 (Composer lite) */
+.csp-parts { display: block; margin-top: 4px; font-size: 11px; color: var(--faint); }
+.csp-cmp { flex: none; padding: 10px 12px 12px; border-top: 1px solid var(--line); }

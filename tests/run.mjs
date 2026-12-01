@@ -36,6 +36,7 @@ API.push('proposal_api');
 API.push('parts_api'); // 대화 조각 (11-28 S2): 글 + 파일·사진·workflow 조각 저장·세션 펼침·거절·긴 인용 (가짜 claude ECHO:) // 설정 제안 (11-27 보안 규칙 1·2): 지침·Automation 바꾸기 = 제안 → 사람 [적용]·[거절], 자동 허용 목록
 API.push('plugins_api'); // 플러그인 화면 서버 (P2): 폴더·마켓 불러오기 → MCP·스킬만 capabilities에 · 켜기·끄기·지우기 · 세션 인자 · 실행 없음 · 사람/바탕화면 경계
 API.push('conv_agents_api'); // 채팅 옆 패널 (12-01 E): 하위 agent = conv.agents (가짜 엔진 SUBAGENT:) · GET …/agents 한 곳·주인만 · artifact_save = 만든 대화 id
+API.push('btw_api'); // btw (12-01 G5): Claude /btw = side_question · 메인 턴 중에도 답 · 메인 기록에 없음 · 앞 질문 같이 · 세션 띄움 · 주인만 · Codex = 없음
 API.push('caps_api'); // 플러그인·지침·도구 = Acora 주인 (P2): --settings·--mcp-config·스킬 인자 · ask_user·todo_set = 같은 카드·bar · 훅 끝점 · 지침.md 다시 읽기 · 모드 = rules.json
 const UI = ['project_ui', 'agent_ui', 'chat_html_ui']; // 아래에서 띄운 서버 1개 + Edge 1개를 함께 씀
 UI.push('widget_ui'); // 채팅 위젯 (D, 2차)
@@ -64,6 +65,7 @@ UI.push('status_ui'); // 상태 4종 + 알림 2단계 (P6): 대화 목록·agent
 UI.push('card_editor_ui'); // 대화 속 workflow 카드·Automation 제안 카드 = 입력칸과 같은 편집기 (11-29 C6·C7): 고쳐서 실행·가져오기·적용, 가져온 뒤 화면 맞춤, 안 이은 노드 표시
 UI.push('automation_ui'); // Automation 화면 (A3): agent 페이지 줄 → 탭 · workflow 전체 편집·저장·되돌리기 · 전용 대화 · 제안 [적용] 뒤 캔버스 · 스위치·지금 실행
 UI.push('chat_side_panel_ui'); // 채팅 옆 패널 (12-01 E): 머리 아이콘·열림 기억·도는 점·Sub Agent 3줄·제목 줄·대화 그대로(읽기만)·아티팩트 두 묶음·목록/갤러리·패널 안 보기·크게
+UI.push('btw_ui'); // btw 탭 (12-01 G5): 세 번째 탭 · 입력칸 + · workflow만 · 질문 → 도는 점 → 답 · 메인 대화에 없음 · 붙이기 메인만 · 없는 엔진 한 줄
 UI.push('automations_page_ui'); // Automation 화면 목록 (12-01 C): agent별 묶음·소속 없음 · 줄(언제·상태·지금 실행·스위치) · 전용 대화 목록에 없음 · 줄 → 탭 → 맨 위 ←
 process.env.CODEX_BIN ||= path.join(os.tmpdir(), 'acora-no-codex.exe'); // 시험은 진짜 codex를 부르지 않음 (가짜 엔진 시험은 fakeEngineEnv가 다시 정함)
 const UI_SECRET = 'ui-test-' + Math.random().toString(36).slice(2); // 화면 비밀값 (바탕화면 앱 흉내). 화면 시험은 localStorage 'acora.uiSecret'로 씀
@@ -71,9 +73,14 @@ const args = process.argv.slice(2);
 const pick = (group, name) => !args.length || args.includes(group) || args.includes(name);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const freeMB = () => +execFileSync('powershell', ['-NoProfile', '-Command', '[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1024)']).toString().trim();
+// 남은 메모리(MB): Windows = PowerShell · Mac = vm_stat 빈+비활성+투기 페이지 (os.freemem은 Mac에서 '빈' 페이지만이라 너무 작음) · Linux = os.freemem (MemAvailable)
+const freeMB = () => {
+  if (process.platform === 'win32') return +execFileSync('powershell', ['-NoProfile', '-Command', '[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1024)']).toString().trim();
+  if (process.platform === 'darwin') { const t = execFileSync('vm_stat').toString(), n = (k) => +(t.match(new RegExp(`Pages ${k}:\\s+(\\d+)`))?.[1] || 0); return Math.round((n('free') + n('inactive') + n('speculative')) * +(t.match(/page size of (\d+)/)?.[1] || 4096) / 1048576); }
+  return Math.round(os.freemem() / 1048576);
+};
 const children = new Set();
-const killAll = () => { for (const c of children) try { execFileSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} children.clear(); };
+const killAll = () => { for (const c of children) try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' }); else c.kill('SIGKILL'); } catch {} children.clear(); };
 const guard = setInterval(() => { const m = freeMB(); if (m < 900) { console.error(`남은 메모리 ${m}MB < 900MB → 중단`); killAll(); process.exit(2); } }, 5000);
 guard.unref();
 const needMem = () => { const m = freeMB(); if (m <= 1500) { console.error(`남은 메모리 ${m}MB ≤ 1500MB → 시작 안 함`); process.exit(2); } return m; };

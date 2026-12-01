@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, when, q, onSse } from './awUtil.js';
 import { IconPlus, IconChat, IconChart, IconOpen, IconFlow, IconPlay } from './icons.jsx';
 import AgentProfile from './AgentProfile.jsx';
+import AgentFiles from './AgentFiles.jsx';
+import { useArtView, ArtViewToggle, ArtCard } from './ChatSidePanel.jsx';
 import StartComposer from './StartComposer.jsx';
 import { StatusMark, tipOf } from '../status.jsx';
 import './agentPage.css';
@@ -27,18 +29,20 @@ const IconImage = ({ size = 14 }) => (
 
 /**
  * agent 페이지
- * 주인: 머리(아바타·이름·설명·agent profile) / 새 대화 = 시작 입력칸(StartComposer, S1: 새 탭과 같은 부품) / 칸: 왼쪽 = 대화 · 오른쪽 위 = Automation · 오른쪽 아래 = 아티팩트 (11-28 C5)
+ * 주인: 머리(아바타·이름·설명·agent profile) / 새 대화 = 시작 입력칸(StartComposer, S1: 새 탭과 같은 부품) / 칸 2×2: [대화 | Automation] / [아티팩트 | 파일] (12-01 G4)
  *   칸 높이는 화면에 맞춰 고정, 목록이 길면 칸 안에서 스크롤 (좁으면 1열, 칸마다 고정 높이). 칸은 테두리·배경 없이 여백 + 제목 + 가운데 얇은 구분선
  *   Automation 칸 = GET /api/automations?agent= (시작점에 '언제'가 걸린 workflow). 줄: 상태 점 · 이름 · 언제 · 켜기 스위치(PUT) · 지금 실행(POST run) · 줄 누르면 Automation 화면 (AutomationTab, A3)
  *   API가 없거나(404) 실패하면 빈 칸. 만들기는 대화로 (automation_create 제안 → [적용])
+ *   파일 칸 = agent 자료 (AgentFiles.jsx, 옛 프로필 '자료' 탭)
  * 멤버: 아티팩트 칸만
- * 아티팩트 = 이 agent의 대시보드 데이터(API 이름은 dashboards 그대로)
+ * 아티팩트 = 이 agent의 대시보드 데이터(API 이름은 dashboards 그대로). 목록/갤러리 = 채팅 옆 패널과 같은 부품(ChatSidePanel.jsx), 고른 보기 기억
  */
 export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), onStart, onOpenConv, onOpenDash, onOpenAuto, onGone }) {
   const [d, setD] = useState(null);
   const [prof, setProf] = useState(false);
   const [urlForm, setUrlForm] = useState(null); // 아티팩트 '주소로 추가' 입력 (null = 닫힘)
   const [autos, setAutos] = useState([]); // 이 agent의 Automation
+  const [artView, setArtView] = useArtView(ART_VIEW_KEY);
   const load = useCallback(() => api('GET', `/api/projects/${id}?${q(ME)}`).then(setD)
     .catch((e) => { if (e.status === 403 || e.status === 404) onGone(); else flash(`agent를 열지 못했어요 (${e.message})`); }), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
   // 서버가 ?agent=를 무시해도 agentId로 한 번 더 거름. API가 없으면(404) 빈 목록
@@ -58,8 +62,9 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
   const artBox = (
     <section className="ag-box ag-dashsec" data-box="artifact">
       <div className="ag-cap"><IconChart size={14} />아티팩트
+        <ArtViewToggle view={artView} setView={setArtView} />
         {owner && <button className="ag-act ag-adddash" title="주소로 추가" aria-label="주소로 추가" onClick={() => setUrlForm(urlForm ? null : { url: '', title: '' })}><IconPlus size={14} /></button>}</div>
-      <Artifacts list={d.dashboards} id={id} ME={ME} flash={flash} onOpen={onOpenDash} reload={load} form={owner ? urlForm : null} setForm={setUrlForm} />
+      <Artifacts list={d.dashboards} view={artView} id={id} ME={ME} flash={flash} onOpen={onOpenDash} reload={load} form={owner ? urlForm : null} setForm={setUrlForm} />
     </section>
   );
 
@@ -121,6 +126,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
             </div>
           </section>
           {artBox}
+          <AgentFiles id={id} as={ME} files={d.files} reload={load} />
         </div>
       </div>
       {prof && <AgentProfile agent={{ ...p, avatarUrl: avatarUrl(p) }} as={ME} onClose={() => setProf(false)} onChanged={load} />}
@@ -268,8 +274,10 @@ function AutoRow({ a, st, onOpen, onToggle, onRun }) {
   );
 }
 
-// 아티팩트 목록: 줄 = 열기(탭), 오른쪽 아이콘 = 새 창. 위에 '주소로 추가' 입력(머리의 +)
-function Artifacts({ list, id, ME, flash, onOpen, reload, form, setForm }) {
+// 아티팩트 목록: 줄 = 열기(탭), 오른쪽 아이콘 = 새 창. 위에 '주소로 추가' 입력(머리의 +). 갤러리 = 패널과 같은 카드
+// 줄·카드 하나 = 요소 하나 (data-dash = 아티팩트 id)
+const ART_VIEW_KEY = 'acora.agentPage.artView';
+function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm }) {
   const add = (e) => {
     e.preventDefault();
     api('POST', `/api/projects/${id}/dashboards`, { as: ME, kind: 'url', title: form.title.trim() || form.url, url: form.url.trim() })
@@ -287,8 +295,10 @@ function Artifacts({ list, id, ME, flash, onOpen, reload, form, setForm }) {
           <div className="aw-acts"><button className="aw-btn pri" disabled={!/^https?:\/\/\S+$/.test(form.url.trim())}>추가</button><button type="button" className="aw-btn" onClick={() => setForm(null)}>취소</button></div>
         </form>
       )}
-      {list.map((b) => (
-        <div key={b.id} className="pp-dashrow" role="button" tabIndex={0} onClick={() => openRow(b)} onKeyDown={(e) => { if (e.key === 'Enter') openRow(b); }}>
+      {view === 'gallery' ? (
+        <div className="csp-grid">{list.map((b) => <ArtCard key={b.id} item={{ key: b.id, title: b.title, kind: b.kind, dash: b, at: b.updatedAt }} ME={ME} data-dash={b.id} onClick={() => openRow(b)} />)}</div>
+      ) : list.map((b) => (
+        <div key={b.id} className="pp-dashrow" data-dash={b.id} role="button" tabIndex={0} onClick={() => openRow(b)} onKeyDown={(e) => { if (e.key === 'Enter') openRow(b); }}>
           <span className="pp-dashrow-t"><span className="aw-ellipsis">{b.title}</span>{b.kind === 'url' && <small>외부 주소</small>}</span>
           <span className="aw-muted" title="마지막 갱신">{when(b.updatedAt)}</span>
           <button className="ag-act pp-dashwin" title="새 창" aria-label="새 창" onClick={(e) => { e.stopPropagation(); win(b); }}><IconOpen size={13} /></button>

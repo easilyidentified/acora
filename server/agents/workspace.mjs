@@ -26,6 +26,8 @@ import { sniffImage, MEDIA_MAX } from '../media.mjs';
 const IDLE_MS = +(process.env.AGENT_IDLE_MS || 5 * 60 * 1000);
 // 하위 agent 기록 (12-01 E, conv.agents): 대화마다 최근 AGENTS_MAX개 · 하위 agent마다 대화 덩이 최근 AGENT_MSGS_MAX개. 상태 낱말 = engine.mjs agent_* 와 같음
 const AGENTS_MAX = 30, AGENT_MSGS_MAX = 200, AGENT_ST = ['running', 'done', 'failed', 'stopped'];
+// btw 기록 (12-01 G5, conv.btw): 대화마다 최근 BTW_MAX개 · 엔진에 다시 주는 앞 질문 = 최근 BTW_REPLAY개 (Claude Code가 /btw마다 최근 20개를 다시 주는 것과 같게)
+const BTW_MAX = 50, BTW_REPLAY = 20, BTW_TEXT_MAX = 4000;
 const log = (e) => console.error('[workspace]', e?.message || e);
 // 승인 기록 줄이기: 대기(pending)는 모두, 처리된 것은 7일 안 최근 200개만 (처리된 것의 detail은 없앰)
 const APV_KEEP = 200, APV_DAYS = 7;
@@ -293,8 +295,10 @@ export function createWorkspace(ctx) {
   // 서버가 꺼질 때 돌던 계획은 '중단'으로 (실행 상태는 메모리에만 있음)
   // 돌던 하위 agent(conv.agents)도 '멈춤' (엔진 프로세스가 없음, 12-01 E)
   const agentLive = (c) => (c.agents || []).some((a) => a.status === 'running');
-  const ready = loadDomainStore().then((d0) => (Array.isArray(d0.convs) && !d0.convs.some((c) => c.run?.status === 'running' || c.run?.status === 'paused' || agentLive(c)) ? null
-    : mutateDomain((d) => { d.convs ||= []; for (const c of d.convs) { if (c.run?.status === 'running' || c.run?.status === 'paused') endRun(c.run, 'stopped'); if (agentLive(c)) stopAgents(c); } }))).catch(log);
+  // 답을 기다리던 btw도 '실패' (답은 엔진 프로세스에서만 옴, 12-01 G5)
+  const btwLive = (c) => (c.btw || []).some((x) => x.status === 'pending');
+  const ready = loadDomainStore().then((d0) => (Array.isArray(d0.convs) && !d0.convs.some((c) => c.run?.status === 'running' || c.run?.status === 'paused' || agentLive(c) || btwLive(c)) ? null
+    : mutateDomain((d) => { d.convs ||= []; for (const c of d.convs) { if (c.run?.status === 'running' || c.run?.status === 'paused') endRun(c.run, 'stopped'); if (agentLive(c)) stopAgents(c); for (const x of c.btw || []) if (x.status === 'pending') Object.assign(x, { status: 'failed', error: '세션 끝남' }); } }))).catch(log);
 
   // ---------- 대화 저장 ----------
   async function addMessage(conv, fields) {
@@ -509,6 +513,32 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       return true;
     });
     if (r.result) convEvent(p.conv, { agents: true });
+  }
+  // btw (12-01 G5): 엔진 자체 곁 질문 (Claude Code /btw = session.side). 같은 대화의 엔진 세션에 바로 (메인 턴·대기열과 따로), 메인 대화 기록에는 안 남음
+  //   conv.btw = [{id, q, parts?, at, status:'pending'|'done'|'failed', a?, error?}] (원본 = 이것 하나, 엔진은 앞 질문을 기억하지 않아 최근 BTW_REPLAY개를 같이 줌)
+  //   조각(파일·workflow 인용)은 메인 말과 같은 펼친 글(partsToAI)로 질문 뒤에
+  //   세션이 없으면 메인 말과 같은 세션을 띄움 (이어 가기 = 맥락 그대로). 주인 창에 CONV_UPDATED {btw:true} → 화면이 GET /api/convs/:id/btw
+  const btwSet = (convId, id, patch) => mutateDomain((d) => { const x = (findConv(d, convId)?.btw || []).find((y) => y.id === id); if (x) Object.assign(x, patch); return !!x; });
+  const btwAsk = (x) => [x.q, partsToAI(x.parts)].filter(Boolean).join('\n\n');
+  async function btw(c, q, parts) {
+    const d = await loadDomainStore(); appDef = d.ai || null;
+    const eng = engOf(c); if (!eng?.capabilities?.().side) throw err(400, 'NOT_SUPPORTED');
+    const a = c.projectId && (d.agents || []).find((x) => x.id === c.projectId);
+    let p = procs.get(`${a ? a.id : 'default'}:${c.id}`);
+    if (!p) {
+      if (!eng.installed()) throw err(409, 'ENGINE_NOT_INSTALLED');
+      if (!room()) throw err(429, 'NO_ROOM');
+      if (a) await freshInstructions(a);
+      p = spawnProc(c, a);
+    }
+    const id = makeId('BTW'), item = { id, q, ...(parts.length ? { parts } : {}), at: new Date().toISOString(), status: 'pending' };
+    const history = (c.btw || []).filter((x) => x.status === 'done').slice(-BTW_REPLAY).map((x) => ({ question: btwAsk(x), response: x.a }));
+    await mutateDomain((dd) => { const x = findConv(dd, c.id); if (!x) return; x.btw = [...(x.btw || []), item].slice(-BTW_MAX); });
+    convEvent(c, { btw: true });
+    clearTimeout(p.timer);
+    p.s.side(btwAsk(item), history).then((r) => btwSet(c.id, id, r.error ? { status: 'failed', error: String(r.error).slice(0, 300) } : { status: 'done', a: String(r.text).slice(0, BTW_TEXT_MAX * 4) }))
+      .catch(log).finally(() => { convEvent(c, { btw: true }); if (procs.get(p.key) === p) arm(p); });
+    return id;
   }
   const stopAgents = (c) => { const now = new Date().toISOString(); for (const a of c.agents || []) if (a.status === 'running') { a.status = 'stopped'; a.endedAt = now; } };
   function onExit(p, { started, stderr = '' }) {
@@ -905,7 +935,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const pend = {}, last = {}, want = new Set(list.map((c) => 'conv:' + c.id)), msgs = d.messages || [];
       for (const x of d.approvals || []) if (x.status === 'pending' && x.convId) { const o = (pend[x.convId] ||= { n: 0, at: '' }); o.n++; if ((x.createdAt || '') > o.at) o.at = x.createdAt || ''; }
       for (let i = msgs.length - 1, left = want.size; i >= 0 && left > 0; i--) { const m = msgs[i]; if (m.authorType === 'agent' && want.has(m.channelId) && !last[m.channelId]) { last[m.channelId] = { at: m.createdAt, failed: !!m.failed }; left--; } } // 끝에서부터, 대화마다 하나
-      const convs = list.map(({ plans, agents: _ag, ...c }) => ({ ...c, working: [...procs.values()].some((q) => q.convId === c.id && live(q)), pending: pend[c.id]?.n || 0, pendingAt: pend[c.id]?.at || '', last: last['conv:' + c.id] || null })); // 계획 본문은 대화 열 때만 (GET messages의 conv) · 하위 agent 기록은 GET …/agents
+      const convs = list.map(({ plans, agents: _ag, btw: _bt, ...c }) => ({ ...c, working: [...procs.values()].some((q) => q.convId === c.id && live(q)), pending: pend[c.id]?.n || 0, pendingAt: pend[c.id]?.at || '', last: last['conv:' + c.id] || null })); // 계획 본문은 대화 열 때만 (GET messages의 conv) · 하위 agent 기록은 GET …/agents
       sendJson(res, 200, { ok: true, convs }); return true;
     }
     // 대화 만들기 전 기본값 (시작 입력칸): GET /api/convs/defaults?as=&projectId=&engine= → {engine, aiBase} (만들 때와 같은 계산: engineFor · aiOpts)
@@ -1000,6 +1030,18 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const c = ownConv(await loadDomainStore(), agm[1], url.searchParams.get('as') || '');
       sendJson(res, 200, { ok: true, agents: c.agents || [] }); return true;
     }
+    // btw (12-01 G5, 채팅 옆 패널 btw 탭): GET /api/convs/:id/btw?as= → {btw, side(이 대화 엔진에 곁 질문이 있나)} · POST {as, text, parts?} → {id} (답은 CONV_UPDATED {btw:true} 뒤 GET)
+    const btm = p.match(/^\/api\/convs\/([^/]+)\/btw$/);
+    if (btm && M === 'GET') {
+      const c = ownConv(await loadDomainStore(), btm[1], url.searchParams.get('as') || '');
+      sendJson(res, 200, { ok: true, btw: c.btw || [], side: !!engOf(c)?.capabilities?.().side }); return true;
+    }
+    if (btm && M === 'POST') {
+      const b = await readJsonBody(req, MSG_BODY_MAX), c = ownConv(await loadDomainStore(), btm[1], b.as);
+      const cp = checkParts(b.parts); if (cp.error) throw err(400, cp.error);
+      const q = typeof b.text === 'string' ? b.text.trim() : ''; if ((!q && !cp.parts.length) || q.length > BTW_TEXT_MAX) throw err(400, 'INVALID_TEXT');
+      sendJson(res, 200, { ok: true, id: await btw(c, q, cp.parts) }); return true;
+    }
     // 시험 전용 (ACORA_TEST_HOOKS=1): 진짜 엔진 없이 하위 agent 이벤트 넣기 POST /api/convs/:id/agents/_test {as, events:[[이름, 값]]} → 엔진 이벤트와 같은 agentEvent (화면 시험)
     const agt = p.match(/^\/api\/convs\/([^/]+)\/agents\/_test$/);
     if (agt && M === 'POST' && process.env.ACORA_TEST_HOOKS === '1') {
@@ -1031,7 +1073,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const d = await loadDomainStore(), c = ownConv(d, vm[1], url.searchParams.get('as') || '');
       const q = [...procs.values()].find((x) => x.convId === c.id);
       const ag = c.projectId && (d.agents || []).find((x) => x.id === c.projectId), engine = c.engine || DEFAULT_ENGINE;
-      const { agents: _ag, ...c1 } = c; // 하위 agent 기록은 GET …/agents 한 곳 (12-01 E)
+      const { agents: _ag, btw: _bt, ...c1 } = c; // 하위 agent 기록은 GET …/agents 한 곳 (12-01 E) · btw는 GET …/btw (G5)
       const cv = { ...c1, engine, aiBase: aiOpts(engine, null, ag?.ai, d.ai) }; // aiBase = 이 대화에서 고르지 않았을 때 쓰는 모델·생각 깊이 (agent → 앱 기본값, 입력칸 표시)
       sendJson(res, 200, { ok: true, conv: c.plans?.length > 5 ? { ...cv, plans: c.plans.filter((x, i) => i >= c.plans.length - 5 || x.id === c.run?.planId || x.id === c.barPlan) } : cv, messages: (d.messages || []).filter((m) => m.channelId === 'conv:' + c.id),
         approvals: (d.approvals || []).filter((a) => a.convId === c.id), working: !!q && live(q), steps: q?.steps || [], partial: (q?.cur && q.partial) || '', queue: queueOf(q), doing: q?.doing || '', turn: q?.cur?.qid || '' });

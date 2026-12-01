@@ -7,6 +7,8 @@
 // C2c MCP 상태 (12-01 A): 턴 끝(result)마다 mcp_status 묻기 → 그 요청 id의 control_response만 mcp_status {servers:[{name, status, tools}]} · 다른 id·실패 = 조용히 · 세션(가짜 claude)도 냄
 // C2 이벤트 번역: stream-json 줄 → 공통 이벤트 (init·replay 내 것/남의 것·부분 답·하위 agent 거름·글·TodoWrite·도구·질문·승인·mcp·취소·사용량·결과)
 //    + 도구 결과(tool_result, tool_use id와 짝) · 다시 묻지 않음 제안 {label, opaque} → 공통 답 remember → Claude updatedPermissions (그대로 돌아옴)
+// C2q btw (12-01 G5): tests/fixtures/claude-btw.jsonl (진짜 2.1.333 side_question 답 줄, id만 바꿈) → 그 요청 id의 답만 side(id, {text, synthetic}) · 실패·빈 답 = {error} · 진행 줄·모르는 id = 아무것도 안 냄 (메인 이벤트 없음)
+// C3q btw 세션 (가짜 claude): 메인 턴이 도는 중 side(질문, 앞 질문) → 턴 끝 전에 답 · 메인 글 이벤트 없음 · 끝난 세션 = {error}
 // C2s 하위 agent (12-01 E): tests/fixtures/claude-subagent.jsonl (0단계 진짜 줄 본뜸) → agent_start·agent_update·agent_end·agent_message · 최상위 번역은 그대로
 // C3 세션 (가짜 claude): 승인 요청 → respond(공통 답) → 답 · 앱 도구 mcp · setMode('claude') = false · 이어 가기 state(바뀔 때만 session_start)
 // C5 닫힌 쪽: caps 없이 start = 오류 · 못 띄우면 error 이벤트 + exit
@@ -117,6 +119,20 @@ log('C2 이벤트 번역: init·남의 턴 끝(foreign)·내 턴 시작·부분 
       { name: 'plugin:kit:web', status: 'auth', tools: [] }, { name: 'odd', status: 'unknown', tools: [] }] }) && st2.statusId === null, JSON.stringify(ev2));
 }
 
+// ---------- C2q btw (12-01 G5) ----------
+{
+  const FX = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'claude-btw.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const evq = [], got = [], stq = { cur: null, echo: false, mine: false, started: true, inputs: new Map(), sides: new Set(['sq_busy', 'sq_idle', 'side_F', 'side_N']) };
+  const ioq = { emit: (n, v) => evq.push([n, v]), reply: () => {}, side: (id, a) => got.push([id, a]) };
+  for (const m of FX) translate(m, stq, ioq);
+  translate({ type: 'control_response', response: { subtype: 'error', request_id: 'side_F', error: 'side_question failed' } }, stq, ioq);
+  translate({ type: 'control_response', response: { subtype: 'success', request_id: 'side_N', response: { response: null } } }, stq, ioq);
+  translate({ type: 'control_response', response: { subtype: 'success', request_id: 'side_X', response: { response: '남의 것' } } }, stq, ioq); // 모르는 id
+  log('C2q btw 번역: 그 요청 id의 답만 {text, synthetic} · 실패·빈 답 = {error} · 진행 줄·모르는 id = 없음 · 메인 이벤트 없음',
+    same(got, [['sq_busy', { text: 'PINEAPPLE', synthetic: false }], ['sq_idle', { text: 'Your previous side question was: "What is the secret word I told you? One word."', synthetic: false }], ['side_F', { error: 'side_question failed' }], ['side_N', { error: '답 없음' }]])
+    && evq.length === 0 && stq.sides.size === 0, JSON.stringify({ got, evq }));
+}
+
 // ---------- C2s 하위 agent (12-01 E) ----------
 // tests/fixtures/claude-subagent.jsonl = 0단계 진짜 줄(2.1.333 raw.jsonl)을 본뜬 것 (id·세션·경로 바꿈). 하위 agent 도구 호출·결과·task_progress 줄은 같은 모양으로 더함 (0단계 원본에는 도구를 안 씀)
 {
@@ -175,6 +191,22 @@ log('C3 세션: 새 세션 state(sid) → session_start · 내 턴 시작 · 승
   ss?.state?.started === true && /^[0-9a-f-]{36}$/.test(ss.state.sid) && a.got.some(([n, v]) => n === 'turn_start' && v.id === 'T1') && pr?.tool === 'Bash' && te?.ok === true && txt.at(-1) === '도구 허용됨'
   && same(modeLive, [true, false]) && a.got.filter(([n]) => n === 'session_start').length === 1 && !b.got.some(([n]) => n === 'session_start') && ss.state !== stateFirst && ex?.started === true && b.s.resumed === true && b.s.state.sid === stateA.sid && te2?.ok === true && /불림 agent_update/.test(txt2.at(-1) || '') && mst[0]?.servers.find((x) => x.name === 'claude.ai Gmail')?.tools.length === 11, JSON.stringify({ ss, pr, te, txt, modeLive, ex, te2, txt2, mst }));
 
+// btw 세션 (12-01 G5): 메인 턴(SLOW)이 도는 중에 곁 질문 → 턴 끝 전에 답, 메인 글 이벤트 없음
+{
+  const q = run({});
+  await waitFor(q.got, 'session_start');
+  q.s.send('SLOW:1500 오래 걸리는 일', 'TQ');
+  await sleep(300);
+  const ans = await q.s.side('비밀 낱말?', [{ question: '앞 질문', response: '앞 답' }]);
+  const endedBefore = !q.got.some(([n]) => n === 'turn_end');
+  const te3 = await waitFor(q.got, 'turn_end');
+  const texts = q.got.filter(([n, v]) => n === 'text' && v.text).map(([, v]) => v.text).join('|');
+  q.s.kill(); await q.s.exited;
+  const dead = await q.s.side('늦은 질문');
+  log('C3q btw 세션: 메인 턴 중 side → 턴 끝 전에 답 (앞 질문 같이 감) · 메인 글에 안 섞임 · 끝난 세션 = {error}',
+    ans?.text === 'btw 답: 비밀 낱말? (앞 1)' && ans.synthetic === false && endedBefore && !!te3 && !/btw 답/.test(texts) && dead?.error === '세션 끝남', JSON.stringify({ ans, endedBefore, te3, texts, dead }));
+}
+
 // 공통 답 → Claude 답 (다시 묻지 않음 opaque 그대로 · 질문 답 · 거절)
 const sg = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }], behavior: 'allow', destination: 'session' }];
 const d1 = claudeDecision({ behavior: 'allow', remember: sg }, { command: 'npm test' }), d2 = claudeDecision({ behavior: 'allow', answers: { 'q?': 'a' } }, { questions: [1] }), d3 = claudeDecision({ behavior: 'deny', message: '아니' }, {});
@@ -196,7 +228,7 @@ const fb = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e
   { env: { ...process.env, CLAUDE_BIN: path.join(tmp, 'no-claude.exe'), ACORA_TEST_CLAUDE_ARGS: '' }, encoding: 'utf8' }).trim().split('\n').pop());
 const cap = claude.capabilities(), sta = await claude.status();
 log('C4 models() = initialize models[] (id·label·desc·efforts) + 캐시 · 못 띄우면 캐시 목록 · capabilities · status', same(ms.map((m) => m.id), ['default', 'sonnet']) && ms[0].label === 'Default (recommended)' && same(ms[1].efforts, ['low', 'medium', 'high']) && cached
-  && same(fb.ms, ms) && fb.inst === false && cap.ask === true && cap.rules.includes('deny') && sta.installed === true && sta.plan === 'Claude Max', JSON.stringify({ ms, fb, sta }));
+  && same(fb.ms, ms) && fb.inst === false && cap.ask === true && cap.side === true && cap.rules.includes('deny') && sta.installed === true && sta.plan === 'Claude Max', JSON.stringify({ ms, fb, sta }));
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${r.filter(Boolean).length}/${r.length} 통과`);

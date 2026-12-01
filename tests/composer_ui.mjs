@@ -4,6 +4,7 @@
 // K4 모델·생각 깊이(이 대화만) · K5 사용량 원·막대 · K6 / 명령 목록 · K7 첨부 → 파일 조각 (S3)
 // S1 시작 입력칸: 새 탭 = 시작 화면('무엇을 맡길까요' + 접힌 입력칸 + 버튼 둘) · 누르면 아래 줄, 초점이 나가면 접힘(글은 그대로) · 고른 Mode·모델과 함께 대화 만들기 · agent 페이지 같은 부품 · 탭 없음 = 같은 화면
 // A1 입력칸 Ctrl+V = 복사한 조각이면 칩
+// G2 (12-01) 아래 줄 = 두 모드 모두 입력칸 상자 넓이 · 펼침 목록 = 위·아래 넓은 쪽(agent 화면 = 아래로) · 창이 낮으면 최대 높이 + 목록 안 스크롤
 // K8 (P4) 엔진 이름 · 첫 말 뒤 엔진 고정(메뉴에 엔진 없음) · 새 대화는 엔진 고르기 · 설정 화면 기본 모델 → 대화 기본(aiBase) · agent 설정 모델
 import fs from 'node:fs';
 import os from 'node:os';
@@ -55,12 +56,36 @@ if (!r.K1_배치) console.log({ k1 });
 // K2 workflow ↔ 키보드 (같은 자리)
 const x0 = await ev(`document.querySelector('${C} [data-mode-toggle]').getBoundingClientRect().left`);
 await click(`${C} [data-mode-toggle]`);
-const k2a = await until(`(() => { const t = document.querySelector('${C} [data-mode-toggle]'); return !!document.querySelector('${pane} [data-plan-editor]') && !document.querySelector('${C} textarea') && t.getAttribute('aria-pressed') === 'true' && t.dataset.mode === 'text' && t.getAttribute('aria-label') === '글로 쓰기' && Math.abs(t.getBoundingClientRect().left - ${x0}) < 2; })()`); // 같은 자리 (아래 줄은 그대로, 캔버스만 넓어짐)
+const k2a = await until(`(() => { const t = document.querySelector('${C} [data-mode-toggle]'); return !!document.querySelector('${pane} [data-plan-editor]') && !document.querySelector('${C} textarea') && t.getAttribute('aria-pressed') === 'true' && t.dataset.mode === 'text' && t.getAttribute('aria-label') === '글로 쓰기' && Math.abs(t.getBoundingClientRect().left - document.querySelector('${C} [data-cmp-plus]').getBoundingClientRect().right) < 4; })()`); // 같은 자리 = + 바로 오른쪽 (아래 줄은 입력칸 넓이를 따름, 12-01 G2)
 await shot('composer_2_workflow.png');
 await click(`${C} [data-mode-toggle]`);
 const k2b = await until(`!!document.querySelector('${C} textarea') && !document.querySelector('${pane} [data-plan-editor]')`);
 r.K2_workflow_키보드 = !!k2a && !!k2b;
 if (!r.K2_workflow_키보드) console.log({ k2a, k2b, x0, d: await ev(`(() => { const t = document.querySelector('${C} [data-mode-toggle]'); return { ed: !!document.querySelector('${pane} [data-plan-editor]'), ta: !!document.querySelector('${C} textarea'), p: t.getAttribute('aria-pressed'), m: t.dataset.mode, l: t.getAttribute('aria-label'), x: t.getBoundingClientRect().left }; })()`) });
+
+// G2-5 아이콘 줄 넓이: 글·workflow 모드 모두 아래 줄 = 입력칸 상자 넓이 (모드별 넓이 규칙 없음, 12-01)
+const widths = () => ev(`(() => { const c = document.querySelector('${C}'); const w = (q) => Math.round(c.querySelector(q).getBoundingClientRect().width); return { box: w('.cmp-box'), bar: w('.cmp-bar') }; })()`);
+const wText = await widths();
+await click(`${C} [data-mode-toggle]`); await until(`!!document.querySelector('${pane} [data-plan-editor]')`); await sleep(300);
+const wPlan = await widths();
+await click(`${C} [data-mode-toggle]`); await until(`!!document.querySelector('${C} textarea')`);
+r.G2_아이콘줄_넓이 = Math.abs(wText.bar - wText.box) <= 1 && Math.abs(wPlan.bar - wPlan.box) <= 1;
+if (!r.G2_아이콘줄_넓이) console.log({ wText, wPlan });
+
+// G2-6 펼침 목록 자리: 아래쪽 입력칸 = 위로 · 창이 낮으면 최대 높이 = 보이는 높이, 목록 안 스크롤
+const menuAt = (root, name) => until(`(() => { const m = document.querySelector('${root} [data-cmp-menu="${name}"]'), b = document.querySelector('${root} .cmp-bar').getBoundingClientRect(); if (!m || !m.dataset.side) return null; const x = m.getBoundingClientRect(); return { side: m.dataset.side, top: Math.round(x.top), bottom: Math.round(x.bottom), barTop: Math.round(b.top), barBottom: Math.round(b.bottom), ih: innerHeight, scroll: m.scrollHeight > m.clientHeight + 1, oy: getComputedStyle(m).overflowY }; })()`);
+await click(`${C} [data-cmp-mode]`);
+const g6a = await menuAt(C, 'mode');
+await click(`${C} [data-cmp-mode]`);
+await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 330, deviceScaleFactor: 1, mobile: false }); await sleep(400);
+await click(`${C} [data-cmp-mode]`);
+const g6b = await menuAt(C, 'mode');
+await shot('composer_g2_menu_short.png');
+await click(`${C} [data-cmp-mode]`);
+await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false }); await sleep(400);
+r.G2_목록_위로 = g6a?.side === 'up' && g6a.bottom <= g6a.barTop;
+r.G2_목록_최대높이_스크롤 = g6b?.side === 'up' && g6b.top >= 0 && g6b.bottom <= g6b.barTop && g6b.scroll && g6b.oy === 'auto';
+if (!r.G2_목록_위로 || !r.G2_목록_최대높이_스크롤) console.log({ g6a, g6b });
 
 // K3 Mode 메뉴: Claude 4개 · 숫자 4 → Plan (이 대화만) · 점 · 기본 따르기
 await click(`${C} [data-cmp-mode]`);
@@ -207,6 +232,12 @@ const a0 = await until(`(() => { const c = document.querySelector('${AP}'); retu
 await setTa(`${AP} textarea`, '부산도 같이 브리핑해 줘');
 const a1 = await until(`document.querySelector('${AP}')?.dataset.cmpOpen === '1' && !!document.querySelector('${AP} [data-cmp-mode]')`);
 await shot('start_3_agent.png');
+await click(`${AP} [data-cmp-mode]`);
+const g6c = await menuAt(AP, 'mode');
+await shot('composer_g2_menu_down.png');
+await click(`${AP} [data-cmp-mode]`);
+r.G2_목록_아래로 = g6c?.side === 'down' && g6c.top >= g6c.barBottom && g6c.bottom <= g6c.ih;
+if (!r.G2_목록_아래로) console.log({ g6c });
 await key('Enter');
 const amade = await (async () => { for (let i = 0; i < 40; i++) { const c = (await convsNow()).find((x) => x.projectId === ag.id); if (c) return c; await sleep(200); } return null; })();
 const atab = amade && await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${amade.id}'`);

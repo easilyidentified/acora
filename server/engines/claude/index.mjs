@@ -44,7 +44,7 @@ export const claudeEngine = {
   fastModel: 'haiku',
   installed,
   status: async () => ({ installed: installed(), ...(installed() ? await info.status() : {}) }),
-  capabilities: () => ({ rules: ['mode', 'allow', 'ask', 'deny', 'path', 'command', 'mcp', 'domain'], ask: true, hooks: ['PreToolUse'], mcp: true, skills: true, live: ['model', 'effort', 'mode'], parallelSubagents: true }),
+  capabilities: () => ({ rules: ['mode', 'allow', 'ask', 'deny', 'path', 'command', 'mcp', 'domain'], ask: true, hooks: ['PreToolUse'], mcp: true, skills: true, live: ['model', 'effort', 'mode'], parallelSubagents: true, side: true }),
   // 지시문 속 엔진 낱말 (engine.mjs PHRASES): Claude Code 도구 이름 (Z2b 전 공통 지시문에 있던 글 그대로)
   phrases: { self: 'Claude', webTools: '웹 검색(WebSearch)·웹 페이지 읽기(WebFetch)', cmdNote: '명령 도구(Bash·PowerShell)를 부를 때 description은 주인이 화면에서 읽는 쉬운 한국어 한 줄로 쓴다 (무엇을 하려는지, 명령어 그대로 쓰지 않음).',
     builtins: 'AskUserQuestion·TodoWrite 대신 이 둘을 쓴다.', subagent: '서브 agent(Agent 도구)', background: '백그라운드(run_in_background)', readFile: 'Read로 읽음' },

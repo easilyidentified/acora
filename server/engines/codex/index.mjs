@@ -25,6 +25,6 @@ export const codexEngine = {
   get fastModel() { return info.fastModel(); },
   installed,
   status: async () => ({ installed: installed(), ...(installed() ? await info.status() : {}) }),
-  capabilities: () => ({ rules: ['mode', 'path', 'mcp'], ask: true, hooks: [], mcp: true, skills: true, live: ['model', 'effort', 'mode'], parallelSubagents: false }),
+  capabilities: () => ({ rules: ['mode', 'path', 'mcp'], ask: true, hooks: [], mcp: true, skills: true, live: ['model', 'effort', 'mode'], parallelSubagents: false, side: false }), // side: app-server에 곁 질문 요청 없음 (openai/codex main common.rs 요청 목록, 12-01 G5)
   complete,
 };

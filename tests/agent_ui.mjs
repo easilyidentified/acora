@@ -1,4 +1,4 @@
-// agent 화면 시험 (CDP, headless Edge): 왼쪽 New 메뉴 · 새 agent · 이름 바로 고치기 · 사진 올리기 · agent profile 창
+// agent 화면 시험 (CDP, headless Edge): 왼쪽 New 메뉴 · 새 agent · 이름 바로 고치기 · 사진 올리기 · 파일 칸 · agent profile 창
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/agent] node tests/agent_ui.mjs
 import fs from 'node:fs';
@@ -122,10 +122,32 @@ r.사진올리기 = setOk && !!pic;
 if (!r.사진올리기) console.log({ setOk, pic });
 
 // (옛 연결도 Automation 줄 목록·켜기 시험은 11-28 제거. 새 Automation 칸은 project_ui 9)
+// 4b. 파일 칸 (12-01 G4) = agent 자료: 'n / 50' · [+] 툴팁 · 올리기(숨은 파일 칸) · 끌어다 놓기 · 줄(종류·이름·크기) · 내려받기 · 지우기(한 번 더 확인)
+const fbox = `${pane} [data-box="files"]`;
+const fcnt = () => ev(`document.querySelector('${fbox} [data-files-count]')?.textContent.trim()`);
+const f0 = await until(`document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '0 / 50' && document.querySelector('${fbox} [data-files-add]')?.title`);
+await setFiles(`${fbox} input[type=file]`, [DOC]);
+const frow = await until(`(() => { const e = document.querySelector('${fbox} [data-file="자료메모.txt"]'); return e && { type: e.querySelector('.ag-ftype').textContent, size: e.querySelector('.aw-muted').textContent, link: e.querySelector('a[download]')?.href }; })()`, 10000);
+const dl = frow?.link ? await fetch(frow.link.replace(/^http:\/\/[^/]+/, BASE)).then((x) => x.text()).catch(() => '') : '';
+const f1 = await until(`document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '1 / 50'`);
+await ev(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['끌어 놓은 글'], '끌기.md', { type: 'text/markdown' })); const b = document.querySelector('${fbox}');
+  b.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); b.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); return true; })()`);
+const dropped = await until(`!!document.querySelector('${fbox} [data-file="끌기.md"]') && document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '2 / 50'`, 10000);
+const onSrv = ((await api('GET', `/api/projects/${aTab}?as=%40나`)).files || []).map((f) => f.name).sort().join();
+await shot('2b_agent_files.png');
+await ev(`document.querySelector('${fbox} [data-file="끌기.md"] button[title="지우기"]').click(), true`);
+await until(`!!document.querySelector('${fbox} [data-file="끌기.md"] .ag-danger')`);
+await click(`${fbox} [data-file="끌기.md"] .ag-danger`);
+const gone = await until(`!document.querySelector('${fbox} [data-file="끌기.md"]') && document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '1 / 50'`);
+const onSrv2 = ((await api('GET', `/api/projects/${aTab}?as=%40나`)).files || []).map((f) => f.name).join();
+r.파일칸_올리기_끌기_지우기 = f0 === '파일 추가 (끌어다 놓아도 됨) · 이 agent의 모든 대화가 읽음' && frow?.type === 'TXT' && /KB$/.test(frow.size) && dl.includes('매출 20%') && !!f1
+  && !!dropped && onSrv === ['끌기.md', '자료메모.txt'].sort().join() && !!gone && onSrv2 === '자료메모.txt';
+if (!r.파일칸_올리기_끌기_지우기) console.log({ f0, frow, dl, f1, dropped, onSrv, gone, onSrv2, cnt: await fcnt() });
+
 await sleep(400);
 await shot('2_agent_page_owner.png');
 
-// 5. agent profile 창: 열림 · 탭 바꾸기 · 지침 저장 · 저장 안 한 고침 닫기 막기 · 자료 올리기·내려받기 링크
+// 5. agent profile 창: 열림 · 탭 바꾸기 · 지침 저장 · 저장 안 한 고침 닫기 막기 · '자료' 탭 없음 (12-01 G4: agent 화면 파일 칸으로)
 await click(`${pane} .ag-prof`);
 const opened = !!(await until(`!!document.querySelector('.ap[role=dialog] [data-ap-tab="instructions"][aria-selected="true"] ') && !!document.querySelector('.ap .ap-ta')`));
 await click('.ap [data-ap-tab="memory"]');
@@ -141,15 +163,9 @@ const saved = !!(await until(`!!document.querySelector('.ap .ap-ok')`)) && (awai
 r.프로필_열기_탭 = opened && tabMem;
 r.프로필_지침저장_닫기막기 = guard && saved;
 if (!r.프로필_지침저장_닫기막기) console.log({ guard, saved });
-await click('.ap [data-ap-tab="files"]');
-await until(`!!document.querySelector('.ap input[type=file]')`);
-await setFiles('.ap input[type=file]', [DOC]);
-const link = await until(`(() => { const a = [...document.querySelectorAll('.ap .ap-row a[download]')].find((x) => x.getAttribute('download') === '자료메모.txt'); return a && a.href; })()`, 10000);
-const dl = link ? await fetch(link.replace(/^http:\/\/[^/]+/, BASE)).then((x) => x.text()).catch(() => '') : '';
-r.프로필_자료 = !!link && dl.includes('매출 20%');
-if (!r.프로필_자료) console.log({ link, dl });
-await sleep(300);
-await shot('3b_profile_files.png');
+const apTabs = await ev(`[...document.querySelectorAll('.ap [data-ap-tab]')].map((e) => e.dataset.apTab + ':' + e.textContent.trim())`);
+r.프로필_자료탭없음 = apTabs.length === 4 && !apTabs.some((t) => t.startsWith('files:') || t.includes('자료')) && !(await ev(`!!document.querySelector('.ap input[type=file]')`));
+if (!r.프로필_자료탭없음) console.log({ apTabs });
 // P4 Mode·모델 탭: 기본 모델 (앱 기본값 따름 → Claude Code · Sonnet) = agent.ai
 await ev(`localStorage.setItem('acora.test', '1'), localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}), true`); // 사람 전용 API (화면 비밀값 머리)
 await click('.ap [data-ap-tab="mode"]');

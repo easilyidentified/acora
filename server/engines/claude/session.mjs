@@ -58,9 +58,16 @@ function agentMsg(m, st, emit) {
   if (blocks.length) emit('agent_message', { id, role: m.type, blocks });
 }
 
-// stream-json 한 줄 → 공통 이벤트 (순수 번역, 시험 engine_claude). st = 세션 상태 {cur(지금 턴 id), echo, mine, started, inputs(요청 id → 입력), statusId(물어본 mcp_status 요청 id)}
-//   emit(이름, 값) · reply(request_id, response) = control_response · mcp(msg) = 앱 도구 처리기 · status() = mcp_status를 묻고 요청 id를 돌려줌 (턴 끝마다)
-export function translate(m, st, { emit, reply, mcp, status }) {
+// btw (12-01 G5, 2.1.333 진짜 확인 · docs/specs/ui-fixes-build-v2.md 6절 G5): Claude Code /btw = SDK control_request side_question {question, history?:[{question, response}]}
+//   (headless에서 글 '/btw …'는 "isn't available in this environment"). 답 control_response {response:{response: 글|null, synthetic}} · 실패 = subtype 'error' {error}
+//   메인 턴 중에도 따로 돌고 대화 기록·result를 남기지 않음 → 답은 그 요청 id로만 돌아옴 (st.sides = 요청 id 집합)
+export const sideAnswer = (r) => (r.subtype === 'success'
+  ? (typeof r.response?.response === 'string' && r.response.response.trim() ? { text: r.response.response, synthetic: r.response.synthetic === true } : { error: '답 없음' })
+  : { error: String(r.error || '실패').slice(0, 300) });
+
+// stream-json 한 줄 → 공통 이벤트 (순수 번역, 시험 engine_claude). st = 세션 상태 {cur(지금 턴 id), echo, mine, started, inputs(요청 id → 입력), statusId(물어본 mcp_status 요청 id), sides(btw 요청 id)}
+//   emit(이름, 값) · reply(request_id, response) = control_response · mcp(msg) = 앱 도구 처리기 · status() = mcp_status를 묻고 요청 id를 돌려줌 (턴 끝마다) · side(요청 id, 답) = btw 답
+export function translate(m, st, { emit, reply, mcp, status, side }) {
   if (m.type === 'system' && m.subtype === 'init') { st.started = true; emit('session_start', {}); return; }
   if (m.type === 'system' && /^task_/.test(m.subtype || '')) { agentTask(m, st, emit); return; }
   if ((m.type === 'assistant' || m.type === 'user') && m.parent_tool_use_id && !m.isReplay) { agentMsg(m, st, emit); return; } // 하위 agent 대화 (최상위 번역은 그대로)
@@ -101,8 +108,10 @@ export function translate(m, st, { emit, reply, mcp, status }) {
     emit('permission_request', { requestId: m.request_id, tool: r.tool_name, input: r.input, suggestion: sg ? { label: suggLabel(sg), opaque: sg } : null, ...claudeMcp(r.tool_name) });
     return;
   }
-  if (m.type === 'control_response') { // 우리가 보낸 요청의 답: mcp_status만 읽음 (그 밖의 답·실패는 조용히 버림)
-    const r = m.response; if (!r || !st.statusId || r.request_id !== st.statusId) return;
+  if (m.type === 'control_response') { // 우리가 보낸 요청의 답: mcp_status·btw만 읽음 (그 밖의 답·실패는 조용히 버림)
+    const r = m.response; if (!r) return;
+    if (st.sides?.has(r.request_id)) { st.sides.delete(r.request_id); side?.(r.request_id, sideAnswer(r)); return; }
+    if (!st.statusId || r.request_id !== st.statusId) return;
     st.statusId = null;
     if (r.subtype === 'success' && Array.isArray(r.response?.mcpServers)) emit('mcp_status', { servers: mcpServersOf(r.response.mcpServers) });
     return;
@@ -125,7 +134,8 @@ export function startSession(o, ctx) {
   const { argv, env, skillsRoot } = buildArgv(o, { sid: state.sid, resumed, port: ctx.port() });
   const child = spawnClaude(argv, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const ev = new EventEmitter();
-  const st = { cur: null, echo: false, mine: false, started: false, inputs: new Map() };
+  const st = { cur: null, echo: false, mine: false, started: false, inputs: new Map(), sides: new Set() };
+  const sideWait = new Map(); // btw 요청 id → 답을 받을 곳 (끝나면 '세션 끝남')
   let stderr = '', exitedRes;
   const s = { state, resumed, skillsRoot, alive: true, exited: new Promise((r) => { exitedRes = r; }), on: (n, fn) => { ev.on(n, fn); return s; } };
   const emit = (n, v) => { try { ev.emit(n, v); } catch (e) { console.error('[claude]', e?.message || e); } }; // 처리 중 오류가 서버를 죽이지 않게
@@ -136,6 +146,12 @@ export function startSession(o, ctx) {
   s.send = (text, id) => { st.cur = id || null; st.mine = false; write({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, ...(id ? { uuid: id } : {}) }); };
   s.respond = (id, d) => { reply(id, claudeDecision(d, st.inputs.get(id))); st.inputs.delete(id); };
   s.interrupt = () => control('int_', { subtype: 'interrupt' });
+  // btw: 메인 턴과 따로 (대기열 없음). history = 앞 btw [{question, response}] (Claude처럼 최근 20개, 부르는 쪽이 줌) → Promise<{text, synthetic}|{error}>
+  s.side = (question, history = []) => new Promise((res) => {
+    if (!s.alive) { res({ error: '세션 끝남' }); return; }
+    const id = 'side_' + crypto.randomUUID(); st.sides.add(id); sideWait.set(id, res); // 답보다 먼저 적어 둠
+    write({ type: 'control_request', request_id: id, request: { subtype: 'side_question', question, ...(history.length ? { history } : {}) } });
+  });
   s.setModel = (model) => { control('model_', { subtype: 'set_model', model }); return true; }; // 11-27 (2.1.332 확인)
   s.setEffort = (effortLevel) => { control('effort_', { subtype: 'apply_flag_settings', settings: { effortLevel } }); return true; }; // 11-27 (2.1.332 확인)
   // 도는 세션의 Mode를 바로 바꿈 (2.1.332 확인, 11-26). 'claude'(플래그 없음)로는 못 바꿈 → false (쉬면 다시 띄움)
@@ -146,10 +162,10 @@ export function startSession(o, ctx) {
     translate(m, st, { emit: (n, v) => {
       if (n !== 'session_start') { emit(n, v); return; }
       if (!s.state.started) { s.state = { ...s.state, started: true }; emit('session_start', { state: s.state }); } // 상태가 바뀔 때만 (이어 간 세션의 init마다 다시 쓰지 않음)
-    }, reply, mcp: o.appTools, status: () => control('mcp_status_', { subtype: 'mcp_status' }) });
+    }, reply, mcp: o.appTools, status: () => control('mcp_status_', { subtype: 'mcp_status' }), side: (id, a) => { sideWait.get(id)?.(a); sideWait.delete(id); } });
   });
   child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-1500); });
-  const done = (code) => { if (!s.alive) return; s.alive = false; emit('exit', { code, stderr, started: st.started }); exitedRes(code); };
+  const done = (code) => { if (!s.alive) return; s.alive = false; for (const r of sideWait.values()) r({ error: '세션 끝남' }); sideWait.clear(); emit('exit', { code, stderr, started: st.started }); exitedRes(code); };
   child.on('exit', done);
   child.on('error', (e) => { emit('error', { message: `claude를 띄우지 못함: ${e.code || e.message}` }); done(-1); });
   return s;

@@ -6,6 +6,7 @@
 // 글에 'MCP:<앱 도구>'(agent_update·automation_create·workflow_resume)가 있으면 앱 도구를 부르는 척 (mcp_message tools/call) → '앱 도구 결과: …'
 // 글에 'ATODO:'가 있으면 앱 도구 todo_set을 두 번 (진행 중 → 끝남) 부른 뒤 답 (TODO: = 내장 TodoWrite와 같은 화면인지 보는 짝, P2)
 // 글에 'HOOK:'가 있으면 --settings의 PreToolUse http 훅을 진짜 Claude처럼 부름 (출입증 머리 = env ACORA_HOOK_TOKEN, 입력 Bash 'git push') → '훅 결과: {답 JSON}' / '훅 없음'
+// control_request side_question (btw, 12-01 G5) = 'btw 답: <질문> (앞 <history 수>)' · 질문에 'BTWFAIL' = 실패 답
 // 글에 'SUBAGENT:<n>'이 있으면 하위 agent n개 (tests/fixtures/claude-subagent.jsonl 줄을 id·설명만 바꿔 그대로: 시작·대화·진행·끝). 'SUBRUN'도 있으면 마지막 하나는 끝 줄 없이 도는 채로 (12-01 E)
 // FAKE_CLAUDE_LOG: 실행 인자를 한 줄 JSON으로 덧붙임 (시험이 --permission-mode·도구 묶음·--settings·--mcp-config·--add-dir 확인)
 import fs from 'node:fs';
@@ -139,6 +140,11 @@ function handle(m) {
   } else if (m.type === 'control_request' && m.request?.subtype === 'set_permission_mode') { // 11-26: 도는 세션 Mode 바꾸기 → FAKE_CLAUDE_LOG.mode 에 한 줄
     if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.mode', JSON.stringify({ mode: m.request.mode }) + '\n');
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { mode: m.request.mode } } });
+  } else if (m.type === 'control_request' && m.request?.subtype === 'side_question') { // 12-01 G5: btw (진짜 2.1.333 모양 {response:{response, synthetic}}). 질문에 'BTWFAIL' = 실패 답. 기록 = FAKE_CLAUDE_LOG.btw
+    const q = String(m.request.question || ''), h = Array.isArray(m.request.history) ? m.request.history : [];
+    if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.btw', JSON.stringify({ question: q, history: h, busy: !!slow }) + '\n');
+    setTimeout(() => out(q.includes('BTWFAIL') ? { type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'side_question failed' } }
+      : { type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { response: `btw 답: ${q} (앞 ${h.length})`, synthetic: false } } }), 50);
   } else if (m.type === 'control_request' && m.request?.subtype === 'interrupt') {
     if (slow) { clearTimeout(slow); slow = null; out({ type: 'result', subtype: 'error_during_execution', result: '', duration_ms: 1, total_cost_usd: 0 }); }
   } else if (m.type === 'control_response' && mcpWait && m.response?.request_id === mcpWait) {

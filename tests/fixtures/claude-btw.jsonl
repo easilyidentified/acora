@@ -1,0 +1,4 @@
+{"type":"system","subtype":"control_request_progress","request_id":"sq_busy","status":"started","uuid":"00000000-0000-4000-8000-0000000000aa","session_id":"00000000-0000-4000-8000-0000000000aa","written_at":"2026-12-01T00:00:00.000Z"}
+{"type":"control_response","response":{"subtype":"success","request_id":"sq_busy","response":{"response":"PINEAPPLE","synthetic":false}}}
+{"type":"system","subtype":"control_request_progress","request_id":"sq_idle","status":"started","uuid":"00000000-0000-4000-8000-0000000000aa","session_id":"00000000-0000-4000-8000-0000000000aa","written_at":"2026-12-01T00:00:00.000Z"}
+{"type":"control_response","response":{"subtype":"success","request_id":"sq_idle","response":{"response":"Your previous side question was: \"What is the secret word I told you? One word.\"","synthetic":false}}}

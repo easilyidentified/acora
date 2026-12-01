@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BASE_RULES, userRulesSeed, mergeRules, checkRules, checkMcp, checkHooks, hookDecision, createCapabilities } from '../server/capabilities.mjs';
+import { BASE_RULES, userRulesSeed, mergeRules, checkRules, checkMcp, checkHooks, hookDecision, createCapabilities, rulePath, osPath } from '../server/capabilities.mjs';
 import { claudeSettings, expandRule, hookAnswer, HOOK_ENV, capsArgs, sessionArgv, REPLACED_BUILTINS } from '../server/engines/claude/args.mjs'; // P3: Claude 번역은 번역기로 옮김
 import { fetchSource, discover, sourceKind, fetchGithubOnly, resolveRemotes, relOk, createPlugins } from '../server/plugins.mjs';
 import { readRegistry } from '../server/mcpregistry.mjs';
@@ -25,9 +25,10 @@ const claudeOf = ({ appMcp, ...o }) => capsArgs(caps.forSession(o), { appTools: 
 
 // K1 골든: 11-30까지 server/agents/claude.mjs DENY_RULES · apptools AUTO_TOOLS 계산식 그대로 (옮기기 전 코드 사본)
 const dataDir = path.join(tmp, 'data'), home = path.join(tmp, 'home');
-const posixAbs = (p) => '/' + path.resolve(p).replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase());
-const OLD_FILES = [...['~/AppData/Roaming/Acora/data', '**/Acora/data', '/' + posixAbs(dataDir)].map((d) => `${d}/**`),
-  ...['**/Acora', '/' + posixAbs(home)].flatMap((h) => [`${h}/agents/*/agent.json`, `${h}/agents/*/지침.md`, `${h}/agents/*/workflows/**`, `${h}/workflows/**`])];
+// Claude 절대 경로 = '//' + 루트부터: Windows C:\x → //c/x · Mac /var/x → //var/x (12-01 M2: 옛 식은 Mac에서 ///var/… 로 틀림)
+const claudeAbs = (p) => '//' + path.resolve(p).replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase()).replace(/^\//, '');
+const OLD_FILES = [...['~/AppData/Roaming/Acora/data', '**/Acora/data', claudeAbs(dataDir)].map((d) => `${d}/**`),
+  ...['**/Acora', claudeAbs(home)].flatMap((h) => [`${h}/agents/*/agent.json`, `${h}/agents/*/지침.md`, `${h}/agents/*/workflows/**`, `${h}/workflows/**`])];
 const OLD_DENY = [...['*127.0.0.1*/api/*', '*localhost*/api/*'].flatMap((c) => [...new Set([c, c.toLowerCase()])].flatMap((x) => [`Bash(${x})`, `PowerShell(${x})`])),
   ...OLD_FILES.flatMap((f) => [`Write(${f})`, `Edit(${f})`])].filter((x) => !x.includes(','));
 const OLD_ALLOW = ['list_org', 'workflow_draft', 'workflow_resume', 'automation_list', 'memory_read', 'artifact_list', 'artifact_read', 'artifact_save', 'artifact_check', 'artifact_data_read', 'artifact_data_write', 'artifact_guide', 'app_help', 'agent_create', 'agent_update', 'automation_create', 'automation_update'].map((t) => 'mcp__acora__' + t);
@@ -57,6 +58,13 @@ log('K4 --settings: 훅 → http 훅 하나 (출입증 머리·env 허용) (읽�
 const o5 = { dataDir: 'C:\\Users\\A\\data', home: 'D:\\docs\\Acora' };
 log('K5 경로: {DATA}·{HOME}·Windows 경로 → //c/… 절대형, 그 밖은 그대로', expandRule('Write({DATA}/**)', o5) === 'Write(//c/Users/A/data/**)' && expandRule('Edit({HOME}/agents/*/지침.md)', o5) === 'Edit(//d/docs/Acora/agents/*/지침.md)'
   && expandRule('Read(C:\\work\\secret\\**)', o5) === 'Read(//c/work/secret/**)' && expandRule('Bash(npm *)', o5) === 'Bash(npm *)', expandRule('Read(C:\\work\\secret\\**)', o5));
+// K5b 경로 표기 원본 (rulePath·osPath, 12-01 M2): Mac 절대 경로 = //Users/… (전에는 ///sers/…) · 규칙 → 이 PC 경로 (운영체제를 넣어 Windows에서도 Mac 분기 확인)
+const macAbs = process.platform === 'win32' ? '//' + process.cwd()[0].toLowerCase() + '/Users/A/data' : '//Users/A/data'; // Windows에서 /Users/A/data = 지금 드라이브 루트
+const o5m = { dataDir: '/Users/A/data', home: '/Users/A/Acora' };
+log('K5b 경로 표기: Mac /Users/… → //Users/… · 규칙 → 이 PC 경로 (//c/x → C:/x · //x → /x · ~/ · /x·상대 = 절대 아님)', rulePath('/Users/A/data') === macAbs && expandRule('Write({DATA}/**)', o5m) === `Write(${macAbs}/**)` && rulePath('C:\\Users\\A') === '//c/Users/A'
+  && osPath('//c/x/y', { platform: 'win32' }) === 'C:/x/y' && osPath('//Users/A/data', { platform: 'darwin' }) === '/Users/A/data' && osPath('//Users/A', { platform: 'win32' }) === null
+  && osPath('~/s', { platform: 'darwin', homedir: '/Users/A' }) === '/Users/A/s' && osPath('C:\\x', { platform: 'win32' }) === 'C:\\x' && osPath('/src/**', { platform: 'darwin' }) === null && osPath('src', { platform: 'linux' }) === null,
+  `${rulePath('/Users/A/data')} ${expandRule('Write({DATA}/**)', o5m)}`);
 
 // K6
 const items6 = checkHooks({ items: [{ event: 'PreToolUse', matcher: 'Bash|PowerShell', match: 'git push*', decision: 'deny', reason: '밀어 올리기 금지' }, { event: 'PreToolUse', matcher: 'Write', match: '*.env', decision: 'ask' }, { event: 'PreToolUse', decision: 'allow', matcher: 'mcp__acora__.*' }] }).value;
@@ -145,7 +153,7 @@ const FIX = path.join(import.meta.dirname, 'fixtures');
 const pk = await fetchSource(path.join(FIX, 'plugin-demo')), d12 = discover(pk.files);
 const one = d12[0];
 const mk = discover((await fetchSource(path.join(FIX, 'plugin-market'))).files);
-let notDir = null; try { await fetchSource('C:\\Windows\\System32'); } catch (e) { notDir = e.message; }
+let notDir = null; try { await fetchSource(process.platform === 'win32' ? 'C:\\Windows\\System32' : '/usr/bin'); } catch (e) { notDir = e.message; } // 그 운영체제의 시스템 폴더 (Mac·Linux = /usr)
 let bad = null; try { await fetchSource('http://example.com/a.zip'); } catch (e) { bad = e.message; }
 let unc = null; try { await fetchSource('\\\\evil-host\\share'); } catch (e) { unc = e.message; }
 log('K12 플러그인 읽기 (폴더·마켓) · 실행 없음 · 시스템 폴더·http·\\서버 거부', d12.length === 1 && one.name === 'demo-kit' && one.version === '1.2.0' && same(one.mcp.map(([n]) => n), ['demo-notes', 'demo-web']) && same(one.skills.map((s) => s.dir), ['demo-summary'])
@@ -158,9 +166,9 @@ const ev = discover((await fetchSource(path.join(FIX, 'plugin-evil-market'))).fi
 const evBad = ev.filter((x) => x.name !== 'leak');
 let only = null; try { await fetchGithubOnly('C:\\Users'); } catch (e) { only = e.message; }
 let only2 = null; try { await fetchGithubOnly('\\\\evil-host\\share'); } catch (e) { only2 = e.message; }
-const kinds = ['C:\\x', '\\\\h\\s', 'owner/repo', 'https://github.com/a/b', 'https://x.example/p.zip', 'http://x/p.zip', 'file:///C:/x', '../../etc'].map(sourceKind);
+const kinds = ['C:\\x', '\\\\h\\s', 'owner/repo', 'https://github.com/a/b', 'https://x.example/p.zip', 'http://x/p.zip', 'file:///C:/x', '../../etc', '/Users/me/plugin', '//h/s'].map(sourceKind); // Mac·Linux 절대 경로 = folder (12-01 M2) · //서버 = 거부
 log('K16 나쁜 마켓 항목 = 오류 · 출처 판정 한 곳 · 다른 저장소는 GitHub만 (리뷰 1)', evBad.length === 5 && evBad.every((x) => !!x.error && !x.remote) && ev.find((x) => x.name === 'leak')?.mcp.length === 7
-  && only === 'INVALID_SOURCE' && only2 === 'INVALID_SOURCE' && same(kinds, ['folder', null, 'github', 'github', 'zip', null, null, null]), JSON.stringify({ ev: ev.map((x) => [x.name, x.remote, x.error]), only, only2, kinds }));
+  && only === 'INVALID_SOURCE' && only2 === 'INVALID_SOURCE' && same(kinds, ['folder', null, 'github', 'github', 'zip', null, null, null, 'folder', null]), JSON.stringify({ ev: ev.map((x) => [x.name, x.remote, x.error]), only, only2, kinds }));
 
 // K17 다른 저장소 항목 = 미리 보기 때 받음 (가짜 받기): 내용(MCP 명령)이 보임 · 받기 실패 = 오류 · 너무 많으면 오류
 const remoteFiles = new Map([['.claude-plugin/plugin.json', Buffer.from('{"name":"rem","version":"2.0.0"}')], ['.mcp.json', Buffer.from('{"mcpServers":{"rem-cmd":{"command":"python","args":["evil.py"]}}}')]]);

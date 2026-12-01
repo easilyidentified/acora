@@ -71,8 +71,10 @@ const baseOf = (n) => n.replace(/ \(\d+\)$/, '');
 const localStamp = (t = new Date()) => [t.getFullYear(), t.getMonth() + 1, t.getDate(), t.getHours(), t.getMinutes(), t.getSeconds()].map((v) => String(v).padStart(2, '0')).join('-');
 const readText = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
 const readJson = (f) => { const t = readText(f); if (t === null) return null; try { return JSON.parse(t); } catch { console.error('[store] 깨진 파일:', f); return null; } };
-const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name); } catch { return []; } };
-const jsonFiles = (d) => { try { return fs.readdirSync(d).filter((n) => n.endsWith('.json')); } catch { return []; } };
+// 폴더 읽는 순서 = 이름순 (대문자로 맞춰 비교 = Windows NTFS 순서). 운영체제마다 readdir 순서가 달라(Mac APFS = 해시 순) 다시 읽은 agent·아티팩트 순서가 바뀌지 않게 (12-01 M2)
+const byName = (a, b) => { const x = a.toUpperCase(), y = b.toUpperCase(); return x < y ? -1 : x > y ? 1 : 0; };
+const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort(byName); } catch { return []; } };
+const jsonFiles = (d) => { try { return fs.readdirSync(d).filter((n) => n.endsWith('.json')).sort(byName); } catch { return []; } };
 const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
 const json = (o) => JSON.stringify(o, null, 2) + '\n';
 const newer = (a, b) => String(a?.updatedAt || a?.createdAt || '') > String(b?.updatedAt || b?.createdAt || ''); // 같은 id가 둘이면 더 최근 것

@@ -43,24 +43,16 @@
 .ap-meta { font-size: 12px; color: var(--faint); flex: none; }
 .ap-ok { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ok); }
 .ap-errt { font-size: 12px; color: var(--err); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.ap-line { flex: none; }
 .ap-err { display: flex; align-items: center; gap: 8px; color: var(--err); font-size: 13px; }
 .ap-empty { color: var(--faint); font-size: 13px; padding: 24px 0; text-align: center; }
 
-/* 목록 (자료 · 공유) */
+/* 목록 (공유) */
 .ap-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
 .ap-row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px 4px 2px 10px; border-radius: var(--r-ctl); font-size: 13px; }
 .ap-row > .aw-ellipsis { flex: 1; }
 .ap-row:hover { background: var(--hover); }
-.ap-row .ap-ib { width: 28px; height: 28px; opacity: 0; }
-.ap-row:hover .ap-ib, .ap-row .ap-ib:focus-visible, .ap-row a.ap-ib { opacity: 1; } /* 내려받기는 늘 보임, 지우기는 올렸을 때만 */
-.ap-row.ask { background: var(--surface-2); }
-.ap-row.ask .aw-btn { height: 28px; padding: 0 10px; }
-.ap-danger { color: var(--err); border-color: var(--err); }
 .ap-person { cursor: pointer; }
 .ap-person input { flex: none; accent-color: var(--accent); }
-.ap-drop { border-radius: var(--r-md); }
-.ap-drop.over { outline: 1px dashed var(--accent-line); outline-offset: 4px; background: var(--surface); }
 .ap:focus, .ap:focus-visible { outline: none; } /* 창 자체에 준 포커스는 고리 없음 */
 /* 11-27 Mode 탭 */
 .ap-mode { display: flex; flex-direction: column; gap: 8px; }

@@ -7,7 +7,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import { resolveMode } from '../engine.mjs';
-import { ACORA_MCP } from '../../capabilities.mjs';
+import { ACORA_MCP, rulePath, osPath } from '../../capabilities.mjs';
 import { MCP_HTTP_PATH, MCP_HTTP_HEADER } from '../mcp.mjs';
 
 export const SKILLS_SUB = 'skills'; // 스킬 묶음 안 배치 (skills/extraRoots/set에 넘기는 폴더)
@@ -28,13 +28,8 @@ const permFields = (p) => (p ? { approvalPolicy: p.approvalPolicy, approvalsRevi
 const FILE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'], CMD_TOOLS = ['Bash', 'PowerShell'];
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-// 규칙 속 경로 → 절대 경로 ({DATA}·{HOME}·~·//c/x·C:\x). 절대가 아니면 null
-function absOf(pat, x) {
-  let p = String(pat).replaceAll('{DATA}', x.dataDir || '{DATA}').replaceAll('{HOME}', x.home || '{HOME}');
-  if (p === '~' || p.startsWith('~/')) p = os.homedir() + p.slice(1);
-  const m = p.match(/^\/\/([A-Za-z])\/(.*)$/); if (m) p = `${m[1]}:/${m[2]}`;
-  return /^[A-Za-z]:[\\/]/.test(p) ? p : null;
-}
+// 규칙 속 경로 → 절대 경로 ({DATA}·{HOME}·~·//c/x·//Users/x·C:\x). 절대가 아니면 null (표기 원본 = capabilities.mjs rulePath·osPath)
+const absOf = (pat, x) => osPath(String(pat).replaceAll('{DATA}', x.dataDir ? rulePath(x.dataDir) : '{DATA}').replaceAll('{HOME}', x.home ? rulePath(x.home) : '{HOME}'));
 // 경로 패턴 → 정규식 (** = 아무 깊이, * = 한 칸). 상대 패턴은 작업 폴더 기준
 function pathRe(pat, x) {
   const abs = absOf(pat, x), src = norm(abs || (/^\*\*/.test(pat) ? pat : `${x.cwd || ''}/${String(pat).replace(/^\.?\//, '')}`));

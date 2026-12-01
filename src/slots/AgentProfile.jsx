@@ -6,27 +6,24 @@ import { api, when, q, onSse } from './awUtil.js';
 import { MODE_ITEMS } from './Composer.jsx';
 import AiPick from './AiPick.jsx';
 import { modKey, kbd } from './keys.js';
-import { IconX, IconPlus, IconCheck, IconDownload, IconFolder, IconDown, IconChevron } from './icons.jsx';
+import { IconX, IconCheck, IconDown, IconChevron } from './icons.jsx';
 import './agentProfile.css';
 
 /**
- * agent 프로필 창 (지침 · 메모리 · 자료 · 공유). 오른쪽 정보 패널에서 옮겨 온 4가지.
+ * agent 프로필 창 (지침 · 메모리 · Mode·모델 · 공유). 자료는 agent 화면 '파일' 칸으로 옮김 (12-01 G4, AgentFiles.jsx)
  *
  * props
  *   agent       ProjectPage의 d.project 모양 { id, name, role?, instructions?, shared?: { members[] }, avatarUrl? }
  *               (avatarUrl은 서버가 주지 않음 → 넘기는 쪽이 계산. 없으면 이름 첫 글자)
  *   as          내 handle (ProjectPage의 ME)
- *   initialTab  'instructions' | 'memory' | 'files' | 'share' (기본 instructions)
+ *   initialTab  'instructions' | 'memory' | 'mode' | 'share' (기본 instructions)
  *   onClose()   닫기
  *   onChanged?(agent)  지침·공유 저장 뒤 바뀐 project 객체
  *
  * API (ProjectPage.jsx와 같은 호출, server/agents/projects.mjs:151-195)
- *   GET    /api/projects/:id?as=            열 때 project·memory·files 새로 받음 (ProjectPage.jsx:16)
+ *   GET    /api/projects/:id?as=            열 때 project·memory 새로 받음 (ProjectPage.jsx:16)
  *   PUT    /api/projects/:id/instructions   { as, text } 8000자까지 (ProjectPage.jsx:86)
  *   PUT    /api/projects/:id/memory         { as, text } 50KB까지 (ProjectPage.jsx:120)
- *   POST   /api/projects/:id/files          { as, name, base64 } 10MB · 50개까지 (ProjectPage.jsx:101)
- *   DELETE /api/projects/:id/files/:name?as=  (ProjectPage.jsx:105)
- *   GET    /api/projects/:id/files/:name?as=  내려받기 링크 — 서버에 아직 없음 (11-22 기준), 서버 쪽 추가 필요
  *   GET    /api/org?as=                     공유 후보 사람 (ProjectPage.jsx:185)
  *   PUT    /api/projects/:id/share          { as, members[] } (ProjectPage.jsx:188)
  *
@@ -36,7 +33,6 @@ import './agentProfile.css';
 const TABS = [
   { k: 'instructions', label: '지침', tip: '이 agent가 항상 지킬 것', Ic: (p) => <Ic {...p}><path d="M5 4h11l3 3v13H5z" /><line x1="9" y1="10" x2="15" y2="10" /><line x1="9" y1="14" x2="15" y2="14" /></Ic> },
   { k: 'memory', label: '메모리', tip: '대화에서 기억한 것', Ic: (p) => <Ic {...p}><path d="M12 3l8 4-8 4-8-4z" /><path d="M4 12l8 4 8-4" /><path d="M4 17l8 4 8-4" /></Ic> },
-  { k: 'files', label: '자료', tip: 'agent가 참고하는 파일', Ic: (p) => <IconFolder {...p} /> },
   { k: 'mode', label: 'Mode·모델', tip: '이 agent 대화의 기본 Mode·엔진·모델', Ic: (p) => <Ic {...p}><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z" /></Ic> },
   { k: 'share', label: '공유', tip: '공유한 사람은 아티팩트만 봄', Ic: (p) => <Ic {...p}><circle cx="9" cy="9" r="3" /><path d="M3 19a6 6 0 0 1 12 0" /><circle cx="17" cy="8" r="2.5" /><path d="M16 13.5a5 5 0 0 1 5 5" /></Ic> },
 ];
@@ -44,16 +40,13 @@ const TABS = [
 const Ic = ({ size = 14, children }) => (
   <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
-const IconTrash = (p) => <Ic {...p}><polyline points="4 7 20 7" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /></Ic>;
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.ceil(n / 1024))}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`);
 
 export default function AgentProfile({ agent, as, initialTab = 'instructions', onClose, onChanged }) {
   const id = agent.id;
   const [tab, setTab] = useState(TABS.some((t) => t.k === initialTab) ? initialTab : 'instructions');
   const [proj, setProj] = useState(agent);
   const [memory, setMemory] = useState(null); // { text, updatedAt }
-  const [files, setFiles] = useState(null);
   const [role, setRole] = useState('owner');
   const [loadErr, setLoadErr] = useState('');
   // 고치는 중인 글은 여기 둠 → 탭을 옮겨도 남고, 닫을 때 막을지 판단
@@ -67,7 +60,7 @@ export default function AgentProfile({ agent, as, initialTab = 'instructions', o
     setRole(d.role); setLoadErr('');
     if (d.role !== 'owner') return;
     setProj((p) => ({ ...p, ...d.project }));
-    setMemory(d.memory || { text: '' }); setFiles(d.files || []);
+    setMemory(d.memory || { text: '' });
   }).catch((e) => setLoadErr(e.message)), [id, as]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => onSse((m) => { if (m.type === 'DOMAIN_MUTATED' && m.mutation === 'AGENTS_UPDATED' && (!m.entity || m.entity.id === id)) load(); }), [id, load]);
@@ -116,7 +109,7 @@ export default function AgentProfile({ agent, as, initialTab = 'instructions', o
   };
 
   const name = proj.name || '';
-  const cnt = { files: files ? String(files.length) : '', share: (proj.shared?.members || []).length ? String(proj.shared.members.length) : '' };
+  const cnt = { share: (proj.shared?.members || []).length ? String(proj.shared.members.length) : '' };
 
   return createPortal(
     <div className="ap-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -141,7 +134,6 @@ export default function AgentProfile({ agent, as, initialTab = 'instructions', o
             : role !== 'owner' ? <div className="ap-empty">주인만 볼 수 있음</div>
             : tab === 'instructions' ? <Instructions id={id} as={as} v={instr} setV={setInstr} saved={savedInstr} onSaved={(t) => changed({ instructions: t })} />
             : tab === 'memory' ? <Memory id={id} as={as} memory={memory} edit={memEdit} setEdit={setMemEdit} onSaved={setMemory} />
-            : tab === 'files' ? <Files id={id} as={as} files={files} reload={load} />
             : tab === 'mode' ? <ModeTab id={id} as={as} mode={proj.permMode || null} onSaved={(permMode) => changed({ permMode })} ai={proj.ai || null} onAi={(ai) => changed({ ai })} />
             : <Share id={id} as={as} members={proj.shared?.members || []} onSaved={(shared) => changed({ shared })} />}
         </div>
@@ -206,61 +198,6 @@ function Memory({ id, as, memory, edit, setEdit, onSaved }) {
         <span className="ap-meta" title="마지막 갱신">{memory.updatedAt ? when(memory.updatedAt) : ''}</span>
         {s.view}
         <button className="aw-btn" onClick={() => setEdit(text)}>고치기</button>
-      </div>
-    </div>
-  );
-}
-
-function Files({ id, as, files, reload }) {
-  const inp = useRef();
-  const [busy, setBusy] = useState('');     // 올리는 중인 파일 이름
-  const [err, setErr] = useState('');
-  const [ask, setAsk] = useState(null);     // 지우기 확인 중인 파일 이름
-  const [over, setOver] = useState(false);
-  const add = async (list) => {
-    setErr('');
-    const bad = [];
-    for (const f of list) {
-      if (f.size > 10 * 1024 * 1024) { bad.push(`${f.name}: 10MB 넘음`); continue; }
-      setBusy(f.name);
-      const base64 = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1] || ''); fr.onerror = () => r(''); fr.readAsDataURL(f); });
-      await api('POST', `/api/projects/${encodeURIComponent(id)}/files`, { as, name: f.name, base64 })
-        .catch((e) => bad.push(`${f.name}: ${e.message === 'TOO_MANY_FILES' ? '50개 넘음' : e.message}`));
-    }
-    setBusy(''); if (bad.length) setErr(bad.join(' · '));
-    reload();
-  };
-  const del = (n) => api('DELETE', `/api/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(n)}?${q(as)}`)
-    .then(() => { setAsk(null); reload(); }).catch((e) => { setAsk(null); setErr(`${n}: ${e.message}`); });
-  if (!files) return <div className="ap-empty">불러오는 중</div>;
-  return (
-    <div className={`ap-pane ap-drop ${over ? 'over' : ''}`}
-      onDragOver={(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setOver(true); } }}
-      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }}
-      onDrop={(e) => { e.preventDefault(); setOver(false); const l = [...(e.dataTransfer?.files || [])]; if (l.length) add(l); }}>
-      <div className="ap-acts top">
-        <span className="ap-meta" title="최대 50개 · 파일당 10MB">{files.length} / 50</span>
-        {busy && <span className="ap-meta aw-ellipsis" title={busy}>올리는 중 · {busy}</span>}
-        <button className="aw-btn pri" disabled={!!busy} title="파일을 끌어다 놓아도 됨" onClick={() => inp.current.click()}><IconPlus size={13} />올리기</button>
-        <input ref={inp} type="file" multiple hidden onChange={(e) => { add([...e.target.files]); e.target.value = ''; }} />
-      </div>
-      {err && <div className="ap-errt ap-line" title={err}>{err}</div>}
-      <div className="ap-list">
-        {files.map((f) => ask === f.name ? (
-          <div key={f.name} className="ap-row ask">
-            <span className="aw-ellipsis" title={f.name}>{f.name}</span>
-            <button className="aw-btn ap-danger" autoFocus onClick={() => del(f.name)}>지우기</button>
-            <button className="aw-btn" onClick={() => setAsk(null)}>취소</button>
-          </div>
-        ) : (
-          <div key={f.name} className="ap-row">
-            <span className="aw-ellipsis" title={f.name}>{f.name}</span>
-            <span className="ap-meta" title={f.at ? when(f.at) : ''}>{kb(f.size)}</span>
-            <a className="ap-ib" href={`/api/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(f.name)}?${q(as)}`} download={f.name} title="내려받기" aria-label={`${f.name} 내려받기`}><IconDownload size={14} /></a>
-            <button className="ap-ib" title="지우기" aria-label={`${f.name} 지우기`} onClick={() => setAsk(f.name)}><IconTrash size={14} /></button>
-          </div>
-        ))}
-        {!files.length && <div className="ap-empty">자료 없음</div>}
       </div>
     </div>
   );
