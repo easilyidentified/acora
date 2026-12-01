@@ -8,9 +8,13 @@ on:
         description: 'run.mjs 인자 (예: engine · api · store_engine)'
         required: false
         default: 'engine'
+      runner:
+        description: 'Mac 서버 (macos-latest = Apple 칩 · macos-15-intel = Intel, Apple 칩이 붐빌 때)'
+        required: false
+        default: 'macos-latest'
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: ${{ github.event.inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
