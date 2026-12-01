@@ -1,0 +1,27 @@
+# macOS에서 시험만 돌리기 (12-01 M2, Mac 기기 없이 Mac 동작 확인) — 손으로 실행
+# 엔진 묶음 + api(가짜 엔진). 실패해도 끝까지 돌리고 기록을 올림 (화면·바탕화면 시험은 Windows 전용이라 뺌)
+name: mac-test
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: 'run.mjs 인자 (예: engine · api · store_engine)'
+        required: false
+        default: 'engine'
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: 시험
+        continue-on-error: true
+        run: node tests/run.mjs ${{ github.event.inputs.what || 'engine' }} 2>&1 | tee mac-test.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-test-log
+          path: mac-test.log
