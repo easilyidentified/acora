@@ -71,7 +71,7 @@
         }
       ],
       "category": "public.app-category.productivity",
-      "identity": null,
+      "identity": "-",
       "artifactName": "Acora-${version}-${arch}.${ext}"
     },
     "win": {

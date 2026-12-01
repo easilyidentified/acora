@@ -1,0 +1,43 @@
+# macOS 설치 파일(.dmg) 만들기 — GitHub Mac 빌드 서버 (12-01, Mac 기기 없이)
+# 언제: 손으로 실행(workflow_dispatch, 붙일 릴리스 태그를 넣음) · 릴리스를 올릴 때(published)
+# 하는 일: 설치 → 엔진 시험(참고용, 실패해도 계속) → .dmg(arm64·x64, 임시 서명) → 그 릴리스에 올림
+# 서명: Apple 개발자 계정 없음 → 임시 서명(ad-hoc, identity '-'). 공증 없음 → 처음 열 때 '그래도 열기' 필요 (docs/mac-test.md)
+name: mac-dmg
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '붙일 릴리스 태그 (예: v0.3.0)'
+        required: true
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  dmg:
+    runs-on: macos-14
+    env:
+      TAG: ${{ github.event.inputs.tag || github.event.release.tag_name }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: 엔진 시험 (참고용)
+        continue-on-error: true
+        run: node tests/run.mjs engine
+      - name: .dmg 만들기 (arm64·x64, 임시 서명)
+        run: npx vite build && npx electron-builder --mac dmg --arm64 --x64 -c.mac.identity=- --publish never
+      - name: 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" release/*.dmg --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: release/*.dmg
