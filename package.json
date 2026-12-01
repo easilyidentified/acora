@@ -1,6 +1,6 @@
 {
   "name": "acora-agent",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Claude에게 일을 단계로 맡기고, 결과를 화면으로 받는 Windows 앱",
