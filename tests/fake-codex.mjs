@@ -12,7 +12,7 @@
 //   MCP:<앱 도구> · ATODO: = 스레드 설정의 mcp_servers.acora.url로 진짜 http 요청 (initialize → tools/list → tools/call) → '앱 도구 결과: …'. 허용(approval_mode approve)이 아닌 도구는 먼저 승인(elicitation)
 //   ERR: = error 알림 뒤 턴 실패
 // 열쇠 (thread/resume): id에 'lost' = no rollout found · 'busy' = already has an active writer
-// 환경: FAKE_CODEX_LOG = 받은 요청을 한 줄 JSON으로 ({argv} · {method, params}) · FAKE_CODEX_NO_PROFILE=1 = 권한 프로필이 안 먹은 척 (activePermissionProfile 없음)
+// 환경: FAKE_CODEX_LOG = 받은 요청을 한 줄 JSON으로 ({argv} · {method, params}, 구조화 출력 exec는 FAKE_CODEX_LOG.schema에 {text}) · FAKE_CODEX_NO_PROFILE=1 = 권한 프로필이 안 먹은 척 (activePermissionProfile 없음)
 //       FAKE_CODEX_SANDBOX=danger|workspace = 엔진 기본 격리 (기본 readOnly) · FAKE_CODEX_NO_AUTO_REVIEW=1 = approvalsReviewer auto_review를 모르는 옛 버전
 import fs from 'node:fs';
 import { TOOLS, MCP_ARGS, MCP_TOOL, todoArgs } from './fake-args.mjs';
@@ -42,6 +42,7 @@ if (argv[0] === 'exec') {
   const text = await readAll(), line = (o) => process.stdout.write(JSON.stringify(o) + '\n');
   const si = argv.indexOf('--output-schema'), SCHEMA = si >= 0 ? fs.readFileSync(argv[si + 1], 'utf8') : '';
   if (!SCHEMA) logLine({ argv });
+  else if (env.FAKE_CODEX_LOG) fs.appendFileSync(env.FAKE_CODEX_LOG + '.schema', JSON.stringify({ text }) + '\n'); // 구조화 출력 호출 기록 (가짜 claude FAKE_CLAUDE_LOG.schema와 같은 모양, 간단히 보기 시험)
   line({ type: 'thread.started', thread_id: 'th-exec' }); line({ type: 'turn.started' });
   if (text.includes('BRIEFFAIL')) { line({ type: 'turn.failed', error: { message: 'fake fail' } }); process.exit(1); }
   let answer = '가짜 답: ' + text.slice(-60);

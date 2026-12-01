@@ -17,20 +17,24 @@ const HOME = path.join(tmp, 'home'), APPDATA = path.join(HOME, 'AppData', 'Roami
 for (const d of [APPDATA, LOCAL, BIN]) fs.mkdirSync(d, { recursive: true });
 const fk = makeFakes(path.join(tmp, 'fakes'));
 // 임시 집: 진짜 claude·codex·로그인 파일을 못 찾게 (진짜 ~/.claude · ~/.codex는 건드리지 않음)
-const SYS = `${process.env.SystemRoot}\\System32;${process.env.SystemRoot};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0`;
+// Windows만의 경우(셔임 codex.cmd·확장자 없는 npm 스크립트 무시·.cmd claude)는 Windows에서만, Mac은 같은 약속을 그 운영체제 자리로 (가짜 CLI = sh 껍데기)
+const WIN = process.platform === 'win32';
+const SYS = WIN ? `${process.env.SystemRoot}\\System32;${process.env.SystemRoot};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0` : '/usr/bin:/bin';
 for (const k of ['CLAUDE_BIN', 'CODEX_BIN', 'ANTHROPIC_API_KEY', 'ACORA_TEST_CODEX_INSTALL_CMD', 'ACORA_TEST_INSTALL_TIMEOUT_MS', 'FAKE_CODEX_WORDS']) delete process.env[k];
-Object.assign(process.env, fk.env, { USERPROFILE: HOME, HOME, APPDATA, LOCALAPPDATA: LOCAL, PATH: SYS + ';' + BIN });
+Object.assign(process.env, fk.env, { USERPROFILE: HOME, HOME, APPDATA, LOCALAPPDATA: LOCAL, PATH: SYS + path.delimiter + BIN });
 
 const codex = require(path.join(ROOT, 'desktop', 'engines', 'codex.cjs'));
 const claude = require(path.join(ROOT, 'desktop', 'engines', 'claude.cjs'));
 const { createEngines, anyReady } = require(path.join(ROOT, 'desktop', 'engines', 'index.cjs'));
 const { codexBin } = await import('../server/engines/codex/bin.mjs');
+const codexPaths = require(path.join(ROOT, 'shared', 'codex-bin.cjs'));
 
 const r = [];
 const ok = (cond, name, extra = '') => { r.push(!!cond); console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${cond ? '' : ' ' + extra}`); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const until = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await new Promise((x) => setTimeout(x, 50)); } return null; };
 const touch = (f) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); return f; };
+const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`; // sh 따옴표
 // 가짜 safeStorage (Electron 없음): 뒤집은 글 = '암호화'
 const safeStorage = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from([...s].reverse().join('')), decryptString: (b) => [...b.toString()].reverse().join('') };
 
@@ -47,16 +51,21 @@ try {
 
   // ---------- D2 찾기 ----------
   ok((await codex.findCodex()) === null, 'D2a 아무것도 없음 = null');
-  touch(path.join(BIN, 'codex')); // npm의 확장자 없는 셸 스크립트
-  ok((await codex.findCodex()) === null, 'D2b 확장자 없는 codex는 무시');
-  const shim = touch(path.join(APPDATA, 'npm', 'codex.cmd'));
-  ok((await codex.findCodex()) === shim, 'D2c 셔임(codex.cmd)만 있으면 그것을 찾음');
-  process.env.ACORA_TEST_ALLOW_CMD = '';
-  const cmdOnly = await codex.checkCodex(shim);
-  process.env.ACORA_TEST_ALLOW_CMD = '1';
-  ok(cmdOnly.version === null && /codex\.exe/.test(cmdOnly.error || ''), 'D2d 셔임만 = 쓸 수 없음 (한 줄 오류)', JSON.stringify(cmdOnly));
-  // 서버 번역기(codexBin)는 한 번 찾은 것을 기억하므로 하나씩만 두고 견줌
-  const P_PATH = path.join(BIN, 'codex.exe'), P_NPM = path.join(APPDATA, 'npm', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe'), P_OFF = path.join(LOCAL, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe');
+  let shim = null;
+  if (WIN) {
+    touch(path.join(BIN, 'codex')); // npm의 확장자 없는 셸 스크립트
+    ok((await codex.findCodex()) === null, 'D2b 확장자 없는 codex는 무시');
+    shim = touch(path.join(APPDATA, 'npm', 'codex.cmd'));
+    ok((await codex.findCodex()) === shim, 'D2c 셔임(codex.cmd)만 있으면 그것을 찾음');
+    process.env.ACORA_TEST_ALLOW_CMD = '';
+    const cmdOnly = await codex.checkCodex(shim);
+    process.env.ACORA_TEST_ALLOW_CMD = '1';
+    ok(cmdOnly.version === null && /codex\.exe/.test(cmdOnly.error || ''), 'D2d 셔임만 = 쓸 수 없음 (한 줄 오류)', JSON.stringify(cmdOnly));
+  } else console.log('SKIP D2b·D2c·D2d Windows만 (확장자 없는 npm 스크립트 무시·셔임 codex.cmd). Mac은 셔임 없음 · PATH의 codex가 후보 (desktop_platform M5)');
+  // 서버 번역기(codexBin)는 한 번 찾은 것을 기억하므로 하나씩만 두고 견줌. 자리 = 그 운영체제의 공식 설치 위치 · npm 네이티브 · PATH
+  const P_PATH = path.join(BIN, WIN ? 'codex.exe' : 'codex'), P_OFF = WIN ? path.join(LOCAL, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe') : path.join(HOME, '.local', 'bin', 'codex');
+  const P_NPM = WIN ? path.join(APPDATA, 'npm', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe')
+    : codexPaths.candidates().find((c) => c.startsWith(path.join(tmp, 'lib', 'node_modules'))); // PATH 폴더(BIN) 옆 lib/node_modules 안 네이티브 (꾸러미 표 = desktop_platform M3)
   touch(P_PATH);
   ok((await codex.findCodex()) === P_PATH && codexBin() === P_PATH, 'D2e PATH의 codex.exe (셔임보다 먼저) · 서버도 같은 것');
   fs.rmSync(P_PATH); touch(P_NPM);
@@ -66,7 +75,7 @@ try {
   touch(P_PATH); touch(P_NPM);
   const top = await codex.findCodex(); fs.rmSync(P_OFF);
   ok(top === P_OFF && (await codex.findCodex()) === P_NPM, 'D2g2 순서: 공식 설치 위치 > npm 네이티브 > PATH');
-  for (const f of [P_NPM, P_PATH, shim]) fs.rmSync(f);
+  for (const f of [P_NPM, P_PATH, shim].filter(Boolean)) fs.rmSync(f);
   process.env.CODEX_BIN = fk.codex;
   ok((await codex.findCodex()) === fk.codex && codexBin() === fk.codex, 'D2h CODEX_BIN 직접 지정 (서버와 같음)');
 
@@ -90,11 +99,12 @@ try {
   cx.login();
   ok(await until(async () => (await cx.status()).loggedIn), 'D3g 로그인 = codex login 실행 (창 없음) → 마치면 로그인됨');
   cx.stop();
-  // 설치: 가짜 설치 .cmd (';' 앞 = 공식 설치 자리, 뒤 = npm 자리)
+  // 설치: 가짜 설치 스크립트 (';' 앞 = 공식 설치 자리, 뒤 = npm 자리). Windows .cmd · Mac .sh (앱이 띄우는 방법 = desktop/engines/util.cjs testScript)
   const INST = path.join(tmp, 'inst'); fs.mkdirSync(INST);
-  const target = path.join(INST, 'codex.cmd');
-  const mk = (name, body) => { const f = path.join(INST, name); fs.writeFileSync(f, `@echo off\r\n${body}\r\n`); return f; };
-  const good = mk('good.cmd', `echo installing codex\r\ncopy /y "${fk.codex}" "${target}" >nul\r\nexit /b 0`), bad = mk('bad.cmd', 'echo boom 1>&2\r\nexit /b 7'), noop = mk('noop.cmd', 'echo done\r\nexit /b 0'), hang = mk('hang.cmd', 'ping -n 30 127.0.0.1 >nul');
+  const target = path.join(INST, path.basename(fk.codex));
+  const mk = (name, win, sh) => { const f = path.join(INST, name + (WIN ? '.cmd' : '.sh')); fs.writeFileSync(f, WIN ? ['@echo off', ...win, ''].join('\r\n') : ['#!/bin/sh', ...sh, ''].join('\n')); return f; };
+  const good = mk('good', ['echo installing codex', `copy /y "${fk.codex}" "${target}" >nul`, 'exit /b 0'], ['echo installing codex', `cp ${q(fk.codex)} ${q(target)}`, 'exit 0']);
+  const bad = mk('bad', ['echo boom 1>&2', 'exit /b 7'], ['echo boom 1>&2', 'exit 7']), noop = mk('noop', ['echo done', 'exit /b 0'], ['echo done', 'exit 0']), hang = mk('hang', ['ping -n 30 127.0.0.1 >nul'], ['sleep 30']);
   process.env.CODEX_BIN = target;
   const runInstall = async (cmds, timeoutMs) => {
     process.env.ACORA_TEST_CODEX_INSTALL_CMD = cmds; if (timeoutMs) process.env.ACORA_TEST_INSTALL_TIMEOUT_MS = String(timeoutMs); else delete process.env.ACORA_TEST_INSTALL_TIMEOUT_MS;
@@ -135,10 +145,12 @@ try {
   ok(same(cl.serverEnv(), { CLAUDE_BIN: fk.claude, ACORA_ANTHROPIC_API_KEY: AKEY }) && cl.sig() !== sig0, 'D4h 키 저장 → 서버 환경에 키 + 바뀜 표시');
   cl.apiKey.clear();
   ok(!(await cl.status()).apiKey && cl.sig() === sig0, 'D4i 키 지우기 → 처음과 같음');
-  process.env.ACORA_TEST_ALLOW_CMD = '';
-  const cmdClaude = await cl.status();
-  process.env.ACORA_TEST_ALLOW_CMD = '1';
-  ok(!cmdClaude.installed && (cmdClaude.error || '').includes('.exe'), 'D4j .cmd만 있으면 준비 안 됨 + 안내', JSON.stringify(cmdClaude));
+  if (WIN) {
+    process.env.ACORA_TEST_ALLOW_CMD = '';
+    const cmdClaude = await cl.status();
+    process.env.ACORA_TEST_ALLOW_CMD = '1';
+    ok(!cmdClaude.installed && (cmdClaude.error || '').includes('.exe'), 'D4j .cmd만 있으면 준비 안 됨 + 안내', JSON.stringify(cmdClaude));
+  } else console.log('SKIP D4j Windows만 (.cmd claude)');
 
   // ---------- D5 엔진 목록 4상태 ----------
   const NONE = path.join(tmp, 'none', 'x.exe');

@@ -242,7 +242,7 @@ try {
     await until(() => m.ev(`document.readyState === 'complete'`));
     ok((await m.ev(`typeof window.acora`)) === 'undefined', '앱 화면에는 preload 기능 없음');
     const desk = await m.ev(`JSON.stringify({ keys: Object.keys(window.acoraDesktop || {}).sort(), wco: navigator.windowControlsOverlay?.visible })`);
-    ok(desk === JSON.stringify({ keys: ['copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openEngineSetup', 'setTheme', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 9개만(설정 2 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름) + 창 틀 없음(창 버튼 오버레이)', desk);
+    ok(desk === JSON.stringify({ keys: ['copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openBackups', 'openEngineSetup', 'setTheme', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 10개만(설정 2 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름 + 백업 폴더 열기) + 창 틀 없음(창 버튼 오버레이)', desk);
     const plat = await m.ev(`JSON.stringify({ inset: document.documentElement.style.getPropertyValue('--aw-inset-left'), cls: document.documentElement.classList.contains('platform-win32'), pad: getComputedStyle(document.querySelector('[data-side-head]')).paddingLeft })`);
     ok(plat === JSON.stringify({ inset: '0px', cls: true, pad: '6px' }), '앱 화면: 운영체제 능력(preload caps) = Windows 창 버튼 자리 0 · 맨 위 줄 왼쪽 여백 그대로 (M)', plat);
     // 명령 승인 경계: 화면만 화면 비밀값(preload)으로 승인됨, 밖에서 Origin만 흉내 낸 요청은 거절. 비밀값은 화면 HTML에 없음

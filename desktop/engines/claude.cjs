@@ -8,7 +8,7 @@ const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { isCmd, exists, sleep, run } = require('./util.cjs');
+const { isCmd, exists, sleep, run, testScript } = require('./util.cjs');
 const claudePaths = require('../../shared/claude-bin.cjs');
 const osx = require('../../shared/os.cjs');
 
@@ -78,7 +78,7 @@ function externalInstallers() {
 }
 
 // 설치 작업. ready(): 설치 뒤 claude를 찾아 실행되면 true. onChange(상태): 화면에 알림
-// 시험 전용 환경 변수: ACORA_TEST_INSTALL_CMD(가짜 설치 .cmd), ACORA_TEST_RETRY_DELAYS(ms,ms,ms), ACORA_TEST_INSTALL_TIMEOUT_MS
+// 시험 전용 환경 변수: ACORA_TEST_INSTALL_CMD(가짜 설치 .cmd·.sh), ACORA_TEST_RETRY_DELAYS(ms,ms,ms), ACORA_TEST_INSTALL_TIMEOUT_MS
 function createInstaller({ ready, onChange }) {
   let job = null, seq = 0;
   const state = () => job && { id: job.id, phase: job.phase, running: job.running, startedAt: job.startedAt, attempt: job.attempt, maxAttempts: job.delays.length + 1,
@@ -100,7 +100,7 @@ function createInstaller({ ready, onChange }) {
   function once(j, ms) {
     return new Promise((resolve) => {
       const test = process.env.ACORA_TEST_INSTALL_CMD;
-      const [file, args, opts] = test ? ['cmd.exe', ['/d', '/c', test], { windowsHide: true }] : installCommand();
+      const [file, args, opts] = test ? testScript(test) : installCommand();
       const c = spawn(file, args, opts);
       j.child = c;
       let out = '', timedOut = false;

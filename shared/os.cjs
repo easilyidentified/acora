@@ -56,7 +56,7 @@ function hydratePath({ platform = process.platform, env = process.env, timeout =
 // wait: taskkill이 끝날 때까지 기다림 (시험이 같은 포트에 다음 서버를 바로 띄울 때). 그 밖 운영체제는 SIGKILL이 원래 바로라 같음
 function killTree(child, { platform = process.platform, wait = false } = {}) {
   if (!child?.pid) return;
-  if (platform === 'win32' && wait) { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* 이미 끝남 */ } return; }
+  if (platform === 'win32' && wait) { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* 이미 끝남 */ } } return; } // taskkill 실패 = 그 프로세스만 (안 기다리는 쪽과 같음)
   if (platform === 'win32') { execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => { try { child.kill(); } catch { /* 이미 끝남 */ } }); return; }
   try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* 이미 끝남 */ } }
 }

@@ -15,4 +15,7 @@ function run(bin, args, { timeout = 15000, env = process.env, input } = {}) {
     if (input !== undefined) { c.stdin?.on('error', () => {}); c.stdin?.end(input); }
   });
 }
-module.exports = { isCmd, exists, sleep, run };
+// 시험 전용 가짜 설치 스크립트를 띄우는 방법 (ACORA_TEST_INSTALL_CMD·ACORA_TEST_CODEX_INSTALL_CMD): 진짜 설치와 같은 갈래
+//   win32 = cmd.exe (.cmd) · 그 밖 = /bin/sh (.sh), 프로세스 묶음(detached) → 시간 초과 때 killTree가 묶음째 끝냄
+const testScript = (f, platform = process.platform) => (platform === 'win32' ? ['cmd.exe', ['/d', '/c', f], { windowsHide: true }] : ['/bin/sh', [f], { detached: true }]);
+module.exports = { isCmd, exists, sleep, run, testScript };

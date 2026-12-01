@@ -41,8 +41,9 @@ put(path.join(NHOME, 'h.txt'));
 let clock = new Date(2026, 11, 1, 9, 5).getTime();
 const now = () => clock;
 try {
-  const A = path.join('C:', 'x', 'Acora', 'data');
-  log('K0 자리 = 데이터 폴더 옆 backups · ACORA_BACKUP_DIR', osx.backupDir({ dataDir: A, env: {} }) === path.join('C:', 'x', 'Acora', 'backups') && osx.backupDir({ dataDir: A, env: { ACORA_BACKUP_DIR: 'Z' } }) === 'Z');
+  const ROOT_DIR = path.parse(process.cwd()).root; // 이 PC의 절대 경로 (Windows C:\ · Mac /)
+  const A = path.join(ROOT_DIR, 'x', 'Acora', 'data');
+  log('K0 자리 = 데이터 폴더 옆 backups · ACORA_BACKUP_DIR', osx.backupDir({ dataDir: A, env: {} }) === path.join(ROOT_DIR, 'x', 'Acora', 'backups') && osx.backupDir({ dataDir: A, env: { ACORA_BACKUP_DIR: 'Z' } }) === 'Z');
   // K1·K2
   const b = createBackup({ dataDir: DATA, home: HOME, dir: BK, now });
   const r1 = await b.run(), d1 = path.join(BK, '2026-12-01_0905');

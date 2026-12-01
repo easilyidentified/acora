@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { MODE_TABLE, PROFILE } from '../server/engines/codex/config.mjs';
+import { rulePath } from '../server/capabilities.mjs';
 import { claudeEngine } from '../server/engines/claude/index.mjs';
 import { codexEngine } from '../server/engines/codex/index.mjs';
 
@@ -26,7 +27,7 @@ const jsonArg = (a, k) => { const v = argOf(a, k); if (!v) return {}; try { retu
 function claudeSession(a) {
   const perms = jsonArg(a, '--settings').permissions || {}, servers = jsonArg(a, '--mcp-config').mcpServers || {};
   const roots = a.flatMap((x, i) => (x === '--add-dir' ? [a[i + 1]] : []));
-  const dirRule = (dir) => `//${norm(dir).replace(/\\/g, '/').replace(/^([a-z]):/, '$1')}/**`;
+  const dirRule = (dir) => `${rulePath(dir)}/**`.toLowerCase(); // 규칙 경로 표기 원본 (Windows //c/x · Mac //var/x, 전에는 Mac에서 ///var/x로 어긋남)
   return { engine: 'claude', resumed: a.includes('--resume'), mode: argOf(a, '--permission-mode'), model: argOf(a, '--model'), effort: argOf(a, '--effort'), system: argOf(a, '--append-system-prompt') || '',
     mcp: Object.fromEntries(Object.entries(servers).map(([n, s]) => [n, { ...(s.url ? { url: s.url } : {}), ...(s.command ? { command: s.command } : {}), headers: s.headers || {} }])),
     appTools: servers.acora?.type === 'sdk', servers,

@@ -39,7 +39,8 @@ try {
   const OLD = path.resolve(path.join(process.env.APPDATA || path.join(os.homedir(), '.config'), 'Acora', 'data')); // 바뀌기 전 식 그대로
   const env = { ...process.env }; delete env.ACORA_DATA_DIR; delete env.ACORA_HOME; env.ACORA_HOME = path.join(tmp, 'home'); // HOME은 임시 (state.json을 읽기만, 쓰지 않음)
   const srv = execFileSync(process.execPath, ['--input-type=module', '-e', `import { DATA_DIR } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'store', 'paths.mjs')).href)}; process.stdout.write(DATA_DIR);`], { env, encoding: 'utf8' });
-  ok(srv === OLD && path.resolve(osx.dataDir({ env })) === OLD, 'M1f 이 PC(Windows): 서버 DATA_DIR = 바뀌기 전과 같은 자리 (옮김 없음)', srv + ' vs ' + OLD);
+  const here = path.resolve(osx.dataDir({ env })); // 이 PC 기본 자리 (Mac 시험 기계 = ~/Library/Application Support)
+  ok(srv === here && (process.platform !== 'win32' || here === OLD), 'M1f 서버 DATA_DIR = 바탕화면 앱과 같은 자리 · Windows는 바뀌기 전과 같은 자리 (옮김 없음)', srv + ' vs ' + here + ' · 옛 ' + OLD);
 
   // ---------- M2 Claude 후보 ----------
   const macEnv = { PATH: '/Users/me/.nvm/versions/node/v22/bin:/usr/local/bin:/usr/bin' };
@@ -59,7 +60,7 @@ try {
   ok(codexBin.candidates({ CODEX_INSTALL_DIR: '/opt/cx' }, MAC_HOME, { platform: 'darwin', arch: 'arm64' })[0] === '/opt/cx/codex', 'M3c 공식 설치기 자리 바꿈(CODEX_INSTALL_DIR) 따름');
   const W = { LOCALAPPDATA: 'C:\\L', APPDATA: 'C:\\R', PATH: 'C:\\b1;C:\\b2' }, V = ['vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe'];
   const OLD_W = [path.win32.join('C:\\L', 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'), path.win32.join('C:\\R', 'npm', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64', ...V), path.win32.join('C:\\R', 'npm', 'node_modules', '@openai', 'codex-win32-x64', ...V), 'C:\\b1\\codex.exe', 'C:\\b2\\codex.exe'];
-  ok(same(codexBin.candidates(W, 'C:\\H', { platform: 'win32' }), OLD_W) && same(codexBin.candidates(W, 'C:\\H'), OLD_W), 'M3d Windows: 전과 같은 목록 (기본값 = 이 PC)');
+  ok(same(codexBin.candidates(W, 'C:\\H', { platform: 'win32' }), OLD_W) && same(codexBin.candidates(W, 'C:\\H'), codexBin.candidates(W, 'C:\\H', { platform: process.platform })), 'M3d Windows: 전과 같은 목록 · 기본값 = 이 PC 운영체제');
 
   // ---------- M4 설치 명령 ----------
   ok(same(claude.installCommand('darwin'), ['/bin/bash', ['-lc', 'curl -fsSL https://claude.ai/install.sh | bash'], { detached: true }, 'curl -fsSL https://claude.ai/install.sh | bash']), 'M4a Claude Mac = bash -lc 공식 install.sh (묶음째 끝낼 수 있게 detached)');
@@ -114,12 +115,12 @@ try {
 
   // ---------- M8 단축키 글자 ----------
   const keysUrl = pathToFileURL(path.join(ROOT, 'src', 'slots', 'keys.js')).href;
-  const win = await import(keysUrl + '?win');
-  ok(!win.isMac && win.kbd('Ctrl+Shift+Z') === 'Ctrl+Shift+Z' && win.modLabel === 'Ctrl' && win.modKey({ ctrlKey: true }) && win.modKey({ metaKey: true }) && !win.modKey({ shiftKey: true }), 'M8a Windows: 글자 그대로 · Ctrl·Cmd 둘 다 조합 키 (전과 같음)');
+  // 브라우저 navigator.platform 흉내 (Node 21+ navigator는 이 PC 값이라 Mac 시험 기계에서는 Mac)
   const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-  Object.defineProperty(globalThis, 'navigator', { value: { platform: 'MacIntel' }, configurable: true });
-  const mac = await import(keysUrl + '?mac');
-  if (nav) Object.defineProperty(globalThis, 'navigator', nav);
+  const keysAs = async (platform) => { Object.defineProperty(globalThis, 'navigator', { value: { platform }, configurable: true }); try { return await import(keysUrl + '?' + platform); } finally { if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator; } };
+  const win = await keysAs('Win32');
+  ok(!win.isMac && win.kbd('Ctrl+Shift+Z') === 'Ctrl+Shift+Z' && win.modLabel === 'Ctrl' && win.modKey({ ctrlKey: true }) && win.modKey({ metaKey: true }) && !win.modKey({ shiftKey: true }), 'M8a Windows: 글자 그대로 · Ctrl·Cmd 둘 다 조합 키 (전과 같음)');
+  const mac = await keysAs('MacIntel');
   ok(mac.isMac && mac.kbd('Ctrl+Shift+Z') === '⌘⇧Z' && mac.kbd('Ctrl+→') === '⌘→' && mac.kbd('저장 (Ctrl+S)') === '저장 (⌘S)' && mac.modLabel === '⌘' && mac.modKey({ metaKey: true }), 'M8b Mac: ⌘ · ⇧ 글자, Cmd = 조합 키');
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 쓰는 중이면 둠 */ }

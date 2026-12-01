@@ -1,5 +1,5 @@
 // 바탕화면 앱 시험용 가짜 엔진 CLI (desktop_engines · desktop_smoke가 같이 씀). 진짜 claude·codex는 부르지 않음
-// 상태 파일(글 하나)로 로그인 여부를 흉내: claude = in | out · codex = in | key | out. 실행은 .cmd → node 스크립트 (ACORA_TEST_ALLOW_CMD=1일 때만 앱이 받아 줌)
+// 상태 파일(글 하나)로 로그인 여부를 흉내: claude = in | out · codex = in | key | out. 실행은 .cmd(Windows, ACORA_TEST_ALLOW_CMD=1일 때만 앱이 받아 줌)·sh 껍데기(Mac) → node 스크립트
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -30,15 +30,22 @@ if (a[0] === 'logout') { log('logout'); fs.writeFileSync(F, 'out'); process.exit
 console.error('fake codex: not supported'); process.exit(3);
 `;
 
-// dir 아래에 가짜 claude.cmd·codex.cmd와 상태 파일을 만듦. env = 앱·모듈에 넘길 환경 변수
+// 실행 껍데기 (운영체제별): Windows = .cmd · Mac·Linux = 확장자 없는 sh 스크립트 + 실행 권한 (진짜 claude·codex처럼 바로 실행)
+const WIN = process.platform === 'win32';
+const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+function launcher(file, js) {
+  if (WIN) { fs.writeFileSync(file + '.cmd', `@"${process.execPath}" "${js}" %*\r\n`); return file + '.cmd'; }
+  fs.writeFileSync(file, `#!/bin/sh\nexec ${q(process.execPath)} ${q(js)} "$@"\n`, { mode: 0o755 }); return file;
+}
+
+// dir 아래에 가짜 claude·codex 실행 껍데기와 상태 파일을 만듦. env = 앱·모듈에 넘길 환경 변수
 export function makeFakes(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const f = (n) => path.join(dir, n);
   fs.writeFileSync(f('fake-claude.mjs'), CLAUDE_JS); fs.writeFileSync(f('fake-codex.mjs'), CODEX_JS);
-  fs.writeFileSync(f('claude.cmd'), `@"${process.execPath}" "${f('fake-claude.mjs')}" %*\r\n`);
-  fs.writeFileSync(f('codex.cmd'), `@"${process.execPath}" "${f('fake-codex.mjs')}" %*\r\n`);
+  const claude = launcher(f('claude'), f('fake-claude.mjs')), codex = launcher(f('codex'), f('fake-codex.mjs'));
   fs.writeFileSync(f('claude-state.txt'), 'out'); fs.writeFileSync(f('codex-state.txt'), 'out'); fs.writeFileSync(f('codex-log.txt'), '');
-  return { claude: f('claude.cmd'), codex: f('codex.cmd'), claudeState: f('claude-state.txt'), codexState: f('codex-state.txt'), codexLog: f('codex-log.txt'),
+  return { claude, codex, claudeState: f('claude-state.txt'), codexState: f('codex-state.txt'), codexLog: f('codex-log.txt'),
     setClaude: (s) => fs.writeFileSync(f('claude-state.txt'), s), setCodex: (s) => fs.writeFileSync(f('codex-state.txt'), s),
     env: { FAKE_CLAUDE_STATE: f('claude-state.txt'), FAKE_CODEX_STATE: f('codex-state.txt'), FAKE_CODEX_LOG: f('codex-log.txt'), ACORA_TEST_ALLOW_CMD: '1' } };
 }

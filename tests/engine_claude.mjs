@@ -22,7 +22,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 process.env.CLAUDE_BIN = process.execPath;
 process.env.ACORA_TEST_CLAUDE_ARGS = JSON.stringify([path.join(ROOT, 'tests', 'fake-claude.mjs')]);
 delete process.env.AGENT_PERMISSION_MODE;
-const { createCapabilities } = await import('../server/capabilities.mjs');
+const { createCapabilities, rulePath } = await import('../server/capabilities.mjs');
 const { buildArgv, REPLACED_BUILTINS, claudeMcp } = await import('../server/engines/claude/args.mjs');
 const { translate, claudeDecision } = await import('../server/engines/claude/session.mjs');
 const { getEngine } = await import('../server/engines/index.mjs');
@@ -37,15 +37,18 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 const gold = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'claude-args-golden.json'), 'utf8')).cases;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-gold-'));
 const dataDir = path.join(tmp, 'data'), home = path.join(tmp, 'home');
-const norm = (v) => JSON.parse(JSON.stringify(v).split(JSON.stringify(tmp).slice(1, -1)).join('<TMP>').split(tmp.replace(/\\/g, '/')).join('<TMP>')
-  .replace(/run(\\\\|\/)skills(\\\\|\/)[0-9a-f]{12}/g, 'run$1skills$2<VER>').replace(/\/\/c\/[^"]*?acora-gold-[^/"]*/gi, '//<TMPPOSIX>'));
+// 규칙 속 임시 폴더(rulePath = Windows //c/… · Mac //var/…)를 먼저, 그다음 이 PC 표기 임시 폴더
+const norm = (v) => JSON.parse(JSON.stringify(v).split(rulePath(tmp)).join('//<TMPPOSIX>').split(JSON.stringify(tmp).slice(1, -1)).join('<TMP>').split(tmp.replace(/\\/g, '/')).join('<TMP>')
+  .replace(/run(\\\\|\/)skills(\\\\|\/)[0-9a-f]{12}/g, 'run$1skills$2<VER>'));
+// 경로 구분자는 견주지 않음 (골든 = Windows에서 만듦, Mac = /). JSON 칸(--settings 등)은 그대로
+const sepOf = (argv) => argv.map((x) => (x.startsWith('{') ? x : x.replaceAll('\\', '/')));
 const TF = ['--allowedTools', '--disallowedTools'];
 const noTF = (argv) => { const out = []; for (let i = 0; i < argv.length; i++) { if (argv[i] === '--disallowedTools') break; if (argv[i] === '--allowedTools') { i++; continue; } out.push(argv[i]); }
   const si = out.indexOf('--settings'), st = JSON.parse(out[si + 1]); st.permissions.deny.push(...REPLACED_BUILTINS); out[si + 1] = JSON.stringify(st); return out; }; // 골든은 모두 앱 도구 있는 세션
 const flags = (argv) => { const out = {}; let k = null; for (const x of argv) { if (/^--?[a-zA-Z]/.test(x) && !x.includes(' ')) { k = x; (out[k] ||= []); } else out[k].push(x); } return out; };
 const caps = createCapabilities({ dataDir, home });
 const APPTOOLS = () => ({});
-const mk = (c) => buildArgv({ system: c.sys, mode: c.mode, model: c.model, effort: c.effort, addDirs: [c.dash, c.ctx].filter(Boolean).map((p) => p.replace('<TMP>', tmp)), appTools: APPTOOLS, caps: caps.forSession({ readOnly: !!c.readOnly, convId: c.convId }) },
+const mk = (c) => buildArgv({ system: c.sys, mode: c.mode, model: c.model, effort: c.effort, addDirs: [c.dash, c.ctx].filter(Boolean).map((p) => p.replace('<TMP>', tmp).split('\\').join(path.sep)), appTools: APPTOOLS, caps: caps.forSession({ readOnly: !!c.readOnly, convId: c.convId }) },
   { sid: c.sid, resumed: !!c.resume, port: 4399 });
 const res1 = {};
 for (const k of ['A', 'C']) res1[k] = mk(gold[k].input);
@@ -54,11 +57,11 @@ fs.writeFileSync(path.join(caps.dir, 'mcp.json'), JSON.stringify({ schema: 1, se
 fs.writeFileSync(path.join(caps.dir, 'hooks.json'), JSON.stringify({ schema: 1, items: [{ event: 'PreToolUse', matcher: 'Bash', match: 'git push*', decision: 'deny' }] }));
 fs.mkdirSync(path.join(caps.skillsDir, 's1'), { recursive: true }); fs.writeFileSync(path.join(caps.skillsDir, 's1', 'SKILL.md'), '---\nname: s1\ndescription: d\n---\nx');
 for (const k of ['B', 'D']) res1[k] = mk(gold[k].input);
-const diffs = Object.entries(res1).filter(([k, x]) => !same(flags(norm(x.argv)), flags(noTF(gold[k].argv))) || !same(Object.keys(x.env), gold[k].envKeys)).map(([k, x]) => {
-  const a = flags(norm(x.argv)), b = flags(noTF(gold[k].argv)); return `${k}: ${Object.keys({ ...a, ...b }).filter((f) => !same(a[f], b[f])).join(',')} env ${Object.keys(x.env)}`; });
+const diffs = Object.entries(res1).filter(([k, x]) => !same(flags(sepOf(norm(x.argv))), flags(sepOf(noTF(gold[k].argv)))) || !same(Object.keys(x.env), gold[k].envKeys)).map(([k, x]) => {
+  const a = flags(sepOf(norm(x.argv))), b = flags(sepOf(noTF(gold[k].argv))); return `${k}: ${Object.keys({ ...a, ...b }).filter((f) => !same(a[f], b[f])).join(',')} env ${Object.keys(x.env)}`; });
 const skillsOk = fs.existsSync(path.join(res1.B.skillsRoot, '.claude', 'skills', 's1', 'SKILL.md'));
 const tfGone = Object.values(res1).every((x) => !x.argv.some((a) => TF.includes(a))) && Object.values(gold).every((g) => g.argv.includes('--allowedTools') && g.argv.includes('--disallowedTools'));
-log('C1 골든: 같은 입력 = P3 전 인자 (플래그·값·훅 출입증 env, 이행기 플래그만 빠짐) · 스킬 묶음 .claude/skills · 대시보드·agent 없는 대화는 순서까지 같음', !diffs.length && tfGone && skillsOk && same(norm(res1.A.argv), noTF(gold.A.argv)) && same(norm(res1.C.argv), noTF(gold.C.argv)), diffs.join(' | '));
+log('C1 골든: 같은 입력 = P3 전 인자 (플래그·값·훅 출입증 env, 이행기 플래그만 빠짐) · 스킬 묶음 .claude/skills · 대시보드·agent 없는 대화는 순서까지 같음', !diffs.length && tfGone && skillsOk && same(sepOf(norm(res1.A.argv)), sepOf(noTF(gold.A.argv))) && same(sepOf(norm(res1.C.argv)), sepOf(noTF(gold.C.argv))), diffs.join(' | '));
 
 // Z2b: 외부 도구의 정체 = 번역기가 줌 (claude.ai 커넥터·플러그인 머리 뺌). MCP 도구가 아니면 없음
 log('C1b 외부 도구 정체: claude_ai_·plugin_<이름>_ 머리 뺌 · 앱 도구 · 내장 도구는 없음', same(claudeMcp('mcp__claude_ai_Google_Sheets__get_values').mcp, { server: 'Google_Sheets', tool: 'get_values' }) && same(claudeMcp('mcp__plugin_canva_canva__make').mcp, { server: 'canva', tool: 'make' })

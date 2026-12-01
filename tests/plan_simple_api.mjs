@@ -1,4 +1,4 @@
-// 간단히 보기 서버 시험 (server/plansimple.mjs, 12-01 G6). 진짜 claude는 부르지 않음: 가짜 claude(tests/fake-claude.mjs)가 구조화 출력 호출에 [id] 줄마다 'B:'+앞 8자로 답하고 FAKE_CLAUDE_LOG.schema에 한 줄 남김
+// 간단히 보기 서버 시험 (server/plansimple.mjs, 12-01 G6). 진짜 엔진은 부르지 않음: 켜진 가짜 엔진(ENGINES, tests/fake-claude.mjs·fake-codex.mjs)이 구조화 출력 호출에 [id] 줄마다 'B:'+앞 8자로 답하고 <LOG>.schema에 한 줄 남김 (AI 횟수 = 두 기록의 합)
 // S1 첫 요청 → 노드마다 요약 · AI 1회 · S2 같은 판(자리·화살표만 다름) → 저장된 것, AI 안 부름 · S3 노드 글 바뀜 → 새로 부름
 // S4 같은 새 판 동시 2번 → AI 1회 · S5 AI 실패 502 + 한 줄 · 저장 안 함(다시 누르면 다시 부름) · S6 사람 확인 400 · 형식 400 · 앱 요청 403 · 화면 밖(AI 도구·Origin 없음) 403 · S7 저장 파일 = 판 키·요약만 (plan 복사 없음)
 // 사용: node tests/plan_simple_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
@@ -13,18 +13,18 @@ const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http:
 if (PORT === 4200 || !(PORT >= 4300 && PORT < 4400)) throw new Error('시험 포트는 4300번대만');
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-plan-simple-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-const ME = '@나', LOG = path.join(DIR, 'fake-claude.log');
+const ME = '@나', LOG = path.join(DIR, 'fake-claude.log'), XLOG = path.join(DIR, 'fake-codex.log');
 await seedStore(DIR, { version: 1, people: [{ handle: ME, name: '나' }] });
 const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', FAKE_CLAUDE_LOG: LOG, ...fakeEngineEnv(ROOT) };
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', FAKE_CLAUDE_LOG: LOG, FAKE_CODEX_LOG: XLOG, ...fakeEngineEnv(ROOT) };
 delete env.WORKFLOW_AGENT_MOCK;
 let srvLog = '';
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env });
 srv.stderr.on('data', (d) => { srvLog += d; });
 const api = async (body, headers = {}) => { const r = await fetch(BASE + '/api/plan/simplify', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
-const calls = () => { try { return fs.readFileSync(LOG + '.schema', 'utf8').split('\n').filter(Boolean).length; } catch { return 0; } };
+const calls = () => [LOG, XLOG].reduce((n, f) => { try { return n + fs.readFileSync(f + '.schema', 'utf8').split('\n').filter(Boolean).length; } catch { return n; } }, 0); // 앱 AI가 어느 엔진이든
 const node = (id, name, text, extra = {}) => ({ id, kind: 'step', name, items: [{ type: 'query', text }], pos: { x: 0, y: 0 }, ...extra });
 const plan = (a = '시장', pos = 0) => ({
   nodes: [{ id: 'start', kind: 'start', items: [], pos: { x: 0, y: 0 } }, node('n1', '자료찾기', a, { pos: { x: 300 + pos, y: 0 } }), { id: 'b1', kind: 'branch', name: '충분한가', items: [{ type: 'query', text: '자료 셋 이상' }], pos: { x: 600, y: 0 } },

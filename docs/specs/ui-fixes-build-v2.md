@@ -180,3 +180,18 @@
     - 시험 흔들림: backup_api K6 자동 백업 기다림 = 개수 + last.json (Windows에서 한 번 실패로 발견)
 - 시험 (Windows): engine 13파일 · api 25파일 전부 통과. desktop_smoke는 Windows 전용(Electron exe·taskkill WM_CLOSE) 그대로
 - Mac 다시 돌려 확인: api 전체. Mac 서버 SIGKILL은 서버만 끝내 가짜 claude 자식은 잠시 남을 수 있음(포트는 안 잡음)
+
+### M4 Mac 남은 시험 실패 (12-01)
+- 근거: GitHub macOS engine 실행 46667460771 (engine_claude 10/11 · engine_codex 28/30 · desktop_engines 0/0 · desktop_platform 31/35) · api 실행 46667469217 (perm_api P1 · caps_api A1·A9 · backup_api K0)
+- 앱 코드 고침 2곳 (나머지는 시험의 Windows 전제)
+    - `shared/os.cjs` killTree(win32, wait): taskkill이 없거나 실패하면 그 프로세스만 끝냄 (안 기다리는 쪽과 같음). M7b
+    - 시험 전용 가짜 설치 스크립트 띄우기 한 곳 = `desktop/engines/util.cjs` testScript (Windows cmd.exe · 그 밖 /bin/sh + 프로세스 묶음). 전에는 claude·codex 설치기 둘 다 cmd.exe 고정
+- desktop_engines 시작에서 죽음: 가짜 설치(cmd.exe) ENOENT → 설치 실패 → `fs.rmSync(codex.cmd)` 예외. 가짜 CLI도 .cmd뿐이라 D3 전부 실행 실패
+    - 가짜 CLI = 운영체제별 (`tests/desktop_fakes.mjs`: Windows .cmd · Mac 실행 권한 있는 sh 껍데기) · 가짜 설치 = .cmd / .sh
+    - D2 자리 = 그 운영체제의 공식 설치 위치·npm 네이티브·PATH (서버 codexBin과 같은지도 그대로). Windows만: D2b·D2c·D2d(셔임·확장자 없는 npm 스크립트) · D4j(.cmd claude) — Mac 쪽 같은 약속은 desktop_platform M5
+- 골든 (C1·X1·X3): 고정본 = Windows에서 만듦 → 경로 구분자는 견주지 않음 · 규칙 속 임시 폴더 = rulePath 그대로 · 금지 폴더 입력 = 이 PC 절대 경로 표기 (Mac `//acora-secret`, 전에는 `C:\secret`이 Mac에서 상대 경로)
+- desktop_platform: M1f 서버 DATA_DIR = 이 PC 기본 자리 (Windows만 옛 자리와 견줌) · M3d 기본값 = 이 PC · M8a navigator.platform 흉내 (Node 21+ navigator = 이 PC)
+- api: Claude 보호 판정(`tests/engine-view.mjs`) = rulePath (전에는 Mac에서 `///var/…`) · K0 절대 경로 = 이 PC 루트
+- plan_simple_api 엔진 중립: 가짜 codex도 구조화 출력이면 `FAKE_CODEX_LOG.schema` 기록 → AI 횟수 = 두 기록의 합 (ENGINES=codex S1~S5)
+- 시험 (Windows): engine 13파일 전부 통과 · plan_simple_api·perm_api·caps_api·backup_api 세 상태(기본·codex·claude,codex) 통과
+- Mac 다시 돌려 확인: engine 전체 · api 전체. 확인 못 한 것: Mac 러너에 진짜 claude·codex가 PATH·Homebrew에 있으면 desktop_engines D5(없음 판정)가 흔들림

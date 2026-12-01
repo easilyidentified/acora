@@ -54,14 +54,17 @@ setupEngines({ dataDir, port: () => PORT, caps });
 let ws = null;
 try {
   // ---------- X1 골든 ----------
-  const norm = (v) => JSON.parse(JSON.stringify(v).split(JSON.stringify(tmp).slice(1, -1)).join('<TMP>').split(JSON.stringify(os.homedir()).slice(1, -1)).join('<USER>').replace(/run(\\\\|\/)skills(\\\\|\/)[0-9a-f]{12}/g, 'run$1skills$2<VER>'));
+  // 금지 폴더 규칙 = 이 PC의 절대 경로 표기 (Windows C:\secret · Mac //acora-secret = /acora-secret) → 골든 표기(Windows에서 만듦)로 바꿔 견줌 · 경로 구분자는 견주지 않음
+  const WIN = process.platform === 'win32', SECRET = WIN ? 'C:\\secret' : '/acora-secret', SECRET_RULE = WIN ? 'C:\\secret\\**' : '//acora-secret/**';
+  const norm = (v) => JSON.parse(JSON.stringify(v).split(JSON.stringify(tmp).slice(1, -1)).join('<TMP>').split(JSON.stringify(os.homedir()).slice(1, -1)).join('<USER>').split(JSON.stringify(SECRET).slice(1, -1)).join('C:\\\\secret').replace(/run(\\\\|\/)skills(\\\\|\/)[0-9a-f]{12}/g, 'run$1skills$2<VER>'));
+  const sepJ = (v) => JSON.stringify(v).replace(/\\\\/g, '/');
   const APPTOOLS = () => ({});
   const mk = (c) => { const o = { cwd: work, system: c.sys, mode: c.mode, model: c.model, effort: c.effort, addDirs: [], appTools: c.noTools ? null : APPTOOLS, caps: caps.forSession({ readOnly: !!c.readOnly, convId: c.convId }) };
     const th = buildThread(o, { port: 4399, mcpToken: 'TOKEN', skillsRoot: o.caps.skills ? o.caps.skills('skills') : null });
     return norm({ start: th.start, resume: th.resume('th-1'), turn: th.turn({ threadModel: 'gpt-5.5' }), turnAfterMode: th.turn({ mode: 'auto', effort: 'high', threadModel: 'gpt-5.5', wasPlan: !!th.perm?.plan }), skillRoots: th.skillRoots, soft: th.rules.soft }); };
   const cases = { A: { sys: 'S-A', mode: 'manual', convId: 'c-a' }, C: { sys: 'S-C', mode: 'claude', convId: 'c-c', noTools: true } }, got = {};
   for (const k of ['A', 'C']) got[k] = mk(cases[k]);
-  fs.writeFileSync(path.join(caps.dir, 'rules.json'), JSON.stringify({ schema: 1, mode: 'auto', allow: ['Bash(npm test:*)', 'mcp__notes__read'], ask: ['WebFetch', 'Bash(git push *)'], deny: ['Write(C:\\secret\\**)', 'Bash(a,b)', 'mcp__notes__drop', 'mcp__gone'] }));
+  fs.writeFileSync(path.join(caps.dir, 'rules.json'), JSON.stringify({ schema: 1, mode: 'auto', allow: ['Bash(npm test:*)', 'mcp__notes__read'], ask: ['WebFetch', 'Bash(git push *)'], deny: [`Write(${SECRET_RULE})`, 'Bash(a,b)', 'mcp__notes__drop', 'mcp__gone'] }));
   fs.writeFileSync(path.join(caps.dir, 'mcp.json'), JSON.stringify({ schema: 1, servers: { notes: { type: 'http', url: 'https://mcp.example.com/n', headers: { A: 'b' } }, gone: { type: 'stdio', command: 'x' }, local: { type: 'stdio', command: 'node', args: ['s.js'], env: { K: 'v' } }, off: { type: 'http', url: 'https://x.example', enabled: false } } }));
   fs.mkdirSync(path.join(caps.skillsDir, 's1'), { recursive: true }); fs.writeFileSync(path.join(caps.skillsDir, 's1', 'SKILL.md'), '---\nname: s1\ndescription: d\n---\nx');
   Object.assign(cases, { B: { sys: 'S-B', mode: 'auto', model: 'gpt-5.5', effort: 'high', convId: 'c-b' }, D: { sys: 'S-D', mode: 'plan', convId: 'c-d', readOnly: true }, E: { sys: 'S-E', mode: 'acceptEdits', convId: 'c-e' } });
@@ -69,11 +72,11 @@ try {
   const GF = path.join(ROOT, 'tests', 'fixtures', 'codex-thread-golden.json');
   if (process.env.UPDATE_GOLDEN === '1') fs.writeFileSync(GF, JSON.stringify({ note: 'Codex 번역기 골든 (tests/engine_codex.mjs X1). 입력 = 그 시험의 cases, <TMP> = 임시 폴더', cases: got }, null, 1) + '\n');
   const gold = JSON.parse(fs.readFileSync(GF, 'utf8')).cases;
-  const diffs = Object.keys(got).filter((k) => !same(got[k], gold[k]));
+  const diffs = Object.keys(got).filter((k) => sepJ(got[k]) !== sepJ(gold[k]));
   const b = got.B, dProf = b.start.config[`permissions.${PROFILE.ws}`];
   log('X1 골든: thread/start·resume·turn 칸이 고정본과 같음 · 앱 도구 = mcp_servers.acora.url + 출입증 머리 · 지시 = developerInstructions · 스킬 폴더 · 엔진 기본은 권한 칸 없음',
     !diffs.length && b.start.config['mcp_servers.acora.url'] === `http://127.0.0.1:4399${MCP_HTTP_PATH}` && b.start.config['mcp_servers.acora.http_headers'][MCP_HTTP_HEADER] === 'TOKEN' && b.start.developerInstructions === 'S-B' && !('baseInstructions' in b.start)
-    && dProf.extends === ':workspace' && dProf.filesystem['<TMP>\\data'] === 'deny' && b.skillRoots[0].endsWith('skills\\<VER>\\skills') && fs.existsSync(path.join(caps.forSession({ convId: 'x' }).skills('skills'), 'skills', 's1', 'SKILL.md'))
+    && dProf.extends === ':workspace' && dProf.filesystem[path.join('<TMP>', 'data')] === 'deny' && b.skillRoots[0].endsWith(path.join('skills', '<VER>', 'skills')) && fs.existsSync(path.join(caps.forSession({ convId: 'x' }).skills('skills'), 'skills', 's1', 'SKILL.md'))
     && !('permissions' in got.C.start) && !('approvalPolicy' in got.C.start) && !('sandbox' in got.A.start) && !got.C.start.config['mcp_servers.acora.url'] && got.A.resume.threadId === 'th-1' && got.A.resume.excludeTurns === true && !('developerInstructions' in got.A.resume), diffs.join(','));
 
   // ---------- X2 권한 모드 표 ----------
@@ -88,7 +91,7 @@ try {
   const tr = translateRules(caps.rules(), { dataDir, home, cwd: work }), J = tr.judge;
   const cfgB = b.start.config;
   log('X3 규칙: 데이터 폴더·금지 폴더 = 프로필 deny · 앱 API 명령 금지·데이터 파일 금지 = 승인 때 판정 · 허용 명령(이어 붙이면 안 됨) · 묻기 · MCP 허용 = approve, 금지 도구 = disabled, 금지 서버 = 뺌 · 그 밖 = prompt',
-    tr.fsDeny.includes(dataDir) && tr.fsDeny.some((p) => /^C:\\secret$/i.test(p)) && J('Bash', { command: 'curl http://127.0.0.1:4310/api/settings/permission -X PUT' }) === 'deny' && J('PowerShell', { command: 'iwr http://LOCALHOST:4310/api/x' }) === 'deny'
+    tr.fsDeny.includes(dataDir) && tr.fsDeny.includes(SECRET) && J('Bash', { command: 'curl http://127.0.0.1:4310/api/settings/permission -X PUT' }) === 'deny' && J('PowerShell', { command: 'iwr http://LOCALHOST:4310/api/x' }) === 'deny'
     && J('Write', { paths: [path.join(dataDir, 'capabilities', 'rules.json')] }) === 'deny' && J('Edit', { paths: [path.join(work, 'a.txt'), path.join(home, 'agents', 'x', 'agent.json')] }) === 'deny' && J('Edit', { paths: [path.join(work, 'a.txt')] }) === null
     && J('Bash', { command: 'npm test -- a' }) === 'allow' && J('Bash', { command: 'npm test && rm -rf x' }) === null && J('Bash', { command: 'npm testx' }) === null && J('Bash', { command: 'git push origin' }) === 'ask' && J('Bash', { command: 'ls' }) === null
     && J('mcp__notes__read') === 'allow' && J('mcp__notes__drop') === 'deny' && J('mcp__gone__any') === 'deny' && J('mcp__acora__todo_set') === 'allow' && J('mcp__acora__memory_write') === null

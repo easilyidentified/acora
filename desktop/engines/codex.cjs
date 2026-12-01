@@ -8,7 +8,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const { candidates } = require('../../shared/codex-bin.cjs');
 const osx = require('../../shared/os.cjs');
-const { isCmd, exists, run } = require('./util.cjs');
+const { isCmd, exists, run, testScript } = require('./util.cjs');
 
 const INSTALL_PS = 'irm https://chatgpt.com/codex/install.ps1 | iex';
 const INSTALL_SH = 'curl -fsSL https://chatgpt.com/codex/install.sh | sh';
@@ -40,7 +40,7 @@ async function checkCodex(bin) {
 
 // ---------- 설치 (메인 프로세스에 1개만, 상태 모양은 Claude 설치와 같음: phase·running·cause·lines) ----------
 // 공식 설치 → 실패하면(시간 초과 제외) npm이 있을 때 npm 전역 설치. 터미널 창 없음, 출력은 lines에
-// 시험 전용 환경 변수: ACORA_TEST_CODEX_INSTALL_CMD(가짜 설치 .cmd, ';'로 둘이면 두 번째 = npm 자리), ACORA_TEST_INSTALL_TIMEOUT_MS
+// 시험 전용 환경 변수: ACORA_TEST_CODEX_INSTALL_CMD(가짜 설치 .cmd·.sh, ';'로 둘이면 두 번째 = npm 자리), ACORA_TEST_INSTALL_TIMEOUT_MS
 function createInstaller({ ready, onChange }) {
   let job = null, seq = 0;
   const state = () => job && { id: job.id, phase: job.phase, running: job.running, startedAt: job.startedAt, attempt: job.attempt, maxAttempts: 2, retryIn: 0, cause: job.cause || null, timeoutMs: job.timeout, lines: job.lines.slice(-200) };
@@ -56,7 +56,7 @@ function createInstaller({ ready, onChange }) {
   }
   async function steps() {
     const test = process.env.ACORA_TEST_CODEX_INSTALL_CMD;
-    if (test) return test.split(';').filter(Boolean).map((c) => ['(시험) ' + c, 'cmd.exe', ['/d', '/c', c], { windowsHide: true }]);
+    if (test) return test.split(';').filter(Boolean).map((c) => ['(시험) ' + c, ...testScript(c)]);
     return installSteps();
   }
   const once = (j, file, args, opts, ms) => new Promise((resolve) => {
