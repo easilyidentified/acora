@@ -5,6 +5,7 @@ import AgentProfile from './AgentProfile.jsx';
 import AgentFiles from './AgentFiles.jsx';
 import { useArtView, ArtViewToggle, ArtCard } from './ChatSidePanel.jsx';
 import StartComposer from './StartComposer.jsx';
+import { useItemMenu, artItem, autoItem } from './ItemMenu.jsx';
 import { StatusMark, tipOf } from '../status.jsx';
 import './agentPage.css';
 
@@ -34,6 +35,7 @@ const IconImage = ({ size = 14 }) => (
  *   Automation 칸 = GET /api/automations?agent= (시작점에 '언제'가 걸린 workflow). 줄: 상태 점 · 이름 · 언제 · 켜기 스위치(PUT) · 지금 실행(POST run) · 줄 누르면 Automation 화면 (AutomationTab, A3)
  *   API가 없거나(404) 실패하면 빈 칸. 만들기는 대화로 (automation_create 제안 → [적용])
  *   파일 칸 = agent 자료 (AgentFiles.jsx, 옛 프로필 '자료' 탭)
+ *   우클릭(아티팩트 줄·카드 · Automation 줄 · 파일 줄) = 항목 메뉴 (ItemMenu.jsx: 새 창에서 열기 · 삭제, 12-01 G3)
  * 멤버: 아티팩트 칸만
  * 아티팩트 = 이 agent의 대시보드 데이터(API 이름은 dashboards 그대로). 목록/갤러리 = 채팅 옆 패널과 같은 부품(ChatSidePanel.jsx), 고른 보기 기억
  */
@@ -43,6 +45,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
   const [urlForm, setUrlForm] = useState(null); // 아티팩트 '주소로 추가' 입력 (null = 닫힘)
   const [autos, setAutos] = useState([]); // 이 agent의 Automation
   const [artView, setArtView] = useArtView(ART_VIEW_KEY);
+  const menuOf = useItemMenu();
   const load = useCallback(() => api('GET', `/api/projects/${id}?${q(ME)}`).then(setD)
     .catch((e) => { if (e.status === 403 || e.status === 404) onGone(); else flash(`agent를 열지 못했어요 (${e.message})`); }), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
   // 서버가 ?agent=를 무시해도 agentId로 한 번 더 거름. API가 없으면(404) 빈 목록
@@ -64,7 +67,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
       <div className="ag-cap"><IconChart size={14} />아티팩트
         <ArtViewToggle view={artView} setView={setArtView} />
         {owner && <button className="ag-act ag-adddash" title="주소로 추가" aria-label="주소로 추가" onClick={() => setUrlForm(urlForm ? null : { url: '', title: '' })}><IconPlus size={14} /></button>}</div>
-      <Artifacts list={d.dashboards} view={artView} id={id} ME={ME} flash={flash} onOpen={onOpenDash} reload={load} form={owner ? urlForm : null} setForm={setUrlForm} />
+      <Artifacts list={d.dashboards} view={artView} id={id} ME={ME} flash={flash} onOpen={onOpenDash} reload={load} form={owner ? urlForm : null} setForm={setUrlForm} owner={owner} menuOf={menuOf} />
     </section>
   );
 
@@ -114,7 +117,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
             <div className="ag-list pp-convs">
               {d.convs.map((c) => (
                 <button key={c.id} className="pp-conv" data-pp-conv={c.id} onClick={() => onOpenConv(c.id)}>
-                  <span className="aw-ellipsis">{c.title}</span><StatusMark st={stOf(c.id)} /><span className="aw-muted">{when(c.updatedAt)}</span>
+                  <span className="aw-ellipsis">{c.title}</span><span className="aw-muted">{when(c.updatedAt)}</span>
                 </button>
               ))}
             </div>
@@ -122,7 +125,8 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
           <section className="ag-box ag-autos" data-box="auto">
             <div className="ag-cap" title="정해진 때 자동으로 도는 workflow"><IconFlow size={14} />Automation</div>
             <div className="ag-list">
-              {autos.map((a) => <AutoRow key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggleAuto(a)} onRun={() => runAuto(a)} />)}
+              {autos.map((a) => <AutoRow key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggleAuto(a)} onRun={() => runAuto(a)}
+                menu={menuOf(autoItem(a, ME, onOpenAuto))} />)}
             </div>
           </section>
           {artBox}
@@ -259,10 +263,10 @@ export const whenText = (w) => {
   return '수동';
 };
 // Automation 한 줄: 이름 · 상태(src/status.jsx, 마지막 실행) · 언제 · 켜기 스위치 · 지금 실행. 줄 = 그 Automation 화면 열기
-function AutoRow({ a, st, onOpen, onToggle, onRun }) {
+function AutoRow({ a, st, onOpen, onToggle, onRun, menu }) {
   const stop = (e) => e.stopPropagation();
   return (
-    <div className="ag-wfrow" data-auto={a.id} role="button" tabIndex={0} title={a.nextAt ? `다음 실행 ${when(a.nextAt)}` : undefined}
+    <div className="ag-wfrow" data-auto={a.id} role="button" tabIndex={0} title={a.nextAt ? `다음 실행 ${when(a.nextAt)}` : undefined} {...menu}
       onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }}>
       <span className="aw-ellipsis">{a.title}</span>
       <StatusMark st={st} tip={st?.s && a.lastRun?.at ? `${tipOf(st)} · ${when(a.lastRun.at)}` : undefined} />
@@ -277,7 +281,7 @@ function AutoRow({ a, st, onOpen, onToggle, onRun }) {
 // 아티팩트 목록: 줄 = 열기(탭), 오른쪽 아이콘 = 새 창. 위에 '주소로 추가' 입력(머리의 +). 갤러리 = 패널과 같은 카드
 // 줄·카드 하나 = 요소 하나 (data-dash = 아티팩트 id)
 const ART_VIEW_KEY = 'acora.agentPage.artView';
-function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm }) {
+function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, owner, menuOf }) {
   const add = (e) => {
     e.preventDefault();
     api('POST', `/api/projects/${id}/dashboards`, { as: ME, kind: 'url', title: form.title.trim() || form.url, url: form.url.trim() })
@@ -286,6 +290,7 @@ function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm })
   };
   const win = (b) => window.open(b.kind === 'url' ? b.url : `/api/dashboards/${b.id}/raw?${q(ME)}&v=${b.latest || 1}`, '_blank', 'noopener');
   const openRow = (b) => onOpen({ ...b, projectId: id });
+  const menu = (b) => menuOf(artItem({ ...b, projectId: id }, ME, onOpen, owner));
   return (
     <div className="ag-list pp-dash">
       {form && (
@@ -296,9 +301,9 @@ function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm })
         </form>
       )}
       {view === 'gallery' ? (
-        <div className="csp-grid">{list.map((b) => <ArtCard key={b.id} item={{ key: b.id, title: b.title, kind: b.kind, dash: b, at: b.updatedAt }} ME={ME} data-dash={b.id} onClick={() => openRow(b)} />)}</div>
+        <div className="csp-grid">{list.map((b) => <ArtCard key={b.id} item={{ key: b.id, title: b.title, kind: b.kind, dash: b, at: b.updatedAt }} ME={ME} data-dash={b.id} onClick={() => openRow(b)} {...menu(b)} />)}</div>
       ) : list.map((b) => (
-        <div key={b.id} className="pp-dashrow" data-dash={b.id} role="button" tabIndex={0} onClick={() => openRow(b)} onKeyDown={(e) => { if (e.key === 'Enter') openRow(b); }}>
+        <div key={b.id} className="pp-dashrow" data-dash={b.id} role="button" tabIndex={0} onClick={() => openRow(b)} onKeyDown={(e) => { if (e.key === 'Enter') openRow(b); }} {...menu(b)}>
           <span className="pp-dashrow-t"><span className="aw-ellipsis">{b.title}</span>{b.kind === 'url' && <small>외부 주소</small>}</span>
           <span className="aw-muted" title="마지막 갱신">{when(b.updatedAt)}</span>
           <button className="ag-act pp-dashwin" title="새 창" aria-label="새 창" onClick={(e) => { e.stopPropagation(); win(b); }}><IconOpen size={13} /></button>

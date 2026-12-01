@@ -4,7 +4,8 @@
 // S3 새 Automation 전용 대화 = surface 'automation' → 기본 목록·agent 페이지에 없음
 // S4 Automation 화면에서 보낸 말(via automation) = 전용 대화 그대로 숨김 · 기본 화면에서 보낸 말 = agent 대화 (보낸 화면 규칙 하나)
 // 사용: node tests/conv_surface_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore, readStore, fakeEngineEnv } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -72,7 +73,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

@@ -2,7 +2,8 @@
 // C1 옛 Automation 패널 맥락(ctx wf, 11-28 제거) → 맥락 없음 · C2 아티팩트 맥락(ctx artifact): 저장된 글은 그대로, 세션에는 맥락(끝에 아티팩트 id)이 붙음
 // C3 ctx 없음 → 맥락 없음 · C4 모르는 id·종류 → 맥락 없음 · C5 아티팩트 전용 대화(dashboardId)도 대화 목록에 보임 · C8 대화 origin
 // 사용: node tests/panel_conv_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore, readStore, artifactDirOf } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만)
 import fs from 'node:fs';
@@ -89,7 +90,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

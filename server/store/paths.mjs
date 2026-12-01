@@ -13,6 +13,8 @@ export const DATA_DIR = path.resolve(osx.dataDir()); // 운영체제별 기본 �
 //   run = 엔진에 넘길 때 만드는 것 (긴 --settings 파일, 켜진 스킬 묶음). 지워도 다시 만듦
 export const capsDir = (dataDir = DATA_DIR) => path.join(dataDir, 'capabilities');
 export const runDir = (dataDir = DATA_DIR) => path.join(dataDir, 'run');
+// 앱 데이터 백업 자리 (G7) = 데이터 폴더 옆 backups (shared/os.cjs backupDir, ACORA_BACKUP_DIR가 있으면 그것)
+export const backupDir = (dataDir = DATA_DIR) => path.resolve(osx.backupDir({ dataDir }));
 
 // → { home: 이번 실행의 HOME, record: state.json에 적을 값 (덮어쓰기 실행이면 이미 적힌 값만 유지, 없으면 적지 않음) }
 export function resolveHome({ env = process.env, dataDir = DATA_DIR, homedir = os.homedir() } = {}) {

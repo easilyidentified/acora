@@ -6,7 +6,8 @@
 // A5 지침.md를 손으로 고치면 다음 세션 지시문에 그 글 (화면 지침도 맞춰짐) · 메모리도 세션마다 읽음
 // A6 권한 모드 = rules.json mode (PUT /api/settings/permission → 파일, 손으로 고친 파일 → GET)
 // A7 ask_user 카드 + 멈춤 → 만료 (리뷰 7) · A8 답 두 번 → 409 (500 없음) · A9 rules.json을 비워도 앱 자체 규칙 유지 (리뷰 4) · A10 GET /api/engines (P3)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore, agentDirOf } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
 import { engineView } from './engine-view.mjs';
@@ -181,7 +182,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

@@ -1,9 +1,15 @@
 /* 앱 전환 + 앱 영역 (L2). 토큰은 shell.css, 드롭다운은 agent.css의 .aw-dd 재사용 */
 .app-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .app-view[hidden] { display: none; }
-/* 맨 위 줄 (12-01, App.jsx 하나): [Acora ▾] [메뉴 접기] [←] [→] — 창 왼쪽 위에 고정, Agent·Bots 화면이 같은 자리
-   왼쪽 메뉴 맨 위 .app-head-sp(44px)가 그 자리를 비워 둠. 왼쪽 여백 칸 = :root의 --aw-inset-left (Windows 0, Mac 창 버튼 자리는 M이 채움) */
-.app-agent { position: relative; --app-head-folded: calc(var(--aw-inset-left, 0px) + 104px); /* 접었을 때 [펼치기][←][→] 너비 */ }
+/* 맨 위 줄 (12-01, App.jsx 하나): [Acora ▾] ··· [메뉴 접기] [←] [→] — 창 왼쪽 위에 고정, Agent·Bots 화면이 같은 자리
+   왼쪽 메뉴 맨 위 .app-head-sp(44px)가 그 자리를 비워 둠. 왼쪽 여백 칸 = :root의 --aw-inset-left (Windows 0, Mac 창 버튼 자리는 M이 채움)
+   메뉴 너비 = --side-w 하나 (Agent .aw-side · Bots .bots 첫 칸 · 맨 위 줄). 펼침 때 맨 위 줄 = 메뉴 너비, 세 버튼은 그 오른쪽 끝 (G1). 접힘 때는 내용 너비 그대로 */
+.app-agent { position: relative; --side-w: calc(252px + var(--aw-inset-left, 0px)); --app-head-folded: calc(var(--aw-inset-left, 0px) + 104px); /* 접었을 때 [펼치기][←][→] 너비 */ }
+.app-agent[data-side="open"] .app-head { width: var(--side-w); box-sizing: border-box; }
+.app-agent[data-side="open"] .app-head [data-side-fold] { margin-left: auto; }
+/* 접힘 때 나를 기다리는 대화가 있으면 [펼치기]에 점 (배지와 같은 needs 색) */
+.app-head [data-side-fold] { position: relative; }
+.app-fold-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--st-needs-fill); }
 .app-head { position: absolute; top: 0; left: 0; z-index: 90; height: 44px; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 calc(6px + var(--aw-inset-left, 0px)); -webkit-app-region: drag; user-select: none; }
 .app-head button { -webkit-app-region: no-drag; }
 .app-head .st-badge { margin-left: 6px; }

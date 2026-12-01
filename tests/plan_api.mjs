@@ -5,7 +5,8 @@
 // P4 계획 중 보낸 일반 말 = 대기열, 계획이 끝난 뒤 처리 · P5 중단 = 지금 단계 멈춤 + status 'stopped', 다음 단계 안 감, 대기열은 이어 처리
 // P18~P20 (11-28 C1): 시작점 병렬 → 합류 · 갈래 출구 여러 화살표(g·h·i) 모두 실행 → 합류 · 닿지 않는 노드 = 400 + 이유, 옛 계획에 시작점
 // 사용: node tests/plan_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
 import { CAPS as ENGINE_CAPS, ENGINE } from './engine-view.mjs'; // 시험 대화의 엔진이 스스로 밝힌 것 (병렬 묶음 = parallelSubagents 엔진만 한 턴, 아니면 하나씩 차례로)
@@ -260,7 +261,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

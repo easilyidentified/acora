@@ -3,7 +3,8 @@
 // B3 직접 고친 제목은 안 덮음 (autoTitle과 다른 제목·기본 아닌 제목) · B4 둘째 글은 제목 안 바꿈
 // B5 계획 보내기 → plan.brief + 첫 단계 글 brief + AI 제목 · B6 backfill(빠진 것만, 짧은 글 그대로, 다시 하면 0) · B7 주인 아님 403 · 동시 409 · 실패 502 뒤 429
 // 사용: node tests/brief_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만)
 import fs from 'node:fs';
@@ -95,7 +96,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

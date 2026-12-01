@@ -1,4 +1,5 @@
-// 맨 위 줄 시험 (CDP, headless Edge, 12-01 빌드 B): [Acora ▾][메뉴 접기][←][→] 한 줄 · Agent·Bots 같은 자리 · 드롭다운 = Agent·Bots만
+// 맨 위 줄 시험 (CDP, headless Edge, 12-01 빌드 B): [Acora ▾] ··· [메뉴 접기][←][→] 한 줄 · Agent·Bots 같은 자리 · 드롭다운 = Agent·Bots만
+//   G1: 펼침 때 세 버튼 = 메뉴 오른쪽 끝 (Agent·Bots 메뉴 너비 같음, Mac 왼쪽 여백 칸이 있어도)
 //   메뉴 접기 (전부 숨김 · [펼치기][←][→]만 · 본문 전체 너비) · 펼치기에 마우스 = 같은 메뉴가 본문 위에 뜸 · 누르면 고정 · Ctrl+B (입력 중엔 안 함) · 기억 (Agent·Bots 같이)
 //   옛 판(설치한 앱 전환·App 관리)은 archive/tests/app_shell_ui.mjs
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행
@@ -43,6 +44,17 @@ r.한줄_순서 = !!pA && pA.map((x) => x[0]).join('|') === 'acora|fold|back|fwd
 r.위띠_없음_메뉴안 = !!asideA && asideA.t === 0 && headA.t === 0 && headA.h === 44 && headA.r <= asideA.r && !(await has('.aw-ws'));
 r.접기_툴팁 = (await ev(`document.querySelector('[data-side-fold]').title`)) === '메뉴 접기 Ctrl+B';
 if (!r.한줄_순서 || !r.위띠_없음_메뉴안) console.log({ pA, asideA, headA });
+// 1b. G1: Acora는 왼쪽, [접기][←][→]는 메뉴 오른쪽 끝에 붙음 (→ 오른쪽 = 메뉴 오른쪽 − 6px 안쪽)
+const edge = async () => { const a = await rect('[data-app-view]:not([hidden]) [data-side-menu]'), f = await rect('[data-side-head] [data-side-fold]'), w = await rect('[data-side-head] [data-nav="fwd"]'), s = await rect('[data-side-head] [data-app-switch]'); return { a, f, w, s }; };
+const eA = await edge();
+r.G1_세버튼_메뉴오른쪽끝 = eA.w.r <= eA.a.r && eA.w.r >= eA.a.r - 10 && eA.s.l <= 12 && eA.f.l - eA.s.r > 20;
+if (!r.G1_세버튼_메뉴오른쪽끝) console.log(eA);
+// 1c. Mac 왼쪽 여백 칸(--aw-inset-left)이 있어도: Acora는 그만큼 오른쪽, 세 버튼은 여전히 메뉴 오른쪽 끝 (메뉴가 그만큼 넓어짐)
+await ev(`document.documentElement.style.setProperty('--aw-inset-left', '76px'), true`); await sleep(100);
+const eM = await edge();
+await ev(`document.documentElement.style.removeProperty('--aw-inset-left'), true`); await sleep(100);
+r.G1_Mac여백_세버튼_메뉴끝 = eM.s.l >= 76 && eM.a.w === eA.a.w + 76 && eM.w.r <= eM.a.r && eM.w.r >= eM.a.r - 10 && eM.f.l > eM.s.r;
+if (!r.G1_Mac여백_세버튼_메뉴끝) console.log(eM);
 
 // 2. 드롭다운 = Agent · Bots만 (설치한 앱·App 관리 없음) · Esc·바깥 클릭으로 닫힘
 await click('[data-app-switch]');
@@ -60,6 +72,9 @@ await until(`!!document.querySelector('[data-bots] .bots-side')`);
 const pB = await headPos();
 const asideB = await rect('[data-bots] [data-side-menu]'), mainB = await rect('[data-bots] .bots-main');
 r.Bots_같은자리 = JSON.stringify(pA) === JSON.stringify(pB) && (await ev(`document.querySelectorAll('[data-side-head]').length`)) === 1;
+const eB = await edge();
+r.G1_Bots_메뉴너비_같음_세버튼_끝 = !!eB.a && eB.a.w === eA.a.w && eB.w.r === eA.w.r;
+if (!r.G1_Bots_메뉴너비_같음_세버튼_끝) console.log({ eA, eB });
 r.Bots_위띠_없음 = !!asideB && asideB.t === 0 && mainB.t === 0;
 if (!r.Bots_같은자리 || !r.Bots_위띠_없음) console.log({ pA, pB, asideB, mainB });
 // 마지막 화면 기억: 새로고침 → Bots, ← = Agent

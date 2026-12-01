@@ -7,7 +7,8 @@
 // B4 btw 기록은 GET …/btw 한 곳 (대화 목록·GET messages의 conv에는 없음) · 주인만 · 빈 글 400
 // B5 곁 질문이 없는 엔진(Codex) = side false · POST 400 NOT_SUPPORTED
 // 사용: node tests/btw_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore, fakeEngineEnv } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -84,7 +85,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

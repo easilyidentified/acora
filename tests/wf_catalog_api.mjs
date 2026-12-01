@@ -1,7 +1,8 @@
 // Workflows 목록 서버 시험 (11-27 E·G·H·I·J, Claude 안 씀): 공식 꾸러미 · 검사 · 다운로드 폴더 · Saved(고정)·업종 탭 · SSE · 바로 써보기 글 · 예상 시간(est) 보존 · 쓰기 규칙
 //   · 결과물 틀(H) · Workflow 도우미 가짜 답(I) · Community 받기·좋아요·올리기(J, 가짜 Supabase)
 // 사용: node tests/wf_catalog_api.mjs   (포트 PORT=4315 기본, 빈 저장소)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -175,7 +176,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   await FK.close();
   const pass = results.filter((r) => r.ok).length;
   console.log(`\n${pass}/${results.length} 통과`);

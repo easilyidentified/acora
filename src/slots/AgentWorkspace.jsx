@@ -18,6 +18,7 @@ import { StartScreen } from './StartComposer.jsx';
 import WorkflowsPage from '../apps/WorkflowsPage.jsx';
 import PluginsPage from '../apps/PluginsPage.jsx';
 import AutomationsPage from '../apps/AutomationsPage.jsx';
+import { ItemMenuHost, menuProps } from './ItemMenu.jsx'; // 항목 메뉴(⋮·우클릭)·삭제 확인 창 하나 (12-01 G3)
 import WfStart from './WfStart.jsx';
 import ProposalCard from './ProposalCard.jsx';
 import ApprovalCard, { setPermMode } from './ApprovalCard.jsx';
@@ -36,9 +37,7 @@ import { convState, autoState, seenOf, loadSeen, useSeen, markConvSeen, winFocus
  */
 const ERR = { AGENT_NAME_TAKEN: '이미 있는 이름이에요', INVALID_AGENT_NAME: '이름은 2~20자, 공백·기호 없이 써 주세요' };
 
-// 상태 4종 (P6): src/status.jsx 한 곳. agent 줄 = 그 agent 대화들 중 가장 급한 것
-const RANK = { needs: 4, failed: 3, working: 2, done: 1 };
-const worst = (list) => list.reduce((a, b) => ((RANK[b?.s] || 0) > (RANK[a?.s] || 0) ? b : a), { s: '' });
+// 상태 4종 (P6): src/status.jsx 한 곳
 const TABS_KEY = 'acora.tabs.v2'; // { [ME]: { tabs, active } } 열린 탭 복원. 탭 띠에는 지금 보는 프로젝트(또는 프로젝트 밖)의 탭만 보임
 const KIND = { conv: '채팅', project: 'agent', dash: '아티팩트', auto: 'Automation', page: '화면', blank: '새 탭' }; // blank = 탭 줄 끝 + 로 연 새 탭 (11-29) = 시작 화면 (S1)
 // 11-27: Workflows·Plugins는 탭 안의 화면(page). 왼쪽 줄을 누르면 지금 탭에서 열림, Ctrl+클릭 = 새 탭 (12-01 App 관리 = archive/app-manage/)
@@ -275,11 +274,17 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
     return null;
   };
   const openProject = useCallback((agentId) => open('project', agentId), [open]);
-  const openDash = useCallback((b) => open('dash', b.id, { g: b.projectId, title: b.title }), [open]);
-  const openAuto = useCallback((a) => open('auto', a.id, { g: a.agentId, title: a.title }), [open]); // Automation 화면 (A3)
+  // nw = true: 새 탭 (항목 메뉴 '새 창에서 열기' = Ctrl+클릭과 같은 길)
+  const openDash = useCallback((b, nw) => open('dash', b.id, { g: b.projectId, title: b.title }, nw), [open]);
+  const openAuto = useCallback((a, nw) => open('auto', a.id, { g: a.agentId, title: a.title }, nw), [open]); // Automation 화면 (A3)
+  // 항목을 지운 뒤 (ItemMenu): 그 항목의 탭을 닫음. 목록은 각 화면이 서버 알림(SSE)·다시 읽기로
+  const TAB_OF = { artifact: 'dash', auto: 'auto' };
+  const showMenu = useRef(null);
+  const onRemoved = (it) => { const t = tabsRef.current.find((x) => x.kind === TAB_OF[it.kind] && x.id === it.id); if (t) close(t); };
   const grp = (t) => (t.kind === 'project' ? t.id : t.kind === 'conv' ? convs.find((c) => c.id === t.id)?.projectId || t.g : t.kind === 'dash' || t.kind === 'auto' || t.kind === 'blank' ? t.g : null) || null;
   grpRef.current = grp;
-  // ---------- 상태판 (P6): 대화 id → 상태 4종. 대화 목록·agent 줄·agent 페이지·Automation·배지·알림이 모두 이것 하나를 씀 ----------
+  // ---------- 상태판 (P6): 대화 id → 상태 4종. 대화 목록·Automation·배지·알림이 모두 이것 하나를 씀 ----------
+  // 대화 진행 불빛(StatusMark)을 그리는 목록 = 왼쪽 메뉴 '최근 대화' 하나 (G1 12-01). agent 줄·agent 아래 대화 줄·agent 화면 대화 목록은 안 그림 (같은 대화가 여러 곳에서 깜빡이지 않게)
   // 지금 보고 있는 대화(지금 탭 · 창 초점 · 화면에 보임)는 본 것으로 계산 → 새 답이 와도 초록이 깜빡이지 않음 (본 시각 저장은 seeVisible)
   const curTab = tabs.find((t) => key(t) === active);
   const viewing = curTab?.kind === 'conv' && !settings && winFocused() && convVisible(curTab.id) ? curTab.id : null;
@@ -355,11 +360,14 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
   const startScreen = (dkey) => <StartScreen ME={ME} dkey={dkey} flash={flash} onStart={startConv} onNewAgent={newAgent} onWorkflows={() => open('page', 'workflows')} />; // 새 탭 · 첫 화면 (S1)
 
   // 펼침: 직접 누른 값이 있으면 그대로, 없으면 지금 보는 대화가 그 프로젝트 것일 때 펼침
-  const activeConvProj = cur?.kind === 'conv' ? convs.find((c) => c.id === cur.id)?.projectId || cur.g : null;
+  // '최근 대화'에서 연 대화(탭 side 'recent')는 agent 트리에 반응 없음: 펼치지도 강조하지도 않음 → 같은 대화가 두 번 보이지 않게 (G1 12-01)
+  const fromRecent = cur?.kind === 'conv' && cur.side === 'recent';
+  const activeConvProj = cur?.kind === 'conv' && !fromRecent ? convs.find((c) => c.id === cur.id)?.projectId || cur.g : null;
   const openT = (id) => (id in tree ? !!tree[id] : activeConvProj === id);
   const toggleTree = (id) => setTree((t) => ({ ...t, [id]: !openT(id) }));
 
   return (
+    <ItemMenuHost flash={flash} onRemoved={onRemoved} showRef={showMenu}>
     <div className="aw" data-slot="AgentWorkspace">
       <div className="aw-body">
         <aside className="aw-side" data-side-menu>
@@ -382,27 +390,25 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
             <section>
               {cap('agent')}
               {agents.map((a) => {
-                const k = worst(convs.filter((c) => c.projectId === a.id).map((c) => stOf(c.id)));
                 const sub = convs.filter((c) => c.projectId === a.id).slice(0, 6);
                 return (
                   <React.Fragment key={a.id}>
-                    <div className={`aw-row aw-proj ${active === `project:${a.id}` && !settings ? 'on' : ''}`} data-project={a.id} onClick={() => openProject(a.id)} title="agent 열기">
+                    <div className={`aw-row aw-proj ${active === `project:${a.id}` && !settings ? 'on' : ''}`} data-project={a.id} onClick={() => openProject(a.id)} title="agent 열기" {...menuProps(showMenu, { kind: 'agent', id: a.id, name: a.name, open: () => open('project', a.id, undefined, true) })}>
                       <button className={`aw-chev ${openT(a.id) ? 'open' : ''}`} title={openT(a.id) ? '접기' : '대화 보기'} aria-expanded={openT(a.id)} aria-disabled={!sub.length || undefined}
                         onClick={(e) => { if (!sub.length) return; e.stopPropagation(); toggleTree(a.id); }}><IconChevron size={14} /></button>
                       <AgentAv a={a} />
                       <span className="aw-ellipsis">{a.name}</span>
-                      <StatusMark st={k} />
                     </div>
                     {openT(a.id) && sub.map((c) => (
-                      <div key={c.id} className={`aw-row aw-sub ${active === `conv:${c.id}` && !settings ? 'on' : ''}`} data-conv-sub={c.id} onClick={() => open('conv', c.id, { g: a.id })}>
-                        <span className="aw-ellipsis">{c.title}</span><StatusMark st={stOf(c.id)} />
+                      <div key={c.id} className={`aw-row aw-sub ${active === `conv:${c.id}` && !fromRecent && !settings ? 'on' : ''}`} data-conv-sub={c.id} onClick={() => open('conv', c.id, { g: a.id, side: 'tree' })} {...menuProps(showMenu, { kind: 'conv', id: c.id, name: c.title, open: () => open('conv', c.id, { g: a.id, side: 'tree' }, true) })}>
+                        <span className="aw-ellipsis">{c.title}</span>
                       </div>
                     ))}
                   </React.Fragment>
                 );
               })}
               {projects.shared.map((p) => (
-                <div key={p.id} className={`aw-row aw-proj aw-shared ${active === `project:${p.id}` && !settings ? 'on' : ''}`} data-project={p.id} onClick={() => openProject(p.id)} title={`주인 ${p.owner} · 아티팩트만 보여요`}>
+                <div key={p.id} className={`aw-row aw-proj aw-shared ${active === `project:${p.id}` && !settings ? 'on' : ''}`} data-project={p.id} onClick={() => openProject(p.id)} title={`주인 ${p.owner} · 아티팩트만 보여요`} {...menuProps(showMenu, { kind: 'agent', id: p.id, name: p.name, open: () => open('project', p.id, undefined, true) })}>
                   <span className="aw-chev-sp" />
                   <AgentAv a={p} />
                   <span className="aw-ellipsis">{p.name}</span>
@@ -415,7 +421,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
             <section>
               {cap('최근 대화')}
               {convs.slice(0, 30).map((c) => (
-                <div key={c.id} className={`aw-row aw-convrow ${active === `conv:${c.id}` && !settings ? 'on' : ''}`} data-conv={c.id} onClick={() => open('conv', c.id)}>
+                <div key={c.id} className={`aw-row aw-convrow ${active === `conv:${c.id}` && !settings ? 'on' : ''}`} data-conv={c.id} onClick={() => open('conv', c.id, { side: 'recent' })} {...menuProps(showMenu, { kind: 'conv', id: c.id, name: c.title, open: () => open('conv', c.id, { side: 'recent' }, true) })}>
                   <span className="aw-ellipsis">{c.title}{c.projectId && c.title !== projName(c.projectId) && <small className="aw-pn"> · {projName(c.projectId)}</small>}</span><StatusMark st={stOf(c.id)} />
                 </div>
               ))}
@@ -468,6 +474,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
         </div>
       </div>
     </div>
+    </ItemMenuHost>
   );
 }
 
@@ -567,6 +574,29 @@ function PlanSettings({ ME }) {
     </section>
   );
 }
+// 앱 데이터 백업 (G7): GET /api/backup {last, count, dir} · POST (사람만) = 지금 백업. 폴더 열기 = 바탕화면 앱 다리만 (브라우저는 버튼 없음)
+const BACKUP_TIP = '하루 한 번 자동 · 최근 7개 · 복원 = 앱을 끄고 이 폴더의 data·home을 제자리에 복사';
+const fmtTime = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+function BackupSettings({ ME }) {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const open = window.acoraDesktop?.openBackups;
+  const load = () => api('GET', '/api/backup').then(setSt).catch(() => {});
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const now = () => { setBusy(true); setErr(''); api('POST', '/api/backup', { as: ME }).then(load).catch((e) => setErr(`백업하지 못했어요 (${e.reason || e.message})`)).finally(() => setBusy(false)); };
+  return (
+    <section data-backup-settings title={BACKUP_TIP}>
+      <div className="aw-sec">백업</div>
+      <div className="aw-setrow">
+        <span data-backup-last>{st ? (st.last ? fmtTime(st.last) : '없음') : '확인 중…'}</span>
+        <button className="aw-btn" data-backup-now disabled={busy} onClick={now}>{busy ? '백업 중…' : '지금 백업'}</button>
+        {open && <button className="aw-btn" data-backup-open onClick={() => open()}>백업 폴더 열기</button>}
+      </div>
+      {err && <div className="aw-error" data-backup-err>{err}</div>}
+    </section>
+  );
+}
 // OS 알림 (P6): 나를 기다림·실패만. 이 PC에만 (기본 켬)
 // 설정 'AI 엔진' = 첫 실행 창과 같은 엔진 줄 부품 (desktop/engine-rows.js). 다리 = 바탕화면 앱 preload의 acoraDesktop.engines (없으면 = 브라우저, 줄 없음)
 function EngineSettings() {
@@ -621,6 +651,7 @@ function SettingsView({ ME, perm, onPerm }) {
         </section>
         <AiSettings ME={ME} />
         <PlanSettings ME={ME} />
+        <BackupSettings ME={ME} />
         <VizSettings ME={ME} />
         <NotifySettings />
 

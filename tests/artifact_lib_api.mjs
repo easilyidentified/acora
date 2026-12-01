@@ -1,6 +1,7 @@
 // 아티팩트 재료 시험 (Claude 안 씀): /lib/ 내장 재료 CORS·형식 · artifact_guide 앱 도구(대화·Workflow 읽기 전용) · themeHtml (옛 L5 연결도 Automation 저장 단계는 11-28 제거)
 // 사용: node tests/artifact_lib_api.mjs   (PORT=4315 기본, 정적 파일은 public/ 을 그대로 씀 → vite build 없이)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -58,7 +59,7 @@ try {
     && cssText.includes(':root[data-theme=light]'), `글꼴 ${fonts.length} 문제 ${bad.map((h) => `${h.f}:${h.s}/${h.c}`).join(' ') || '-'}`);
 
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   if (results.includes(false) && srvLog) console.log('[srv]', srvLog.slice(-1500));
 }
 const pass = results.filter(Boolean).length;

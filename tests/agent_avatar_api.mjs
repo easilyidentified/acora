@@ -1,6 +1,7 @@
 // agent 프로필 사진 서버 시험 (Claude 안 씀): png·gif 올리기 · svg·html·가짜 종류 거절 · 5MB 상한 · 보기(종류·캐시) · 지우기 · 주인만 · 목록에 avatarV · agent 지우면 파일도 삭제
 // 사용: node tests/agent_avatar_api.mjs   (PORT=4315 기본, 빈 저장소 + 시험용 사람 @지훈. TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -104,7 +105,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

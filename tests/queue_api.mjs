@@ -3,7 +3,8 @@
 // Q1 진행 한 줄 쉬운 말('웹 검색 중 · 환율') · Q2 답하는 중에 보낸 말 = 대기열 · Q3 대기 취소 (글도 지움, 두 번째는 404, 남의 것 거절)
 // Q4 멈춤 = 지금 답만 멈춤, 대기열은 남아 이어 처리 · Q5 doingOf 표 (도구 이름 → 쉬운 말)
 // 사용: node tests/queue_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만)
 import fs from 'node:fs';
@@ -75,7 +76,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

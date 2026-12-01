@@ -10,7 +10,7 @@ import { modKey, kbd } from './slots/keys.js';
 
 // Acora 독립 앱: 왼쪽 위 맨 위 줄 + 화면(Agent · Bots). Agent는 항상 마운트(숨김만) → 탭·상태 유지
 // 12-01: 화면 사이 이동은 Agent · Bots 둘. 설치한 앱 띄우기·App 관리는 뺌 (archive/app-manage/, 서버 앱 코드는 그대로)
-// 맨 위 줄 (12-01): [Acora ▾] [메뉴 접기] [←] [→] 하나를 여기서 만들어 창 왼쪽 위에 고정 → Agent·Bots 화면이 같은 자리
+// 맨 위 줄 (12-01): [Acora ▾] ··· [메뉴 접기] [←] [→] 하나를 여기서 만들어 창 왼쪽 위에 고정 → Agent·Bots 화면이 같은 자리. 펼침 때 세 버튼 = 메뉴 너비 오른쪽 끝 (G1)
 //   왼쪽 여백 칸 = CSS 변수 --aw-inset-left (Windows 0, Mac 창 버튼 자리는 M이 채움. src/apps/appshell.css)
 // 메뉴 접기 (12-01): 앱 설정 하나 (localStorage SIDE_KEY). 접으면 왼쪽 메뉴(data-side-menu, 화면마다 하나) 전부 숨김 + [펼치기][←][→]만
 //   펼치기에 마우스 = 같은 메뉴가 본문 위에 뜸 (data-side="peek"), 메뉴·맨 위 줄 밖으로 나가면 닫힘. 누르면 고정(펼침). Ctrl+B(Mac ⌘B) 토글, 입력 중엔 안 함
@@ -85,14 +85,15 @@ export default function App() {
   useEffect(() => { const f = () => select('agent'); window.addEventListener('acora:show-agent', f); return () => window.removeEventListener('acora:show-agent', f); }, [select]);
 
   const waiting = agentNav.current?.waiting || 0; // 나를 기다리는 대화 수 (Agent가 셈, 배지는 화면과 상관없이 여기 하나)
+  const needsDot = folded && waiting > 0; // 접힘 때 배지 대신 [펼치기]에 점 하나 (같은 waiting, G1)
   const head = (
     <div className="app-head" data-side-head>
       {!folded && <AppSwitcher active={active} botsId={BOTS} onSelect={select} />}
-      <button className="aw-navb" data-side-fold onMouseEnter={() => folded && setPeek(true)} title={`${folded ? '메뉴 펼치기' : '메뉴 접기'} ${FOLD_KEY}`} aria-label={folded ? '메뉴 펼치기' : '메뉴 접기'} aria-pressed={folded} onClick={() => setFolded(!folded)}><IconSidebar size={16} /></button>
-      <button className="aw-navb" data-nav="back" title="뒤로" aria-label="뒤로" disabled={!agentCan(-1) && !appCan(-1)} onClick={() => go(-1)}><IconBack size={16} /></button>
-      <button className="aw-navb" data-nav="fwd" title="앞으로" aria-label="앞으로" disabled={!agentCan(1) && !appCan(1)} onClick={() => go(1)}><IconFwd size={16} /></button>
       {!folded && upd && <button className="aw-navb app-upd" data-app-update title={`새 버전 ${upd.latest} 받기 (설치 파일을 받아 다시 설치하면 데이터는 그대로)`} aria-label="새 버전 받기" onClick={() => window.open(upd.url, '_blank', 'noopener')}><IconDownload size={15} /></button>}
       {!folded && waiting > 0 && <button className="st-badge" data-needs-badge title={`${TIP.needs} ${waiting}개 · 눌러서 열기`} aria-label={`${TIP.needs} ${waiting}개`} onClick={() => agentNav.current?.jump?.()}><IconBell size={13} />{waiting}</button>}
+      <button className="aw-navb" data-side-fold onMouseEnter={() => folded && setPeek(true)} title={`${folded ? '메뉴 펼치기' : '메뉴 접기'} ${FOLD_KEY}${needsDot ? ` · 나를 기다리는 대화 ${waiting}개` : ''}`} aria-label={folded ? '메뉴 펼치기' : '메뉴 접기'} aria-pressed={folded} onClick={() => setFolded(!folded)}><IconSidebar size={16} />{needsDot && <span className="app-fold-dot" data-needs-dot />}</button>
+      <button className="aw-navb" data-nav="back" title="뒤로" aria-label="뒤로" disabled={!agentCan(-1) && !appCan(-1)} onClick={() => go(-1)}><IconBack size={16} /></button>
+      <button className="aw-navb" data-nav="fwd" title="앞으로" aria-label="앞으로" disabled={!agentCan(1) && !appCan(1)} onClick={() => go(1)}><IconFwd size={16} /></button>
     </div>
   );
   // 떠서 보이는 메뉴: 마우스가 메뉴·맨 위 줄 밖으로 나가면 닫힘

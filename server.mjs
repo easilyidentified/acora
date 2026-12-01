@@ -11,11 +11,13 @@ import { createAppTools } from './server/agents/apptools.mjs';
 import { createAutomations } from './server/automations.mjs';
 import { createProjects } from './server/agents/projects.mjs';
 import { createWfHelper } from './server/wfhelper.mjs';
+import { createPlanSimplify } from './server/plansimple.mjs';
 import { createWfCommunity } from './server/wfcommunity.mjs';
 import { createUpdate } from './server/update.mjs';
 import { createAvatars, AVATAR_BODY_MAX } from './server/agents/avatars.mjs';
 import { createWfCatalog } from './server/wfcatalog.mjs';
 import { createSettings } from './server/settings.mjs';
+import { createBackup } from './server/backup.mjs';
 import { createMedia } from './server/media.mjs';
 import { createApps } from './server/apps.mjs';
 import { createPlugins } from './server/plugins.mjs';
@@ -23,7 +25,7 @@ import { createCapabilities } from './server/capabilities.mjs';
 import { setupEngines, enginesRoute, engines, mcpSeen } from './server/engines/index.mjs';
 import { setAppAiSource } from './server/ai/llm.mjs';
 import { APP_HEADER, apiAllowed } from './server/uisecret.mjs';
-import { DATA_DIR, HOME, HOME_RECORD } from './server/store/paths.mjs';
+import { DATA_DIR, HOME, HOME_RECORD, backupDir } from './server/store/paths.mjs';
 import { createRepo } from './server/store/repo.mjs';
 
 let registry = null; // 사람·프로젝트(agent) 등록, 프로세스 상한
@@ -33,6 +35,7 @@ let projects = null; // 프로젝트 페이지·대시보드·공유
 let avatars = null; // agent 프로필 사진 (server/agents/avatars.mjs)
 let wfCatalog = null; // Workflows 목록 (server/wfcatalog.mjs)
 let wfHelper = null; // Workflow 도우미 (server/wfhelper.mjs)
+let planSimplify = null; // 간단히 보기 노드 요약 (server/plansimple.mjs)
 const appUpdate = createUpdate(); // 새 버전 알림 (server/update.mjs)
 let wfCommunity = null; // Community 목록·내려받기 (server/wfcommunity.mjs)
 let settings = null; // 앱 설정: AI 권한 모드 (server/settings.mjs)
@@ -40,6 +43,7 @@ let apps = null; // 설치 앱 실행: 앱 파일·앱 통로 /api/app-rpc (serv
 let plugins = null; // 플러그인 화면: 받은 플러그인에서 MCP·스킬만 꺼내 capabilities에 (server/plugins.mjs)
 let caps = null; // 규칙·MCP·스킬·훅 원본 DATA\capabilities → 대화 세션마다 넣음 (server/capabilities.mjs, P2)
 let media = null; // 생성형 UI 사진 (데이터 폴더 media/, server/media.mjs)
+let backup = null; // 앱 데이터 백업: 하루 한 번 자동 · 최근 7개 · 지금 백업 (server/backup.mjs, G7)
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -212,11 +216,13 @@ export function createAppServer() {
   setAppAiSource(async () => (await loadDomainStore()).appAi); // 공통 AI = 앱 AI 설정 (state.json appAi, PUT /api/settings/ai)
   settings ||= createSettings({ dataDir: DATA_DIR, caps, loadDomainStore, broadcastSse, onChange: (m) => workspace?.permChanged(m), onUiChange: () => workspace?.uiChanged() }); // 권한 모드·생성형 UI 설정을 바꾸면 쉬는 대화 세션을 끝냄 (다음 말부터 새 모드·지시)
   media ||= createMedia({ dataDir: DATA_DIR });
+  backup ||= createBackup({ dataDir: DATA_DIR, home: HOME, dir: backupDir() });
   workspace ||= createWorkspace({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, dataDir: DATA_DIR, store: repo, registry, caps, permMode: () => settings.permissionMode(), uiPrefs: () => settings.ui(), media, onDropConvs: (ids) => media.dropConvs(ids) });
   automations ||= createAutomations({ loadDomainStore, mutateDomain, broadcastSse, workspace }); // 정해진 때 전용 대화에 workflow를 보냄 (채팅과 같은 실행기)
   projects ||= createProjects({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, store: repo, workspace });
   wfCatalog ||= createWfCatalog({ loadDomainStore, mutateDomain, sendSseTo, dataDir: DATA_DIR }); workspace.setWfPacks(wfCatalog.find); // Workflows 목록·바로 써보기 (11-27)
   wfHelper ||= createWfHelper({ dataDir: DATA_DIR, loadDomainStore, packs: wfCatalog.all }); // Workflow 도우미 (11-27 I)
+  planSimplify ||= createPlanSimplify({ dataDir: DATA_DIR, loadDomainStore }); // 간단히 보기 (12-01 G6): 노드마다 몇 단어, 판마다 한 번
   wfCommunity ||= createWfCommunity({ dataDir: DATA_DIR, loadDomainStore }); // Community (11-27 J, 읽기 전용 목록 + 내려받기)
   apps ||= createApps({ loadDomainStore, dataDir: DATA_DIR, workspace });
   plugins ||= createPlugins({ dataDir: DATA_DIR, caps, engines, mcpSeen });
@@ -272,9 +278,11 @@ export function createAppServer() {
       if (await avatars.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, AVATAR_BODY_MAX), sendJson })) return; // 사진 5MB (base64)
       if (await wfCatalog.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 16 * 1024), sendJson })) return;
       if (await wfHelper.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 8 * 1024), sendJson })) return;
+      if (await planSimplify.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 512 * 1024), sendJson })) return;
       if (await wfCommunity.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 8 * 1024), sendJson })) return;
       if (await plugins.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 16 * 1024), sendJson })) return; // 플러그인 화면 (바꾸기는 사람·바탕화면 앱만)
       if (await settings.route(req, res, url, { readJsonBody, sendJson })) return; // 권한 모드·생성형 UI 설정 (사람만)
+      if (await backup.route(req, res, url, { readJsonBody, sendJson })) return; // 앱 데이터 백업 GET 상태 · POST 지금 백업 (사람만)
       if (await media.route(req, res, url, { sendJson })) return; // 생성형 UI 사진 GET /api/media/<id>
       if (await automations.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 512 * 1024), sendJson })) return; // Automation 목록·켜기·언제·지금 실행·지우기 (바꾸기는 사람만)
       if (await workspace.route(req, res, url, { readJsonBody: (r, max) => readJsonBody(r, max || 2 * 1024 * 1024), sendJson })) return; // 대화 승인·대화 읽기 권한
@@ -329,6 +337,7 @@ if (path.resolve(process.argv[1] || '') === __filename) {
         draft.approvals = pruneApprovals(draft.approvals);
       }); }).catch((e) => console.error('[approvals]', e?.message || e));
     armAutoExit(); // 창이 끝내 안 열려도 서버가 남지 않게
+    backup.start(); // 앱 데이터 백업: 지금 한 번 확인 + 1시간마다 (마지막이 24시간 전이면 백업)
   });
   // 바탕화면 앱(Electron)이 IPC로 'quit'을 보내면 AI 프로세스를 정리하고 끝냄
   const quitApp = () => { workspace?.quit(); setTimeout(() => process.exit(0), 1000); };

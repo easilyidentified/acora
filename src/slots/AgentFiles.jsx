@@ -1,12 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { api, when, q } from './awUtil.js';
 import { IconPlus, IconFile, IconDownload, IconTrash } from './icons.jsx';
+import { useItemMenu, useAskDelete, fileItem } from './ItemMenu.jsx';
 
 /**
  * agent 파일 칸 (agent 화면 2×2 오른쪽 아래, 12-01 G4). 옛 agent 프로필 '자료' 탭을 옮겨 옴 (자료 화면은 여기 하나)
  * 원본 = agent 자료 (server/agents/projects.mjs): GET /api/projects/:id 의 files · POST/DELETE /api/projects/:id/files
  *   최대 50개 · 파일당 10MB · 이 agent의 모든 대화가 읽음 (workspace.mjs --add-dir)
- * 넣기 = 머리 [+] · 칸에 끌어다 놓기. 줄 = 종류 · 이름 · 크기 · 내려받기 · 지우기(한 번 더 확인)
+ * 넣기 = 머리 [+] · 칸에 끌어다 놓기. 줄 = 종류 · 이름 · 크기 · 내려받기 · 지우기 (지우기·우클릭 = 항목 메뉴·삭제 확인 창 하나, ItemMenu.jsx 12-01 G3)
  * 줄 하나 = 요소 하나 (data-file = 파일 이름)
  */
 const MAX_N = 50, MAX_B = 10 * 1024 * 1024;
@@ -17,7 +18,7 @@ export default function AgentFiles({ id, as, files, reload }) {
   const inp = useRef();
   const [busy, setBusy] = useState('');     // 올리는 중인 파일 이름
   const [err, setErr] = useState('');
-  const [ask, setAsk] = useState(null);     // 지우기 확인 중인 파일 이름
+  const menuOf = useItemMenu(), askDel = useAskDelete();
   const [over, setOver] = useState(false);
   const add = async (list) => {
     setErr('');
@@ -32,8 +33,6 @@ export default function AgentFiles({ id, as, files, reload }) {
     setBusy(''); if (bad.length) setErr(bad.join(' · '));
     reload();
   };
-  const del = (n) => api('DELETE', `/api/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(n)}?${q(as)}`)
-    .then(() => { setAsk(null); reload(); }).catch((e) => { setAsk(null); setErr(`${n}: ${e.message}`); });
   const list = files || [];
   return (
     <section className={`ag-box ag-files ${over ? 'over' : ''}`} data-box="files"
@@ -48,17 +47,12 @@ export default function AgentFiles({ id, as, files, reload }) {
       {err && <div className="ag-err ag-files-err" title={err}>{err}</div>}
       <div className="ag-list">
         {list.map((f) => (
-          <div key={f.name} className={`ag-frow ${ask === f.name ? 'ask' : ''}`} data-file={f.name}>
+          <div key={f.name} className="ag-frow" data-file={f.name} {...menuOf(fileItem(id, f.name, as, reload))}>
             <span className="ag-ftype">{ext(f.name)}</span>
             <span className="aw-ellipsis" title={f.name}>{f.name}</span>
-            {ask === f.name ? <>
-              <button className="aw-btn ag-danger" autoFocus onClick={() => del(f.name)}>지우기</button>
-              <button className="aw-btn" onClick={() => setAsk(null)}>취소</button>
-            </> : <>
-              <span className="aw-muted" title={f.at ? when(f.at) : ''}>{kb(f.size)}</span>
-              <a className="ag-act" href={`/api/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(f.name)}?${q(as)}`} download={f.name} title="내려받기" aria-label={`${f.name} 내려받기`}><IconDownload size={13} /></a>
-              <button className="ag-act" title="지우기" aria-label={`${f.name} 지우기`} onClick={() => setAsk(f.name)}><IconTrash size={13} /></button>
-            </>}
+            <span className="aw-muted" title={f.at ? when(f.at) : ''}>{kb(f.size)}</span>
+            <a className="ag-act" href={`/api/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(f.name)}?${q(as)}`} download={f.name} title="내려받기" aria-label={`${f.name} 내려받기`}><IconDownload size={13} /></a>
+            {askDel && <button className="ag-act" title="지우기" aria-label={`${f.name} 지우기`} onClick={() => askDel(fileItem(id, f.name, as, reload))}><IconTrash size={13} /></button>}
           </div>
         ))}
       </div>

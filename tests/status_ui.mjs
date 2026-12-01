@@ -1,7 +1,7 @@
 // 상태 4종 + 알림 2단계 화면 시험 (P6, CDP, headless Edge). 진짜 claude 없음: 시험 서버엔 claude가 없어 보낸 말은 '작업 중 종료' 답 = 실패
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행 (dist 서빙)
 //   실행: node tests/run.mjs status_ui   (또는 BASE=… CDP_PORT=… [SHOTS=폴더] node tests/status_ui.mjs)
-// 항목: 작업 중(돌기) · 나를 기다림(승인·질문 / workflow 확인 멈춤, 주황) · 끝남(초록, 열면 사라짐) · 실패(빨강, 진짜 서버 길) · agent 줄 = 가장 급한 것
+// 항목: 작업 중(돌기) · 나를 기다림(승인·질문 / workflow 확인 멈춤, 주황) · 끝남(초록, 열면 사라짐) · 실패(빨강, 진짜 서버 길) · 불빛은 '최근 대화' 줄에만 (G1)
 //       배지 수 + 누르면 기다리는 대화로 · OS 알림은 나를 기다림·실패만(창 안 볼 때), 끝남은 알림 없음 · 보고 있는 대화는 알림 없음 · 설정 끄면 알림 없음
 //       workflow 칩 = 같은 상태 (cur 작업 중 · pause 나를 기다림 · halt 실패 · done 끝남) · Automation 줄 = 같은 상태 (마지막 실행)
 import fs from 'node:fs';
@@ -46,6 +46,11 @@ await sleep(500);
 // 1. 처음 = 아무 표시 없음 · 배지 없음
 const m0 = await Promise.all([cW, cN, cD, cF, cP].map((c) => mark(row(c.id))));
 r.처음_표시없음_배지없음 = m0.every((x) => x === '') && !(await ev(`!!document.querySelector('[data-needs-badge]')`));
+// G1: 메뉴 접힘 때 배지 대신 [펼치기]에 점 — 기다림 0이면 점 없음
+const foldDot = async () => { await click('[data-side-fold]'); await until(`document.querySelector('.app-agent').dataset.side === 'closed'`); const v = await ev(`(() => { const f = document.querySelector('[data-side-fold]'), d = f.querySelector('[data-needs-dot]'); return { dot: !!d, bg: d ? getComputedStyle(d).backgroundColor : '', tip: f.title, badge: !!document.querySelector('[data-needs-badge]') }; })()`); await click('[data-side-fold]'); await until(`document.querySelector('.app-agent').dataset.side === 'open'`); return v; };
+const fd0 = await foldDot();
+r.G1_접힘_기다림0_점없음 = !fd0.dot && !/기다리는 대화/.test(fd0.tip);
+if (!r.G1_접힘_기다림0_점없음) console.log(fd0);
 if (!r.처음_표시없음_배지없음) console.log({ m0 });
 
 // 2. 작업 중 · 나를 기다림(승인) · 끝남 · 확인 멈춤 (시험 고리) + 실패 (진짜 서버: claude 없음 → '작업 중 종료' 답)
@@ -61,8 +66,12 @@ r.나를기다림_workflow확인 = s(st2.p)[0] === 'needs' && s(st2.p)[1] === 'w
 r.끝남_초록 = s(st2.d)[0] === 'done' && s(st2.d)[2] === 'rgb(71, 205, 137)';
 r.실패_빨강_진짜서버 = s(st2.f)[0] === 'failed' && s(st2.f)[2] === 'rgb(249, 112, 102)';
 if (!(r.작업중_돌기_색없음 && r.나를기다림_주황_승인 && r.나를기다림_workflow확인 && r.끝남_초록 && r.실패_빨강_진짜서버)) console.log(st2);
-// agent 줄 = 그 agent 대화 중 가장 급한 것 (승인 기다림)
-r.agent줄_가장급한것 = (await mark(`.aw-side [data-project="${ag.id}"]`)) === 'needs';
+// G1: 진행 불빛은 '최근 대화' 줄에서만 — agent 줄·agent 아래 대화 줄에는 없음 (승인 기다림 cN은 최근 대화 줄에만)
+await click(`.aw-side [data-project="${ag.id}"] .aw-chev`);
+const subs = await until(`document.querySelectorAll('.aw-side [data-conv-sub]').length`);
+r.G1_불빛_최근대화줄만 = (await mark(row(cN.id))) === 'needs' && (await mark(`.aw-side [data-project="${ag.id}"]`)) === '' && subs >= 1 && !(await ev(`!!document.querySelector('.aw-side [data-conv-sub] [data-status]')`));
+await click(`.aw-side [data-project="${ag.id}"] .aw-chev`); // 다시 접음
+await until(`!document.querySelector('.aw-side [data-conv-sub]')`);
 await shot('status_1_sidebar.png');
 
 // 3. 배지: 나를 기다리는 대화 수 (승인 + 확인 멈춤 = 2) · 누르면 첫 대화 → 다시 누르면 다음 대화
@@ -75,6 +84,10 @@ const j2 = await ev(`document.querySelector('.aw-tab.on')?.dataset.tab`);
 const order = await ev(`[...document.querySelectorAll('.aw-side .aw-convrow')].map((e) => e.dataset.conv).filter((id) => [${JSON.stringify(cN.id)}, ${JSON.stringify(cP.id)}].includes(id))`);
 r.배지_수_누르면이동 = badge?.t === '2' && badge.svg && /나를 기다림/.test(badge.tip) && j1 === `conv:${order[0]}` && j2 === `conv:${order[1]}`;
 if (!r.배지_수_누르면이동) console.log({ badge, j1, j2, order });
+// G1: 접힘 + 기다림 2 → [펼치기]에 needs 색 점 · 툴팁 '나를 기다리는 대화 2개' · 숫자 배지는 숨음 (펼치면 다시 배지)
+const fd2 = await foldDot();
+r.G1_접힘_기다림_펼치기점 = fd2.dot && fd2.bg === 'rgb(253, 176, 34)' && / · 나를 기다리는 대화 2개$/.test(fd2.tip) && !fd2.badge && !!(await until(`!!document.querySelector('[data-needs-badge]')`));
+if (!r.G1_접힘_기다림_펼치기점) console.log(fd2);
 
 // 4. 알림 2단계 (창 안 봄): 나를 기다림·실패만 알림, 작업 중·끝남은 알림 없음
 const n4 = await notes();
@@ -162,8 +175,8 @@ const pp = `[data-pane="project:${ag.id}"]`;
 const auto = await until(`(() => { const g = (id) => document.querySelector('${pp} [data-auto="' + id + '"] [data-status]')?.dataset.status || ''; const a = g('AU-run'), b = g('AU-err'); return a && b && { a, b, conv: document.querySelector('${pp} [data-pp-conv="${cN.id}"] [data-status]')?.dataset.status || '' }; })()`, 10000);
 await shot('status_5_agent_page.png');
 const n9 = await notes();
-r.agent페이지_Automation_같은상태 = auto?.a === 'needs' && auto.b === 'failed' && auto.conv === 'needs' && n9.includes(`${aconv.id}:실패했어요`);
-if (!r.agent페이지_Automation_같은상태) console.log({ auto, n9 });
+r.agent페이지_Automation_같은상태_대화불빛없음 = auto?.a === 'needs' && auto.b === 'failed' && auto.conv === '' && n9.includes(`${aconv.id}:실패했어요`); // G1: agent 화면 대화 목록에는 불빛 없음 (최근 대화 줄에만)
+if (!r.agent페이지_Automation_같은상태_대화불빛없음) console.log({ auto, n9 });
 await call('Fetch.disable');
 
 // 11. 늦게 온 옛 대화 목록 응답은 버림 (마지막 요청 것만) → 깜빡임·알림 없음
@@ -236,6 +249,21 @@ if (!r.보는대화_초록안깜빡임) console.log({ blink, vDone });
 const rule = await ev(`(() => { const l = [...document.querySelectorAll('[data-status].st-mark')]; return { n: l.length, text: l.some((e) => e.textContent.trim()), tip: l.every((e) => e.title), emoji: /\\p{Extended_Pictographic}/u.test(document.body.innerText) }; })()`);
 r.표시_아이콘만_툴팁 = rule.n > 0 && !rule.text && rule.tip && !rule.emoji;
 if (!r.표시_아이콘만_툴팁) console.log(rule);
+
+// 15. G1 '최근 대화' 누름 = agent 트리 반응 없음 (펼침·강조 없음) · agent 아래 대화 줄 누름 = 그 줄 강조 (지금 그대로)
+await go(`${BASE}/?mode=agent`); // 직접 펼침·접음 값 없이 (위 1단계에서 누른 값 지움)
+await until(`!!document.querySelector(${JSON.stringify(row(cN.id))})`);
+await click(row(cN.id));
+await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${cN.id}'`);
+await sleep(300);
+const t15 = await ev(`(() => { const c = document.querySelector('.aw-side [data-project="${ag.id}"] .aw-chev'); return { exp: c.getAttribute('aria-expanded'), sub: document.querySelectorAll('.aw-side [data-conv-sub]').length, recentOn: !!document.querySelector(${JSON.stringify(row(cN.id))} + '.on') }; })()`);
+await click(`.aw-side [data-project="${ag.id}"] .aw-chev`); // 직접 펼쳐도 최근 대화에서 연 대화는 강조 없음
+await until(`!!document.querySelector('.aw-side [data-conv-sub="${cN.id}"]')`);
+const subOn0 = await ev(`document.querySelector('.aw-side [data-conv-sub="${cN.id}"]').classList.contains('on')`);
+await click(`.aw-side [data-conv-sub="${cN.id}"]`);
+const subOn1 = await until(`document.querySelector('.aw-side [data-conv-sub="${cN.id}"]')?.classList.contains('on')`);
+r.G1_최근대화누름_트리반응없음 = t15.exp === 'false' && t15.sub === 0 && t15.recentOn && subOn0 === false && !!subOn1;
+if (!r.G1_최근대화누름_트리반응없음) console.log({ t15, subOn0, subOn1 });
 
 ws.close();
 console.log(r);

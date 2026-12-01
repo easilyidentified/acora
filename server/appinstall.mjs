@@ -59,7 +59,7 @@ export function readZipPackage(base64) {
 }
 
 // ---------- 내 폴더 (개발 모드: 복사하지 않고 그 폴더에서 바로 보냄) ----------
-const norm = (p) => { const r = path.resolve(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
+const norm = (p) => { let r = path.resolve(p); try { r = fs.realpathSync(r); } catch { /* 없는 폴더 = 적힌 그대로 */ } return process.platform === 'win32' ? r.toLowerCase() : r; }; // 비교하는 쪽도 실제 경로 (Mac 임시 폴더 /var → /private/var 같은 바로가기)
 const under = (p, base) => { const a = norm(p), b = norm(base); return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep); };
 // 시스템 폴더·드라이브 맨 위·사용자 폴더 자체·Acora 폴더·데이터 폴더 안은 거부
 export function systemFolder(real, extra = []) {

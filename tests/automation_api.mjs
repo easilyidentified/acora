@@ -6,7 +6,8 @@
 // A11 workflow 저장 (Automation 화면 [저장], A3): 사람만 · 같은 검사(틀리면 400) · 도는 실행은 보낼 때의 workflow 그대로 · 다음 실행부터 새 workflow
 // A12 Automation 화면 패널 맥락 (ctx automation): 세션에만 id + 지금 저장된 workflow (저장되는 글은 그대로) · 남의 것·없는 id = 맥락 없음
 // 사용: node tests/automation_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만)
 import fs from 'node:fs';
@@ -141,7 +142,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

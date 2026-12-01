@@ -5,6 +5,7 @@
 // 기준 (이름 판정): w 10개 중 8개 이상 workflow_draft → 이름 workflow 유지. 미만이면 이름 변경 재검토. a는 workflow_draft를 고르면 실패
 // 메모리 규칙: 시작 전 1500MB 초과, 도는 중 900MB 미만이면 중단. 문장마다 agent 하나 → 끝나면 agent를 지워 그 claude 프로세스를 끝냄 (대화 지우기 API는 없음)
 import { spawn, execFileSync } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,7 +41,7 @@ await seedStore(DIR, ({ version: 1, people: [{ handle: ME, name: '나' }] }));
 const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', ACORA_RELEASES_REPO: '' };
 delete env.WORKFLOW_AGENT_MOCK; delete env.CLAUDE_BIN; delete env.ACORA_API_TOKEN; delete env.ACORA_UI_SECRET;
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: 'ignore', env });
-const kill = () => { try { execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} };
+const kill = () => { osx.killTree(srv, { wait: true }); };
 const guard = setInterval(() => { if (freeMB() < 900) { console.error('메모리 900MB 미만 → 중단'); kill(); process.exit(2); } }, 5000); guard.unref();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = async (method, p, body) => { const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', origin: BASE }, body: body && JSON.stringify(body) }); return r.json().catch(() => ({})); };

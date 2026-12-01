@@ -3,7 +3,8 @@
 // Q1 질문 기록(questions·what) + 사람만 + 답 검증(400) · Q2 답 → ask_user 결과 answers (여러 개 쉼표·직접 입력) → 기록 answered + 다시 읽어도 남음
 // (옛 Q3 연결도 Automation 단계 질문 거절은 11-28 제거) · Q4 대기 중 질문 IDLE_MS 뒤 만료 → 답하지 않았다, 늦은 답 409
 // 사용: node tests/question_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만)
 import fs from 'node:fs';
@@ -67,7 +68,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

@@ -10,7 +10,8 @@
 // A10 (11-26) 외부 앱 대화도 Mode 예외 없음: 앱 설정 auto면 외부 앱·공식 앱 대화 모두 auto (사용자가 고름) · 사람 글에 viaApp
 // A11 앱 말투(app.json style): 세션 차례 글 끝에만 붙고 저장된 사람 글은 그대로
 // 사용: node tests/app_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
 import { engineView } from './engine-view.mjs';
@@ -186,7 +187,7 @@ try {
 } catch (e) {
   console.log('중단', e?.stack || e); results.push(false);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
 }
 const pass = results.filter(Boolean).length;
 if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

@@ -1,9 +1,10 @@
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ReactFlow, ReactFlowProvider, Background, Panel, Handle, Position, useNodesState, useEdgesState, useReactFlow, useNodesInitialized, useViewport } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { IconAlert, IconBranch, IconBulb, IconCheck, IconClock, IconFit, IconPlay, IconDown, IconDownload, IconFlag, IconFlow, IconList, IconPlus, IconSend, IconSpark, IconStop, IconUp, IconX } from './icons.jsx';
+import { IconAlert, IconBranch, IconBulb, IconCheck, IconClock, IconEye, IconFit, IconPlay, IconDown, IconDownload, IconFlag, IconFlow, IconList, IconPlus, IconSend, IconSpark, IconStop, IconUp, IconX } from './icons.jsx';
 import { StatusMark, CHIP_STATE } from '../status.jsx'; // 칩 색 = 상태 4종과 같게 (cur 작업 중 · pause 나를 기다림 · halt 실패 · done 끝남)
 import { api, q, copyText } from './awUtil.js';
+import { ME } from '../me.js';
 import { modKey, kbd } from './keys.js';
 import { partToClip, clipToPart } from '../../shared/parts.mjs';
 import { planOrder, planStart } from '../../shared/planOrder.mjs';
@@ -63,6 +64,7 @@ const Ctx = PlanCtx;
 function PlanNode({ id, data, selected }) {
   const ed = useContext(Ctx);
   const { node } = data;
+  if (ed.simple) return <SimpleNode id={id} node={node} label={ed.simple[id]} ed={ed} />;
   const set = (patch, typing = false) => ed.update(id, patch, typing); // typing = 글자 입력 (되돌리기에서 잠깐 사이 한 번으로 묶음)
   const setItem = (i, patch, typing = false) => set((cur) => ({ items: cur.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) }), typing); // 최신 노드 기준 (그린 값은 한 박자 늦을 수 있음)
   const br = node.kind === 'branch', ro = ed.readOnly, off = ed.off(id); // off = 시작점에서 닿지 않음 (번호 없음, 흐림, 11-29)
@@ -89,6 +91,24 @@ function PlanNode({ id, data, selected }) {
           </div>
         ))}
         {!ro && <button className="pl-add nodrag" data-plan-item-add title="항목 더하기" aria-label="항목 더하기" onClick={() => set({ items: [...node.items, { type: 'query', text: '' }] })}>ㄴ<IconPlus size={11} /></button>}
+      </div>
+      {br ? <>
+        <Handle type="source" position={Position.Right} id="yes" style={{ top: '38%' }} /><span className="pl-port" style={{ top: '38%' }}>맞음</span>
+        <Handle type="source" position={Position.Right} id="no" style={{ top: '72%' }} /><span className="pl-port" style={{ top: '72%' }}>아님</span>
+      </> : <Handle type="source" position={Position.Right} id="out" />}
+    </div>
+  );
+}
+// 간단히 보기 (12-01 G6): 같은 노드·같은 잇는 점(화살표·갈래·병렬 그대로), 글만 앱 AI가 만든 몇 단어 · 보기 전용 · 원래 글은 툴팁
+function SimpleNode({ id, node, label, ed }) {
+  const br = node.kind === 'branch', off = ed.off(id), full = node.name || node.items.find((i) => i.text.trim())?.text || '';
+  return (
+    <div className={`pl-node pl-simple ${br ? 'br' : ''} ${off ? 'off' : ''}`} data-plan-node={id} data-kind={node.kind} data-plan-simple-node title={full.slice(0, 200)}>
+      <Handle type="target" position={Position.Left} id="in" />
+      <div className="pl-node-h">
+        <span className="pl-num">{br ? <IconBranch size={12} /> : ed.numOf(id)}</span>
+        <span className="pl-sname" data-plan-simple-label>{label || full.slice(0, 16) || (br ? '갈래' : '단계')}</span>
+        {node.pause && <span className="pl-chk">확인</span>}
       </div>
       {br ? <>
         <Handle type="source" position={Position.Right} id="yes" style={{ top: '38%' }} /><span className="pl-port" style={{ top: '38%' }}>맞음</span>
@@ -153,7 +173,7 @@ const FIT = { maxZoom: 1, padding: '10%' }; // @xyflow 13: 숫자 padding = px (
 // card = 대화 속 (휠은 대화 스크롤, 열릴 때마다 전체 보기) · readOnly = 보기만 · height · onWhen(when) = 시작점 '언제'가 바뀔 때 · onPlan(plan) = 그림이 바뀔 때 (Automation 화면이 저장한 것과 견줌, A3) · onSend 없으면 보내기 버튼 없음
 // 11-29 Track I: 편집 동작은 전부 planOps.js (캔버스·목록 보기가 같이 씀) · 되돌리기 Ctrl+Z / 다시 Ctrl+Shift+Z (초안마다 기록 하나)
 //   보기 = 캔버스 | 목록 (오른쪽 위 버튼, 마지막 고른 보기를 기억) · 지도(오른쪽 아래) · 단축키 목록(왼쪽 아래 전구) · Space 누른 동안 = 화면 이동만
-// 선택자: [data-plan-view=list|canvas] (누르면 그 보기로) [data-plan-keys] [data-plan-keys-pop] [data-plan-space] · 지도 PlanMap.jsx · 목록 ListView.jsx · 화살표 + PlanEdge.jsx
+// 선택자: [data-plan-simple] (간단히 보기 눈, aria-pressed) [data-plan-simple-node] [data-plan-simple-label] [data-plan-simple-err] · [data-plan-view=list|canvas] (누르면 그 보기로) [data-plan-keys] [data-plan-keys-pop] [data-plan-space] · 지도 PlanMap.jsx · 목록 ListView.jsx · 화살표 + PlanEdge.jsx
 const VIEW_KEY = 'acora.planView';
 const readView = () => { try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'canvas'; } catch { return 'canvas'; } };
 const hists = new Map(), choices = new Map(); // dkey → 되돌리기 기록 · 목록 보기 고름 (보기를 바꾸거나 닫았다 열어도 남음, 고친 적 없으면 내려갈 때 버림)
@@ -201,6 +221,11 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const [view, setView0] = useState(readView);
   const [choice, setChoice0] = useState(() => choices.get(dkey) || {});
   const [space, setSpace] = useState(false);
+  // 간단히 보기 (12-01 G6): 눈 = 앱 AI 요약(판마다 한 번, 서버 plan-simple.json) → 같은 그래프를 글만 짧게, 보기 전용. 캔버스 보기만 (목록 보기로 넘기면 원래로)
+  const [simple, setSimple] = useState(null); // {nodeId: 짧은 글} | null
+  const [simpling, setSimpling] = useState(false);
+  const [simpleErr, setSimpleErr] = useState('');
+  const ro = readOnly || !!simple || simpling; // 간단히 보기(만드는 중 포함) 동안은 고치기 없음 (요약이 그림과 어긋나지 않게)
   const wrap = useRef(), vpRef = useRef(null), hover = useRef(false), dragSnap = useRef(null);
   const latest = useRef({ nodes, edges }); latest.current = { nodes, edges }; live.set(dkey, latest.current);
   useEffect(() => () => {
@@ -218,7 +243,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const hist = histOf(dkey);
   const put = (d) => { latest.current = d; live.set(dkey, d); setNodes(d.nodes); setEdges(d.edges); if (!readOnly) persist(dkey, d); };
   const apply = (fn, key = null) => {
-    if (readOnly) return;
+    if (ro) return;
     const cur = latest.current, nx = fn(cur); if (!nx || nx === cur) return;
     ops.record(hist, cur, key); put(nx);
     requestAnimationFrame(() => { const el = wrap.current; if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); }); // 메뉴가 사라져도 단축키가 이 편집기로
@@ -238,7 +263,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const undo = () => { const d = ops.undo(hist, latest.current); if (d) put(d); };
   const redo = () => { const d = ops.redo(hist, latest.current); if (d) put(d); };
   const setChoice = (c) => { choices.set(dkey, c); setChoice0(c); };
-  const setView = (v) => { if (view === 'canvas') vpRef.current = rf.getViewport(); try { localStorage.setItem(VIEW_KEY, v); } catch { /* 기억 못 해도 됨 */ } setMenu(null); cv.close(); setView0(v); };
+  const setView = (v) => { if (view === 'canvas') vpRef.current = rf.getViewport(); try { localStorage.setItem(VIEW_KEY, v); } catch { /* 기억 못 해도 됨 */ } setMenu(null); cv.close(); setSimple(null); setView0(v); };
 
   const g = { nodes: nodes.map((n) => n.data.node), edges: edges.map((e) => ({ from: [e.source, e.sourceHandle || 'out'], to: [e.target, 'in'] })) };
   const nums = planOrder(g).num, reach = reachable(g);
@@ -252,9 +277,9 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
     if (!lr.path.has(selId)) { const c = choiceFor(g, selId, choice); if (c !== choice) setChoice(c); }
   }); // eslint-disable-line react-hooks/exhaustive-deps
   const openAt = (cx, cy, edge = null) => {
-    if (readOnly) return; const b = wrap.current.getBoundingClientRect(); setMenu({ x: Math.min(cx - b.left, b.width - 130), y: Math.min(cy - b.top, b.height - 90), at: rf.screenToFlowPosition({ x: cx, y: cy }), edge }); };
+    if (ro) return; const b = wrap.current.getBoundingClientRect(); setMenu({ x: Math.min(cx - b.left, b.width - 130), y: Math.min(cy - b.top, b.height - 90), at: rf.screenToFlowPosition({ x: cx, y: cy }), edge }); };
   // 번호 = 흐름 순서, 단계만 (갈래는 아이콘만, 서버 n/N과 같은 계산 shared/planOrder.mjs). 시작점에서 닿지 않는 노드 = 번호 없음 + 표시 (11-29)
-  const ctx = { update, readOnly, space, dragStart: () => dragStart(), dragEnd: () => dragEnd(), setBend: (id, b) => setBend(id, b), numOf: (id) => (reach.has(id) && nums[id]) || '', off: (id) => !reach.has(id), openInsert: (edge, cx, cy) => openAt(cx, cy, edge) };
+  const ctx = { update, readOnly: ro, simple, space, dragStart: () => dragStart(), dragEnd: () => dragEnd(), setBend: (id, b) => setBend(id, b), numOf: (id) => (reach.has(id) && nums[id]) || '', off: (id) => !reach.has(id), openInsert: (edge, cx, cy) => openAt(cx, cy, edge) };
   const when = nodes.find(isStart)?.data.node.when || null, whenKey = JSON.stringify(when);
   useEffect(() => { onWhen?.(when); }, [whenKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onPlan?.(toPlan({ nodes, edges })); }, [nodes, edges]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -271,7 +296,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   }, [menu]);
   // Space 누른 동안 = 화면 이동만 (노드·화살표·잇는 점·+ 안 눌림, 손 모양). 글 칸에서는 그냥 띄어쓰기
   useEffect(() => {
-    if (readOnly || view !== 'canvas') { setSpace(false); return undefined; }
+    if (ro || view !== 'canvas') { setSpace(false); return undefined; }
     const down = (e) => {
       if (e.code !== 'Space' || e.ctrlKey || e.altKey || e.metaKey || isTyping(e.target)) return;
       const el = wrap.current; if (!el || !(hover.current || el.contains(document.activeElement))) return;
@@ -280,7 +305,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
     const up = (e) => { if (e.code === 'Space') setSpace(false); }, blur = () => setSpace(false);
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
-  }, [readOnly, view]);
+  }, [ro, view]);
   // 빈 곳 누름: 네모 고르기를 켜면 React Flow의 onPaneClick엔 누른 횟수가 없음 → 바탕의 진짜 click으로 셈
   const onWrapClick = (e) => { if (!e.target.classList?.contains('react-flow__pane') || space) return; if (e.detail === 2) openAt(e.clientX, e.clientY); else if (e.detail === 1) setMenu(null); };
   // 대화 카드: 노드 크기를 잰 뒤 + 카드 크기가 바뀔 때(처음 뜰 때·[크게]) 전체가 보이게 맞춤 (11-29)
@@ -320,17 +345,17 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
     onNodesChange(chs);
   };
   // 꺾는 점 바꾸기 (PlanEdge): 끄는 동안은 그림만, 기록은 dragStart·dragEnd
-  const setBend = (id, b) => { if (!readOnly) put(ops.bend(latest.current, id, b)); };
+  const setBend = (id, b) => { if (!ro) put(ops.bend(latest.current, id, b)); };
   // 복사 → 붙여넣기 (A1): Ctrl+V = 클립보드의 workflow 조각을 오른쪽에 덧붙임(빈 캔버스면 그대로 놓음) · 붙인 노드가 골라진 채 · 되돌리기 한 번. 글 칸에서는 보통 붙여넣기
   const onPaste = (e) => {
-    if (readOnly || isTyping(e.target)) return;
+    if (ro || isTyping(e.target)) return;
     const part = clipToPart(e.clipboardData?.getData('text/plain')); if (part?.type !== 'workflow') return;
     e.preventDefault();
     apply((d) => { const r = pasteInto(d, part.plan); return ops.select(toDraft(r.plan), r.ids || r.plan.nodes.filter((n) => n.kind !== 'start').map((n) => n.id)); });
   };
   // 단축키 (두 보기 같음, 노드 하나 골랐을 때): Ctrl+→ = 이어진 새 단계 · Ctrl+↓ = 같은 내용 병렬 · Delete = 지우기(앞뒤 이어 줌) · Ctrl+Z / Ctrl+Shift+Z (글 칸 안에서는 브라우저 글 되돌리기)
   const onKey = (e) => {
-    if (readOnly) return;
+    if (ro) return;
     const typing = isTyping(e.target), mod = modKey(e);
     if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyC') { // Ctrl+C = 고른 노드를 workflow 조각으로 복사 (글 칸·글을 긁어 둔 때는 보통 복사)
       if (typing || String(window.getSelection?.() || '')) return;
@@ -353,6 +378,15 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
     else if (!isStart(s)) apply((d) => ops.addParallel(d, s.id, { copy: true }));
   };
   const plan = () => toPlan({ nodes, edges });
+  const toggleSimple = () => {
+    setSimpleErr('');
+    if (simple) { setSimple(null); return; }
+    if (simpling) return;
+    setSimpling(true); setMenu(null); cv.close();
+    api('POST', '/api/plan/simplify', { as: ME, plan: plan() }).then((x) => setSimple(x.labels || {}))
+      .catch((e) => setSimpleErr(e.reason || '간단히 보기를 만들지 못했어요')).finally(() => setSimpling(false));
+  };
+  useEffect(() => { if (!simpleErr) return undefined; const t = setTimeout(() => setSimpleErr(''), 5000); return () => clearTimeout(t); }, [simpleErr]);
   const ready = nodes.some((n) => n.data.node.kind === 'step' && n.data.node.items.some((i) => i.text.trim()));
   const send = async () => {
     if (!ready || busy) return;
@@ -363,13 +397,13 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const mapStyle = { right: onSend ? 48 : 8 }; // 보내기 버튼 옆
 
   return (
-    <div className={`pl-grid ${card ? 'pl-card-ed' : ''} ${readOnly ? 'ro' : ''} ${space ? 'pl-space' : ''} ${view === 'list' ? 'pl-listed' : ''}`} ref={wrap} {...(card ? { 'data-plan-card-ed': dkey } : { 'data-plan-editor': '' })} {...(space ? { 'data-plan-space': '' } : {})}
+    <div className={`pl-grid ${card ? 'pl-card-ed' : ''} ${ro ? 'ro' : ''} ${space ? 'pl-space' : ''} ${view === 'list' ? 'pl-listed' : ''}`} ref={wrap} {...(card ? { 'data-plan-card-ed': dkey } : { 'data-plan-editor': '' })} {...(space ? { 'data-plan-space': '' } : {})}
       data-view={view} tabIndex={-1} onClick={onWrapClick} onKeyDownCapture={onKey} onPaste={onPaste} onPointerEnter={() => { hover.current = true; }} onPointerLeave={() => { hover.current = false; }} style={height ? { height } : undefined}>
       <Ctx.Provider value={ctx}>
         {view === 'canvas' ? <>
           <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesMove} onEdgesChange={onEdgesChange} onConnect={onConnect} onConnectEnd={onConnectEnd}
             onNodeDragStart={dragStart} onNodeDragStop={dragEnd}
-            {...canvasProps(readOnly)} {...(card ? { panOnScroll: false, preventScrolling: false } : {})} {...(readOnly ? {} : cv.handlers)} nodesDraggable={!readOnly && !space} nodesConnectable={!readOnly && !space} elementsSelectable={!readOnly && !space}
+            {...canvasProps(ro)} {...(card ? { panOnScroll: false, preventScrolling: false } : {})} {...(ro ? {} : cv.handlers)} nodesDraggable={!ro && !space} nodesConnectable={!ro && !space} elementsSelectable={!ro && !space}
             {...(space ? { panOnDrag: true, selectionOnDrag: false } : {})}
             onPaneContextMenu={(e) => { e.preventDefault(); cv.close(); openAt(e.clientX, e.clientY); }} zoomOnDoubleClick={false} connectionRadius={64}
             onMoveStart={() => { setMenu(null); cv.close(); }} minZoom={0.4} maxZoom={1.5} defaultViewport={vpRef.current || { x: 24, y: 24, zoom: 1 }} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
@@ -379,7 +413,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
               <button className="aw-send" data-plan-send title="보내기" aria-label="보내기" disabled={!ready || busy} onClick={send}><IconSend size={14} /></button>
             </Panel>}
           </ReactFlow>
-          {!readOnly && !nodes.some((n) => !isStart(n)) && <div className="pl-hint" data-plan-hint aria-hidden="true">더블 클릭으로 단계 추가</div>}
+          {!ro && !nodes.some((n) => !isStart(n)) && <div className="pl-hint" data-plan-hint aria-hidden="true">더블 클릭으로 단계 추가</div>}
           {mapOn && <div className="pl-map-at" style={mapStyle}><CanvasMap nodes={nodes} edges={edges} box={wrap} /></div>}
         </> : <>
           <ListView nodes={nodes} edges={edges} rows={lr} choice={choice} setChoice={setChoice} act={apply} select={(id) => selectIds([id])} />
@@ -388,11 +422,14 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
         </>}
       </Ctx.Provider>
       <div className="pl-tools">
+        {view === 'canvas' && <button type="button" className={`pl-ib ${simple ? 'on' : ''}`} data-plan-simple aria-pressed={!!simple} title="간단히 보기" aria-label="간단히 보기" disabled={!nodes.some((n) => !isStart(n))} onClick={toggleSimple}>
+          {simpling ? <StatusMark st={{ s: 'working' }} tip="간단히 보기" /> : <IconEye size={14} />}</button>}
         {view === 'canvas' && <button type="button" className="pl-ib" data-plan-fit title="전체 보기" aria-label="전체 보기" onClick={() => rf.fitView({ ...FIT, duration: 200 })}><IconFit size={14} /></button>}
         <button type="button" className="pl-ib" data-plan-view={view === 'canvas' ? 'list' : 'canvas'} title={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'} aria-label={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'}
           onClick={() => setView(view === 'canvas' ? 'list' : 'canvas')}>{view === 'canvas' ? <IconList size={14} /> : <IconFlow size={14} />}</button>
       </div>
-      {!readOnly && <KeysButton />}
+      {!ro && <KeysButton />}
+      {simpleErr && <div className="pl-simple-err" data-plan-simple-err role="alert">{simpleErr}</div>}
       {menu && (
         <div className="pl-menu" role="menu" data-plan-menu style={{ left: menu.x, top: menu.y }}>
           <button role="menuitem" data-plan-add="step" title="단계" onClick={() => add('step')}><IconFlow size={13} />단계</button>

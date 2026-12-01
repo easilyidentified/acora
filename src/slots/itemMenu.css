@@ -1,0 +1,13 @@
+/* 항목 메뉴 · 삭제 확인 창 (ItemMenu.jsx, 12-01 G3 시안 9~11·13). 메뉴 = 떠 있는 메뉴(.aw-dd) 그대로, 자리만 fixed. 모서리: 줄 8 · 창 12 */
+.aw-dd.im-menu { position: fixed; width: 180px; z-index: 95; }
+.aw-dd.im-menu button { align-items: center; }
+.aw-dd.im-menu button .ic { margin-top: 0; }
+.aw-dd.im-menu button.im-del { color: var(--err); }
+.aw-dd.im-menu button.im-del:hover { color: var(--err); background: color-mix(in srgb, var(--err) 14%, transparent); }
+.im-ask { width: 360px; max-width: calc(100vw - 40px); background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 20px; color: var(--text); }
+.im-ask h4 { margin: 0 0 6px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.im-ask p { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+.im-err { color: var(--err); font-size: 12px; margin: -8px 0 12px; }
+.im-row { display: flex; justify-content: flex-end; gap: 8px; }
+.aw-btn.im-danger { background: var(--err); border-color: var(--err); color: #fff; }
+.aw-btn.im-danger:hover { filter: brightness(1.08); }

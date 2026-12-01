@@ -7,7 +7,8 @@
 // P4 설정 auto → 새 세션 auto (쉬는 세션은 끝내고 다음 말부터) · (옛 P5~P9 연결도 Automation 단계 승인은 11-28 제거)
 // P10 처리된 승인은 detail 없음 · P11 일반 서버 모드(비밀값 없음): auto·승인 403 DESKTOP_ONLY, manual은 됨
 // 사용: node tests/perm_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore, readStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
 import { engineView, ENGINES } from './engine-view.mjs'; // 엔진이 받은 것 (모드·모델·지시문·규칙)을 그 엔진의 번역으로 읽음
@@ -36,7 +37,7 @@ delete env.AGENT_PERMISSION_MODE; delete env.WORKFLOW_AGENT_MOCK; // 가짜 agen
 let srv = null, srvLog = '';
 const startSrv = (e) => { srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: e }); srv.stderr.on('data', (d) => { srvLog += d; }); };
 const waitSrv = async () => { for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) return; } catch {} await sleep(250); } };
-const stopSrv = async () => { try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {} for (let i = 0; i < 40; i++) { try { await fetch(BASE + '/api/app/info'); } catch { return; } await sleep(250); } };
+const stopSrv = async () => { osx.killTree(srv, { wait: true }); for (let i = 0; i < 40; i++) { try { await fetch(BASE + '/api/app/info'); } catch { return; } await sleep(250); } };
 startSrv(env);
 const api = async (method, p, body, headers = {}) => { const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', ...headers }, body: body && JSON.stringify(body) }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { text: t }; } return { status: r.status, body: j }; };
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`;
@@ -236,7 +237,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

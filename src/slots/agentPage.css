@@ -101,11 +101,9 @@ button.ag-av:hover { border-color: var(--dim); }
 .ag-files.over { outline: 1px dashed var(--accent-line); outline-offset: -1px; border-radius: var(--r-md); background: var(--surface); }
 .ag-files-err { flex: none; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-frow { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; padding: 2px 4px 2px 12px; border-radius: var(--r-md); color: var(--text); font-size: 13px; }
-.ag-frow:hover, .ag-frow.ask { background: var(--hover); }
+.ag-frow:hover { background: var(--hover); }
 .ag-frow > .aw-ellipsis { flex: 1; }
 .ag-frow .aw-muted { flex: none; font-size: 12px; }
 .ag-ftype { flex: none; min-width: 36px; height: 20px; padding: 0 4px; display: grid; place-items: center; border: 1px solid var(--border-2); border-radius: var(--r-ctl); font-size: 10px; font-weight: 600; color: var(--muted); }
 .ag-frow .ag-act { width: 24px; height: 24px; opacity: 0; }
 .ag-frow:hover .ag-act, .ag-frow .ag-act:focus-visible { opacity: 1; }
-.ag-frow .aw-btn { height: 28px; padding: 0 10px; }
-.ag-danger { color: var(--err); border-color: var(--err); }

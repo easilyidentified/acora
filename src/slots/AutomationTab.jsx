@@ -1,16 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, q, onSse } from './awUtil.js';
 import { IconClock, IconPlay } from './icons.jsx';
 import { PlanEditor, loadPlanDraft, getPlanDraft, draftPlan } from './Plan.jsx';
 import PanelChat from './PanelChat.jsx';
 import { StatusMark, tipOf } from '../status.jsx';
 import { whenText } from '../../shared/plan.mjs';
+import { ItemMore, autoItem } from './ItemMenu.jsx';
 import './artifactView.css';
 
 /**
  * Automation 화면 (A3, docs/specs/engine-neutral-build-v1.md). agent 페이지·Automation 목록 화면의 줄 → 이 탭 (kind 'auto')
  * - 배치 = 아티팩트 보기와 같음 (.db · .av-body): 왼쪽 = workflow 전체 편집기(PlanEditor, 입력칸·카드와 같은 것) · 오른쪽 = 그 Automation 전용 대화(PanelChat fixed, via 'automation' = 대화 목록에 안 나옴)
- * - 위 띠: 이름 · 상태 · 언제(저장된 것) · 켜기 스위치 · 지금 실행 (agent 페이지 줄과 같은 API). 뒤로 = 맨 위 ← (12-01 C: '← agent' 버튼 뺌)
+ * - 위 띠: 이름 · 상태 · 언제(저장된 것) · 켜기 스위치 · 지금 실행 (agent 페이지 줄과 같은 API) · ⋮ = 삭제 (ItemMenu.jsx, 12-01 G3). 뒤로 = 맨 위 ← (12-01 C: '← agent' 버튼 뺌)
  * - 캔버스는 사람만 고침 → [저장] = PUT /api/automations/:id {plan} (제안 [적용]과 같은 update·checkAuto) · [되돌리기] = 저장된 것으로
  *   도는 실행은 그대로 (보낼 때 대화에 복사된 plan), 고친 workflow는 다음 실행부터
  * - AI는 캔버스를 직접 못 고침: 오른쪽 대화에서 automation_update 제안 → 카드 [적용] → 저장된 것이 바뀜 → 캔버스가 그것을 보여 줌
@@ -37,10 +38,13 @@ export default function AutomationTab({ id, ME, flash, stOf = () => ({ s: '' }),
     writeKey(BASE + id, s);
   };
   const take = (x) => { sync(x.plan); setA(x); onTitle?.(x.title, x.agentId); };
+  const live = useRef(true); // 탭이 닫힌 뒤 늦게 온 응답은 버림 (삭제 뒤 '열 수 없는' 알림이 덮지 않게)
+  useEffect(() => () => { live.current = false; }, []);
   const load = useCallback(() => api('GET', `/api/automations?${q(ME)}`).then((x) => {
+    if (!live.current) return;
     const v = (x.automations || []).find((y) => y.id === id);
     if (v?.plan) take(v); else onGone();
-  }).catch((e) => flash(`Automation을 열지 못했어요 (${e.message})`)), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
+  }).catch((e) => { if (live.current) flash(`Automation을 열지 못했어요 (${e.message})`); }), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
   useEffect(() => onSse((m) => { if (m.type === 'AUTOMATIONS_UPDATED' || (m.type === 'DOMAIN_MUTATED' && m.mutation === 'AUTOMATIONS_UPDATED')) load(); }), [load]);
   const saved = useMemo(() => (a ? canon(draftPlan(a.plan)) : null), [a?.plan]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -62,6 +66,7 @@ export default function AutomationTab({ id, ME, flash, stOf = () => ({ s: '' }),
         <span className="av-gap" />
         <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? '켜짐' : '꺼짐'} data-auto-sw onClick={() => put({ enabled: !a.enabled }, '바꾸지 못했어요')} />
         <button className="aw-btn" data-auto-run title="지금 실행 (저장된 workflow)" onClick={run}><IconPlay size={13} />지금 실행</button>
+        <ItemMore item={autoItem(a, ME)} />
       </div>
       <div className="av-body">
         <div className="av-left au-canvas">

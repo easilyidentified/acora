@@ -71,6 +71,7 @@ function handle(m) {
     // AI 요약·제목 호출(workspace.mjs aiBrief·fillBriefs): 스키마 있으면 결정된 JSON만 답하고 끝냄
     //   한 글 = 'B:' + 글 앞 8자 (+ 'title' 요청이고 글에 AITITLE이 있을 때만 'T:AI' — 다른 시험의 제목 기대를 안 건드리려고) · 여러 글([id] 글 줄들) = items. 글에 'BRIEFFAIL'이 있으면 실패(result 오류)
     if (SCHEMA) {
+      if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.schema', JSON.stringify({ text }) + '\n'); // 구조화 출력 호출 기록 (간단히 보기 시험: 같은 판이면 안 부름)
       if (text.includes('BRIEFFAIL')) { out({ type: 'result', subtype: 'error', is_error: true, result: 'fake fail', total_cost_usd: 0 }); return; }
       const so = SCHEMA.includes('"items"')
         ? { items: [...text.matchAll(/^\[([^\]]+)\] (.*)$/gm)].map((x) => ({ id: x[1], brief: 'B:' + x[2].slice(0, 8) })) }

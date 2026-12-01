@@ -4,7 +4,8 @@
 // R6 API 출입증 (ACORA_API_TOKEN 켬): 없음·틀림 401, 쿠키 통과, 앱 정적 파일 예외
 // R7 (11-29 G) 앱 도구 경계: 문자열 plan·when도 제안됨 · 틀린 when = 오류 글에 WHEN_GUIDE · 스키마에 없는 칸 = '모르는 칸 / 받는 칸' 오류 · 세션 인자에 alwaysLoad
 // 사용: node tests/proposal_api.mjs   (PORT=4315 기본)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
 import { engineView } from './engine-view.mjs'; // 엔진이 받은 것 (허용 목록·앱 도구 서버)을 그 엔진의 번역으로 읽음
@@ -93,7 +94,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

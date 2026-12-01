@@ -10,7 +10,8 @@
 // M9 삭제: 파일·앱 저장 지움, 앱 대화는 남음 · 내 폴더 앱은 폴더 그대로 · 공식 앱은 삭제 불가
 // M10 하루 한도 넘음 기록 1번 · M11 활동 기록 종류·앱별 거르기 · 게시자 믿음 지우면 다시 물음
 // 사용: node tests/app_manage_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -210,7 +211,7 @@ try {
 } catch (e) {
   console.log('중단', e?.stack || e); results.push(false);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   fs.rmSync(LOCAL, { recursive: true, force: true });
 }
 const pass = results.filter(Boolean).length;

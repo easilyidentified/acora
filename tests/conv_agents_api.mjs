@@ -4,7 +4,8 @@
 // A3 하위 agent 기록은 GET …/agents 한 곳: 대화 목록·GET messages의 conv에는 없음 · 다른 사람 = 403
 // A4 아티팩트 '이 대화': AI 도구 artifact_save(대화 안) = 그 대화 id가 적힘 · 사람이 저장한 것 = convId 없음 (agent 쪽에만)
 // 사용: node tests/conv_agents_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore, fakeEngineEnv } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -70,7 +71,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter(Boolean).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

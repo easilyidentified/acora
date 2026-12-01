@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, q, onSse } from './awUtil.js';
 import { IconChat, IconOpen, IconSend, IconX } from './icons.jsx';
 import PanelChat from './PanelChat.jsx';
+import { ItemMore, artItem } from './ItemMenu.jsx';
 import './artifactView.css';
 
 /**
  * 아티팩트 보기 화면 (API 이름은 dashboard). 계약: docs/specs/batch-next-2.md '아티팩트 보기 화면'
- * - 상단 띠: 제목 · 기본 앱에서 보기 · 메모(주인) · AI 패널 접기(주인, Workflow '대화'와 같은 말풍선 아이콘). 버전 기록 없음: 저장마다 덮어씀
+ * - 상단 띠: 제목 · 기본 앱에서 보기 · 메모(주인) · AI 패널 접기(주인, Workflow '대화'와 같은 말풍선 아이콘) · ⋮ = 삭제(주인, ItemMenu.jsx 12-01 G3). 버전 기록 없음: 저장마다 덮어씀
  * - 왼쪽: html → sandbox="allow-scripts" iframe (allow-same-origin 절대 금지, CSP는 /raw 응답) / url → webcheck 후 iframe 또는 새 창 안내
  * - 오른쪽(주인 + html): PanelChat = 이 아티팩트 agent의 일반 대화 (대화 목록에 보임, 시계 버튼으로 바꿈, localStorage acora.panelConv.artifact.<id>). 처음 기본 = 전용 대화(POST /api/dashboards/:id/conv)
  *   보내는 말마다 ctx {kind:'artifact', id} → 서버가 세션에만 맥락. AI가 같은 id로 덮어써 저장 → SSE DASHBOARD_UPDATED {saved:true} → 왼쪽을 다시 읽음 (제목만 바뀜은 그대로)
@@ -40,8 +41,10 @@ export default function DashboardTab({ id, ME, owner, flash, onGone, onTitle }) 
   memoRef.current = memo;
 
   // meta=1: 본문(html)은 iframe이 /raw로 받으니 여기선 정보만. refresh=false면 iframe을 다시 읽지 않음 (권한 확인용)
-  const load = useCallback((refresh = true) => api('GET', `/api/dashboards/${id}?${q(ME)}&meta=1`).then((x) => { setB(x.dashboard); onTitle?.(x.dashboard.title, x.dashboard.projectId); if (refresh) setNonce((n) => n + 1); })
-    .catch((e) => { if (e.status === 403 || e.message === 'DASHBOARD_NOT_FOUND' || e.message === 'PROJECT_NOT_FOUND') onGone(); else if (refresh) flash(`아티팩트를 열지 못했어요 (${e.message})`); }), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
+  const live = useRef(true); // 탭이 닫힌 뒤 늦게 온 응답은 버림 (삭제 뒤 '열 수 없는' 알림이 덮지 않게)
+  useEffect(() => () => { live.current = false; }, []);
+  const load = useCallback((refresh = true) => api('GET', `/api/dashboards/${id}?${q(ME)}&meta=1`).then((x) => { if (!live.current) return; setB(x.dashboard); onTitle?.(x.dashboard.title, x.dashboard.projectId); if (refresh) setNonce((n) => n + 1); })
+    .catch((e) => { if (!live.current) return; if (e.status === 403 || e.message === 'DASHBOARD_NOT_FOUND' || e.message === 'PROJECT_NOT_FOUND') onGone(); else if (refresh) flash(`아티팩트를 열지 못했어요 (${e.message})`); }), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
   // 데이터 칸이 바뀜 → 행 목록을 문서에 알림 (onChange)
   const pushData = useCallback(() => api('GET', `/api/dashboards/${id}/data?${q(ME)}`).then((x) => {
@@ -126,6 +129,7 @@ export default function DashboardTab({ id, ME, owner, flash, onGone, onTitle }) 
         <button className="aw-btn db-ib av-out" data-open-out title="기본 앱에서 보기" aria-label="기본 앱에서 보기" onClick={openOut}><IconOpen size={15} /></button>
         {ai && <button className={`aw-btn db-ib ${memo ? 'on' : ''}`} data-memo-toggle aria-pressed={memo} title="메모 · 화면에서 요소를 눌러 고름" aria-label="메모" onClick={() => setMemo((x) => !x)}><IconMemo size={15} /></button>}
         {ai && <button className={`aw-btn db-ib ${panel ? 'on' : ''}`} data-panel-toggle aria-pressed={panel} title={panel ? 'AI 패널 접기' : 'AI 패널 열기'} aria-label="AI 패널" onClick={togglePanel}><IconChat size={15} /></button>}
+        {owner && <ItemMore item={artItem(b, ME)} />}
       </div>
       <div className="av-body">
         <div className={`av-left ${memo ? 'picking' : ''}`}>

@@ -103,6 +103,14 @@ try {
     osx.killTree(c, { platform });
     ok(await Promise.race([gone, new Promise((res) => setTimeout(() => res(false), 8000))]), `M7 killTree(${platform} 분기) → 띄운 프로세스가 끝남`);
   }
+  // M7b wait: 돌아올 때 이미 끝남 (시험이 같은 포트에 다음 서버를 바로 띄움 · Mac 시험이 taskkill 없어 앞 서버가 남던 일, 12-01 M3)
+  for (const platform of ['win32', 'darwin']) {
+    const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+    const gone = new Promise((res) => c.once('exit', () => res(true)));
+    await new Promise((res) => setTimeout(res, 200));
+    osx.killTree(c, { platform, wait: true });
+    ok(await Promise.race([gone, new Promise((res) => setTimeout(() => res(false), 1500))]), `M7b killTree(${platform}, wait) → 바로 끝남`);
+  }
 
   // ---------- M8 단축키 글자 ----------
   const keysUrl = pathToFileURL(path.join(ROOT, 'src', 'slots', 'keys.js')).href;

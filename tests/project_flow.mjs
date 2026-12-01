@@ -1,7 +1,8 @@
 // 프로젝트 페이지·대시보드·공유 서버 시험 (Claude 안 씀). 계약 docs/CONTRACT_project_dashboard_1121.md 5절
 // (옛 P12b 연결도 Automation agent 단계·P15 Automation·보드 앱 도구 시험은 11-28 제거: 기능이 archive/로 감)
 // 사용: node tests/project_flow.mjs   (포트 PORT=4315 기본, 빈 저장소 + 시험용 사람 @동료·@외부. TEST_DIR로 임시 폴더 지정 가능)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -344,7 +345,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter((r) => r.ok).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

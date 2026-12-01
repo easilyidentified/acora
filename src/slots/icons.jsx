@@ -24,6 +24,7 @@ export const IconFile = (p) => <I {...p}><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0
 export const IconBell = (p) => <I {...p}><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20a2 2 0 0 0 4 0" /></I>;
 export const IconBox = (p) => <I {...p}><rect x="4" y="4" width="16" height="16" rx="1" /><line x1="4" y1="10" x2="20" y2="10" /></I>;
 export const IconMinus = (p) => <I {...p}><line x1="5" y1="12" x2="19" y2="12" /></I>;
+export const IconEye = (p) => <I {...p}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></I>;
 export const IconFit = (p) => <I {...p}><polyline points="4 9 4 4 9 4" /><polyline points="15 4 20 4 20 9" /><polyline points="20 15 20 20 15 20" /><polyline points="9 20 4 20 4 15" /></I>;
 export const IconCopy = (p) => <I {...p}><rect x="9" y="9" width="11" height="11" rx="1" /><path d="M5 15V5a1 1 0 0 1 1-1h10" /></I>;
 export const IconTrash = (p) => <I {...p}><polyline points="4 7 20 7" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /></I>;

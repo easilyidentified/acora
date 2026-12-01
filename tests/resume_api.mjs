@@ -5,7 +5,8 @@
 // R4 말로 재개: 가짜 claude가 앱 도구 workflow_resume을 부름 → 같은 재개 · 멈춘 workflow 없으면 도구 오류 글
 // R5 빠른 중단→재개 반복 = 같은 단계 두 번 안 감 (run.seq) · R6 확인 대기 중 재시작 → 멈춤 표시 없이 중단 → 재개
 // 사용: node tests/resume_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
 import { CAPS as ENGINE_CAPS } from './engine-view.mjs'; // 시험 대화의 엔진이 스스로 밝힌 것 (병렬 묶음 = parallelSubagents 엔진만 한 턴)
@@ -32,7 +33,7 @@ const up = async () => {
   srv.stderr.on('data', (d) => { srvLog += d; });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) return; } catch {} await sleep(250); }
 };
-const down = () => { try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {} };
+const down = () => { osx.killTree(srv, { wait: true }); };
 const api = async (method, p, body) => { const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t }; } return { status: r.status, body: j }; };
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`;
 const view = async (id) => (await api('GET', `/api/convs/${id}/messages?${Q}`)).body;

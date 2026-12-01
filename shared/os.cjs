@@ -1,7 +1,7 @@
 // 운영체제 차이 원본 한 곳 (M, 12-01): 데이터 폴더 · 실행 파일을 찾을 시스템 폴더 · 로그인 셸 PATH · 프로세스 트리 끝내기
 // 서버(server/store/paths.mjs · server/engines/*/bin.mjs)와 바탕화면 앱(desktop/main.cjs · desktop/engines/*.cjs)이 같이 씀
 // 시험: platform·env·home을 넣어 부름 (tests/desktop_platform.mjs). 기본값 = 지금 프로세스
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 const path = require('path');
 const os = require('os');
 
@@ -16,6 +16,10 @@ function dataDir({ platform = process.platform, env = process.env, home = os.hom
     : platform === 'darwin' ? P.join(home, 'Library', 'Application Support')
       : (env.XDG_CONFIG_HOME || P.join(home, '.config'));
   return P.join(base, 'Acora', 'data');
+}
+// 앱 데이터 백업 자리 (G7) = 데이터 폴더 옆 backups (서버 server/backup.mjs와 바탕화면 앱 [백업 폴더 열기]가 같이 씀). ACORA_BACKUP_DIR가 있으면 그것 (시험용 덮어쓰기)
+function backupDir({ dataDir: d = dataDir(), env = process.env } = {}) {
+  return env.ACORA_BACKUP_DIR || path.join(path.dirname(path.resolve(d)), 'backups');
 }
 
 // PATH 밖에서도 볼 시스템 폴더 (POSIX만, Windows = 없음): ~/.local/bin(공식 설치기) · Homebrew(Apple 칩 /opt/homebrew, Intel·npm 기본 /usr/local)
@@ -49,10 +53,12 @@ function hydratePath({ platform = process.platform, env = process.env, timeout =
 }
 
 // 이 앱이 띄운 프로세스(와 그 자식)만 끝냄. win32 = taskkill /T /F · 그 밖 = 프로세스 묶음(detached로 띄운 것) → 안 되면 그 프로세스만
-function killTree(child, { platform = process.platform } = {}) {
+// wait: taskkill이 끝날 때까지 기다림 (시험이 같은 포트에 다음 서버를 바로 띄울 때). 그 밖 운영체제는 SIGKILL이 원래 바로라 같음
+function killTree(child, { platform = process.platform, wait = false } = {}) {
   if (!child?.pid) return;
+  if (platform === 'win32' && wait) { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* 이미 끝남 */ } return; }
   if (platform === 'win32') { execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => { try { child.kill(); } catch { /* 이미 끝남 */ } }); return; }
   try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* 이미 끝남 */ } }
 }
 
-module.exports = { pathOf, dataDir, binDirs, pathDirs, parseShellPath, mergePath, hydratePath, killTree };
+module.exports = { pathOf, dataDir, backupDir, binDirs, pathDirs, parseShellPath, mergePath, hydratePath, killTree };

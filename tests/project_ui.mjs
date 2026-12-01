@@ -234,6 +234,12 @@ const acv = (await api('POST', '/api/convs', { as: '@나' })).conv;
 await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: '${acv.id}' } })); true`);
 const aPane = `[data-pane="conv:${acv.id}"]`;
 const asgBtn = !!(await until(`!!document.querySelector('${aPane} [data-assign]')`));
+// 7d-0. G1 대화 머리 한 줄 = [제목][agent 할당(작게)] ··· [패널 아이콘]: 할당 버튼은 제목 바로 오른쪽, 패널 아이콘은 머리 오른쪽 끝
+const ch = await ev(`(() => { const h = document.querySelector('${aPane} .aw-chat-head'), t = h.querySelector('.aw-head-title'), a = h.querySelector('[data-assign]'), p = h.querySelector('[data-side-toggle]');
+  const R = (e) => e.getBoundingClientRect(), hr = R(h), tr = R(t), ar = R(a), pr = R(p), mid = (x) => Math.round(x.top + x.height / 2);
+  return { gap: Math.round(ar.left - tr.right), aH: Math.round(ar.height), pEnd: Math.round(hr.right - pr.right), line: mid(tr) === mid(ar) && Math.abs(mid(ar) - mid(pr)) <= 1, order: tr.right <= ar.left && ar.right < pr.left }; })()`);
+r.G1_머리_제목_할당_패널끝 = ch.order && ch.line && ch.gap >= 4 && ch.gap <= 16 && ch.aH <= 26 && ch.pEnd <= 28;
+if (!r.G1_머리_제목_할당_패널끝) console.log(ch);
 await click(`${aPane} [data-assign]`);
 const asgList = await until(`document.querySelectorAll('${aPane} [data-assign-to]').length`);
 await click(`${aPane} [data-assign-to="${pj.id}"]`);

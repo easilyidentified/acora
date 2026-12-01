@@ -102,3 +102,10 @@
 .pl-lpick { flex: none; min-width: 20px; height: 18px; padding: 0 4px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-ctl); background: var(--sel); color: var(--muted); font-size: 11px; font-weight: 600; }
 .pl-lnone { padding: 6px 10px; color: var(--faint); }
 .pl-list-send { position: absolute; right: 8px; bottom: 8px; z-index: 6; }
+
+/* 간단히 보기 (12-01 G6, Plan.jsx SimpleNode): 같은 그래프 · 노드는 짧은 이름표만 · 눈 버튼 안 도는 고리(상태 원본 .st-working) · 오류 한 줄 */
+.pl-node.pl-simple { width: auto; min-width: 120px; max-width: 220px; }
+.pl-node.pl-simple.br { min-height: 52px; padding-right: 44px; }
+.pl-sname { flex: 1; min-width: 0; padding: 0 2px; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-grid .pl-ib:disabled { opacity: .45; cursor: default; }
+.pl-simple-err { position: absolute; top: 42px; right: 8px; z-index: 6; max-width: 70%; padding: 6px 10px; border: 1px solid var(--err); border-radius: var(--r-md); background: var(--surface); color: var(--err); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

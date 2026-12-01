@@ -122,7 +122,7 @@ r.사진올리기 = setOk && !!pic;
 if (!r.사진올리기) console.log({ setOk, pic });
 
 // (옛 연결도 Automation 줄 목록·켜기 시험은 11-28 제거. 새 Automation 칸은 project_ui 9)
-// 4b. 파일 칸 (12-01 G4) = agent 자료: 'n / 50' · [+] 툴팁 · 올리기(숨은 파일 칸) · 끌어다 놓기 · 줄(종류·이름·크기) · 내려받기 · 지우기(한 번 더 확인)
+// 4b. 파일 칸 (12-01 G4) = agent 자료: 'n / 50' · [+] 툴팁 · 올리기(숨은 파일 칸) · 끌어다 놓기 · 줄(종류·이름·크기) · 내려받기 · 지우기(삭제 확인 창)
 const fbox = `${pane} [data-box="files"]`;
 const fcnt = () => ev(`document.querySelector('${fbox} [data-files-count]')?.textContent.trim()`);
 const f0 = await until(`document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '0 / 50' && document.querySelector('${fbox} [data-files-add]')?.title`);
@@ -136,8 +136,8 @@ const dropped = await until(`!!document.querySelector('${fbox} [data-file="끌�
 const onSrv = ((await api('GET', `/api/projects/${aTab}?as=%40나`)).files || []).map((f) => f.name).sort().join();
 await shot('2b_agent_files.png');
 await ev(`document.querySelector('${fbox} [data-file="끌기.md"] button[title="지우기"]').click(), true`);
-await until(`!!document.querySelector('${fbox} [data-file="끌기.md"] .ag-danger')`);
-await click(`${fbox} [data-file="끌기.md"] .ag-danger`);
+await until(`document.querySelector('[data-del-ask="file"] h4')?.textContent === "'끌기.md' 파일 삭제"`); // 삭제 확인 창 하나 (12-01 G3, ItemMenu.jsx)
+await click('[data-del-ask="file"] [data-del-ok]');
 const gone = await until(`!document.querySelector('${fbox} [data-file="끌기.md"]') && document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '1 / 50'`);
 const onSrv2 = ((await api('GET', `/api/projects/${aTab}?as=%40나`)).files || []).map((f) => f.name).join();
 r.파일칸_올리기_끌기_지우기 = f0 === '파일 추가 (끌어다 놓아도 됨) · 이 agent의 모든 대화가 읽음' && frow?.type === 'TXT' && /KB$/.test(frow.size) && dl.includes('매출 20%') && !!f1

@@ -9,7 +9,8 @@
 // G7 대화 세션: 켜진 플러그인 스킬 → --add-dir (.claude/skills) · 끄면 빠짐 · 전에 추가한 MCP는 전처럼 --mcp-config
 // G10 나쁜 마켓 항목 (리뷰 1) · 플러그인 MCP는 하나도 안 들어감 · G8 지우기 → 스킬 빠짐 · G9 일반 서버 모드(비밀값 없음): 바꾸기·불러오기 403 DESKTOP_ONLY, 읽기는 됨
 // 사용: node tests/plugins_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
 import { engineView, ENGINES } from './engine-view.mjs'; // 대화 세션이 받은 MCP·스킬·규칙을 그 엔진의 번역으로 읽음
@@ -64,7 +65,7 @@ const start = async (env) => {
   srv.stderr.on('data', (d) => { srvLog += d; });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) return; } catch {} await sleep(250); }
 };
-const stop = async () => { if (!srv) return; try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {} srv = null; await sleep(500); };
+const stop = async () => { if (!srv) return; osx.killTree(srv, { wait: true }); srv = null; await sleep(500); };
 const raw = async (method, p, body, headers = {}) => { const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { text: t }; } return { status: r.status, body: j }; };
 const H = { origin: BASE, 'x-acora-ui': UI_SECRET }; // 사람 (바탕화면 앱 화면)
 const act = (body, headers = H) => raw('POST', '/api/plugins/action', body, headers);
@@ -142,7 +143,7 @@ try {
   const body = { action: 'set-enabled', targets: A('plugin', 'demo-kit'), on: false };
   const b = [await act(body, {}), await act(body, { origin: BASE }), await act(body, { origin: BASE, 'x-acora-ui': 'wrong' }), await act(body, { ...H, 'x-agent-id': 'P-1' }), await act(body, { ...H, 'x-origin-id': 'app-tools' }),
     await act(body, { ...H, 'x-acora-app': 'evil.app' }), await preview(DEMO, { ...H, 'x-origin-id': 'app-tools' }), await preview(DEMO, { origin: BASE })];
-  const s = [await preview('not a source!'), await preview('C:\\Windows'), await preview('http://example.com/p.zip'), await preview(DIR)];
+  const s = [await preview('not a source!'), await preview(process.platform === 'win32' ? process.env.SystemRoot || 'C:\\Windows' : '/usr'), await preview('http://example.com/p.zip'), await preview(DIR)];
   const still = (await list()).plugins.find((p) => p.name === 'demo-kit')?.enabled === true;
   log('G6 사람·바탕화면 경계 (앱·AI 거절, 불러오기 포함) · 틀린 출처·시스템/데이터 폴더·http 400', b.every((x) => x.status === 403) && b[5].body.error === 'APP_FORBIDDEN' && still
     && s.every((x) => x.status === 400), JSON.stringify({ b: b.map((x) => x.status), s: s.map((x) => `${x.status} ${x.body.error}`) }));

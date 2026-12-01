@@ -3,6 +3,7 @@ import { api, q, when, onSse } from '../slots/awUtil.js';
 import { IconClock, IconPlay } from '../slots/icons.jsx';
 import { StatusMark, tipOf } from '../status.jsx';
 import { whenText } from '../../shared/plan.mjs';
+import { useItemMenu, autoItem } from '../slots/ItemMenu.jsx';
 import '../slots/agentPage.css';
 import './automations.css';
 
@@ -11,10 +12,12 @@ import './automations.css';
  * - 목록 = GET /api/automations (내 것 전부). agent 이름별 묶음 + '소속 없음'(agentId 없음)
  * - 줄: 시계 · 이름 · 언제 + 다음 실행 · 상태(마지막 실행 · 실행 중 · 꺼짐) · 지금 실행 · 켜기 스위치 (agent 페이지 Automation 줄과 같은 API)
  * - 줄 누르면 그 Automation 화면 (AutomationTab, kind 'auto'). SSE AUTOMATIONS_UPDATED로 다시 읽음
+ * - 줄 우클릭 = 항목 메뉴 (새 창에서 열기 · 삭제, ItemMenu.jsx 12-01 G3)
  * 선택자: [data-autos-page] [data-autos-group=agentId|none] [data-autos-row=id] [data-autos-st=off|running|last] [data-auto-when] [data-auto-run] [data-auto-sw] [data-autos-empty]
  */
 export default function AutomationsPage({ ME, flash, stOf = () => ({ s: '' }), nameOf = () => 'agent', onOpenAuto }) {
   const [list, setList] = useState(null); // null = 아직 못 읽음
+  const menuOf = useItemMenu();
   const load = useCallback(() => api('GET', `/api/automations?${q(ME)}`).then((x) => setList(x.automations || [])).catch(() => setList([])), [ME]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => onSse((m) => { if (m.type === 'AUTOMATIONS_UPDATED' || (m.type === 'DOMAIN_MUTATED' && m.mutation === 'AUTOMATIONS_UPDATED')) load(); }), [load]);
@@ -40,7 +43,7 @@ export default function AutomationsPage({ ME, flash, stOf = () => ({ s: '' }), n
         {groups.map((g) => (
           <section key={g.k || '-'} className="aup-grp" data-autos-group={g.k || 'none'}>
             <div className="aup-sub">{g.name}<span className="aup-count">{g.items.length}</span></div>
-            {g.items.map((a) => <Row key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggle(a)} onRun={() => run(a)} />)}
+            {g.items.map((a) => <Row key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggle(a)} onRun={() => run(a)} menu={menuOf(autoItem(a, ME, onOpenAuto))} />)}
           </section>
         ))}
         {list && !list.length && <div className="aw-muted" data-autos-empty>Automation 없음</div>}
@@ -50,12 +53,12 @@ export default function AutomationsPage({ ME, flash, stOf = () => ({ s: '' }), n
 }
 
 // 한 줄. 점 = 상태판과 같은 autoState (agent 페이지 줄과 같음) · 상태 글 = 꺼짐 · 실행 중 · 마지막 실행 시각
-function Row({ a, st, onOpen, onToggle, onRun }) {
+function Row({ a, st, onOpen, onToggle, onRun, menu }) {
   const stop = (e) => e.stopPropagation();
   const k = !a.enabled ? 'off' : st?.s === 'working' ? 'running' : a.lastRun?.at ? 'last' : '';
   const text = { off: '꺼짐', running: '실행 중', last: a.lastRun?.at && `마지막 ${when(a.lastRun.at)}` }[k];
   return (
-    <div className={`aup-row ${a.enabled ? '' : 'off'}`} data-autos-row={a.id} role="button" tabIndex={0}
+    <div className={`aup-row ${a.enabled ? '' : 'off'}`} data-autos-row={a.id} role="button" tabIndex={0} {...menu}
       onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }}>
       <span className="aup-ic"><IconClock size={15} /></span>
       <span className="aup-main">

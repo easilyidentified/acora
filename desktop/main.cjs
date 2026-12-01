@@ -294,6 +294,8 @@ ipcMain.handle('acora:app:notify', (e, title, body, tag) => {
   for (const ev of ['close', 'failed', 'action']) n.on(ev, drop);
   n.show(); return true;
 });
+// G7 설정 [백업 폴더 열기]: 화면은 경로를 못 줌. 메인이 데이터 폴더 옆 backups(서버 server/backup.mjs와 같은 원본)를 만들어 탐색기·Finder로
+ipcMain.handle('acora:app:openBackups', async (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); const d = osx.backupDir({ dataDir: DATA }); fs.mkdirSync(d, { recursive: true }); return (await shell.openPath(d)) === ''; });
 ipcMain.handle('acora:app:openEngineSetup', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); setLastTheme(t); showOnboarding(true, getTheme()); return true; });
 
 // ---------- 시작·종료 ----------

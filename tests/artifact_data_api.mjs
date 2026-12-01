@@ -2,7 +2,8 @@
 // API CRUD · 주인만 · 5MB · SSE DASHBOARD_DATA(주인 창만) · /raw 도우미(보기 화면 live · 그 밖 읽기 전용 사본) · 덮어써 저장해도 데이터 유지 · 지우면 data.json 삭제
 // + AI 도구 artifact_data_read·artifact_data_write (자기 agent 것만, 읽기 전용 목록에 read)
 // 사용: node tests/artifact_data_api.mjs   (PORT=4315 기본, 빈 저장소 + @동료·@외부. TEST_DIR로 임시 폴더 지정)
-import { spawn, execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import { seedStore, artifactDirOf } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -192,7 +193,7 @@ try {
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
-  try { execSync(`taskkill /pid ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  osx.killTree(srv, { wait: true });
   const pass = results.filter((r) => r.ok).length;
   console.log(`\n${pass}/${results.length} 통과`);
   if (pass !== results.length && srvLog) console.log('[srv]', srvLog.slice(-1500));

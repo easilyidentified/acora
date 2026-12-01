@@ -9,6 +9,7 @@
 import { startFakeSupabase } from './fake-supabase.mjs';
 import { seedStore, homeOf } from './seed.mjs';
 import { spawn, execFileSync } from 'node:child_process';
+import osx from '../shared/os.cjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +38,9 @@ API.push('parts_api'); // 대화 조각 (11-28 S2): 글 + 파일·사진·workfl
 API.push('plugins_api'); // 플러그인 화면 서버 (P2): 폴더·마켓 불러오기 → MCP·스킬만 capabilities에 · 켜기·끄기·지우기 · 세션 인자 · 실행 없음 · 사람/바탕화면 경계
 API.push('conv_agents_api'); // 채팅 옆 패널 (12-01 E): 하위 agent = conv.agents (가짜 엔진 SUBAGENT:) · GET …/agents 한 곳·주인만 · artifact_save = 만든 대화 id
 API.push('btw_api'); // btw (12-01 G5): Claude /btw = side_question · 메인 턴 중에도 답 · 메인 기록에 없음 · 앞 질문 같이 · 세션 띄움 · 주인만 · Codex = 없음
+API.push('backup_api'); // 앱 데이터 백업 (12-01 G7): data(캐시 제외)+home · 정션 안 따라감 · 최근 7개 · 임시 이름 → 이름 바꿈 · 하루 한 번(가짜 시계) · GET/POST 사람만
 API.push('caps_api'); // 플러그인·지침·도구 = Acora 주인 (P2): --settings·--mcp-config·스킬 인자 · ask_user·todo_set = 같은 카드·bar · 훅 끝점 · 지침.md 다시 읽기 · 모드 = rules.json
+API.push('plan_simple_api'); // 간단히 보기 (12-01 G6): 노드마다 몇 단어 · 같은 판 = AI 안 부름 · 글 바뀜 = 새로 · 동시 1회 · 실패 저장 안 함 · 사람만 (가짜 claude)
 const UI = ['project_ui', 'agent_ui', 'chat_html_ui']; // 아래에서 띄운 서버 1개 + Edge 1개를 함께 씀
 UI.push('widget_ui'); // 채팅 위젯 (D, 2차)
 UI.push('artifact_view_ui'); // 아티팩트 보기 화면 (F, 2차)
@@ -66,7 +69,10 @@ UI.push('card_editor_ui'); // 대화 속 workflow 카드·Automation 제안 카�
 UI.push('automation_ui'); // Automation 화면 (A3): agent 페이지 줄 → 탭 · workflow 전체 편집·저장·되돌리기 · 전용 대화 · 제안 [적용] 뒤 캔버스 · 스위치·지금 실행
 UI.push('chat_side_panel_ui'); // 채팅 옆 패널 (12-01 E): 머리 아이콘·열림 기억·도는 점·Sub Agent 3줄·제목 줄·대화 그대로(읽기만)·아티팩트 두 묶음·목록/갤러리·패널 안 보기·크게
 UI.push('btw_ui'); // btw 탭 (12-01 G5): 세 번째 탭 · 입력칸 + · workflow만 · 질문 → 도는 점 → 답 · 메인 대화에 없음 · 붙이기 메인만 · 없는 엔진 한 줄
+UI.push('backup_ui'); // 설정 '백업' 줄 (12-01 G7): 마지막 시각·툴팁·[지금 백업] · 브라우저 = 폴더 열기 없음 · 바탕화면 다리 있으면 폴더 열기
 UI.push('automations_page_ui'); // Automation 화면 목록 (12-01 C): agent별 묶음·소속 없음 · 줄(언제·상태·지금 실행·스위치) · 전용 대화 목록에 없음 · 줄 → 탭 → 맨 위 ←
+UI.push('plan_simple_ui'); // 간단히 보기 (12-01 G6): 눈 → 같은 노드·화살표, 글만 짧게 · 보기 전용 · 다시 누르면 원래 · 목록 보기로 넘기면 원래 · 도는 고리 · 실패 한 줄
+UI.push('item_menu_ui'); // 항목 메뉴·삭제 확인 창 (12-01 G3): 우클릭(아티팩트 줄·카드·Automation 줄·목록·파일·왼쪽 메뉴) · 보기 ⋮ · 확인 창 Esc·바깥·취소·삭제 · 탭 닫힘
 process.env.CODEX_BIN ||= path.join(os.tmpdir(), 'acora-no-codex.exe'); // 시험은 진짜 codex를 부르지 않음 (가짜 엔진 시험은 fakeEngineEnv가 다시 정함)
 const UI_SECRET = 'ui-test-' + Math.random().toString(36).slice(2); // 화면 비밀값 (바탕화면 앱 흉내). 화면 시험은 localStorage 'acora.uiSecret'로 씀
 const args = process.argv.slice(2);
@@ -80,7 +86,7 @@ const freeMB = () => {
   return Math.round(os.freemem() / 1048576);
 };
 const children = new Set();
-const killAll = () => { for (const c of children) try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' }); else c.kill('SIGKILL'); } catch {} children.clear(); };
+const killAll = () => { for (const c of children) osx.killTree(c, { wait: true }); children.clear(); };
 const guard = setInterval(() => { const m = freeMB(); if (m < 900) { console.error(`남은 메모리 ${m}MB < 900MB → 중단`); killAll(); process.exit(2); } }, 5000);
 guard.unref();
 const needMem = () => { const m = freeMB(); if (m <= 1500) { console.error(`남은 메모리 ${m}MB ≤ 1500MB → 시작 안 함`); process.exit(2); } return m; };
@@ -101,7 +107,7 @@ function run(file, env = {}) {
 
 const results = [];
 for (const f of ENGINE) if (pick('engine', f)) results.push(await run(f));
-for (const f of API) if (pick('api', f)) { needMem(); const TEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), `acora-${f}-`)); results.push(await run(f, { PORT: String(PORT), TEST_PORT: String(PORT), TEST_DIR, ACORA_HOME: homeOf(TEST_DIR) })); } // ACORA_HOME: 시험이 깜빡해도 문서 폴더에 안 쓰게 (시험 서버는 보통 자기 DIRhome)
+for (const f of API) if (pick('api', f)) { needMem(); const TEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), `acora-${f}-`)); results.push(await run(f, { PORT: String(PORT), TEST_PORT: String(PORT), TEST_DIR, ACORA_HOME: homeOf(TEST_DIR), ACORA_BACKUP_DIR: path.join(TEST_DIR, 'backups') })); } // ACORA_HOME: 시험이 깜빡해도 문서 폴더에 안 쓰게 (시험 서버는 보통 자기 DIRhome) · ACORA_BACKUP_DIR: 시작 때 자동 백업이 임시 폴더 옆(%TEMP%ackups)에 쌓이지 않게
 
 const ui = UI.filter((f) => pick('ui', f));
 if (ui.length) {
@@ -114,7 +120,7 @@ if (ui.length) {
   FK.seed({ id: 'kim.weekly-report', version: '1.0.0', title: '주간 보고서 쓰기', summary: '한 주 일을 보고서로', industries: ['marketing'], time_min: 2, time_max: 4, author_name: '김', reviewed: true, step_names: ['정리'],
     pack: { id: 'kim.weekly-report', version: '1.0.0', title: '주간 보고서 쓰기', industries: ['marketing'], time: { min: 2, max: 4 }, author: '김',
       plan: { nodes: [{ id: 'a', kind: 'step', name: '정리', items: [{ type: 'blank', label: '이번 주 메모', text: '' }, { type: 'query', text: '보고서로 정리' }] }], edges: [] } } });
-  const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: homeOf(DIR),
+  const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: homeOf(DIR), ACORA_BACKUP_DIR: path.join(DIR, 'backups'),
     CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_HOOKS: '1', ACORA_UI_SECRET: UI_SECRET, ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_RELEASES_REPO: '', ACORA_MCP_REGISTRY_URL: '' } }); // ACORA_MCP_REGISTRY_URL 빈 값 = 시험 중 바깥 레지스트리를 받지 않음
   children.add(srv); let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
