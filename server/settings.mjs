@@ -1,4 +1,5 @@
-// 앱 설정 (데이터 폴더 settings.json, 앱 전체 1개). 지금은 AI 권한 모드만: permissionMode 'claude'(기본 11-25, 내 Claude Code 설정을 따름) | 'manual'(도구마다 승인) | 'auto'(Claude Code auto 모드)
+// 앱 설정. AI 권한 모드(앱 기본값)는 P2부터 capabilities\rules.json mode가 원본 (server/capabilities.mjs, 옛 settings.json permissionMode는 처음 한 번 옮겨 감)
+//   'claude'(기본 11-25, 내 Claude Code 설정을 따름) | 'manual'(도구마다 승인) | 'auto'(Claude Code auto 모드) … · 생성형 UI 설정은 settings.json
 // GET /api/settings/permission → {ok, mode} · PUT {as, mode} → {ok, mode} (사람만: AI가 스스로 auto로 못 바꾸게, server/uisecret.mjs humanOnly. auto는 바탕화면 앱만)
 // 바뀌면 SSE SETTINGS_UPDATED {permissionMode} + onChange(mode) (쉬는 대화 세션을 끝내 다음 말부터 새 모드)
 import fs from 'node:fs';
@@ -11,10 +12,11 @@ export const TIGHT_MODES = ['manual', 'plan']; // 조이기 = 사람이면 됨. 
 // GET /api/settings/ui → {ok, viz, photos} · PUT {as, viz?, photos?} (사람만) → SSE SETTINGS_UPDATED {ui} + onUiChange(ui) (쉬는 대화 세션을 끝내 다음 말부터 새 지시)
 export const VIZ_LEVELS = ['off', 'normal', 'more'];
 
-export function createSettings({ dataDir, loadDomainStore, broadcastSse, onChange = null, onUiChange = null }) {
+// caps = server/capabilities.mjs (rules.json mode 읽기·쓰기)
+export function createSettings({ dataDir, caps, loadDomainStore, broadcastSse, onChange = null, onUiChange = null }) {
   const file = path.join(dataDir, 'settings.json');
   let s = {}; try { s = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* 없음 = 기본값 */ }
-  const permissionMode = () => (PERM_MODES.includes(s.permissionMode) ? s.permissionMode : 'claude');
+  const permissionMode = () => caps.rules().mode; // 세션을 띄울 때마다 파일에서 (손으로 고쳐도 다음 대화부터)
   const err = (code, msg) => Object.assign(new Error(msg), { statusCode: code });
   const ui = () => ({ viz: VIZ_LEVELS.includes(s.ui?.viz) ? s.ui.viz : 'normal', photos: s.ui?.photos !== false });
   const save = () => { fs.mkdirSync(dataDir, { recursive: true }); const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify(s, null, 1)); fs.renameSync(tmp, file); };
@@ -40,7 +42,7 @@ export function createSettings({ dataDir, loadDomainStore, broadcastSse, onChang
     if (!(d.people || []).some((x) => x.handle === b.as)) throw err(400, 'INVALID_AS');
     if (!PERM_MODES.includes(b.mode)) throw err(400, 'INVALID_MODE');
     if (b.mode !== permissionMode()) {
-      s = { ...s, permissionMode: b.mode }; save();
+      caps.setMode(b.mode);
       broadcastSse({ type: 'SETTINGS_UPDATED', permissionMode: b.mode });
       onChange?.(b.mode);
     }

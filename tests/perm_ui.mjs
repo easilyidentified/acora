@@ -1,8 +1,8 @@
 // 승인 메시지·권한 모드 화면 시험 (CDP, headless Edge, docs/specs/batch-perm.md). 진짜 claude 없이 시험 고리로 승인 기록을 넣음
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버(화면 비밀값 UI_SECRET) + 시험 창에서 실행 (dist 서빙)
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 UI_SECRET=… [SHOTS=docs/shots/perm] node tests/perm_ui.mjs
-// 시험 고리 (localStorage 'acora.test' === '1'): window 'acora:test-live' {convId, approvals} (ConvPane) · 'acora:test-wf-approvals' {workflowId, approvals} (WorkflowTab)
-// 항목: 승인 카드(무엇을·경고·자세히·허용·[허용, 다시 묻지 않음]=Claude 제안 있을 때만·거절) · 설정 기본 Mode 5개(Auto → 사이드바 표시) · Workflow 화면 승인 띠 + 실행 기록
+// 시험 고리 (localStorage 'acora.test' === '1'): window 'acora:test-live' {convId, approvals} (ConvPane)
+// 항목: 승인 카드(무엇을·경고·자세히·허용·[허용, 다시 묻지 않음]=Claude 제안 있을 때만·거절) · 설정 기본 Mode 5개(Auto → 사이드바 표시) (옛 연결도 Automation 화면 승인 띠는 11-28 제거)
 import fs from 'node:fs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -25,8 +25,6 @@ const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
 const conv = (await api('POST', '/api/convs', { as: ME })).conv;
-const ag = (await api('POST', '/api/agents', { as: ME, name: '승인화면' + Date.now().toString(36).slice(-4), role: '시험', visibility: 'public' })).agent;
-const wf = (await api('POST', '/api/workflows', { as: ME, name: '승인 띠 시험', agentId: ag.id, flow: { nodes: [{ id: 'go', type: 'trigger.manual' }, { id: 'a', type: 'agent', config: { projectId: ag.id, prompt: '요약' } }], edges: [{ from: ['go', 'out'], to: ['a', 'in'] }] } })).workflow;
 
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`); // 승인 머리 (바탕화면 앱 preload 대신)
@@ -51,7 +49,7 @@ if (!r.카드_무엇을_경고_항상허용) console.log({ card });
 
 // 1b. 11-25: 명령 = AI 설명(쉬운 말) + 실제 명령 줄 · 외부 도구 = 서비스 이름 + 동작 (입력 JSON은 자세히로)
 await fire('acora:test-live', { convId: conv.id, approvals: [APV, { id: 'APV-t2', status: 'pending', tool: 'PowerShell', what: 'Remove-Item tmp -Recurse', note: '임시 폴더 지우기', convId: conv.id },
-  { id: 'APV-t3', status: 'pending', tool: 'mcp__claude_ai_Google_Sheets__get_values', what: '{"spreadsheetId":"x"}', detail: '{"spreadsheetId":"x"}', convId: conv.id }] });
+  { id: 'APV-t3', status: 'pending', tool: 'mcp__claude_ai_Google_Sheets__get_values', mcp: { server: 'Google_Sheets', tool: 'get_values' } /* 외부 도구의 정체 = 엔진 번역기가 줌 (Z2b: Claude 번역기가 claude_ai_ 머리를 뺌, 화면은 이름을 풀지 않음) */, what: '{"spreadsheetId":"x"}', detail: '{"spreadsheetId":"x"}', convId: conv.id }] });
 const c2 = await until(`(() => { const a = document.querySelector('${pane} .apv[data-approval="APV-t2"]'), b = document.querySelector('${pane} .apv[data-approval="APV-t3"]'); if (!a || !b) return null;
   return { w2: a.querySelector('[data-apv-what]').textContent, cmd: a.querySelector('[data-apv-cmd]')?.textContent, t3: b.querySelector('.apv-tool').textContent, w3: b.querySelector('[data-apv-what]').textContent, cmd3: !!b.querySelector('[data-apv-cmd]') }; })()`);
 r.승인_쉬운말_명령줄 = c2?.w2 === '임시 폴더 지우기' && c2.cmd === 'Remove-Item tmp -Recurse' && c2.t3 === '외부 도구 · Google Sheets' && c2.w3 === 'get values' && !c2.cmd3;
@@ -68,10 +66,8 @@ const after = (await api('GET', '/api/settings/permission')).mode;
 r.다시묻지않음_앱모드그대로 = noAlways && before === 'claude' && after === 'claude';
 if (!r.다시묻지않음_앱모드그대로) console.log({ noAlways, before, after });
 
-// 3. 설정 기본 Mode (11-26: Claude Code 설정 · Auto · Manual · Accept edits · Plan): Auto → 사이드바 표시 · Manual → 표시 사라짐
+// 3. 설정 기본 Mode (11-26: 엔진 기본 설정 · Auto · Manual · Accept edits · Plan): Auto → 사이드바 표시 · Manual → 표시 사라짐
 await click('.aw-side-foot .aw-me');
-await until(`!!document.querySelector('.aw-me-menu .aw-settings-btn')`);
-await click('.aw-me-menu .aw-settings-btn');
 const seg0 = await until(`(() => { const b = [...document.querySelectorAll('[data-settings] [data-perm-pick]')]; return b.length === 5 && b.map((x) => x.textContent).join(','); })()`);
 await click('[data-settings] [data-perm-pick="auto"]');
 const toAuto = await (async () => { for (let i = 0; i < 30; i++) { const m = (await api('GET', '/api/settings/permission')).mode; if (m === 'auto') return m; await sleep(200); } return 'x'; })();
@@ -81,28 +77,15 @@ await click('[data-settings] [data-perm-pick="manual"]');
 const back = await (async () => { for (let i = 0; i < 30; i++) { const m = (await api('GET', '/api/settings/permission')).mode; if (m === 'manual') return m; await sleep(200); } return 'auto'; })();
 const markGone = await until(`!document.querySelector('.aw-side-foot [data-perm-auto]')`);
 await shot('3_settings.png');
-r.설정_기본Mode = seg0 === 'Claude Code 설정,Auto,Manual,Accept edits,Plan' && toAuto === 'auto' && !!mark?.svg && back === 'manual' && !!markGone && !(await ev(`!!document.querySelector('[data-perm-err]')`));
+r.설정_기본Mode = seg0 === '엔진 기본 설정,Auto,Manual,Accept edits,Plan' && toAuto === 'auto' && !!mark?.svg && back === 'manual' && !!markGone && !(await ev(`!!document.querySelector('[data-perm-err]')`));
 if (!r.설정_기본Mode) console.log({ seg0, toAuto, mark, back, markGone });
-
-// 4. Workflow 화면: 실행 중 승인 대기 → 편집기 위 띠에 승인 메시지 + 실행 기록 탭 '승인 대기'
-await fire('mmp:open-wf', { id: wf.id });
-const wpane = `[data-pane="wf:${wf.id}"]`;
-await until(`document.querySelector('${wpane}')?.style.display === 'flex' && !!document.querySelector('${wpane} .wf-view-runs')`);
-await sleep(800); // 처음 승인 목록 읽기가 끝난 뒤 흉내
-const WAPV = { id: 'APV-w1', status: 'pending', tool: 'Write', what: 'C:/tmp/a.txt', warn: '파일 수정: C:/tmp/a.txt', workflowId: wf.id, node: 'a', runAt: new Date().toISOString(), detail: '{"file_path":"C:/tmp/a.txt"}' };
-await fire('acora:test-wf-approvals', { workflowId: wf.id, approvals: [WAPV] });
-const band = await until(`(() => { const b = document.querySelector('${wpane} .wf-apv-band[data-wf-approvals]'); const c = b?.querySelector('.apv[data-approval="APV-w1"]'); if (!c) return null;
-  return { tool: c.querySelector('.apv-tool')?.textContent, warn: c.querySelector('[data-apv-warn]')?.textContent, btns: !!c.querySelector('[data-apv-allow]') && !!c.querySelector('[data-apv-deny]'),
-    tab: document.querySelector('${wpane} .wf-view-runs')?.textContent, pos: getComputedStyle(b).position }; })()`);
-await shot('4_wf_band.png');
-r.Workflow_승인띠 = !!band && band.tool === '파일 만들기' && band.warn === WAPV.warn && band.btns && /승인 대기/.test(band.tab || '') && band.pos === 'absolute';
-if (!r.Workflow_승인띠) console.log({ band });
-await fire('acora:test-wf-approvals', { workflowId: wf.id, approvals: [] });
-r.Workflow_띠_사라짐 = !!(await until(`!document.querySelector('${wpane} .wf-apv-band')`));
+// 바꾼 앱 기본 Mode를 처음(엔진 기본 설정)으로 돌려 둠: 같은 시험 서버를 쓰는 뒤 시험(composer_ui 등)이 처음 상태로 시작하게 (11-29)
+await click('[data-settings] [data-perm-pick="claude"]');
+for (let i = 0; i < 30 && (await api('GET', '/api/settings/permission')).mode !== 'claude'; i++) await sleep(200);
 
 // 설정 제안 카드 (11-27 보안 규칙 2): agent 글의 proposal → 제목·바뀔 내용·[거절]·[적용] · 없는 제안을 적용하면 오류 한 줄
 await fire('mmp:open-conv', { id: conv.id }); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
-await fire('acora:test-msg', { convId: conv.id, msg: { id: 'PROPMSG', authorType: 'agent', author: 'AI', text: '지침 바꾸기', proposal: { id: 'PROP-none', kind: 'update_project', title: '"시험" 설정 바꾸기', lines: ['지침 (전체 교체): 새 지침'], status: 'pending' } } });
+await fire('acora:test-msg', { convId: conv.id, msg: { id: 'PROPMSG', authorType: 'agent', author: 'AI', text: '지침 바꾸기', proposal: { id: 'PROP-none', kind: 'agent_update', title: '"시험" 설정 바꾸기', lines: ['지침 (전체 교체): 새 지침'], status: 'pending' } } });
 const pc = await until(`(() => { const c = document.querySelector('${pane} [data-proposal="PROP-none"]'); return c && c.dataset.status === 'pending' && !!c.querySelector('[data-prop-apply]') && !!c.querySelector('[data-prop-reject]') && c.textContent.includes('새 지침'); })()`);
 await shot('perm_proposal.png');
 await click(`${pane} [data-proposal="PROP-none"] [data-prop-apply]`);

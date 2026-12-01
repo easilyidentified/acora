@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
-import { api, uiHeaders } from './awUtil.js';
+import { api } from './awUtil.js';
 import { IconChat, IconCheck, IconSend } from './icons.jsx';
 import './question.css';
 
 /**
  * 만들기 전 질문 카드 (대화 · 아티팩트 패널 공용, docs/specs/batch-night-2.md [다])
- * a = 승인 기록 {id, tool:'AskUserQuestion', questions:[{question, header, multiSelect, options:[{label, description}]}], status, answers?}
+ * a = 승인 기록 {id, tool:'mcp__acora__ask_user', questions:[{question, header, multiSelect, options:[{label, description}]}], status, answers?}
  * 질문마다 보기 버튼(여러 개 고르기 지원) + [직접 입력] + [보내기]. 권장 보기 = 라벨에 '(권장)' 또는 첫 보기 → 표시만 다름. 보기 설명은 툴팁만
- * 보내기 = POST /api/approvals/:id/answer {as, answers:{질문: '라벨, 라벨, 직접 입력 글'}} (사람만·바탕화면 앱만: 화면 비밀값 머리 uiHeaders)
+ * 보내기 = POST /api/approvals/:id/answer {as, answers:{질문: '라벨, 라벨, 직접 입력 글'}} (사람만·바탕화면 앱만: 화면 비밀값 머리는 api()가 붙임)
  * 끝난 질문(status 'answered')은 고른 답을 읽기 전용으로 보여 줌 (대화를 다시 열어도 남음)
  * selector: .qc[data-question] · [data-qc-opt] · [data-qc-custom-btn] · [data-qc-custom] · [data-qc-send] · [data-qc-answer]
  */
-export const answerQuestion = async (id, answers, as) => api('POST', `/api/approvals/${encodeURIComponent(id)}/answer`, { as, answers }, await uiHeaders());
+export const answerQuestion = (id, answers, as) => api('POST', `/api/approvals/${encodeURIComponent(id)}/answer`, { as, answers });
 
 // 대화 글 + 답한 질문을 시간순으로 섞음 → [{m} | {q}]. 대기 중 질문은 호출 쪽이 맨 아래에 그림
 export const withAnswered = (messages, approvals) => [

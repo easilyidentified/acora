@@ -1,6 +1,7 @@
 // agent 프로필 사진 서버 시험 (Claude 안 씀): png·gif 올리기 · svg·html·가짜 종류 거절 · 5MB 상한 · 보기(종류·캐시) · 지우기 · 주인만 · 목록에 avatarV · agent 지우면 파일도 삭제
 // 사용: node tests/agent_avatar_api.mjs   (PORT=4315 기본, 빈 저장소 + 시험용 사람 @지훈. TEST_DIR로 임시 폴더 지정)
 import { spawn, execSync } from 'node:child_process';
+import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,11 +11,11 @@ const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http:
 if (PORT === 4200) throw new Error('실서버 포트 금지');
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-avatar-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-fs.writeFileSync(path.join(DIR, 'store.json'), JSON.stringify({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@지훈', name: '지훈' }] }));
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@지훈', name: '지훈' }] }));
 const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR,
+const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'),
   LLM_PREWARM: '0', CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1' } });
 let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; });
 const api = async (method, p, body) => { const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { text: t }; } return { status: r.status, body: j, headers: r.headers }; };
@@ -26,7 +27,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 try {
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
   const A = (await api('POST', '/api/agents', { as: ME, name: '사진시험A' })).body.agent;
   const B = (await api('POST', '/api/agents', { as: ME, name: '사진시험B' })).body.agent;
   const none = await raw(`/api/agents/${A.id}/avatar`);

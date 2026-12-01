@@ -1,0 +1,39 @@
+[
+  {
+    "id": "demo-kit@claude-plugins-official",
+    "version": "1.2.0",
+    "scope": "user",
+    "enabled": true,
+    "installPath": "{FIX}/plugin-demo",
+    "installedAt": "2026-11-04T13:48:13.003Z",
+    "lastUpdated": "2026-11-04T13:48:13.003Z",
+    "mcpServers": {
+      "demo-web": {
+        "type": "http",
+        "url": "https://example.com/mcp"
+      }
+    },
+    "projectEnabled": false
+  },
+  {
+    "id": "postiz@claude-plugins-official",
+    "version": "2.0.25",
+    "scope": "user",
+    "enabled": false,
+    "installPath": "{FIX}/no-such-folder",
+    "projectEnabled": false
+  },
+  {
+    "id": "m-one@synced",
+    "version": "1.9.0",
+    "scope": "synced",
+    "enabled": true,
+    "installPath": "{FIX}/plugin-market/plugins/m-one"
+  },
+  {
+    "id": "cc-plugin-privacy@builtin",
+    "version": "unknown",
+    "scope": "user",
+    "enabled": true
+  }
+]

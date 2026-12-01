@@ -1,0 +1,203 @@
+// Claude 번역기 시험 (P3, 서버 없음·진짜 claude 없음: 가짜 claude tests/fake-claude.mjs)
+// C1 골든: 같은 입력이면 P3 전 인자와 같음 (tests/fixtures/claude-args-golden.json = P3 전 코드 caps.claude()+sessionArgv+옛 spawnProc 순서로 만든 것)
+//    비교 = 플래그별 값 목록 (같은 플래그 안 순서 유지). 옛 순서와 다른 곳: --add-dir(대시보드·agent 자료)이 --model·--effort 앞으로 모임 (CLI에는 같은 뜻)
+//    바뀐 기대 (P3 진짜 시험 1·1b 뒤): 이행기 --allowedTools·--disallowedTools 뺌 → 골든에서 그 둘을 빼고 비교 (같은 규칙은 --settings 안에 그대로)
+//    바뀐 기대 (P3 진짜 시험 5 뒤): 앱 도구가 있는 세션은 --settings deny 끝에 내장 AskUserQuestion·TodoWrite (REPLACED_BUILTINS)
+//    바뀐 기대 (12-01 E, 일부러): --include-partial-messages 뒤 --forward-subagent-text (하위 agent 글도 stream으로). 골든 네 경우에 같은 자리로 넣음
+// C2c MCP 상태 (12-01 A): 턴 끝(result)마다 mcp_status 묻기 → 그 요청 id의 control_response만 mcp_status {servers:[{name, status, tools}]} · 다른 id·실패 = 조용히 · 세션(가짜 claude)도 냄
+// C2 이벤트 번역: stream-json 줄 → 공통 이벤트 (init·replay 내 것/남의 것·부분 답·하위 agent 거름·글·TodoWrite·도구·질문·승인·mcp·취소·사용량·결과)
+//    + 도구 결과(tool_result, tool_use id와 짝) · 다시 묻지 않음 제안 {label, opaque} → 공통 답 remember → Claude updatedPermissions (그대로 돌아옴)
+// C2s 하위 agent (12-01 E): tests/fixtures/claude-subagent.jsonl (0단계 진짜 줄 본뜸) → agent_start·agent_update·agent_end·agent_message · 최상위 번역은 그대로
+// C3 세션 (가짜 claude): 승인 요청 → respond(공통 답) → 답 · 앱 도구 mcp · setMode('claude') = false · 이어 가기 state(바뀔 때만 session_start)
+// C5 닫힌 쪽: caps 없이 start = 오류 · 못 띄우면 error 이벤트 + exit
+// C4 models(): initialize models[] → {id,label,desc,efforts} + 캐시 파일 · claude를 못 띄우면 캐시 · capabilities·status
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+process.env.CLAUDE_BIN = process.execPath;
+process.env.ACORA_TEST_CLAUDE_ARGS = JSON.stringify([path.join(ROOT, 'tests', 'fake-claude.mjs')]);
+delete process.env.AGENT_PERMISSION_MODE;
+const { createCapabilities } = await import('../server/capabilities.mjs');
+const { buildArgv, REPLACED_BUILTINS, claudeMcp } = await import('../server/engines/claude/args.mjs');
+const { translate, claudeDecision } = await import('../server/engines/claude/session.mjs');
+const { getEngine } = await import('../server/engines/index.mjs');
+const { mcpServer } = await import('../server/engines/mcp.mjs');
+
+const r = [];
+const log = (k, ok, extra = '') => { r.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k}${extra && !ok ? ' — ' + extra : ''}`); };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+// ---------- C1 골든 ----------
+const gold = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'claude-args-golden.json'), 'utf8')).cases;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-gold-'));
+const dataDir = path.join(tmp, 'data'), home = path.join(tmp, 'home');
+const norm = (v) => JSON.parse(JSON.stringify(v).split(JSON.stringify(tmp).slice(1, -1)).join('<TMP>').split(tmp.replace(/\\/g, '/')).join('<TMP>')
+  .replace(/run(\\\\|\/)skills(\\\\|\/)[0-9a-f]{12}/g, 'run$1skills$2<VER>').replace(/\/\/c\/[^"]*?acora-gold-[^/"]*/gi, '//<TMPPOSIX>'));
+const TF = ['--allowedTools', '--disallowedTools'];
+const noTF = (argv) => { const out = []; for (let i = 0; i < argv.length; i++) { if (argv[i] === '--disallowedTools') break; if (argv[i] === '--allowedTools') { i++; continue; } out.push(argv[i]); }
+  const si = out.indexOf('--settings'), st = JSON.parse(out[si + 1]); st.permissions.deny.push(...REPLACED_BUILTINS); out[si + 1] = JSON.stringify(st); return out; }; // 골든은 모두 앱 도구 있는 세션
+const flags = (argv) => { const out = {}; let k = null; for (const x of argv) { if (/^--?[a-zA-Z]/.test(x) && !x.includes(' ')) { k = x; (out[k] ||= []); } else out[k].push(x); } return out; };
+const caps = createCapabilities({ dataDir, home });
+const APPTOOLS = () => ({});
+const mk = (c) => buildArgv({ system: c.sys, mode: c.mode, model: c.model, effort: c.effort, addDirs: [c.dash, c.ctx].filter(Boolean).map((p) => p.replace('<TMP>', tmp)), appTools: APPTOOLS, caps: caps.forSession({ readOnly: !!c.readOnly, convId: c.convId }) },
+  { sid: c.sid, resumed: !!c.resume, port: 4399 });
+const res1 = {};
+for (const k of ['A', 'C']) res1[k] = mk(gold[k].input);
+fs.writeFileSync(path.join(caps.dir, 'rules.json'), JSON.stringify({ schema: 1, mode: 'auto', allow: ['Bash(npm test *)'], ask: ['WebFetch', 'Bash(git push *)'], deny: ['Read(C:\\secret\\**)', 'Bash(a,b)'] }));
+fs.writeFileSync(path.join(caps.dir, 'mcp.json'), JSON.stringify({ schema: 1, servers: { notes: { type: 'http', url: 'https://mcp.example.com/n', headers: { A: 'b' } }, off: { type: 'http', url: 'https://x.example', enabled: false } } }));
+fs.writeFileSync(path.join(caps.dir, 'hooks.json'), JSON.stringify({ schema: 1, items: [{ event: 'PreToolUse', matcher: 'Bash', match: 'git push*', decision: 'deny' }] }));
+fs.mkdirSync(path.join(caps.skillsDir, 's1'), { recursive: true }); fs.writeFileSync(path.join(caps.skillsDir, 's1', 'SKILL.md'), '---\nname: s1\ndescription: d\n---\nx');
+for (const k of ['B', 'D']) res1[k] = mk(gold[k].input);
+const diffs = Object.entries(res1).filter(([k, x]) => !same(flags(norm(x.argv)), flags(noTF(gold[k].argv))) || !same(Object.keys(x.env), gold[k].envKeys)).map(([k, x]) => {
+  const a = flags(norm(x.argv)), b = flags(noTF(gold[k].argv)); return `${k}: ${Object.keys({ ...a, ...b }).filter((f) => !same(a[f], b[f])).join(',')} env ${Object.keys(x.env)}`; });
+const skillsOk = fs.existsSync(path.join(res1.B.skillsRoot, '.claude', 'skills', 's1', 'SKILL.md'));
+const tfGone = Object.values(res1).every((x) => !x.argv.some((a) => TF.includes(a))) && Object.values(gold).every((g) => g.argv.includes('--allowedTools') && g.argv.includes('--disallowedTools'));
+log('C1 골든: 같은 입력 = P3 전 인자 (플래그·값·훅 출입증 env, 이행기 플래그만 빠짐) · 스킬 묶음 .claude/skills · 대시보드·agent 없는 대화는 순서까지 같음', !diffs.length && tfGone && skillsOk && same(norm(res1.A.argv), noTF(gold.A.argv)) && same(norm(res1.C.argv), noTF(gold.C.argv)), diffs.join(' | '));
+
+// Z2b: 외부 도구의 정체 = 번역기가 줌 (claude.ai 커넥터·플러그인 머리 뺌). MCP 도구가 아니면 없음
+log('C1b 외부 도구 정체: claude_ai_·plugin_<이름>_ 머리 뺌 · 앱 도구 · 내장 도구는 없음', same(claudeMcp('mcp__claude_ai_Google_Sheets__get_values').mcp, { server: 'Google_Sheets', tool: 'get_values' }) && same(claudeMcp('mcp__plugin_canva_canva__make').mcp, { server: 'canva', tool: 'make' })
+  && same(claudeMcp('mcp__acora__todo_set').mcp, { server: 'acora', tool: 'todo_set' }) && same(claudeMcp('Bash'), {}));
+
+// ---------- C2 이벤트 번역 ----------
+const evs = [], replies = [];
+const st = { cur: 'U1', echo: false, mine: false, started: false, inputs: new Map() };
+const mcp = mcpServer([{ name: 't', description: 'd', inputSchema: { type: 'object' } }], async () => '도구 답');
+const io = { emit: (n, v) => evs.push([n, v]), reply: (id, x) => replies.push([id, x]), mcp };
+const feed = (m) => translate(m, st, io);
+feed({ type: 'system', subtype: 'init', session_id: 's' });
+feed({ type: 'user', isReplay: true, uuid: 'OTHER', parent_tool_use_id: null }); // 남의 턴 (백그라운드 알림)
+feed({ type: 'result', subtype: 'success', result: 'x', duration_ms: 3, total_cost_usd: 0.1 });
+feed({ type: 'user', isReplay: true, uuid: 'U1', parent_tool_use_id: null });
+feed({ type: 'stream_event', event: { type: 'message_start' }, parent_tool_use_id: null });
+feed({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '부분' } }, parent_tool_use_id: null });
+feed({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '하위' } }, parent_tool_use_id: 'tu9' });
+feed({ type: 'assistant', message: { content: [{ type: 'text', text: '하위 글' }] }, parent_tool_use_id: 'tu9' });
+feed({ type: 'assistant', message: { content: [{ type: 'text', text: '글 하나' }, { type: 'tool_use', id: 'a', name: 'TodoWrite', input: { todos: [{ content: 'x', status: 'pending' }] } }, { type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'python a.py', run_in_background: true } }] }, parent_tool_use_id: null });
+feed({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions: [{ question: '?' }] } } }); // 내장은 꺼짐 → 와도 보통 승인 요청
+feed({ type: 'control_request', request_id: 'p1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'rm x' }, permission_suggestions: [{ type: 'addRules' }] } });
+feed({ type: 'control_request', request_id: 'p2', request: { subtype: 'can_use_tool', tool_name: 'Write', input: {}, permission_suggestions: [] } });
+feed({ type: 'control_request', request_id: 'm1', request: { subtype: 'mcp_message', message: { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 't', arguments: {} } } } });
+feed({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b', is_error: true, content: 'no' }] }, parent_tool_use_id: null });
+feed({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'zz', content: 'sub' }] }, parent_tool_use_id: 'tu9' });
+feed({ type: 'control_cancel_request', request_id: 'p1' });
+feed({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', utilization: 81, resetsAt: 123, rateLimitType: 'five_hour' } });
+feed({ type: 'result', subtype: 'error_during_execution', result: '', duration_ms: 9, total_cost_usd: 0.2, usage: { input_tokens: 1 } });
+await sleep(20);
+const names = evs.map(([n]) => n);
+const want = ['session_start', 'usage', 'turn_end', 'turn_start', 'message_start', 'text', 'text', 'tool_use', 'tool_use', 'permission_request', 'permission_request', 'permission_request', 'tool_result', 'request_cancel', 'usage', 'usage', 'turn_end'];
+const ev = (n, i = 0) => evs.filter(([x]) => x === n)[i]?.[1];
+log('C2 이벤트 번역: init·남의 턴 끝(foreign)·내 턴 시작·부분 답·하위 agent 거름·글·도구(내장 TodoWrite도 todo 아님)·백그라운드·승인(제안)·mcp 답·취소·한도·실패 끝', same(names, want) && ev('turn_end', 0).foreign === true && ev('turn_end', 0).ok === true
+  && ev('turn_start').id === 'U1' && ev('text', 0).delta === '부분' && ev('text', 1).text === '글 하나' && ev('tool_use', 0).name === 'TodoWrite' && ev('tool_use', 1).name === 'Bash' && ev('tool_use', 1).background === true && ev('tool_use', 0).background === false
+  && ev('permission_request', 0).tool === 'AskUserQuestion' && ev('permission_request', 1).tool === 'Bash' && ev('permission_request', 1).suggestion.label === '이런 요청' && same(ev('permission_request', 1).suggestion.opaque, [{ type: 'addRules' }]) && ev('permission_request', 2).suggestion === null
+  && same(ev('tool_result'), { id: 'b', isError: true }) && !st.inputs.has('p1') && st.inputs.has('p2')
+  && replies[0]?.[0] === 'm1' && replies[0][1].mcp_response.result.content[0].text === '도구 답' && ev('request_cancel').requestId === 'p1' && ev('usage', 1).limits.percent === 81
+  && same(ev('turn_end', 1), { ok: false, error: 'error_during_execution', ms: 9, cost: 0.2, foreign: false }) && st.started === true, JSON.stringify(names) + ' ' + JSON.stringify(evs.slice(-2)));
+
+// ---------- C2c MCP 상태 ----------
+{
+  const ev2 = [], asked = [], st2 = { cur: null, echo: false, mine: false, started: false, inputs: new Map() };
+  const io2 = { emit: (n, v) => ev2.push([n, v]), reply: () => {}, status: () => { asked.push(1); return 'S' + asked.length; } };
+  const f2 = (m) => translate(m, st2, io2);
+  const resp = (id, x, subtype = 'success') => ({ type: 'control_response', response: { subtype, request_id: id, ...(subtype === 'success' ? { response: x } : { error: 'no' }) } });
+  const SV = [{ name: 'claude.ai Slack', status: 'connected', tools: [{ name: 'slack_send', description: '보내기', annotations: {} }, { name: 'slack_read', annotations: {} }], serverInfo: { name: 'x' }, config: { url: 'https://x' } },
+    { name: 'plugin:kit:web', status: 'needs-auth' }, { name: 'odd', status: 'weird', tools: [{ nope: 1 }] }, { status: 'connected' }];
+  f2({ type: 'result', subtype: 'success', duration_ms: 1, total_cost_usd: 0 }); // 턴 끝 → S1 물음
+  f2(resp('mode_1', { mode: 'auto' })); f2(resp('S0', { mcpServers: SV })); // 다른 요청의 답 · 옛 id = 버림
+  f2(resp('S1', null, 'error')); // 실패 = 조용히
+  f2(resp('S1', { mcpServers: SV })); // 이미 끝난 id = 버림
+  f2({ type: 'result', subtype: 'success', duration_ms: 1, total_cost_usd: 0 }); // 다음 턴 끝 → S2
+  f2(resp('S2', { mcpServers: SV }));
+  const ms2 = ev2.filter(([n]) => n === 'mcp_status');
+  log('C2c mcp_status: 턴 끝마다 물음 · 그 id의 성공 답만 공통 모양 (name 그대로·status 낱말·도구 name/description, 이름 없는 것 뺌) · 다른 id·실패·지난 id = 조용히 (error 없음)',
+    asked.length === 2 && ms2.length === 1 && !ev2.some(([n]) => n === 'error') && same(ms2[0][1], { servers: [{ name: 'claude.ai Slack', status: 'ok', tools: [{ name: 'slack_send', description: '보내기' }, { name: 'slack_read', description: '' }] },
+      { name: 'plugin:kit:web', status: 'auth', tools: [] }, { name: 'odd', status: 'unknown', tools: [] }] }) && st2.statusId === null, JSON.stringify(ev2));
+}
+
+// ---------- C2s 하위 agent (12-01 E) ----------
+// tests/fixtures/claude-subagent.jsonl = 0단계 진짜 줄(2.1.333 raw.jsonl)을 본뜬 것 (id·세션·경로 바꿈). 하위 agent 도구 호출·결과·task_progress 줄은 같은 모양으로 더함 (0단계 원본에는 도구를 안 씀)
+{
+  const lines = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'claude-subagent.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const ev3 = [], st3 = { cur: null, echo: false, mine: false, started: false, inputs: new Map() };
+  for (const m of lines) translate(m, st3, { emit: (n, v) => ev3.push([n, v]), reply: () => {} });
+  translate({ type: 'system', subtype: 'task_started', task_id: 'bash1', tool_use_id: 'tb', task_type: 'local_bash', description: 'x' }, st3, { emit: (n, v) => ev3.push([n, v]) }); // 백그라운드 명령 = 하위 agent 아님
+  translate({ type: 'assistant', message: { content: [{ type: 'text', text: '모르는 하위' }] }, parent_tool_use_id: 'tu-unknown', agent_id: 'zz' }, st3, { emit: (n, v) => ev3.push([n, v]) }); // 모르는 하위 agent = 버림
+  const of = (n) => ev3.filter(([x]) => x === n).map(([, v]) => v);
+  const ID = 'a0000000000000001';
+  // 최상위 번역은 그대로: 하위 agent 줄을 뺀 같은 줄만 번역한 결과와 같음
+  const evMain = [], stM = { cur: null, echo: false, mine: false, started: false, inputs: new Map() };
+  for (const m of lines.filter((x) => !x.parent_tool_use_id && !(x.type === 'system' && /^task_/.test(x.subtype)))) translate(m, stM, { emit: (n, v) => evMain.push([n, v]), reply: () => {} });
+  const nonAgent = ev3.filter(([n]) => !/^agent_/.test(n));
+  log('C2s 하위 agent: task_started(local_agent만) → agent_start {id=task_id, 종류·설명·지시·백그라운드} · task_progress·task_updated → agent_update · task_notification → agent_end {요약·사용량} · 하위 agent 메시지 → agent_message (글·도구 한 줄·결과, 생각 뺌) · 모르는 것 버림 · 최상위 이벤트 그대로',
+    same(of('agent_start'), [{ id: ID, toolUseId: 'toolu_SUB1', type: 'general-purpose', description: 'count letters', prompt: 'Reply with the number of letters in the word banana.', background: true }])
+    && same(of('agent_update'), [{ id: ID, usage: { tokens: 120, tools: 1, ms: 800 }, lastTool: 'WebSearch' }, { id: ID, status: 'done' }])
+    && same(of('agent_end'), [{ id: ID, status: 'done', summary: '6', usage: { tokens: 40082, tools: 1, ms: 2396 } }])
+    && same(of('agent_message'), [
+      { id: ID, role: 'assistant', blocks: [{ type: 'text', text: 'banana를 세어 볼게요.' }, { type: 'tool', name: 'WebSearch', input: 'banana 철자' }] },
+      { id: ID, role: 'user', blocks: [{ type: 'result', text: 'b-a-n-a-n-a', isError: false }] },
+      { id: ID, role: 'assistant', blocks: [{ type: 'text', text: '6' }] }])
+    && same(nonAgent, evMain) && nonAgent.some(([n, v]) => n === 'tool_use' && v.name === 'Agent') && nonAgent.some(([n, v]) => n === 'text' && v.text === '하위 agent 답: 6') && !nonAgent.some(([n, v]) => n === 'text' && /banana|^6$/.test(v.text || '')),
+    JSON.stringify(ev3).slice(0, 1500));
+}
+
+// ---------- C3 세션 (가짜 claude) ----------
+const claude = getEngine('claude');
+let stateFirst = null;
+const run = (opts) => {
+  const s = claude.start({ convId: 'CONV-S', cwd: tmp, system: '시스템', mode: 'manual', resume: null, addDirs: [], appTools: null, caps: caps.forSession({ convId: 'CONV-S' }), ...opts });
+  if (!stateFirst) stateFirst = s.state;
+  const got = []; for (const n of ['session_start', 'turn_start', 'text', 'tool_use', 'permission_request', 'turn_end', 'error', 'exit']) s.on(n, (v) => got.push([n, v]));
+  return { s, got };
+};
+const waitFor = async (got, n, ms = 8000) => { for (let t = 0; t < ms; t += 50) { const x = got.find(([k]) => k === n); if (x) return x[1]; await sleep(50); } return null; };
+const a = run({ mode: 'manual' });
+const ss = await waitFor(a.got, 'session_start');
+a.s.send('TOOL:Bash 지워 줘', 'T1');
+const pr = await waitFor(a.got, 'permission_request');
+a.s.respond(pr?.requestId, { behavior: 'allow' }); // 공통 답 (번역기가 updatedInput = 원래 입력)
+const te = await waitFor(a.got, 'turn_end');
+const txt = a.got.filter(([n, v]) => n === 'text' && v.text).map(([, v]) => v.text);
+const modeLive = [a.s.setMode('auto'), a.s.setMode('claude')];
+const stateA = a.s.state;
+a.s.close();
+const ex = await waitFor(a.got, 'exit');
+const b = run({ resume: stateA, appTools: mcpServer([{ name: 'agent_update', description: 'd', inputSchema: { type: 'object' } }], async (n) => `불림 ${n}`) });
+const mst = []; b.s.on('mcp_status', (v) => mst.push(v));
+b.s.send('MCP:agent_update', 'T2');
+const te2 = await waitFor(b.got, 'turn_end');
+for (let t = 0; t < 5000 && !mst.length; t += 50) await sleep(50);
+const txt2 = b.got.filter(([n, v]) => n === 'text' && v.text).map(([, v]) => v.text);
+b.s.kill(); await b.s.exited;
+log('C3 세션: 새 세션 state(sid) → session_start · 내 턴 시작 · 승인 요청 → respond → 답 · setMode(auto)=true·(claude)=false · 닫기 → exit(started) · 이어 가기 = resumed · 앱 도구 mcp · 턴 끝 뒤 mcp_status',
+  ss?.state?.started === true && /^[0-9a-f-]{36}$/.test(ss.state.sid) && a.got.some(([n, v]) => n === 'turn_start' && v.id === 'T1') && pr?.tool === 'Bash' && te?.ok === true && txt.at(-1) === '도구 허용됨'
+  && same(modeLive, [true, false]) && a.got.filter(([n]) => n === 'session_start').length === 1 && !b.got.some(([n]) => n === 'session_start') && ss.state !== stateFirst && ex?.started === true && b.s.resumed === true && b.s.state.sid === stateA.sid && te2?.ok === true && /불림 agent_update/.test(txt2.at(-1) || '') && mst[0]?.servers.find((x) => x.name === 'claude.ai Gmail')?.tools.length === 11, JSON.stringify({ ss, pr, te, txt, modeLive, ex, te2, txt2, mst }));
+
+// 공통 답 → Claude 답 (다시 묻지 않음 opaque 그대로 · 질문 답 · 거절)
+const sg = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }], behavior: 'allow', destination: 'session' }];
+const d1 = claudeDecision({ behavior: 'allow', remember: sg }, { command: 'npm test' }), d2 = claudeDecision({ behavior: 'allow', answers: { 'q?': 'a' } }, { questions: [1] }), d3 = claudeDecision({ behavior: 'deny', message: '아니' }, {});
+log('C2b 공통 답 → Claude: remember = updatedPermissions 그대로 · answers = updatedInput.answers · 거절', same(d1, { behavior: 'allow', updatedInput: { command: 'npm test' }, updatedPermissions: sg }) && same(d2, { behavior: 'allow', updatedInput: { questions: [1], answers: { 'q?': 'a' } } }) && same(d3, { behavior: 'deny', message: '아니' }), JSON.stringify([d1, d2, d3]));
+
+// ---------- C5 닫힌 쪽 ----------
+let noCaps = null; try { claude.start({ convId: 'X', cwd: tmp, system: 's', mode: 'manual', resume: null, addDirs: [], appTools: null }); } catch (e) { noCaps = e.message; }
+const bad = run({ cwd: path.join(tmp, 'no-such-dir') });
+const er = await waitFor(bad.got, 'exit', 5000), errEv = bad.got.find(([n]) => n === 'error')?.[1];
+log('C5 caps 없이 start = 오류 (규칙 없이 안 띄움) · 못 띄우면 error 이벤트 + exit(started false)', /caps/.test(noCaps || '') && er?.started === false && /claude를 띄우지 못함/.test(errEv?.message || ''), JSON.stringify({ noCaps, er, errEv }));
+
+// ---------- C4 models · capabilities · status ----------
+claude.setup({ dataDir, port: () => 4399, caps });
+const ms = await claude.models();
+const cacheF = path.join(dataDir, 'engines', 'claude', 'models.json');
+const cached = fs.existsSync(cacheF) && JSON.parse(fs.readFileSync(cacheF, 'utf8')).models.length === 2;
+// claude를 못 띄우는 프로세스(CLAUDE_BIN = 없는 경로)에서 같은 데이터 폴더 → 캐시 목록
+const fb = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const { getEngine } = await import(${JSON.stringify('file:///' + path.join(ROOT, 'server/engines/index.mjs').replace(/\\/g, '/'))}); const e = getEngine('claude'); e.setup({ dataDir: ${JSON.stringify(dataDir)} }); console.log(JSON.stringify({ ms: await e.models(), inst: e.installed() }));`],
+  { env: { ...process.env, CLAUDE_BIN: path.join(tmp, 'no-claude.exe'), ACORA_TEST_CLAUDE_ARGS: '' }, encoding: 'utf8' }).trim().split('\n').pop());
+const cap = claude.capabilities(), sta = await claude.status();
+log('C4 models() = initialize models[] (id·label·desc·efforts) + 캐시 · 못 띄우면 캐시 목록 · capabilities · status', same(ms.map((m) => m.id), ['default', 'sonnet']) && ms[0].label === 'Default (recommended)' && same(ms[1].efforts, ['low', 'medium', 'high']) && cached
+  && same(fb.ms, ms) && fb.inst === false && cap.ask === true && cap.rules.includes('deny') && sta.installed === true && sta.plan === 'Claude Max', JSON.stringify({ ms, fb, sta }));
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`\n${r.filter(Boolean).length}/${r.length} 통과`);
+process.exit(r.every(Boolean) ? 0 : 1);

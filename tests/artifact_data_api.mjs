@@ -3,11 +3,13 @@
 // + AI 도구 artifact_data_read·artifact_data_write (자기 agent 것만, 읽기 전용 목록에 read)
 // 사용: node tests/artifact_data_api.mjs   (PORT=4315 기본, 빈 저장소 + @동료·@외부. TEST_DIR로 임시 폴더 지정)
 import { spawn, execSync } from 'node:child_process';
+import { seedStore, artifactDirOf } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createProjects } from '../server/agents/projects.mjs';
+import { createRepo } from '../server/store/repo.mjs';
 import { createAppTools, READONLY_TOOLS } from '../server/agents/apptools.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -15,12 +17,12 @@ const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http:
 if (PORT === 4200 || PORT === 4310) throw new Error('실서버·앱 포트 금지');
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-artifact-data-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-fs.writeFileSync(path.join(DIR, 'store.json'), JSON.stringify({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@동료', name: '동료' }, { handle: '@외부', name: '외부' }] }));
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@동료', name: '동료' }, { handle: '@외부', name: '외부' }] }));
 const results = [];
 const log = (k, ok, detail = '') => { results.push({ k, ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR,
+const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'),
   LLM_PREWARM: '0', CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1' } });
 let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; });
 const api = async (method, p, body, headers = {}) => {
@@ -50,7 +52,7 @@ const runHelper = async (html) => {
 };
 
 try {
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
   const wMe = win('@나'), wMate = win('@동료'), wOut = win('@외부');
   await sleep(400);
 
@@ -60,7 +62,7 @@ try {
   const HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><p>기록</p></body></html>';
   const D = (await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'html', title: '기록', html: HTML })).body.dashboard;
   const U = (await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'url', title: '밖', url: 'https://example.com' })).body.dashboard;
-  const dfile = path.join(DIR, 'dashboards', D.id, 'data.json');
+  const dfile = path.join(artifactDirOf(DIR, D.id), 'data.json'); // agent 폴더artifacts<제목>data.json (11-30)
   const dp = `/api/dashboards/${D.id}/data`;
   log('D0 준비', !!A?.id && !!D?.id && !!U?.id, `${A?.id} ${D?.id}`);
 
@@ -143,10 +145,11 @@ try {
 
   // D9 AI 도구 (MCP tools/call 경로, 단위 createProjects): read·write · 다른 agent 것은 거부 · 읽기 전용 목록에 read만 · 기본 비서 거부
   const unitDir = path.join(DIR, 'unit'); fs.mkdirSync(unitDir, { recursive: true });
-  let ud = { version: 1, people: [{ handle: '@나', name: '나' }], agents: [{ id: 'AG-u1', name: 'U1', owner: '@나' }, { id: 'AG-u2', name: 'U2', owner: '@나' }] };
+  const unitRepo = createRepo({ dataDir: unitDir, home: path.join(unitDir, 'home') }); // 서버와 같은 저장소
+  let ud = { ...(await unitRepo.load()), agents: [{ id: 'AG-u1', name: 'U1', owner: '@나' }, { id: 'AG-u2', name: 'U2', owner: '@나' }] }; await unitRepo.save(ud);
   const sse = [];
-  const unit = createProjects({ loadDomainStore: async () => ud, mutateDomain: async (fn) => { const dr = structuredClone(ud); const result = await fn(dr); dr.version++; ud = dr; return { domain: ud, result }; },
-    broadcastSse: () => {}, sendSseTo: (m, e) => { sse.push(e); return 0; }, dataDir: unitDir });
+  const unit = createProjects({ loadDomainStore: async () => ud, mutateDomain: async (fn) => { const dr = structuredClone(ud); const result = await fn(dr); dr.version++; await unitRepo.save(dr); ud = dr; return { domain: ud, result }; },
+    broadcastSse: () => {}, sendSseTo: (m, e) => { sse.push(e); return 0; }, store: unitRepo });
   const tools = createAppTools({ loadDomainStore: async () => ud, port: () => PORT, projects: unit.tools });
   let rid = 0;
   const tcall = async (agent, name, args, ro = false) => { const r = await tools(agent, { readOnly: ro })({ jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name, arguments: args } }); return { err: !!r.result.isError, text: r.result.content[0].text }; };
@@ -181,15 +184,6 @@ try {
     `${brG.status} ${brG.body.error} ${brP.status} ${brRaw.status}`);
   fs.writeFileSync(dfile, good);
 
-  // D12 보드 블록으로 가져온 아티팩트: SDK 뒤에 Acora.data 읽기 전용 사본 (지금 데이터) · 주소 as가 주인 아님 → 빈 목록
-  const bk = await api('POST', '/api/blocks/import', { kind: 'dashboard', dashboardId: D.id, as: '@나' });
-  const bUrl0 = bk.body.block ? `/api/blocks/${bk.body.block.id}/1.0.0/index.html` : '';
-  const bHtml = bUrl0 ? await (await fetch(BASE + bUrl0)).text() : '', bMate = bUrl0 ? await (await fetch(`${BASE}${bUrl0}?as=${mate}`)).text() : '';
-  const hbk = await runHelper(bHtml), hbm = await runHelper(bMate);
-  log('D12 보드 블록 읽기 전용 사본', bk.status === 201 && bHtml.indexOf('Acora 블록 SDK') >= 0 && bHtml.indexOf('Acora 블록 SDK') < bHtml.indexOf('/* Acora data */')
-    && hbk?.got.length === 3 && /읽기 전용/.test(hbk.wr) && hbm?.got.length === 0, `${bk.status} ${hbk?.got.length} ${hbm?.got.length}`);
-
-  // D10 아티팩트 지우면 data.json 포함 폴더째 삭제
   const del = await api('DELETE', `/api/dashboards/${D.id}?as=${me}`);
   const gone = await api('GET', `${dp}?as=${me}`);
   log('D10 지우면 데이터 삭제', del.status === 200 && !fs.existsSync(dfile) && !fs.existsSync(path.dirname(dfile)) && gone.status === 404, `${del.status} ${gone.status}`);

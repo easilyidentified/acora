@@ -1,7 +1,7 @@
 // 계획(프롬프팅 시각화 C1) 화면 시험 (CDP, headless Edge, docs/specs/prompt-viz.md). 진짜 claude 없음: 시험 서버는 CLAUDE_BIN이 없는 경로라 첫 단계에서 '작업 중 종료' → 계획 중단
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행 (dist 서빙)
 //   실행: node tests/run.mjs plan_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… [SHOTS=docs/shots/plan] node tests/plan_ui.mjs)
-// 항목: [글|단계] 전환 · 더블클릭 메뉴로 단계 · '+'로 갈래(맞음/아님 출구) · 항목 줄 드롭다운(5종, blank 라벨)·더하기·지우기 · 화살표 끌기 · Delete로 지우기 · 보내기 → 저장 · bar 칩 · 단계 카드
+// 항목: [글|단계] 전환 · 시작점(왼쪽 1/3·못 지움·언제 팝오버)·갈래 출구 여러 화살표 (11-28 C2) · 더블클릭 메뉴로 단계 · '+'로 갈래(맞음/아님 출구) · 항목 줄 드롭다운(5종, blank 라벨)·더하기·지우기 · 화살표 끌기 · Delete로 지우기 · 보내기 → 저장 · bar 칩 · 단계 카드
 import fs from 'node:fs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -40,7 +40,7 @@ await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
 await sleep(600);
 // 빈 자리: 노드(270×150)가 다른 노드와 겹치지 않는 그리드 안 첫 점 (앞 시험이 남긴 창 크기와 무관하게)
 const freeSpot = () => ev(`(() => { const g = document.querySelector('${ed} .react-flow__pane').getBoundingClientRect();
-  const ns = [...document.querySelectorAll('${ed} [data-plan-node]')].map((e) => e.getBoundingClientRect());
+  const ns = [...document.querySelectorAll('${ed} [data-plan-node], ${ed} [data-plan-start]')].map((e) => e.getBoundingClientRect());
   for (let y = g.top + 20; y + 150 < g.bottom - 10; y += 30) for (let x = g.left + 20; x + 270 < g.right - 50; x += 30)
     if (!ns.some((b) => x < b.right + 20 && x + 270 > b.left - 20 && y < b.bottom + 20 && y + 150 > b.top - 20)) return { x, y };
   return null; })()`);
@@ -59,8 +59,29 @@ await click(`${pane} [data-mode="plan"]`); await until(`!!document.querySelector
 r.전환_글_단계 = !!t1 && !!t2 && gridH >= 280 && gridH <= 562 && noLabel;
 if (!r.전환_글_단계) console.log({ t1, t2, gridH, noLabel });
 
-// 2. 빈 곳 더블클릭 → [단계|갈래] 메뉴 → 단계
+// 1b. (11-28 C2) 빈 캔버스에 시작점: 왼쪽 1/3 · 세로 가운데 · Delete로 안 지워짐 · 언제 팝오버(매일 08:00 → 비움)
 const g = await rect(`${ed} .react-flow__pane`);
+const SD = `${ed} [data-plan-start]`, sd = await until(`(() => { const e = document.querySelector('${ed} [data-plan-start] .pl-dot'); if (!e) return null; const b = e.getBoundingClientRect(); return { cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; })()`);
+const at13 = !!sd && Math.abs(sd.cx - (g.x + g.w / 3)) < 30 && Math.abs(sd.cy - (g.y + g.h / 2)) < 30;
+await mouse('mousePressed', sd.cx, sd.cy, { clickCount: 1, buttons: 1 }); await mouse('mouseReleased', sd.cx, sd.cy, { clickCount: 1 }); await sleep(200);
+await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 }); await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 }); await sleep(300);
+const kept = await ev(`!!document.querySelector('${SD}')`);
+await click(`${SD} [data-plan-when]`);
+const pop0 = await until(`!!document.querySelector('${SD} [data-plan-when-pop]')`, 2000);
+await click(`${SD} [data-plan-when-kind="day"]`);
+await until(`!!document.querySelector('${SD} [data-plan-when-at]')`, 2000);
+await setVal(`${SD} [data-plan-when-at]`, '08:00');
+const w1 = await until(`document.querySelector('${SD} [data-plan-when]')?.textContent === '매일 08:00' && 'ok'`, 2000);
+await click(`${SD} [data-plan-when-kind="week"]`); await click(`${SD} [data-plan-when-day="3"]`);
+const w2 = await until(`document.querySelector('${SD} [data-plan-when]')?.textContent`, 2000);
+await click(`${SD} [data-plan-when-kind="none"]`);
+const w3 = await until(`document.querySelector('${SD} [data-plan-when]')?.textContent === '' && 'ok'`, 2000);
+await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+const popClosed = await until(`!document.querySelector('${SD} [data-plan-when-pop]')`, 2000);
+r.시작점_언제 = at13 && kept && pop0 && w1 === 'ok' && w2 === '매주 월·수 08:00' && w3 === 'ok' && !!popClosed;
+if (!r.시작점_언제) console.log({ sd, g, at13, kept, pop0, w1, w2, w3, popClosed });
+
+// 2. 빈 곳 더블클릭 → [단계|갈래] 메뉴 → 단계
 await dbl(g.x + 30, g.y + 40);
 const menu = await until(`(() => { const m = document.querySelector('${ed} [data-plan-menu]'); return m && { items: [...m.querySelectorAll('[data-plan-add]')].map((b) => b.dataset.planAdd).join(','), radius: getComputedStyle(m).borderRadius }; })()`);
 const hintEmpty = await ev(`!!document.querySelector('${ed} [data-plan-hint]')`); // 빈 화면 안내 (11-26)
@@ -85,8 +106,8 @@ await setVal(`${NA} [data-plan-item="1"] [data-plan-label]`, '형식');
 await setVal(`${NA} [data-plan-item="1"] [data-plan-text]`, '표');
 await click(`${NA} [data-plan-item="2"] [data-plan-item-del]`);
 await click(`${NA} [data-plan-pause]`);
-const st3 = await until(`(() => { const n = document.querySelector('${NA}'); return n.querySelectorAll('[data-plan-item]').length === 2 && { num: n.querySelector('.pl-num').textContent, name: n.querySelector('[data-plan-name]').value, pause: n.querySelector('[data-plan-pause]').getAttribute('aria-pressed') }; })()`);
-r.항목줄_드롭다운 = opts === 'query=쿼리,ref=레퍼런스,url=url,ban=금지,blank=blank' && !!lab && st3?.num === '1' && st3.name === '조사' && st3.pause === 'true';
+const st3 = await until(`(() => { const n = document.querySelector('${NA}'); return n.querySelectorAll('[data-plan-item]').length === 2 && { num: n.querySelector('.pl-num').textContent, off: n.hasAttribute('data-plan-off'), name: n.querySelector('[data-plan-name]').value, pause: n.querySelector('[data-plan-pause]').getAttribute('aria-pressed') }; })()`);
+r.항목줄_드롭다운 = opts === 'query=쿼리,ref=레퍼런스,url=url,ban=금지,blank=blank' && !!lab && st3?.num === '' && st3.off && st3.name === '조사' && st3.pause === 'true';
 if (!r.항목줄_드롭다운) console.log({ opts, lab, st3 });
 
 // 4. '+' → 갈래 (맞음/아님 출구 두 개) · 더블클릭으로 단계 하나 더
@@ -107,38 +128,43 @@ if (!r.갈래_출구_두개) console.log({ outs, plusMenu, plusClosed });
 const h = (node, id) => rect(`${ed} [data-plan-node="${node}"] .react-flow__handle[data-handleid="${id}"]`);
 await drag(await h(A, 'out'), await h(B, 'in'));
 await drag(await h(B, 'yes'), await h(C, 'in'));
-const edges = await until(`(() => { const l = document.querySelectorAll('${ed} .react-flow__edge'); return l.length === 2 && [...document.querySelectorAll('${ed} .react-flow__edge-text')].map((t) => t.textContent).join(','); })()`);
+await drag(await rect(`${SD} .react-flow__handle[data-handleid="out"]`), await h(A, 'in')); // 시작점 → A (11-28 C1: 안 이으면 보낼 때 오류)
+const edges = await until(`(() => { const l = document.querySelectorAll('${ed} .react-flow__edge'); return l.length === 3 && [...document.querySelectorAll('${ed} .react-flow__edge-text')].map((t) => t.textContent).join(','); })()`);
 await shot('1_plan_grid.png');
 r.화살표_끌기 = edges === '맞음';
 if (!r.화살표_끌기) console.log({ edges, n: await ev(`document.querySelectorAll('${ed} .react-flow__edge').length`) });
 
 // 6. Delete로 지우기: 넷째 노드를 넣고 골라 Delete
 const added4 = await addAt('step');
-const D = (await nodeIds())[3], dn = await rect(`${ed} [data-plan-node="${D}"] .pl-num`);
+const D = (await nodeIds())[3];
+await drag(await h(B, 'yes'), await h(D, 'in')); // (11-28 C2) 갈래 출구에 화살표 둘 = 병렬 (앞 화살표 B.yes→C가 남음)
+const yes2 = await until(`document.querySelectorAll('${ed} .react-flow__edge').length === 4 && [...document.querySelectorAll('${ed} .react-flow__edge-text')].filter((t) => t.textContent === '맞음').length === 2`, 3000);
+const dn = await rect(`${ed} [data-plan-node="${D}"] .pl-num`);
 for (let k = 0; k < 4 && !(await ev(`!!document.querySelector('${ed} .react-flow__node.selected [data-plan-node="${D}"]')`)); k++) { await mouse('mouseMoved', dn.cx, dn.cy, { button: 'none' }); await mouse('mousePressed', dn.cx, dn.cy, { clickCount: 1, buttons: 1 }); await sleep(60); await mouse('mouseReleased', dn.cx, dn.cy, { clickCount: 1 }); await sleep(400); } await sleep(150); // 고른 뒤 Delete (전체 시험 중 바쁠 때 고르기가 늦던 문제)
 await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
 await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
 r.Delete로_지우기 = added4 && !!(await until(`document.querySelectorAll('${ed} [data-plan-node]').length === 3 && !document.querySelector('${ed} [data-plan-node="${D}"]')`));
+r.갈래출구_여러화살표 = !!yes2 && !!(await until(`document.querySelectorAll('${ed} .react-flow__edge').length === 3`, 2000));
 
 // 7. 보내기 → 입력칸으로 돌아옴 · 서버 저장 · bar 칩 3개 · 단계 카드
 await click(`${ed} [data-plan-send]`);
 const back = await until(`!document.querySelector('${ed}') && !!document.querySelector('${pane} textarea#msg-${conv.id}')`);
 const saved = (await api('GET', `/api/convs/${conv.id}/messages?as=${encodeURIComponent(ME)}`)).conv;
-const sp = saved?.plans?.[0];
-r.보내기_저장 = !!back && sp?.nodes.length === 3 && sp.nodes[0].name === '조사' && sp.nodes[0].pause === true && sp.nodes[0].items[1].label === '형식' && sp.nodes[1].kind === 'branch'
-  && JSON.stringify(sp.edges.map((e) => e.from[1])) === '["out","yes"]' && saved.run?.planId === sp.id;
+const sp = saved?.plans?.[0], sn = (sp?.nodes || []).filter((x) => x.kind !== 'start'); // sn = 시작점 뺀 노드
+r.보내기_저장 = !!back && sp?.nodes.length === 4 && sp.nodes.filter((x) => x.kind === 'start').length === 1 && !sp.nodes.find((x) => x.kind === 'start').when && sn[0].name === '조사' && sn[0].pause === true && sn[0].items[1].label === '형식' && sn[1].kind === 'branch'
+  && JSON.stringify(sp.edges.map((e) => e.from[1]).sort()) === '["out","out","yes"]' && saved.run?.planId === sp.id && saved.run.at === A;
 if (!r.보내기_저장) console.log({ back, sp: JSON.stringify(sp), run: saved?.run });
 const bar = await until(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b && { t: b.querySelector('.pl-bar-t').textContent, chips: [...b.querySelectorAll('[data-plan-chip]')].map((c) => c.dataset.st) }; })()`);
 const card = await until(`(() => { const c = document.querySelector('${pane} [data-plan-step="${A}"]'); return c && { tags: [...c.querySelectorAll('.pl-tag')].map((t) => t.textContent).join(','), text: c.textContent, r: getComputedStyle(c.querySelector('.pl-card')).borderRadius }; })()`);
 await until(`document.querySelector('${pane} [data-plan-bar]')?.dataset.status === 'stopped'`, 6000); // 시험 서버엔 claude가 없어 첫 단계에서 멈춤
 await shot('2_plan_bar.png');
-const bar2 = await ev(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b && { status: b.dataset.status, chips: [...b.querySelectorAll('[data-plan-chip]')].map((c) => c.dataset.st).join(','), stop: !!b.querySelector('[data-plan-stop]') }; })()`);
+const bar2 = await ev(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b && { status: b.dataset.status, chips: [...b.querySelectorAll('[data-plan-chip]')].map((c) => c.dataset.st).join(','), stop: !!b.querySelector('[data-plan-stop]'), resume: !!b.querySelector('[data-plan-resume]') }; })()`);
 r.bar_칩_단계카드 = bar?.t === '조사' && bar.chips.length === 3 && card?.tags === '쿼리,형식' && /1\/2/.test(card.text) && /시장 조사/.test(card.text) && card.r === '12px'
-  && bar2?.status === 'stopped' && bar2.chips === 'halt,skip,skip' && !bar2.stop;
+  && bar2?.status === 'stopped' && bar2.chips === 'halt,wait,wait' && !bar2.stop && bar2.resume; // 11-29 H: 멈춘 자리가 남음 → 남은 단계 '아직' + [재개]
 if (!r.bar_칩_단계카드) console.log({ bar, card, bar2 });
 
 // 8. (C2) 여기서 확인 카드: paused 흉내 (시험 고리 acora:test-conv) → 카드·칩 pause·중단 버튼 → 고쳐서 다시(고칠 점)·계속이 맞는 API를 부름
-const paused = { run: { planId: sp.id, at: sp.nodes[2].id, done: [{ nodeId: A }], status: 'paused', paused: A }, barPlan: sp.id };
+const paused = { run: { planId: sp.id, at: sn[2].id, done: [{ nodeId: A }], status: 'paused', paused: A }, barPlan: sp.id };
 await ev(`window.__planCalls = []; if (!window.__fetch0) { window.__fetch0 = window.fetch; window.fetch = (u, o) => { if (/\\/plan\\//.test(String(u))) window.__planCalls.push(String(u).replace(/^.*\\/plan\\//, '') + ' ' + (o?.body || '')); return window.__fetch0(u, o); }; } true`);
 await fire('acora:test-conv', { convId: conv.id, conv: paused });
 const pc = await until(`(() => { const c = document.querySelector('${pane} [data-plan-pause-card="${A}"]'); return c && { note: !!c.querySelector('[data-plan-note]'), btns: [...c.querySelectorAll('button')].map((b) => b.textContent).join(','), r: getComputedStyle(c.querySelector('.pl-pause-card')).borderRadius,
@@ -169,7 +195,8 @@ r.갈래판단_한줄 = jl?.sum === '확인맞음' && jl.open === false && jl.ch
 if (!r.갈래판단_한줄) console.log({ jl });
 
 // 10. (C2) Claude가 세운 계획 (TodoWrite) → 같은 bar: 칩 = todo 상태, 중단 없음
-const cplan = { id: 'PLAN-claude', by: 'claude', edges: [], nodes: [{ id: 't0', kind: 'step', name: '자료 찾기', items: [], status: 'completed' }, { id: 't1', kind: 'step', name: '표 만들기', items: [], status: 'in_progress' }, { id: 't2', kind: 'step', name: '정리하기', items: [], status: 'pending' }] };
+const cplan = { id: 'PLAN-claude', by: 'claude', createdAt: new Date().toISOString(), edges: [], // 11-29 H6: bar 기본 = 가장 최근 프롬프트 (AI 할 일은 실제로 늘 만든 시각이 있음)
+  nodes: [{ id: 't0', kind: 'step', name: '자료 찾기', items: [], status: 'completed' }, { id: 't1', kind: 'step', name: '표 만들기', items: [], status: 'in_progress' }, { id: 't2', kind: 'step', name: '정리하기', items: [], status: 'pending' }] };
 await fire('acora:test-conv', { convId: conv.id, conv: { plans: [sp, cplan], barPlan: 'PLAN-claude', run: { ...paused.run, status: 'done' } } });
 const cb = await until(`(() => { const b = document.querySelector('${pane} [data-plan-bar][data-by="claude"]'); return b && { t: b.querySelector('[data-cur] .pl-bar-t').textContent, chips: [...b.querySelectorAll('[data-cur] [data-plan-chip]')].map((c) => c.dataset.st).join(','), stop: !!b.querySelector('[data-plan-stop]') }; })()`);
 await shot('4_plan_claude.png');
@@ -177,7 +204,7 @@ r.Claude계획_bar = cb?.t === 'AI 할 일' && cb.chips === 'done,cur,wait' && !
 if (!r.Claude계획_bar) console.log({ cb });
 
 // 11. (C3) 칩 팝오버: 단계 항목 + '결과로 이동'(카드로 스크롤·강조) · 갈래는 조건 + 판단 · Esc로 닫힘
-const Bid = sp.nodes[1].id;
+const Bid = sn[1].id;
 await fire('acora:test-conv', { convId: conv.id, conv: { plans: [sp], barPlan: sp.id, run: { planId: sp.id, at: null, done: [{ nodeId: A, msgId: 'x' }, { nodeId: Bid, choice: 'no' }], status: 'done' } } });
 await until(`!!document.querySelector('${pane} [data-plan-bar][data-plan="${sp.id}"] [data-plan-chip="${A}"]')`);
 await click(`${pane} [data-plan-chip="${A}"]`);

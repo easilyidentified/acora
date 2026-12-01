@@ -43,6 +43,35 @@
 .pl-grid .react-flow__handle { width: 18px; height: 18px; background: var(--surface); border: 2px solid var(--dim); }
 .pl-grid:focus { outline: none; }
 .pl-grid .react-flow__handle:hover { border-color: var(--accent); }
+/* 시작점 (11-28 C2): 점 + 언제(시계). 출구 점은 점 오른쪽 */
+.pl-grid .react-flow__node-start { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.pl-start { position: relative; width: 52px; height: 52px; } /* 11-29: 크게 + ▶ */
+.pl-dot { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--canvas); box-shadow: 0 0 0 4px var(--canvas); }
+.pl-dot svg { margin-left: 3px; fill: currentColor; } /* ▶는 눈으로 보기에 가운데가 오른쪽이라 살짝 밂 */
+.pl-start.on .pl-dot { box-shadow: 0 0 0 4px rgba(237, 237, 239, .25); }
+.pl-start .react-flow__handle { right: -12px; }
+.pl-when { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-ctl); background: transparent; color: var(--faint); font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.pl-when:hover { color: var(--text); border-color: var(--border-2); background: var(--surface); }
+.pl-when.set { color: var(--text); border-color: var(--border-2); background: var(--surface); }
+.pl-when-pop { position: absolute; left: -8px; bottom: 90px; z-index: 20; display: flex; flex-direction: column; gap: 6px; padding: 6px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); cursor: default; }
+.pl-seg { display: flex; gap: 2px; }
+.pl-seg button { height: 26px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.pl-seg button:hover { background: var(--hover); color: var(--text); }
+.pl-seg button.on { background: var(--sel); color: var(--text); }
+.pl-days button { width: 26px; padding: 0; }
+.pl-when-in { height: 26px; padding: 0 6px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; color-scheme: dark; outline: 0; }
+.pl-when-n { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.pl-when-n .pl-when-in { width: 56px; }
+/* Track D 화살표: 굵은 선 · 잇는 점 바깥쪽 누름 자리 넓게 (노드 안 입력칸은 안 가림) · 꺾는 점 손잡이 (PlanEdge.jsx) */
+.pl-grid { --xy-edge-stroke-width: 3; --xy-connectionline-stroke-width: 3; }
+.pl-grid .react-flow__edge.selected .react-flow__edge-path, .pl-grid .react-flow__edge:hover .react-flow__edge-path { stroke-width: 3.5; }
+.pl-grid .react-flow__edge:hover .react-flow__edge-path { stroke: var(--muted); }
+.pl-grid .react-flow__edge.selected .react-flow__edge-path { stroke: var(--accent); }
+.pl-grid .react-flow__handle-right::after { content: ''; position: absolute; top: -14px; bottom: -14px; left: 50%; right: -18px; border-radius: 12px; } /* 출구만 (입구는 놓는 자리가 넓음: connectionRadius + 노드 몸통) */
+.pl-grid .react-flow__edgelabel-renderer { z-index: 1005; } /* 손잡이가 고른 화살표(위로 올라옴) 위에 */
+.pl-bend { position: absolute; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; background: var(--surface); border: 3px solid var(--accent); cursor: grab; pointer-events: all; touch-action: none; }
+.pl-bend:active { cursor: grabbing; }
+.pl-bend::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; }
 
 .pl-bar { position: relative; flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 12px; min-width: 0; }
 .pl-bar-t { flex: none; max-width: 180px; color: var(--text); font-weight: 500; }
@@ -50,15 +79,14 @@
 /* 11-25: 칩 사이 선 (흐름 연결) · 병렬(같은 번호로 이어진 단계) = 두 줄 */
 .pl-chips > .pl-chip { position: relative; }
 .pl-chips > .pl-chip + .pl-chip::before { content: ''; position: absolute; left: -15px; top: 50%; width: 14px; height: 1px; background: var(--dim); }
-.pl-chips > .pl-chip.done + .pl-chip.done::before, .pl-chips > .pl-chip.done + .pl-chip.cur::before { background: rgba(71, 205, 137, .55); }
 .pl-chips > .pl-chip.par::before { height: 5px; margin-top: -2px; background: none; border-top: 1px solid var(--dim); border-bottom: 1px solid var(--dim); box-sizing: border-box; }
 .pl-chip { flex: none; font: inherit; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; max-width: 140px; height: 22px; padding: 0 8px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); color: var(--muted); background: transparent; }
-.pl-chip.done { color: var(--ok); border-color: rgba(71, 205, 137, .4); }
 .pl-chip.cur { color: var(--text); border-color: var(--accent); background: var(--sel); }
-.pl-chip.halt { color: var(--err); border-color: rgba(249, 112, 102, .45); }
 .pl-chip.skip { opacity: .4; }
 .pl-stop { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--btn); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .pl-stop:hover { color: var(--err); border-color: rgba(249, 112, 102, .45); }
+.pl-resume { color: var(--text); }
+.pl-resume:hover { color: var(--ok); border-color: rgba(71, 205, 137, .45); }
 
 .pl-card { max-width: 80%; min-width: 200px; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-card); display: flex; flex-direction: column; gap: 5px; }
 .pl-card-h { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; min-width: 0; }
@@ -68,7 +96,7 @@
 .pl-card-t { white-space: pre-wrap; word-break: break-word; }
 
 /* C2: 여기서 확인 · 갈래 판단 한 줄 · Claude 할 일 · 오류 한 줄 */
-.pl-chip.pause { color: var(--warn); border-color: rgba(253, 176, 34, .5); }
+/* 끝남·확인 대기·멈춤 칩 색 = src/status.css (상태 4종 원본) */
 .pl-bar-t .ic { margin-right: 4px; vertical-align: -2px; }
 .pl-bar-err { flex: none; max-width: 260px; color: var(--err); }
 .pl-par-tag { flex: none; padding: 0 6px; border: 1px solid var(--accent); border-radius: var(--r-ctl); color: var(--text); font-size: 11px; }
@@ -93,6 +121,10 @@
 .pl-nav { flex: none; height: 36px; display: inline-flex; align-items: center; gap: 2px; color: var(--faint); }
 .pl-pos { height: 22px; padding: 0 4px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
 .pl-pos:hover, .pl-pos.on { color: var(--text); background: var(--hover); }
+/* 11-29 H6: 도는 workflow가 bar에 안 보임 = '프롬프트 n/N'이 따뜻한 색으로 은은히 빛남 */
+.pl-pos.glow { color: var(--warn); animation: pl-glow 1.8s ease-in-out infinite; }
+@keyframes pl-glow { 0%, 100% { text-shadow: 0 0 0 transparent; box-shadow: 0 0 0 0 transparent; } 50% { text-shadow: 0 0 6px rgba(253, 176, 34, .7); box-shadow: 0 0 8px 1px rgba(253, 176, 34, .3); } }
+@media (prefers-reduced-motion: reduce) { .pl-pos.glow { animation: none; text-shadow: 0 0 6px rgba(253, 176, 34, .55); } }
 .pl-nb { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--r-ctl); background: transparent; color: var(--faint); cursor: pointer; }
 .pl-nb:hover:not(:disabled), .pl-nb.on { color: var(--text); background: var(--hover); }
 .pl-nb:disabled { opacity: .35; cursor: default; }
@@ -133,3 +165,12 @@
 .pl-clock { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; } /* 11-27 경과 / 예상 */
 .pl-clock i { font-style: normal; color: var(--faint); }
 .pl-clock.over { color: var(--warn); }
+/* 11-29 C6: 시작점에서 닿지 않는 노드 = 흐리게·점선, 번호 대신 표시 (툴팁 '시작점과 이어지지 않음') */
+.pl-node.off { border-style: dashed; border-color: var(--dim); opacity: .62; }
+.pl-node.off.on, .pl-node.off:hover, .pl-node.off:focus-within { opacity: 1; }
+.pl-num.pl-off { background: transparent; border: 1px dashed var(--dim); color: var(--warn); }
+.pl-grid .react-flow__panel.top-right { margin: 8px; }
+/* 대화 속 카드 편집기 (WorkflowCard·ProposalCard): 높이는 카드가 정함 */
+.pl-card-ed { min-height: 200px; border-color: var(--border); }
+.pl-grid.ro .react-flow__handle { opacity: .5; cursor: default; }
+.pl-grid.ro .pl-text, .pl-grid.ro .pl-name, .pl-grid.ro .pl-label { cursor: default; }

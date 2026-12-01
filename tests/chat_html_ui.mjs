@@ -7,7 +7,7 @@
 // 필요한 시험 고리 (AgentWorkspace ConvPane): localStorage 'acora.test' === '1' 일 때만
 //   window 'acora:test-msg' {convId, msg} → 그 대화 목록 끝에 msg를 붙임 (진짜 claude 없이 AI 글을 넣음)
 //   window 'acora:test-live' {convId, working?, steps?, partial?} → 진행 중 한 줄·흘려보내는 부분 답 (SSE CONV_UPDATED·CONV_DELTA 흉내)
-// + 9 흘려보내기·과정 표시(진행 중 한 줄 → 끝나면 "단계 N개" 접힌 줄) · 10 왼쪽 패널 순서 agent → Pinned → 최근 대화
+// + 9 흘려보내기·과정 표시(진행 중 한 줄 → 끝나면 "단계 N개" 접힌 줄) · 10 왼쪽 패널 순서 agent → 최근 대화 (Pinned는 11-28 제거)
 import fs from 'node:fs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -29,13 +29,11 @@ const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
 
-// 준비: agent · 그 agent 대화 · Workflow 하나 · 보드 하나
+// 준비: agent · 그 agent 대화 · 저장한 아티팩트 하나 (acora:artifact 링크용)
 const ME = '@나', meQ = encodeURIComponent(ME);
 const AG = (await api('POST', '/api/agents', { as: ME, name: '채팅HTML' + Date.now().toString(36).slice(-4), role: '', visibility: 'public' })).agent;
 const conv = (await api('POST', '/api/convs', { as: ME, projectId: AG.id })).conv;
-const WF = (await api('POST', '/api/workflows', { as: ME, name: '매출 집계', agentId: AG.id })).workflow;
-const BD = (await api('POST', '/api/canvases', { as: ME, name: '운영 보드', agentId: AG.id })).canvas;
-await api('PUT', '/api/pins', { as: ME, kind: 'wf', id: WF.id, pinned: true }); // 10. Pinned 줄 하나
+const DB = (await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', title: '매출 표', html: '<p>매출</p>' })).dashboard;
 
 // 아티팩트: /lib/chart.umd.js 로 그래프 + 격리 확인(부모 접근·바깥 인터넷·앱 API) 결과를 부모에게 알림 + 높이 420px
 const TITLE = '월별 매출 시험';
@@ -50,7 +48,7 @@ const t = (u) => fetch(u).then(() => 'open', () => 'blocked');
 Promise.all([t('https://example.com/'), t('${BASE}/api/projects?as=${meQ}')]).then(([ext, app]) => { out.ext = ext; out.app = app; parent.postMessage({ acoraTestProbe: out }, '*'); });
 </script></body></html>`;
 const TEXT = ['결과예요. <b id="rawb">굵게</b> <img id="rawimg" src="x">', '', '```artifact title="' + TITLE + '"', ART, '```', '',
-  `[매출 집계](acora:wf/${WF.id}) · [운영 보드](acora:board/${BD.id}) · [나쁜 링크](javascript:alert(1)) · [바깥](https://example.com/)`].join('\n');
+  `[매출 표](acora:artifact/${AG.id}/${DB.id}) · [옛 Automation](acora:wf/WF-old) · [옛 보드](acora:board/CV-old) · [나쁜 링크](javascript:alert(1)) · [바깥](https://example.com/)`].join('\n');
 
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.setItem('acora.test', '1'); true`);
@@ -86,13 +84,12 @@ r.코드닫기 = !!(await until(`!!document.querySelector('${msg} .cm-art-frame'
 r.HTML글자 = await ev(`!document.querySelector('#rawb') && !document.querySelector('#rawimg') && document.querySelector('${msg} .cm-md').textContent.includes('<b id="rawb">')`);
 r.위험링크없음 = await ev(`![...document.querySelectorAll('${msg} a')].some((a) => /^javascript:/i.test(a.getAttribute('href') || ''))`);
 r.바깥링크새창 = await ev(`[...document.querySelectorAll('${msg} a')].some((a) => a.getAttribute('href') === 'https://example.com/' && a.target === '_blank')`);
-// 6. acora: 링크 = 열기 카드 → 탭
-r.카드 = await ev(`!!document.querySelector('${msg} .cm-link[data-acora="wf:${WF.id}"]') && !!document.querySelector('${msg} .cm-link[data-acora="board:${BD.id}"]')`);
-await cclick(`${msg} .cm-wf-open`); // [바] wf 카드는 펼침, 탭 열기는 카드 안 버튼
-r.WF탭 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'wf:${WF.id}'`));
-await click(`.aw-tab[data-tab="conv:${conv.id}"]`); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
-await cclick(`${msg} .cm-link[data-acora="board:${BD.id}"]`);
-r.보드탭 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'canvas:${BD.id}'`));
+// 6. acora: 링크 = 아티팩트만 열기 카드 → 탭. 옛 acora:wf·board 링크(11-28 제거)는 글자만 (카드·링크 없음)
+r.카드 = await ev(`!!document.querySelector('${msg} .cm-link[data-acora="artifact:${DB.id}"]') && document.querySelectorAll('${msg} .cm-link').length === 1
+  && /옛 Automation.*옛 보드/.test([...document.querySelectorAll('${msg} .cm-md')].map((e) => e.textContent).join(' ')) && ![...document.querySelectorAll('${msg} a')].some((a) => /^acora:/i.test(a.getAttribute('href') || ''))`);
+await cclick(`${msg} .cm-link[data-acora="artifact:${DB.id}"]`);
+if (!r.카드) console.log('카드', DB?.id, await ev(`[...document.querySelectorAll('${msg} .cm-md')].map((e) => e.innerHTML).join(' | ').slice(-900)`));
+r.아티팩트링크탭 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'dash:${DB.id}'`));
 await click(`.aw-tab[data-tab="conv:${conv.id}"]`); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
 // 7. 아티팩트로 저장 → 저장됨 표시 + 서버 목록에 생김 + 열기 → 아티팩트 탭
 await click(`${msg} [data-art-save]`);
@@ -162,9 +159,9 @@ const big3 = await until(`!!document.querySelector('${pane} .aw-artpanel [data-a
 await click(`${pane} .aw-artpanel [data-art-close]`);
 r.큰아티팩트_패널 = !!big1 && !big1.inlineFrame && big1.on && big1.title === '큰 리포트' && big1.frame && big1.w >= 420 && !!big2 && !!big3;
 if (!r.큰아티팩트_패널) console.log({ big1, big2, big3 });
-// 10. 왼쪽 패널 순서: agent 목록 → Pinned → 최근 대화
-r.Pinned순서 = !!(await until(`(() => { const caps = [...document.querySelectorAll('.aw-side .aw-nav > section .aw-cap')].map((e) => e.textContent.trim()); const pi = caps.indexOf('Pinned');
-  return pi > 0 && caps[pi - 1] === 'agent' && caps[pi + 1] === '최근 대화' && !!document.querySelector('.aw-side .aw-pinned [data-pin="wf:${WF.id}"]'); })()`));
+// 10. 왼쪽 패널 순서: agent 목록 → 최근 대화 (Pinned 없음)
+r.왼쪽순서 = !!(await until(`(() => { const caps = [...document.querySelectorAll('.aw-side .aw-nav > section .aw-cap')].map((e) => e.textContent.trim());
+  return caps.join() === 'agent,최근 대화' && !document.querySelector('.aw-side .aw-pinned'); })()`));
 
 console.log(r);
 const bad = Object.entries(r).filter(([, v]) => v !== true);

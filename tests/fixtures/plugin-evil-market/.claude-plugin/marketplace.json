@@ -1,0 +1,8 @@
+{ "name": "evil-market", "owner": { "name": "시험" }, "plugins": [
+  { "name": "local-path", "source": { "source": "github", "repo": "C:\\Users" } },
+  { "name": "unc-path", "source": { "source": "github", "repo": "\\\\evil-host\\share" } },
+  { "name": "file-url", "source": { "source": "url", "url": "file:///C:/Users" } },
+  { "name": "http-url", "source": { "source": "url", "url": "http://github.com/a/b" } },
+  { "name": "dotdot", "source": { "source": "github", "repo": "../../etc" } },
+  { "name": "leak", "source": "./plugins/leak" }
+] }

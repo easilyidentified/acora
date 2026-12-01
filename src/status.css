@@ -1,0 +1,22 @@
+/* 상태 4종 표시 (src/status.jsx). 색은 내 눈이 필요할 때만: 주황 = 나를 기다림 · 초록 = 끝남(안 봄) · 빨강 = 실패. 작업 중 = 색 없는 도는 고리 */
+.st-mark { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
+/* 4종 색 원본 (점·배지·workflow 칩이 모두 이것만): --st-* = 글자·선 색, --st-needs-fill = 주황 점·배지 채움 */
+:root { --st-done: var(--ok); --st-needs: var(--warn); --st-failed: var(--err); --st-needs-fill: var(--warn); }
+:root[data-theme="light"] { --st-needs-fill: #f79009; } /* 밝은 테마의 --warn은 글자용 갈색이라 점·배지 채움은 밝은 주황 */
+.st-needs { background: var(--st-needs-fill); box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-needs-fill) 22%, transparent); }
+.st-done { background: var(--st-done); }
+.st-failed { background: var(--st-failed); }
+.st-working { width: 11px; height: 11px; border: 1.6px solid var(--dim); border-top-color: var(--text); animation: st-spin .9s linear infinite; }
+@keyframes st-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .st-working { animation: none; } }
+
+/* '나를 기다림' 배지 (왼쪽 위): 종 + 수. 누르면 첫 대화로 */
+.st-badge { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; margin-left: auto; border: 1px solid color-mix(in srgb, var(--st-needs-fill) 55%, transparent);
+  border-radius: var(--r-ctl, 6px); background: color-mix(in srgb, var(--st-needs-fill) 14%, transparent); color: var(--st-needs); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.st-badge:hover { background: color-mix(in srgb, var(--st-needs-fill) 24%, transparent); }
+
+/* workflow 칩 (Plan.jsx data-status = CHIP_STATE): 같은 4종 색. 지금 단계(working)는 색 없이 강조선만 (plan.css .pl-chip.cur) */
+.pl-chip[data-status="done"] { color: var(--st-done); border-color: color-mix(in srgb, var(--st-done) 40%, transparent); }
+.pl-chip[data-status="needs"] { color: var(--st-needs); border-color: color-mix(in srgb, var(--st-needs-fill) 50%, transparent); }
+.pl-chip[data-status="failed"] { color: var(--st-failed); border-color: color-mix(in srgb, var(--st-failed) 45%, transparent); }
+.pl-chips > .pl-chip[data-status="done"] + .pl-chip[data-status="done"]::before, .pl-chips > .pl-chip[data-status="done"] + .pl-chip[data-status="working"]::before { background: color-mix(in srgb, var(--st-done) 55%, transparent); }

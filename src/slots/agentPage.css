@@ -25,10 +25,13 @@ button.ag-av:hover { border-color: var(--dim); }
 
 /* 2x2: 칸 높이 = 남은 화면을 반씩 (목록 길이와 무관), 넘치면 칸 안 스크롤
    칸은 테두리·배경 없음 → 여백 + 제목 + 가운데 십자 구분선(가로·세로 1px, 칸 사이 간격 한가운데) */
-.pp-center.ag > .ag-grid { position: relative; flex: 1 0 0; min-height: 480px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 32px 48px; margin-top: 24px; }
+.pp-center.ag > .ag-grid { position: relative; flex: 1 0 0; min-height: 480px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); grid-template-areas: 'conv auto' 'conv art'; gap: 32px 48px; margin-top: 24px; }
+.pp-center.ag > .ag-grid > .ag-convs { grid-area: conv; } /* 11-28 C5: 왼쪽 = 대화 (두 줄), 오른쪽 위 = Automation, 오른쪽 아래 = 아티팩트 */
+.pp-center.ag > .ag-grid > .ag-autos { grid-area: auto; }
+.pp-center.ag > .ag-grid > .ag-dashsec { grid-area: art; }
 .pp-center.ag > .ag-grid::before { content: ''; position: absolute; background: var(--line); pointer-events: none; top: 0; bottom: 0; left: 50%; width: 1px; } /* 세로선만 (사용자 11-22) */
 @media (max-width: 900px) {
-  .pp-center.ag > .ag-grid { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: 320px; gap: 24px; }
+  .pp-center.ag > .ag-grid { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'conv' 'auto' 'art'; grid-auto-rows: 320px; gap: 24px; }
   .pp-center.ag > .ag-grid::before { display: none; }
 }
 .ag-box { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: 0; background: transparent; }
@@ -46,25 +49,12 @@ button.ag-av:hover { border-color: var(--dim); }
 .ag-wfrow:hover, .ag-wfrow:focus-visible { background: var(--hover); }
 .ag-wfrow .aw-ellipsis { flex: 1; }
 .ag-wfrow small { flex: none; font-size: 11px; color: var(--muted); }
-.ag-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
-.ag-dot.ok { background: var(--ok); }
-.ag-dot.err { background: var(--err); }
-.ag-dot.run { background: var(--ok); animation: aw-p 1.2s infinite; }
 .ag-sw { position: relative; width: 28px; height: 16px; flex: none; padding: 0; border: 0; border-radius: 8px; background: var(--border-2); cursor: pointer; }
 .ag-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 6px; background: var(--faint); transition: left .12s; }
 .ag-sw.on { background: var(--ok); }
 .ag-sw.on::after { left: 14px; background: var(--bg); }
-/* Workflow 줄 '…' 메뉴 · 그 자리 확인 */
-.ag-more { flex: none; display: flex; }
-.ag-wfrow .ag-wfmore { width: 24px; height: 24px; opacity: 0; }
-.ag-wfrow:hover .ag-wfmore, .ag-wfrow .ag-wfmore:focus-visible, .ag-wfrow .ag-wfmore.on { opacity: 1; }
-.ag-wfmore.on { background: var(--hover); color: var(--text); }
-.ag-menu { position: fixed; z-index: 60; transform: translateX(-100%); min-width: 120px; padding: 4px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
-.ag-menu button { width: 100%; height: 30px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--err); font-size: 13px; text-align: left; cursor: pointer; }
-.ag-menu button:hover, .ag-menu button:focus-visible { background: var(--hover); }
-.ag-wfrow.ask { cursor: default; background: var(--hover); padding-top: 4px; padding-bottom: 4px; }
-.ag-wfrow.ask .aw-btn { flex: none; height: 28px; padding: 0 10px; font-size: 12px; }
-.ag-wfrow.ask .ag-wfdel-yes { color: var(--err); }
+/* Automation 줄: 지금 실행 버튼 (11-28 C5) */
+.ag-wfrow .ag-autorun { width: 24px; height: 24px; }
 
 .ag-box .pp-dashrow { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; outline: 0; }
 .ag-box .pp-dashrow:focus-visible { background: var(--hover); }
@@ -73,7 +63,6 @@ button.ag-av:hover { border-color: var(--dim); }
 .ag-box .pp-dashwin { width: 24px; height: 24px; opacity: 0; }
 .ag-box .pp-dashrow:hover .pp-dashwin, .ag-box .pp-dashwin:focus-visible { opacity: 1; }
 .ag-box .pp-form { padding: 4px 6px 8px; }
-.ag-boardrow .ic { flex: none; color: var(--faint); }
 
 /* 커버 (Notion 페이지 커버처럼, 11-24): 머리 위 전체 폭 · 아바타가 아래 끝에 걸침 */
 .pp-center.ag > .ag-cover { position: relative; width: calc(100% + 64px); max-width: none; height: 200px; margin: -28px -32px 0; background: var(--surface); }

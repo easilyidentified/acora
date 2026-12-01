@@ -11,6 +11,7 @@
 // M10 하루 한도 넘음 기록 1번 · M11 활동 기록 종류·앱별 거르기 · 게시자 믿음 지우면 다시 물음
 // 사용: node tests/app_manage_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn, execSync } from 'node:child_process';
+import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,14 +21,14 @@ const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http:
 if (PORT === 4200 || !(PORT >= 4300 && PORT < 4400)) throw new Error('시험 포트는 4300번대만');
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-app-manage-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-fs.writeFileSync(path.join(DIR, 'store.json'), JSON.stringify({ version: 1, people: [{ handle: '@나', name: '나' }] }));
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }] }));
 const LOCAL = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-app-local-')); // 데이터 폴더 밖 개발 폴더
 const UI_SECRET = 'ui-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${ok ? '' : detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_UI_SECRET: UI_SECRET, LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), WORKFLOW_AGENT_MOCK: '1' };
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), ACORA_UI_SECRET: UI_SECRET, LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), WORKFLOW_AGENT_MOCK: '1' };
 let srvLog = '';
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env });
 srv.stderr.on('data', (d) => { srvLog += d; });
@@ -62,7 +63,7 @@ async function installZip(id, o, grant = {}) {
 }
 
 try {
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
   const agA = (await raw('POST', '/api/agents', { as: ME, name: '허락', role: '시험', visibility: 'public' }, H)).body.agent;
   const agB = (await raw('POST', '/api/agents', { as: ME, name: '금지', role: '시험', visibility: 'public' }, H)).body.agent;
 

@@ -1,7 +1,8 @@
 // 생성형 UI AI 지시문 (docs/specs/generative-ui-v0.md 4·5·7·10절). 세션 시스템 지시 끝에 붙임 (workspace persona)
 // 시각화 정도 viz 'off'|'normal'|'more' · 사진 포함 photos. 형식 설명은 화면(src/genui)이 실제로 그리는 것과 같아야 함
-export const GENUI_COMPONENTS = ['Text', 'Image', 'Row', 'Column', 'Card', 'List', 'Divider', 'Table', 'Grid', 'Metric', 'Link', 'Callout', 'Chart'];
-export const GENUI_BUNDLES = ['people', 'media-text', 'gallery', 'compare', 'metrics', 'steps', 'callout', 'chart', 'form'];
+export const GENUI_COMPONENTS = ['Text', 'Image', 'Row', 'Column', 'Card', 'List', 'Divider', 'Table', 'Grid', 'Metric', 'Link', 'Callout', 'Chart', 'Workflow'];
+export const GENUI_BUNDLES = ['people', 'media-text', 'gallery', 'compare', 'metrics', 'steps', 'callout', 'chart', 'form', 'workflow'];
+// workflow 묶음 (11-28): 화면은 그릴 줄 알지만(옛 글·호환) AI에게는 알려 주지 않음. AI가 workflow를 만드는 통로는 workflow_draft 도구 하나 (P1, 행동은 도구로)
 
 const FORMAT = `화면 요소 형식 (Acora 대화 화면이 그려 줌):
 <A층: 마크다운 속 사진> 글·표·목록 어디에나 ![설명](media:<번호> "s|m|l") — s 작게(표 칸·목록 앞) · m 보통 · l 크게. 표 칸 안 기본 s, 문단 사이 기본 m
@@ -32,6 +33,6 @@ const LEVEL = {
 };
 
 export function genuiNote({ viz = 'normal', photos = true } = {}) {
-  if (viz === 'off') return '시각화 정도: 끔 (주인 설정). 화면 요소(```ui 블록·마크다운 사진)를 쓰지 않는다. 글과 마크다운 표만 쓴다. 사진을 받지 않는다(image_fetch 쓰지 않음)';
+  if (viz === 'off') return '시각화 정도: 끔 (주인 설정). 화면 요소(```ui 블록·마크다운 사진)를 쓰지 않는다. 글과 마크다운 표만 쓴다. 사진을 받지 않는다(image_fetch 쓰지 않음). workflow는 화면 요소가 아니라 workflow_draft 도구로 낸다';
   return [LEVEL[viz] || LEVEL.normal, FORMAT, photos ? PHOTO : '사진 포함: 꺼짐 (주인 설정). 사진을 받거나 넣지 않는다 (image_fetch·media: 사진 쓰지 않음). 묶음의 photo 칸은 비운다'].join('\n');
 }

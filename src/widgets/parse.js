@@ -1,8 +1,10 @@
 // 위젯 표기 (docs/specs/batch-next-2.md '위젯 표기'): 코드 펜스 ```widget + JSON {type, title?, data}
-// type: chart {kind:'line'|'bar'|'pie', labels:[], series:[{name, values:[]}]} · table {columns:[], rows:[[]]} · workflow {id} · image {src}
+// type: chart {kind:'line'|'bar'|'pie', labels:[], series:[{name, values:[]}]} · table {columns:[], rows:[[]]} · image {src} (옛 workflow·automation = 연결도 Automation, 11-28 제거 → 모르는 종류)
 // 검사만 (화면 없음). 실패 = { error: 한 줄 } → 화면은 코드 그대로 + 한 줄 오류
-export const WIDGET_TYPES = ['chart', 'table', 'workflow', 'image', 'ui']; // ui = 생성형 UI ```ui 블록 그대로 (H1, docs/specs/generative-ui-v0.md)
-export const WIDGET_MAX = 48 * 1024; // JSON 바이트 상한 (보드 칸 추가 요청 본문 64KB 안에 들게. 서버 칸 정리도 같은 값)
+export const WIDGET_TYPES = ['chart', 'table', 'image', 'ui']; // ui = 생성형 UI ```ui 블록 그대로 (H1, docs/specs/generative-ui-v0.md)
+import { PART_BYTES_MAX } from '../../shared/parts.mjs';
+const UI_WIDGET_MAX = PART_BYTES_MAX + 8 * 1024; // 대화 속 ```ui (workflow 묶음 포함, 11-28 S3)
+export const WIDGET_MAX = 48 * 1024; // JSON 바이트 상한
 const CHART_KINDS = ['line', 'bar', 'pie'];
 const isArr = Array.isArray;
 const isObj = (v) => !!v && typeof v === 'object' && !isArr(v);
@@ -21,12 +23,11 @@ const CHECK = {
     if (!isArr(d.rows) || !d.rows.every((r) => isArr(r) && r.every(cell))) return 'table.rows는 배열의 배열';
     return null;
   },
-  workflow: (d) => (typeof d.id === 'string' && /^[\w-]{1,80}$/.test(d.id) ? null : 'workflow.id가 없어요'),
   image: (d) => (typeof d.src === 'string' && d.src.trim() ? null : 'image.src가 없어요'),
-  ui: (d) => (typeof d.raw === 'string' && d.raw.trim() && d.raw.length <= 16384 ? null : 'ui.raw가 없거나 너무 커요'),
+  ui: (d) => (typeof d.raw === 'string' && d.raw.trim() && d.raw.length <= UI_WIDGET_MAX ? null : 'ui.raw가 없거나 너무 커요'), // 묶음별 상한은 genui/expand.js parseUi
 };
 
-// 이미 객체인 위젯(보드 저장본) 검사 → { widget } | { error }
+// 이미 객체인 위젯 검사 → { widget } | { error }
 export function checkWidget(w) {
   if (!isObj(w)) return { error: '위젯 JSON은 객체여야 해요' };
   if (!WIDGET_TYPES.includes(w.type)) return { error: `모르는 위젯 종류: ${String(w.type ?? '없음').slice(0, 30)}` };
@@ -39,9 +40,11 @@ export function checkWidget(w) {
 // 펜스 본문 글 → { widget } | { error }
 export function parseWidget(raw) {
   const s = String(raw || '');
-  if (new TextEncoder().encode(s).length > WIDGET_MAX) return { error: '위젯이 너무 커요' };
+  const bytes = new TextEncoder().encode(s).length;
+  if (bytes > UI_WIDGET_MAX) return { error: '위젯이 너무 커요' };
   let w;
   try { w = JSON.parse(s); } catch { return { error: 'JSON 형식 오류' }; }
+  if (bytes > WIDGET_MAX && w?.type !== 'ui') return { error: '위젯이 너무 커요' }; // 대화 속 화면 요소(ui)는 workflow 묶음 상한까지 (S3)
   return checkWidget(w);
 }
 

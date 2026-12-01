@@ -1,4 +1,4 @@
-// 사이드바 New 메뉴 시험 (CDP, headless Edge): + 없음 · New(대화·agent) · App·Plugins 줄
+// 사이드바 New 메뉴 시험 (CDP, headless Edge): + 없음 · New(대화·agent) · Workflows·Automation·Plugins 줄 (12-01 App·Bots 줄 뺌)
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 node tests/sidebar_new_ui.mjs
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
@@ -21,14 +21,16 @@ const hiddenOf = (sel) => ev(`(() => { const e = document.querySelector(${JSON.s
 const tabs = () => ev(`[...document.querySelectorAll('.aw-tab')].map((t) => t.textContent.trim()).join('|')`);
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
-// 1. New 메뉴: 위 줄에 + 없음(종만) · New 버튼 · 메뉴 = 대화, agent · 그 밑에 App, Plugins 줄
+// 1. New 메뉴: 위 줄에 + 없음 · New 버튼 · 메뉴 = 대화, agent · 그 밑에 Workflows, Automation, Plugins 줄 (App·Bots 줄 없음)
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); true`);
 await go(`${BASE}/?mode=agent`);
 await until(`!!document.querySelector('.aw-side .aw-newbtn')`);
-r.위줄_종만_플러스없음 = await ev(`!!document.querySelector('.aw-ws [data-nav="back"]') && !!document.querySelector('.aw-ws [data-nav="fwd"]') && !document.querySelector('.aw-ws .aw-wf-bell') && document.querySelectorAll('.aw-ws .aw-plus').length === 0`); // 11-27: 종 자리 = 뒤로·앞으로
+r.위줄_종만_플러스없음 = await ev(`!!document.querySelector('[data-side-head] [data-nav="back"]') && !!document.querySelector('[data-side-head] [data-nav="fwd"]') && !document.querySelector('[data-side-head] .aw-wf-bell') && document.querySelectorAll('[data-side-head] .aw-plus').length === 0`); // 11-27: 종 자리 = 뒤로·앞으로 · 12-01 맨 위 줄 = App.jsx 하나
 r.New_버튼 = (await ev(`document.querySelector('.aw-side .aw-newbtn').textContent.trim()`)) === 'New' && !(await has('.aw-new-menu'));
-r.App_Plugins_줄 = await ev(`(() => { const a = document.querySelector('.aw-side [data-side-apps]'), p = document.querySelector('.aw-side [data-side-plugins]'); return !!a && !!p && a.textContent.trim() === 'App' && p.textContent.trim() === 'Plugins' && a.classList.contains('aw-row') && !!a.querySelector('.ic') && !!p.querySelector('.ic'); })()`);
+r.줄_Workflows_Automation_Plugins = await ev(`(() => { const rows = [...document.querySelectorAll('.aw-side .aw-quick > .aw-row')]; const a = document.querySelector('.aw-side [data-side-automations]');
+  return rows.map((e) => e.textContent.trim()).join('|') === 'Workflows|Automation|Plugins' && rows.every((e) => !!e.querySelector('.ic')) && a.classList.contains('aw-row')
+    && !document.querySelector('[data-side-apps]') && !document.querySelector('[data-side-bots]'); })()`); // 12-01: App·Bots 줄 뺌 · Workflows 아래 Automation
 await click('.aw-side .aw-newbtn');
 const items = await until(`(() => { const m = document.querySelector('.aw-new-menu'); return m && [...m.querySelectorAll('[role=menuitem]')].map((b) => b.dataset.new + ':' + b.textContent.trim()).join('|'); })()`);
 r.New_메뉴_항목 = items === 'conv:대화|agent:agent';
@@ -51,17 +53,14 @@ await click('[data-new="agent"]');
 await until(`document.querySelector('.aw-tab.on')?.dataset.tab?.startsWith('project:')`);
 r.agent_생성 = (await cntA()) === a0 + 1 && !(await has('.aw-new-menu'));
 
-// 4. App 줄 → App 관리 화면 (앱 전환 머리 유지)
-await click('.aw-side [data-side-apps]');
-const mg = await until(`document.querySelector('[data-pane="page:apps"] h1')?.textContent.trim()`);
-r.App줄_관리화면 = mg === 'App' && (await hiddenOf('[data-app-view="agent"]')) === false && await has('.aw-tab[data-tab="page:apps"]'); // 11-27: Agent 탭 안의 화면
+// 4. Automation 줄 → 화면 'automations' 열기 (화면 자체는 빌드 C)
+await click('.aw-side [data-side-automations]');
+r.Automation줄_화면열기 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'page:automations'`)) && (await hiddenOf('[data-app-view="agent"]')) === false;
 
-// 5. Plugins 줄 → Plugins 화면 (Agent 화면으로 돌아와서 눌러 봄)
-await click('[data-app-switch]'); await click('[data-app-item="agent"]');
-await until(`document.querySelector('[data-app-view="agent"]')?.hidden === false`);
+// 5. Plugins 줄 → Plugins 화면 (지금 탭에서 바뀜)
 await click('.aw-side [data-side-plugins]');
 const pg = await until(`document.querySelector('[data-pane="page:plugins"] [data-plugins-page] h1')?.textContent.trim()`);
-r.Plugins줄_화면 = pg === 'Plugins' && (await hiddenOf('[data-app-view="agent"]')) === false && await has('.aw-tab[data-tab="page:plugins"]') && !(await has('.aw-tab[data-tab="page:apps"]')); // 지금 탭에서 바뀜
+r.Plugins줄_화면 = pg === 'Plugins' && (await hiddenOf('[data-app-view="agent"]')) === false && await has('.aw-tab[data-tab="page:plugins"]') && !(await has('.aw-tab[data-tab="page:automations"]')); // 지금 탭에서 바뀜
 
 await ev(`localStorage.removeItem('acora.tabs.v2'); true`);
 ws.close();

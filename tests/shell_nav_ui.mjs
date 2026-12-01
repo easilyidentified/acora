@@ -39,12 +39,12 @@ await clickMod(`[data-project="${ag}"]`, { ctrlKey: true }); // 새 탭 = agent 
 await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'project:${ag}'`);
 const seg = await ev(`document.querySelectorAll('.aw-tab').length`);
 await click('.aw-tab.on .x'); await sleep(400);
-const e1 = await ev(`({ on: document.querySelectorAll('.aw-tab.on').length, empty: document.querySelector('.aw-empty')?.textContent || '' })`);
-r.마지막탭_닫으면_빈화면 = seg === 1 && e1.on === 0 && e1.empty === '왼쪽에서 agent·대화를 여세요';
+const e1 = await ev(`({ on: document.querySelectorAll('.aw-tab.on').length, empty: document.querySelector('.aw-main > [data-start] h1')?.textContent || '' })`);
+r.마지막탭_닫으면_빈화면 = seg === 1 && e1.on === 0 && e1.empty === '무엇을 맡길까요'; // 탭 없음 = 시작 화면 (S1)
 if (!r.마지막탭_닫으면_빈화면) console.log({ seg, e1 });
 // 탭 하나만 열고 닫아도 빈 화면
 await fresh(); await click(`[data-conv="${A}"]`); await until(`!!document.querySelector('.aw-tab.on')`); await click('.aw-tab.on .x'); await sleep(400);
-r.한개_닫으면_빈화면 = (await ev(`!document.querySelector('.aw-tab') && !!document.querySelector('.aw-empty')`)) === true;
+r.한개_닫으면_빈화면 = (await ev(`!document.querySelector('.aw-tab') && !!document.querySelector('.aw-main > [data-start]')`)) === true;
 
 // 2. 입력칸: 라벨 줄 없음 · 자리 글 · 글/단계 전환이 아래 줄 왼쪽 · 높이 1줄 시작 → 10줄까지 → 안에서 스크롤
 await fresh(); await click(`[data-conv="${A}"]`);

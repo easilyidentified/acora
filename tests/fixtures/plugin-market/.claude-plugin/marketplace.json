@@ -1,0 +1,20 @@
+{
+ "name": "demo-market",
+ "owner": {
+  "name": "시험"
+ },
+ "plugins": [
+  {
+   "name": "m-one",
+   "source": "./plugins/m-one",
+   "description": "마켓 안 플러그인"
+  },
+  {
+   "name": "m-npm",
+   "source": {
+    "source": "npm",
+    "package": "x"
+   }
+  }
+ ]
+}

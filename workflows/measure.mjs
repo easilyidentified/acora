@@ -5,6 +5,7 @@
 // 권한: 승인 카드에 막히지 않게 AGENT_PERMISSION_MODE=bypassPermissions (입력은 임시 폴더 복사본만 씀). 모델·생각 깊이 = 주인 Claude Code 기본값
 // 안전: 남은 메모리 900MB 미만이면 멈춤
 import { spawn } from 'node:child_process';
+import { seedStore } from '../tests/seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +18,7 @@ const DATA = path.join(os.tmpdir(), `acora-measure-${ROUND}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.rmSync(DATA, { recursive: true, force: true }); fs.mkdirSync(DATA, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
-fs.writeFileSync(path.join(DATA, 'store.json'), JSON.stringify({ version: 1, people: [{ handle: ME, name: '나' }] }));
+await seedStore(DATA, { people: [{ handle: ME, name: '나' }] });
 
 // 회차마다 입력 복사본 (폴더를 만드는 workflow가 다음 회차에 영향 없게)
 const WORK = path.join(OUT, `inputs-r${ROUND}`);
@@ -36,7 +37,7 @@ const BLANKS = {
 const ids = ONLY ? ONLY.split(',') : Object.keys(BLANKS);
 
 const freeMb = () => Math.round(os.freemem() / 1048576);
-const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DATA,
+const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DATA, ACORA_HOME: path.join(DATA, 'home'),
   LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', AGENT_PERMISSION_MODE: 'bypassPermissions', WORKFLOW_AGENT_MOCK: '' } });
 let srvLog = ''; srv.stderr.on('data', (d) => { srvLog = (srvLog + d).slice(-20000); }); srv.stdout.on('data', (d) => { srvLog = (srvLog + d).slice(-20000); });
 const api = async (method, p, body) => {
@@ -76,7 +77,7 @@ async function runOne(id) {
 }
 
 try {
-  for (let i = 0; i < 80; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 80; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
   for (const id of ids) {
     if (freeMb() < 1500) { console.log(`남은 메모리 ${freeMb()}MB — 시작 안 함 (${id})`); continue; }
     try { await runOne(id); } catch (e) { console.log(`${id} r${ROUND}: 오류 ${e.message}`); fs.writeFileSync(path.join(OUT, `${id}.r${ROUND}.json`), JSON.stringify({ id, round: +ROUND, status: 'error', err: e.message })); }

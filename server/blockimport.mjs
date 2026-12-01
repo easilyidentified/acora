@@ -1,5 +1,5 @@
 // 블록 가져오기 도우미 (블록규격 11절): zip 풀기 · 정적 파일만 고르기 · 라이선스 찾기 · HTML 속 선언 읽기 · 입력·출력 선언 검사 · 패키지 쓰기
-// 쓰는 곳: server/blocks.mjs. 가져온 앱 파일은 고치지 않음 (어댑터는 acora-adapter.js 따로)
+// 쓰는 곳: server/apps.mjs·appinstall.mjs (옛 server/blocks.mjs는 11-28 archive/). 가져온 앱 파일은 고치지 않음 (어댑터는 acora-adapter.js 따로)
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';

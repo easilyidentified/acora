@@ -1,16 +1,15 @@
 // Workflow 도우미 (11-27 I단계, docs/specs/build-plan-v1.md I · 시안 v3 검색칸 AI 아이콘): Workflows 화면의 작은 대화창
 // 독립 AI 하나, 사람마다 기록 하나로 쭉 이어짐. 하는 일 = 목록에서 찾기 · 설명. 고른 workflow는 카드로 → 사람이 [열기]·[저장]·[바로 써보기]를 누름 (AI에게 쓰기 도구 없음)
-// 모델: 가벼운 모델(haiku, 결정 D4) · 앱 내부 판단 호출(server/ai/llm.mjs, 개인 설정과 분리)
+// 모델: 앱 AI 설정 (안 골랐으면 엔진의 가벼운 모델, Claude = haiku, 결정 D4) · 앱 내부 판단 호출(server/ai/llm.mjs, 개인 설정과 분리)
 // API
 //   GET  /api/wf-helper?as= → {ok, messages:[{id, role:'user'|'assistant', text, picks?:[id], at, error?, mock?}]}
-//   POST /api/wf-helper {as, text} → {ok, message} (AI 답) · 답하는 중 409 HELPER_BUSY · claude 없음 503 CLAUDE_UNAVAILABLE (기록 안 남김) · AI 실패 502 (오류 답은 기록)
+//   POST /api/wf-helper {as, text} → {ok, message} (AI 답) · 답하는 중 409 HELPER_BUSY · 앱 AI 엔진 없음 503 CLAUDE_UNAVAILABLE(오류 이름은 옛 그대로) (기록 안 남김) · AI 실패 502 (오류 답은 기록)
 // 저장: <데이터 폴더>/wfhelper/<사람>.json (최근 MAX개)
 // 가짜 모드: WORKFLOW_AGENT_MOCK=1 → 낱말이 제목·설명에 든 workflow를 고르고 [가짜 답] 표시 (시험용)
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { callModel as realCallModel } from './ai/llm.mjs';
-import { CLAUDE_BIN } from './agents/claude.mjs';
+import { callModel as realCallModel, appAiReady } from './ai/llm.mjs';
 import { packBlanks, timeText, INDUSTRIES } from '../shared/wfpack.mjs';
 
 const TEXT_MAX = 1000, HISTORY = 16, PICKS = 3;
@@ -28,7 +27,7 @@ const brief = (p) => ({ id: p.id, title: p.title, summary: p.summary, industries
   does: p.does.map(([t, ok]) => `${ok ? '함' : '안 함'}: ${t}`), official: p.official });
 
 export function createWfHelper({ dataDir, loadDomainStore, packs, callModel = realCallModel, max = 200,
-  mock = () => process.env.WORKFLOW_AGENT_MOCK === '1', claudeReady = () => fs.existsSync(CLAUDE_BIN) }) {
+  mock = () => process.env.WORKFLOW_AGENT_MOCK === '1', claudeReady = appAiReady }) {
   const err = (code, error, reason) => Object.assign(new Error(error), { statusCode: code, reason });
   const dir = path.join(dataDir, 'wfhelper');
   const fileOf = (as) => path.join(dir, `${crypto.createHash('sha1').update(as).digest('hex').slice(0, 20)}.json`);
@@ -50,7 +49,7 @@ export function createWfHelper({ dataDir, loadDomainStore, packs, callModel = re
     const talk = history.slice(-HISTORY).map((m) => `${m.role === 'user' ? '사용자' : '도우미'}: ${m.text}${m.picks?.length ? ` (고른 것: ${m.picks.join(', ')})` : ''}`).join('\n');
     let prompt = `workflow 목록:\n${JSON.stringify(list.map(brief))}\n\n지난 대화:\n${talk || '(없음)'}\n\n사용자 새 말: ${text}\n\nJSON만 출력.`;
     for (let i = 0; i < 2; i++) {
-      const r = await callModel({ model: 'haiku', system: SYS, prompt, timeoutMs: 90000 });
+      const r = await callModel({ system: SYS, prompt, timeoutMs: 90000 });
       if (!r.ok) return { error: 'AI가 답하지 못했어요. 잠시 뒤 다시 보내 주세요.' };
       const j = parseJson(r.output);
       if (j && typeof j.reply === 'string' && j.reply.trim()) return { reply: j.reply.trim().slice(0, TEXT_MAX), picks: onlyKnown(j.picks, list) };
@@ -69,7 +68,7 @@ export function createWfHelper({ dataDir, loadDomainStore, packs, callModel = re
     if (!text) throw err(400, 'INVALID_TEXT', '보낼 말을 입력해 주세요.');
     if (text.length > TEXT_MAX) throw err(400, 'INVALID_TEXT', `말은 ${TEXT_MAX}자까지 보낼 수 있어요.`);
     if (busy.has(as)) throw err(409, 'HELPER_BUSY', '도우미가 앞 말에 답하는 중이에요.');
-    if (!mock() && !claudeReady()) throw err(503, 'CLAUDE_UNAVAILABLE', 'Claude가 연결되지 않았어요.');
+    if (!mock() && !claudeReady()) throw err(503, 'CLAUDE_UNAVAILABLE', '엔진이 연결되지 않았어요.');
     busy.add(as);
     try {
       const at = () => new Date().toISOString();

@@ -1,0 +1,16 @@
+/* Automation 화면 (AutomationsPage, 12-01 C): agent별 묶음 · 줄 = 시계 · 이름+언제 · 상태 · 지금 실행 · 스위치 */
+.aup { overflow: auto; padding: 24px 32px; color: var(--text); font-size: 13px; }
+.aup-in { width: min(760px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.aup-head { display: flex; align-items: center; min-height: 36px; }
+.aup-head h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.aup-grp { display: flex; flex-direction: column; }
+.aup-sub { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 12px; font-weight: 500; color: var(--faint); }
+.aup-count { font-variant-numeric: tabular-nums; }
+.aup-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 8px; border-bottom: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer; }
+.aup-row:hover, .aup-row:focus-visible { background: var(--hover); }
+.aup-ic { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--r-md); background: var(--surface-2); color: var(--muted); }
+.aup-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.aup-name, .aup-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aup-meta { font-size: 12px; color: var(--faint); }
+.aup-row.off .aup-ic, .aup-row.off .aup-main { opacity: .45; }
+.aup-st { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--muted); font-size: 11px; }

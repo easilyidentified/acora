@@ -115,7 +115,7 @@ export function createWfCommunity({ loadDomainStore, dataDir, url = process.env.
     }
     if (p === '/api/wf-community/drafts' && M === 'GET') {
       const d = await loadDomainStore(), as = person(d, u.searchParams.get('as'));
-      sendJson(res, 200, { ok: true, drafts: drafts(d, as).map(({ c, p: pl }) => ({ convId: c.id, convTitle: c.title, planId: pl.id, at: pl.createdAt, steps: pl.nodes.filter((n) => n.kind !== 'branch').map((n) => n.name || n.items?.find((i) => i.text?.trim())?.text?.slice(0, 30) || '단계') })) });
+      sendJson(res, 200, { ok: true, drafts: drafts(d, as).map(({ c, p: pl }) => ({ convId: c.id, convTitle: c.title, planId: pl.id, at: pl.createdAt, steps: pl.nodes.filter((n) => n.kind === 'step' || !n.kind).map((n) => n.name || n.items?.find((i) => i.text?.trim())?.text?.slice(0, 30) || '단계') })) });
       return true;
     }
     const dm = p.match(/^\/api\/wf-community\/([^/]+)$/);
@@ -178,7 +178,7 @@ export function createWfCommunity({ loadDomainStore, dataDir, url = process.env.
       const raw = { id, version: '1.0.0', title, summary: str(b.summary, 120), industries, time: { min, max }, setup: [], does: [], plan, author: str(b.author, 40) };
       const c = checkPack(raw, { official: false, id, version: '1.0.0' }); if (c.error) throw err(400, 'WF_PACK_INVALID', `올릴 수 없는 workflow예요: ${c.error}`);
       await sb('/rest/v1/workflows', { method: 'POST', token: s.access_token, prefer: 'return=minimal',
-        body: { id, version: '1.0.0', title, summary: raw.summary, industries, time_min: min, time_max: max, unit: '', setup: [], pack: raw, author_name: raw.author, step_names: c.plan.nodes.filter((n) => n.kind !== 'branch').map((n) => n.name || '단계').slice(0, 40) } });
+        body: { id, version: '1.0.0', title, summary: raw.summary, industries, time_min: min, time_max: max, unit: '', setup: [], pack: raw, author_name: raw.author, step_names: c.plan.nodes.filter((n) => n.kind === 'step').map((n) => n.name || '단계').slice(0, 40) } });
       sendJson(res, 200, { ok: true, id, status: 'pending' }); return true;
     }
     return false;

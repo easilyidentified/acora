@@ -55,9 +55,9 @@ log('U6 H2 양식', fm.components?.[0].component === 'Card' && fm.dataModel?.for
   && btn.action.event.context['검색어']?.['@path'] === '/form/q' && phish.every((x) => /비밀번호|보내기/.test(x.error || '')) && /양식/.test(noForm.error || ''),
   JSON.stringify({ fm: fm.dataModel, btn: btn?.action, phish: phish.map((x) => x.error), noForm }));
 
-// U2
+// U2 (11-28 P1: workflow는 화면 요소가 아니라 workflow_draft 도구 → 지시문 어디에도 묶음 없음)
 const n0 = genuiNote({ viz: 'off' }), n1 = genuiNote({ viz: 'normal', photos: true }), n2 = genuiNote({ viz: 'more', photos: true }), n3 = genuiNote({ viz: 'normal', photos: false });
-log('U2 지시문 단계', /끔/.test(n0) && !/```ui 안/.test(n0) && /보통/.test(n1) && /image_fetch\(\{url, page\}\)/.test(n1) && /"bundle":"people"/.test(n1) && /"bundle":"metrics"/.test(n1) && /"bundle":"chart"/.test(n1) && /"bundle":"form"/.test(n1) && /비밀번호·결제·카드/.test(n1) && /display="panel"/.test(n1)
+log('U2 지시문 단계', /끔/.test(n0) && !/"bundle":"people"/.test(n0) && !/"bundle":"workflow"/.test(n0) && /보통/.test(n1) && /image_fetch\(\{url, page\}\)/.test(n1) && /"bundle":"people"/.test(n1) && /"bundle":"metrics"/.test(n1) && /"bundle":"chart"/.test(n1) && /"bundle":"form"/.test(n1) && /비밀번호·결제·카드/.test(n1) && /display="panel"/.test(n1)
   && /많이/.test(n2) && /사진 포함: 꺼짐/.test(n3) && !/image_fetch\(\{url, page\}\)/.test(n3), [n0, n2.slice(0, 40), n3.slice(-80)].join(' | '));
 
 // U3

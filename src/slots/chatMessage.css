@@ -28,21 +28,6 @@
 .cm-link-open { flex: none; padding: 2px 8px; border-radius: var(--r-ctl); background: var(--btn); color: var(--muted); font-size: 12px; }
 .cm-link:hover .cm-link-open { color: var(--text); }
 
-/* Workflow 카드 펼침 */
-.cm-wf { display: block; margin: 2px 0; }
-.cm-wf-row { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-.cm-wf .cm-link { padding-right: 8px; margin: 0; }
-.cm-wf .cm-link .ic:last-child { transition: transform .15s; }
-.cm-wf.open .cm-link .ic:last-child { transform: rotate(90deg); }
-.cm-wf-open { border: 0; height: 24px; cursor: pointer; font: inherit; font-size: 12px; }
-.cm-wf-open:hover { color: var(--text); }
-.cm-wf-steps { display: block; list-style: none; margin: 6px 0 4px; padding: 4px 0; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); }
-.cm-wf-steps li { display: flex; align-items: baseline; gap: 8px; padding: 5px 12px; font-size: 13px; }
-.cm-wf-no { flex: none; width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.cm-wf-name { flex: none; font-weight: 500; }
-.cm-wf-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.cm-wf-gone { display: block; margin: 6px 0 4px; color: var(--muted); font-size: 13px; }
-
 /* 아티팩트 */
 .cm-art { border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); overflow: hidden; }
 .cm-art-bar { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); color: var(--muted); }

@@ -1,0 +1,5 @@
+[
+  { "name": "claude-plugins-official", "source": "github", "repo": "anthropics/claude-plugins-official", "installLocation": "C:\\Users\\someone\\.claude\\plugins\\marketplaces\\claude-plugins-official" },
+  { "name": "gptaku-plugins", "source": "git", "url": "https://github.com/fivetaku/gptaku_plugins.git", "installLocation": "C:\\Users\\someone\\.claude\\plugins\\marketplaces\\gptaku-plugins" },
+  { "name": "rtd", "source": "github", "repo": "ryanthedev/rtd-claude-inn", "installLocation": "C:\\Users\\someone\\.claude\\plugins\\marketplaces\\rtd" }
+]

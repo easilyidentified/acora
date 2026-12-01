@@ -1,0 +1,115 @@
+// 엔진 연결층 공통 약속 (docs/specs/storage-engine-v0.md 4절, P3). Acora(workspace·공통 AI)는 이 약속만 보고, 엔진별 글 형식은 번역기(server/engines/<id>/) 안에만
+// 두 번째 엔진(Codex, P5)은 번역기 하나를 써서 register()하면 됨
+//
+// 번역기(adapter) = {
+//   id, label
+//   start(opts) → 세션 (아래). opts = {
+//     convId, cwd, system(시스템 지시 전체 글), model?, effort?, mode(Acora 권한 모드: MODES 또는 'claude' = 엔진 자체 기본 따름),
+//     resume(이 엔진이 전에 준 세션 상태 state, 없으면 null = 새 세션), addDirs[](읽기 허용 폴더), appTools(앱 도구 MCP 처리기 msg→답, 없으면 null),
+//     caps(규칙·MCP·스킬·훅 = server/capabilities.mjs forSession() 묶음, 엔진 중립. 번역기가 1겹 = 엔진 자체 설정으로 번역)
+//   }
+//   models() → Promise<[{ id, label, desc, efforts[] }]>  엔진이 알려 주는 목록 (고정 목록 아님, 못 받으면 마지막으로 받은 목록)
+//   info(fresh) → Promise<{ models:[{value,name,desc,efforts}], commands:[{name,desc}], usage:{session,weekly}|null, plan, defaults:{mode,model,effort} }>  입력칸 아래 줄 (GET /api/engines/<id>/info)
+//   fastModel  공통 AI 기본 모델 (앱 AI 설정에서 모델을 고르지 않았을 때, 예 Claude 'haiku')
+//   installed() → bool (실행 파일 있음) · status() → Promise<{ installed, signedIn?, plan? }>
+//   capabilities() → { rules: 1겹으로 번역되는 규칙 종류[], ask: 묻는 통로 있음, hooks: 훅 통로, mcp, skills, live: 도는 세션에서 바로 바꾸는 것[],
+//                      parallelSubagents: 한 턴 안에서 하위 agent로 여러 단계를 동시에 돌림 (true면 workspace가 병렬 묶음을 한 턴에 보냄, 아니면 단계를 하나씩 차례로) }
+//   phrases?  지시문 속 엔진 낱말 (아래 PHRASES 칸 중 이 엔진 도구 이름으로 바꿀 것만. 없는 칸 = 뜻으로 쓴 기본 글)
+//   complete({ model, system, prompt, schema?, effort?, timeoutMs }) → 공통 AI 한 번 호출 (제목·요약·Workflows 도우미). { ok, output, model, cost_usd, usage, error, … }
+//   short?  화면 라벨에 쓰는 짧은 이름 (예 'Claude'. 없으면 label) · account? { label, url }  계정 소유 항목을 관리하는 곳 (바깥 브라우저로 엶)
+//   mcpManage? { url, title }  이 엔진의 MCP 서버(내 MCP·플러그인이 준 것)를 관리하는 법 안내 (엔진 앱에 화면이 없으면 문서. Plugins 커넥터 줄의 [<엔진>에서 관리], title = 툴팁)
+//   inventory?({ fresh }) → Promise<{ plugins, mcp, skills, connectors, checkedAt, checking }>  이 엔진에 지금 있는 것 (Plugins '사용 중', server/pluginlist.mjs가 합침). 사본 없음: 부를 때마다 엔진에서 읽음
+//     plugins:[{ id('이름@마켓'), name, version, description, source:'user'|'synced'(계정 소유)|'builtin'(엔진에 든 것), enabled, mcp:[{name, url?|command?}], skills:[이름], only:{commands, hooks, agents}(그 엔진 전용, 개수) }]
+//     mcp:[{ name, url?|command?, status, error?, enabled?(엔진 설정에서 꺼 둔 내 MCP = false), origin:'user'|'plugin:<id>', server? }] · skills:[{ name, description, path, origin:'personal'|'plugin:<id>'|'synced' }] · connectors:[{ name, service, status, error?, server? }] (계정 커넥터)
+//     server = 엔진이 쓰는 서버 이름 그대로 (엔진의 MCP 목록 줄 이름 = mcp_status 이벤트의 name). 엔진 목록에서 온 줄에만 (도구 짝짓기는 이 글자가 정확히 같을 때만, 12-01 A)
+//     status = 'ok'|'auth'(로그인 필요)|'failed'|'unconfigured'|'pending'|'unknown'. 연결 상태만 느려서 마지막 결과: checkedAt(ISO|null) · checking(지금 새로 확인 중, fresh = 바로 다시)
+//   setEnabled?(kind, id, on) → Promise  켜고 끄기를 엔진 자체 설정에 적음 (엔진 명령. kind 'plugin'). 계정 소유는 거절 (ACCOUNT_OWNED)
+//   catalog?({ fresh }) → Promise<{ items, at, refreshing }>  이 엔진의 마켓에서 추가할 수 있는 플러그인 (Plugins '둘러보기'). 마지막으로 받은 것을 바로 주고 낡았으면 뒤에서 새로
+//     items:[{ id('이름@마켓'), name, description, market, official(엔진 공식 마켓), installs(순서용), version, rev(새 판 비교: 버전 또는 커밋), source(GitHub 주소 글 | null = Acora에 못 넣음), link }]
+//   route?(req, res, url, helpers) → 이 엔진 전용 HTTP (훅 끝점·입력칸 정보) · setup?(ctx) 서버 시작 때 한 번
+// }
+//
+// 세션 = {
+//   state: 저장할 세션 상태 (엔진마다 다름, Acora는 engines\<id>\sessions.json에 그대로 둠. 바꿀 때는 새 객체로 + session_start) · resumed: 이어 가기인지 · skillsRoot: 이 세션이 쓰는 스킬 묶음 폴더 (지우지 않게)
+//   alive · exited(Promise) · on(event, fn)
+//   send(text, id)  한 턴 보내기 (id = 이 턴 열쇠, turn_start로 돌아옴)
+//   respond(requestId, decision)  question·permission_request 답 (공통 모양, 엔진 형식은 번역기가 만듦)
+//     decision = { behavior:'allow', answers?(질문 답), remember?(받은 suggestion.opaque = 다시 묻지 않음) } | { behavior:'deny', message }
+//   interrupt() · close() (입력을 닫고 5초 뒤 끝냄) · kill()
+//   setModel(m) · setEffort(e) · setMode(mode) → 도는 세션에 바로 반영했으면 true (false = 다음 세션부터, 쉴 때 다시 띄움)
+// }
+//
+// 이벤트 (EVENTS, agent_* 밖은 모두 최상위 대화만. 하위 agent 안의 것은 번역기가 거름)
+//   session_start {state}         세션 상태가 새로 생기거나 바뀜 (state = 이어 가기용, Acora가 저장. 바뀔 때만 냄)
+//   turn_start {id}               보낸 턴을 엔진이 처리하기 시작함 (여기부터 쌓인 글·도구가 이 턴 답)
+//   message_start {}              새 답 글이 시작됨 (부분 답 비움)
+//   text {delta} | text {text}    부분 답 조각 / 끝난 답 글 하나
+//   tool_use {id, name, input, background, mcp?}   도구 호출 (이름 = 공통 도구 이름, server/engines/tools.mjs). mcp = 외부 도구(MCP)의 정체 {server, tool} (tools.mjs mcpIdentity, 화면은 이름 글을 풀지 않고 이것만 읽음)
+//   tool_result {id, isError}     도구 결과 (tool_use id와 짝. workspace는 아직 안 씀: 단계 성공·실패 표시는 나중)
+//   todo {todos:[{content, status, activeForm?}]}   엔진 내장 할 일 목록 (앱 도구 todo_set과 같은 bar). 내장을 끄고 앱 도구만 쓰는 엔진(Claude)은 안 냄
+//   question {requestId, tool, questions:[{question, header, multiSelect, options:[{label, description}]}]}  엔진 내장 질문 요청 (번역기가 이 공통 모양으로 바꿈 = 앱 도구 ask_user와 같은 카드, 예: Codex requestUserInput).
+//                                 respond로 답 {behavior:'allow', answers:{질문: 글}}. Claude는 내장을 끄고 ask_user만 (안 냄)
+//   permission_request {requestId, tool, input, suggestion, mcp?}  2겹: 엔진이 묻는 승인 (규칙·모드가 못 정한 것). respond로 답. mcp = tool_use와 같음
+//                                 suggestion = 엔진의 '다시 묻지 않음' 제안 {label(화면 한 줄), opaque(엔진 것, Acora는 열지 않음)} | null
+//   request_cancel {requestId}    엔진이 앞 요청을 거둠
+//   turn_end {ok, error, ms, cost, foreign}   턴 끝. foreign = 보낸 턴이 아닌 것(백그라운드 작업 알림 등)의 끝
+//   usage {costUsd?, usage?, limits?}         사용량 (한도 %·초기화 시각). workspace는 아직 안 씀 → 엔진별 사용량 표시(4-4, P4·P5)에서 씀. 턴 비용은 turn_end.cost로 글에 저장
+//   error {message}               엔진 쪽 오류 한 줄 (예: 실행 파일을 못 띄움). workspace는 서버 로그에
+//   mcp_status {servers:[{name, status, tools:[{name, description}]}]}  엔진이 알려 준 MCP 서버별 도구 (12-01 A). 턴이 끝날 때 번역기가 엔진에 물음 (모델 호출 없음)
+//                                 name = 엔진의 서버 이름 그대로 (inventory 줄의 server) · status = inventory와 같은 낱말. 못 받으면 안 냄 (화면 오류 없음). 그런 통로가 없는 엔진도 안 냄
+//   exit {code, stderr, started}  세션 프로세스 끝 (started = session_start를 받았나)
+//   하위 agent (12-01 E, 채팅 옆 패널 Sub Agent): 엔진 stream이 주는 것만 (엔진이 남기는 파일은 읽지 않음). 상태 낱말 = running·done·failed·stopped
+//   agent_start {id, toolUseId, type, description, prompt, background}  하위 agent 시작 (id = 엔진의 작업·스레드 id, type = 하위 agent 종류, 없으면 '')
+//   agent_update {id, status?, usage?:{tokens, tools, ms}, lastTool?}  진행·상태 바뀜
+//   agent_end {id, status, summary, usage?}  끝 (summary = 엔진이 준 끝 요약)
+//   agent_message {id, role:'assistant'|'user', blocks:[{type:'text', text} | {type:'tool', name, input(무엇 한 줄)} | {type:'result', text, isError}]}  하위 agent 대화 한 덩이 (완성 메시지 단위, server/engines/tools.mjs agentText·agentTool·agentResult)
+export const EVENTS = ['session_start', 'turn_start', 'message_start', 'text', 'tool_use', 'tool_result', 'todo', 'question', 'permission_request', 'request_cancel', 'turn_end', 'usage', 'error', 'exit', 'mcp_status', 'agent_start', 'agent_update', 'agent_end', 'agent_message'];
+
+// 엔진별 '마지막으로 본 도구' 하나 (mcp_status, 12-01 A): 새로 오면 통째로 덮어씀 (메모리만, Acora가 고치지 않음). Plugins 커넥터 줄이 읽음 (server/plugins.mjs → pluginlist.mjs)
+const seenMcp = new Map();
+export const noteMcpStatus = (id, servers) => { seenMcp.set(id, { at: new Date().toISOString(), servers: Array.isArray(servers) ? servers : [] }); };
+export const mcpSeen = (id) => seenMcp.get(id) || null;
+
+// Acora 권한 모드 (11-26, Claude 앱과 같은 4개). 'claude' = 엔진 자체 기본 설정을 따름 (모드를 넘기지 않음). 그 밖의 값 = manual
+//   값 이름 'claude'는 저장된 설정과 맞추려고 그대로 둠 (뜻 = '엔진 기본'). P4 고르는 화면 때 이름 바꾸기 (옮기기 장치와 함께)
+// env AGENT_PERMISSION_MODE가 있으면 그것 우선 (시험용)
+export const MODES = ['auto', 'manual', 'acceptEdits', 'plan'];
+export const resolveMode = (mode) => process.env.AGENT_PERMISSION_MODE || (mode === 'claude' ? null : MODES.includes(mode) ? mode : 'manual');
+
+// 지시문 속 엔진 낱말 (Z2b): 공통 지시문(workspace·apptools)은 도구 이름을 직접 쓰지 않고 이 칸을 씀. 기본 = 뜻으로 쓴 글, 번역기가 자기 도구 이름으로 바꿈 (adapter.phrases)
+//   self = 엔진을 부르는 이름 · webTools = 웹 검색·읽기 · cmdNote = 명령 도구 설명 쓰는 법 한 줄 (그런 칸이 없는 엔진은 '') · builtins = 내장 질문·할 일 대신 앱 도구를 쓰라는 문장
+//   subagent = 하위 agent · background = 백그라운드 실행 · readFile = 파일 읽기
+export const PHRASES = Object.freeze({ self: 'AI', webTools: '웹 검색·웹 페이지 읽기', cmdNote: '', builtins: '엔진에 든 질문·할 일 도구 대신 이 둘을 쓴다.', subagent: '하위 agent', background: '백그라운드', readFile: '파일을 직접 읽음' });
+export const phrasesOf = (engine) => ({ ...PHRASES, ...(engine?.phrases || {}) });
+
+// ---------- 등록 ----------
+export const DEFAULT_ENGINE = 'claude'; // 엔진이 안 적힌 옛 데이터의 엔진 (P3 전 대화 = 모두 claude) · 아무것도 설치 안 됐을 때 끝 값
+const reg = new Map();
+// Plugins 약속(inventory·setEnabled·catalog)을 안 쓴 엔진 = 그 엔진에서 온 항목 없음 · 켜고 끌 것 없음. 규칙은 여기 한 곳 (부르는 쪽은 있는지 묻지 않음)
+const NO_PLUGINS = {
+  inventory: async () => ({ plugins: [], mcp: [], skills: [], connectors: [], checkedAt: null, checking: false }),
+  catalog: async () => ({ items: [], at: null, refreshing: false }),
+  setEnabled: async () => { throw Object.assign(new Error('INVALID_TARGET'), { statusCode: 400, reason: '이 엔진에는 켜고 끌 항목이 없어요' }); },
+};
+export const register = (adapter) => { for (const k of Object.keys(NO_PLUGINS)) adapter[k] ??= NO_PLUGINS[k]; reg.set(adapter.id, adapter); return adapter; };
+export const engines = () => [...reg.values()];
+export function getEngine(id = DEFAULT_ENGINE) {
+  const e = reg.get(id || DEFAULT_ENGINE); if (!e) throw Object.assign(new Error(`모르는 엔진: ${id}`), { statusCode: 400, code: 'UNKNOWN_ENGINE' });
+  return e;
+}
+// 고르는 순서 (4-3, 대화를 만들 때): agent(agent.ai.engine) → 앱 기본값(state.json ai.engine) → 설치된 첫 엔진(등록 순서). 등록 안 됐거나 설치 안 된 엔진은 건너뜀 (설치 안 된 엔진을 대화에 고정하면 보낼 때마다 실패)
+//   아무 엔진도 설치 안 됐을 때만 DEFAULT_ENGINE (보낼 때 '설치 안 됨' 한 줄 오류). 엔진이 안 적힌 옛 대화는 convEngine = DEFAULT_ENGINE 그대로
+export const pickEngine = (...chain) => chain.find((x) => typeof x === 'string' && reg.has(x) && reg.get(x).installed()) || engines().find((e) => e.installed())?.id || DEFAULT_ENGINE;
+// 모델·생각 깊이 고르는 순서 (4-3, P4): 대화 → agent 기본값(agent.ai) → 앱 기본값(state.json ai) → 엔진 자체 기본(undefined)
+//   agent·앱 기본값 {engine, model?, effort?}은 그 엔진 것일 때만 씀 (다른 엔진의 모델 이름을 넘기지 않음)
+export const aiOpts = (engine, conv, ...layers) => {
+  const fit = layers.filter((l) => l && l.engine === engine);
+  return { model: conv?.model || fit.find((l) => l.model)?.model || undefined, effort: conv?.effort || fit.find((l) => l.effort)?.effort || undefined };
+};
+// 생각 깊이 이름 (엔진들이 쓰는 이름 모두: Claude low…max · Codex none·minimal·…·ultra·persistent, refs/codex protocol/src/openai_models.rs:76-97). 어느 모델이 무엇을 받는지는 엔진의 모델 목록(models()의 efforts)이 줌
+export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+export const isEffort = (e) => EFFORTS.includes(e);
+export const MODEL_RE = /^[\w.\-\[\]]{1,60}$/;
+export const isEngine = (id) => typeof id === 'string' && reg.has(id);
+// 대화의 엔진 = 만들 때 적은 conv.engine, 대화 안에서 고정 (옛 대화 = 기본). 모르는 이름이면 다른 엔진으로 바꾸지 않고 오류 (UNKNOWN_ENGINE)
+export const convEngine = (conv) => getEngine(conv?.engine || DEFAULT_ENGINE).id;

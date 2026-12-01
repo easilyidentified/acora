@@ -1,0 +1,92 @@
+// 대화 조각 시험 (11-28 S2, shared/parts.mjs · docs/specs/workflow-quote-v0.md 구조 1). 진짜 claude 없음: 가짜 claude 'ECHO:' = 세션에 들어간 글 전체를 되돌림
+// K1 글 + 파일·사진·workflow 조각 → 저장은 조각 그대로(글에 섞이지 않음) · K2 세션에는 펼친 글(<attachments> · <workflow> · plan-json)
+// K3 글 없이 조각만 → 제목 = 조각 이름 · K4 거절(모르는 종류·너무 많음·빈 workflow·글도 조각도 없음) · K5 긴 인용(64KB 넘음)도 통과 · K6 조각 없는 옛 글 그대로 · K7 사진 올리기 = 미리보기 번호
+// 사용: node tests/parts_api.mjs   (PORT=4315 기본)
+import { spawn, execSync } from 'node:child_process';
+import { seedStore } from './seed.mjs';
+import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만)
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PARTS_MAX } from '../shared/parts.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http://127.0.0.1:${PORT}`;
+if (PORT === 4200 || !(PORT >= 4300 && PORT < 4400)) throw new Error('시험 포트는 4300번대만');
+const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-parts-test');
+fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }] }));
+const results = [];
+const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const poll = async (fn, ms = 10000) => { for (let t = 0; t < ms; t += 150) { const v = await fn(); if (v) return v; await sleep(150); } return fn(); };
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0',
+  ...fakeEngineEnv(ROOT) };
+delete env.AGENT_PERMISSION_MODE; delete env.WORKFLOW_AGENT_MOCK; delete env.ACORA_API_TOKEN;
+const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env });
+let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; });
+const api = async (method, p, body) => { const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', origin: BASE }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+const ME = '@나', Q = `as=${encodeURIComponent(ME)}`;
+const msgs = async (id) => (await api('GET', `/api/convs/${id}/messages?${Q}`)).body.messages || [];
+const answerTo = (id, msgId) => poll(async () => { const ms = await msgs(id); const i = ms.findIndex((m) => m.id === msgId); return i >= 0 && ms.slice(i + 1).find((m) => m.authorType === 'agent'); });
+const plan = (n = 2, text = '할 일') => ({ nodes: Array.from({ length: n }, (_, i) => ({ id: 's' + i, kind: 'step', name: '단계' + i, items: [{ type: 'query', text: `${text} ${i}` }], pos: { x: i * 300, y: 0 } })),
+  edges: Array.from({ length: n - 1 }, (_, i) => ({ from: ['s' + i, 'out'], to: ['s' + (i + 1), 'in'] })) });
+
+try {
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
+  const c = (await api('POST', '/api/convs', { as: ME })).body.conv;
+
+  // K1·K2
+  const parts = [{ type: 'file', path: 'C:/자료/보고서.pdf' }, { type: 'image', path: 'C:/자료/화면.png', name: '화면.png' }, { type: 'workflow', title: '리서치', plan: plan(2, '경쟁사 조사') }];
+  const p1 = await api('POST', `/api/convs/${c.id}/messages`, { as: ME, text: '이 둘을 묶고 싶어 ECHO:', parts });
+  const m1 = p1.body.message, a1 = await answerTo(c.id, m1?.id);
+  log('K1 저장은 조각 그대로', p1.status === 201 && m1.text === '이 둘을 묶고 싶어 ECHO:' && m1.parts?.length === 3 && m1.parts[0].name === '보고서.pdf' && m1.parts[2].plan.nodes.length === 3 && m1.parts[2].title === '리서치',
+    `${p1.status} ${JSON.stringify(m1?.parts?.map((x) => x.type))}`);
+  const t = a1?.text || '';
+  log('K2 세션에는 펼친 글', /<attachments note="[^"]*실행하지 말고/.test(t) && t.includes('<file path="C:/자료/보고서.pdf"') && t.includes('<image path="C:/자료/화면.png"') && t.includes('<workflow title="리서치">')
+    && t.includes('- 쿼리: 경쟁사 조사 0') && t.includes('<plan-json>{"nodes":[{"id":"start","kind":"start"') /* 11-28 C1 시작점 */ && !t.includes('"pos"'), t.slice(0, 120).replace(/\n/g, '/'));
+
+  // K3 글 없이 조각만
+  const c3 = (await api('POST', '/api/convs', { as: ME })).body.conv;
+  const p3 = await api('POST', `/api/convs/${c3.id}/messages`, { as: ME, parts: [{ type: 'workflow', title: '리포트 쓰기', plan: plan(1) }] });
+  const conv3 = (await api('GET', `/api/convs/${c3.id}/messages?${Q}`)).body.conv;
+  log('K3 글 없이 조각만', p3.status === 201 && p3.body.message.text === '' && conv3.title === 'workflow: 리포트 쓰기', `${p3.status} ${conv3?.title}`);
+
+  // K4 거절
+  const bad = async (body) => (await api('POST', `/api/convs/${c3.id}/messages`, { as: ME, ...body })).body.error;
+  const r4 = [await bad({ text: 'x', parts: [{ type: 'video', path: 'a' }] }), await bad({ text: 'x', parts: Array.from({ length: PARTS_MAX + 1 }, () => ({ type: 'file', path: 'a' })) }),
+    await bad({ text: 'x', parts: [{ type: 'workflow', plan: { nodes: [], edges: [] } }] }), await bad({ text: '', parts: [] }), await bad({ text: 'x', parts: 'nope' })];
+  log('K4 거절', r4.join() === 'PARTS_INVALID,PARTS_TOO_MANY,PARTS_INVALID,INVALID_TEXT,PARTS_INVALID', r4.join());
+
+  // K5 긴 인용: workflow 3개, 요청 약 200KB (옛 64KB 상한이면 413)
+  const big = Array.from({ length: 3 }, (_, k) => ({ type: 'workflow', title: '큰 workflow ' + k, plan: plan(20, '가'.repeat(1100)) }));
+  const size = Buffer.byteLength(JSON.stringify({ parts: big }));
+  const p5 = await api('POST', `/api/convs/${c3.id}/messages`, { as: ME, text: '다 합쳐 줘', parts: big });
+  log('K5 긴 인용도 통과', p5.status === 201 && p5.body.message.parts.length === 3 && size > 64 * 1024, `${p5.status} ${Math.round(size / 1024)}KB`);
+
+  // K6 조각 없는 글 = 옛 모양 그대로
+  const p6 = await api('POST', `/api/convs/${c.id}/messages`, { as: ME, text: '그냥 말 ECHO:' });
+  const a6 = await answerTo(c.id, p6.body.message?.id);
+  log('K6 옛 글 그대로', p6.status === 201 && !('parts' in p6.body.message) && !(a6?.text || '').includes('<attachments'), (a6?.text || '').slice(0, 60).replace(/\n/g, '/'));
+  // K7 사진 올리기 = 앱 사진 저장소에도 (조각 미리보기 /api/media/<id>, S3) · 글 파일은 파일
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const up1 = await api('POST', `/api/convs/${c.id}/files`, { as: ME, name: '점.png', data: png.toString('base64') });
+  const up2 = await api('POST', `/api/convs/${c.id}/files`, { as: ME, name: '메모.txt', data: Buffer.from('글').toString('base64') });
+  const img = up1.body.media ? await fetch(`${BASE}/api/media/${up1.body.media}`) : null;
+  log('K7 사진은 미리보기 번호', up1.status === 200 && up1.body.kind === 'image' && /^m[0-9a-z]+$/.test(up1.body.media || '') && img?.status === 200 && /image\/png/.test(img.headers.get('content-type') || '')
+    && up2.body.kind === 'file' && !up2.body.media, `${up1.status} ${JSON.stringify(up1.body).slice(0, 120)} ${img?.status} · ${up2.body.kind}`);
+  // K8 agent가 workflow_draft 도구 → 대화에 workflow 조각이 든 agent 글 (P1, 가짜 claude MCP:workflow_draft) · 실행(run) 없음
+  const c8 = (await api('POST', '/api/convs', { as: ME })).body.conv;
+  await api('POST', `/api/convs/${c8.id}/messages`, { as: ME, text: '시장 조사 workflow 짜줘 MCP:workflow_draft' });
+  const wm = await poll(async () => (await msgs(c8.id)).find((m) => m.authorType === 'agent' && m.parts?.[0]?.type === 'workflow'));
+  const reply8 = await poll(async () => (await msgs(c8.id)).find((m) => m.authorType === 'agent' && /앱 도구 결과/.test(m.text || '')));
+  const conv8 = (await api('GET', `/api/convs/${c8.id}/messages?${Q}`)).body.conv;
+  log('K8 workflow_draft → workflow 조각 글', wm?.parts[0].title === '시장 조사' && wm.parts[0].plan.nodes.length === 3 && wm.text === '' && /실행되지 않았다/.test(reply8?.text || '') && !conv8?.run, (reply8?.text || '').slice(0, 80).replace(/\n/g, '/'));
+} catch (e) { console.log('중단', e?.stack || e); results.push(false); }
+finally {
+  try { execSync(`taskkill /PID ${srv.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+  if (results.some((x) => !x)) console.log('[srv]', srvLog.slice(-1200));
+}
+const n = results.filter(Boolean).length;
+console.log(`\n${n}/${results.length} 통과`);
+process.exit(n === results.length ? 0 : 1);

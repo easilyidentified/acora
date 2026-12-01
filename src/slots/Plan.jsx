@@ -1,73 +1,94 @@
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ReactFlow, ReactFlowProvider, Background, Panel, Handle, Position, MarkerType, useNodesState, useEdgesState, useReactFlow, addEdge } from '@xyflow/react';
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ReactFlow, ReactFlowProvider, Background, Panel, Handle, Position, useNodesState, useEdgesState, useReactFlow, useNodesInitialized, useViewport } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { IconBranch, IconCheck, IconDown, IconDownload, IconFlag, IconFlow, IconPlus, IconSend, IconSpark, IconStop, IconUp, IconX } from './icons.jsx';
-import { api, q } from './awUtil.js';
+import { IconAlert, IconBranch, IconBulb, IconCheck, IconClock, IconFit, IconPlay, IconDown, IconDownload, IconFlag, IconFlow, IconList, IconPlus, IconSend, IconSpark, IconStop, IconUp, IconX } from './icons.jsx';
+import { StatusMark, CHIP_STATE } from '../status.jsx'; // 칩 색 = 상태 4종과 같게 (cur 작업 중 · pause 나를 기다림 · halt 실패 · done 끝남)
+import { api, q, copyText } from './awUtil.js';
+import { modKey, kbd } from './keys.js';
+import { partToClip, clipToPart } from '../../shared/parts.mjs';
 import { planOrder, planStart } from '../../shared/planOrder.mjs';
+import { layoutPlan, LAYOUT, withStart, whenText, reachable } from '../../shared/plan.mjs';
 import { canvasProps, useShiftWheel, useCanvasMenu, CanvasMenu, menuItems } from './canvasControls.jsx';
+import PlanEdge from './PlanEdge.jsx';
+import ListView from './ListView.jsx';
+import PlanMap from './PlanMap.jsx';
+import * as ops from './planOps.js';
+import { listRows, choiceFor } from './planRows.js';
+import { PlanCtx, Field, ITEM_OPTS, ITEM_LABEL, isTyping } from './planShared.jsx';
 import './plan.css';
+import './planEdit.css';
 
 /**
  * 프롬프팅 시각화 C1 (docs/specs/prompt-viz.md). 대화 화면(ConvPane)·패널(PanelChat) 공용
  * - 글/workflow 전환은 입력칸(src/slots/Composer.jsx)의 왼쪽 끝 아이콘 (11-27)
  * - PlanEditor: 그리드 창 (React Flow). 빈 곳 더블클릭·'+' → [단계 | 갈래] 메뉴 → 그 자리에 노드. 출구 점 끌어 화살표 (갈래 = 맞음/아님). Delete = 지우기
  *   캔버스 조작·오른쪽 메뉴(복제·삭제)는 canvasControls.jsx (Workflow 편집기와 같음) · 단계 출구 여러 개 = 병렬 · Ctrl+→ 이어진 새 단계 · Ctrl+↓ 병렬 복제
+ *   11-28 C2: 시작점(점 하나, 못 지움, 빈 캔버스 왼쪽 1/3) + 언제(시계 → 비움·매일·매주·N시간마다). 모든 출구 여러 화살표 = 병렬
+ *   Ctrl+C = 고른 노드를 workflow 조각으로 복사 · Ctrl+V = 클립보드의 workflow 조각 덧붙이기 (A1, shared/parts.mjs partToClip·clipToPart)
  *   onSend(plan {nodes, edges}) → Promise. 초안은 dkey별로 기억 (전환해도 남음, 보내면 지움)
  * - PlanBar: 대화 위 프롬프트 bar (글 + conv.plans, conv.run). 칩 = 끝남(체크) / 지금 / 안 감(흐림) · 중단 · 가져오기(loadPlanDraft)
  * - PlanMsg: 계획 단계 카드 (msg.planStep) · 갈래 판단 접힌 한 줄 (msg.planJudge, C2)
  * - PlanPauseCard: 여기서 확인 (run.status 'paused') [계속] [고쳐서 다시] + 고칠 점 (C2)
  * 선택자: [data-plan-editor] · [data-plan-plus] · [data-plan-menu] [data-plan-add=step|branch] · [data-plan-node=id][data-kind]
+ *   [data-plan-start=id] [data-plan-when] [data-plan-when-pop] [data-plan-when-kind=none|day|week|hours] [data-plan-when-day=1~7] [data-plan-when-at] [data-plan-when-n]
  *   [data-plan-name] · [data-plan-pause] · [data-plan-item] [data-plan-type] [data-plan-label] [data-plan-text] [data-plan-item-del] · [data-plan-item-add] · [data-plan-send]
- *   [data-plan-bar][data-by=user|claude][data-status] [data-plan-chip=nodeId][data-st=done|cur|pause|skip|wait|halt] [data-plan-stop] [data-plan-error] · [data-plan-step=nodeId][data-retry]
+ *   [data-plan-bar][data-by=user|claude][data-status] [data-plan-chip=nodeId][data-st=done|cur|pause|skip|wait|halt] [data-plan-stop] [data-plan-resume] [data-plan-glow] [data-plan-error] · [data-plan-step=nodeId][data-retry]
  *   C3: [data-plan-prev] [data-plan-pos] [data-plan-next] · [data-plan-pop=nodeId] [data-plan-pop-choice] [data-plan-jump]
  *   [data-plan-judge=nodeId][data-plan-id][data-choice] · [data-plan-pause-card] [data-plan-note] [data-plan-retry] [data-plan-continue]
  *   11-24: [data-plan-rows][data-row] [data-plan-row=i][data-lane][data-cur] · [data-plan-import] · [data-prompt-list] [data-prompt-item=i][data-kind]
  */
-export const PLAN_ERR = { NOT_PAUSED: '이미 다음으로 넘어갔어요', PLAN_RUNNING: 'workflow가 아직 도는 중이에요', INVALID_PLAN: '보낼 항목이 없어요', PLAN_TOO_BIG: 'workflow 글이 너무 길어요' };
-export const ITEM_OPTS = [['query', '쿼리'], ['ref', '레퍼런스'], ['url', 'url'], ['ban', '금지'], ['blank', 'blank']];
-const LABEL = Object.fromEntries(ITEM_OPTS);
-const arrow = { type: MarkerType.ArrowClosed, width: 14, height: 14 };
+export const PLAN_ERR = { NOT_PAUSED: '이미 다음으로 넘어갔어요', NOT_STOPPED: '멈춘 workflow가 없어요', PLAN_DONE: '남은 단계가 없어요', PLAN_NOT_FOUND: 'workflow를 찾지 못했어요', PLAN_RUNNING: 'workflow가 아직 도는 중이에요', INVALID_PLAN: '보낼 항목이 없어요', PLAN_TOO_BIG: 'workflow 글이 너무 길어요' };
+export { ITEM_OPTS };
+const LABEL = ITEM_LABEL;
+const arrow = ops.ARROW; // Track D: 화살촉 크게 (선 굵기와 따로 px)
+const live = new Map(); // dkey → 지금 열린 편집기의 그림 (붙여넣기가 저장 전 편집도 보게, S3)
 const drafts = new Map(); // dkey → { nodes, edges } (그리드를 닫았다 열어도 남음)
-const Ctx = createContext(null);
-
-// 노드 안 입력칸: 값은 칸이 들고, 바뀌면 위로 올림
-// React Flow는 nodes를 effect에서야 store로 옮겨 한 박자 늦은 값으로 다시 그림 → 제어 입력이면 커서가 끝으로 튀고 한글 조합이 깨짐
-// 바깥 값은 다를 때만, 칸에 초점이 없을 때만(조합 중 아님) 다시 받음
-function Field({ as: Tag = 'input', value, onValue, ...rest }) {
-  const [v, setV] = useState(value);
-  const ref = useRef();
-  useEffect(() => { if (value !== v && document.activeElement !== ref.current) setV(value); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <Tag ref={ref} {...rest} value={v} onChange={(e) => { setV(e.target.value); onValue(e.target.value); }} />;
+// 고친 초안을 이 PC에 남김 (11-30): 앱을 다시 켜도 입력칸 캔버스·대화 속 카드의 고친 판이 그대로. 고칠 때마다 잠깐 뒤(창을 닫으면 바로) 저장 · 보냄·빈 캔버스면 지움 · 최근 50개
+const SAVE_KEY = 'acora.planDrafts.v1', SAVE_MAX = 50, saveWait = new Map(); // dkey → {t, run}
+const savedAll = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch { return {}; } };
+function persist(dkey, d) {
+  clearTimeout(saveWait.get(dkey)?.t);
+  const run = () => {
+    saveWait.delete(dkey);
+    d = d && (live.get(dkey) || d); // 그사이 더 고친 그림 (끌기·화살표 키 옮기기)
+    const all = savedAll(); if (d && hasWork(d)) all[dkey] = { plan: toPlan(d), at: Date.now() }; else delete all[dkey];
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, SAVE_MAX)))); } catch { /* 못 남겨도 편집은 됨 */ }
+  };
+  saveWait.set(dkey, { t: setTimeout(run, 400), run });
 }
+if (typeof window !== 'undefined') window.addEventListener('beforeunload', () => { for (const w of [...saveWait.values()]) { clearTimeout(w.t); w.run(); } });
+const restore = (dkey) => { if (drafts.has(dkey) || live.has(dkey)) return; const s = savedAll()[dkey]; if (s?.plan?.nodes?.length) try { drafts.set(dkey, toDraft(s.plan)); } catch { /* 깨진 초안은 버림 */ } };
+const Ctx = PlanCtx;
 
 function PlanNode({ id, data, selected }) {
   const ed = useContext(Ctx);
   const { node } = data;
-  const set = (patch) => ed.update(id, patch);
-  const setItem = (i, patch) => set((cur) => ({ items: cur.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) })); // 최신 노드 기준 (그린 값은 한 박자 늦을 수 있음)
-  const br = node.kind === 'branch';
+  const set = (patch, typing = false) => ed.update(id, patch, typing); // typing = 글자 입력 (되돌리기에서 잠깐 사이 한 번으로 묶음)
+  const setItem = (i, patch, typing = false) => set((cur) => ({ items: cur.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) }), typing); // 최신 노드 기준 (그린 값은 한 박자 늦을 수 있음)
+  const br = node.kind === 'branch', ro = ed.readOnly, off = ed.off(id); // off = 시작점에서 닿지 않음 (번호 없음, 흐림, 11-29)
   return (
-    <div className={`pl-node ${br ? 'br' : ''} ${selected ? 'on' : ''}`} data-plan-node={id} data-kind={node.kind}>
+    <div className={`pl-node ${br ? 'br' : ''} ${selected ? 'on' : ''} ${off ? 'off' : ''}`} data-plan-node={id} data-kind={node.kind} {...(off ? { 'data-plan-off': '' } : {})}>
       <Handle type="target" position={Position.Left} id="in" />
       <div className="pl-node-h">
-        <span className="pl-num" title={br ? '갈래' : '단계'}>{br && <IconBranch size={12} />}{ed.numOf(id)}</span>
-        <Field className="pl-name nodrag" data-plan-name value={node.name || ''} maxLength={60} placeholder={br ? '갈래' : '단계'} title="이름" onValue={(name) => set({ name })} />
+        {off ? <span className="pl-num pl-off" title="시작점과 이어지지 않음" aria-label="시작점과 이어지지 않음">{br ? <IconBranch size={12} /> : <IconAlert size={12} />}</span>
+          : <span className="pl-num" title={br ? '갈래' : '단계'}>{br && <IconBranch size={12} />}{ed.numOf(id)}</span>}
+        <Field className="pl-name nodrag" data-plan-name value={node.name || ''} maxLength={60} placeholder={br ? '갈래' : '단계'} title="이름" readOnly={ro} onValue={(name) => set({ name }, true)} />
         {node.pause && <span className="pl-chk">확인</span>}
-        <button className={`pl-pause nodrag ${node.pause ? 'on' : ''}`} data-plan-pause aria-pressed={!!node.pause} title="여기서 확인 (이 단계 뒤 멈춤)" aria-label="여기서 확인" onClick={() => set({ pause: !node.pause })}><IconFlag size={12} /></button>
+        {!ro && <button className={`pl-pause nodrag ${node.pause ? 'on' : ''}`} data-plan-pause aria-pressed={!!node.pause} title="여기서 확인 (이 단계 뒤 멈춤)" aria-label="여기서 확인" onClick={() => set({ pause: !node.pause })}><IconFlag size={12} /></button>}
       </div>
       <div className="pl-items">
         {node.items.map((it, i) => (
           <div className="pl-item" key={i} data-plan-item={i}>
             <span className="pl-l" aria-hidden="true">ㄴ</span>
-            <select className="nodrag" data-plan-type value={it.type} title="항목 종류" aria-label="항목 종류" onChange={(e) => setItem(i, { type: e.target.value })}>
+            <select className="nodrag" data-plan-type value={it.type} title="항목 종류" aria-label="항목 종류" disabled={ro} onChange={(e) => setItem(i, { type: e.target.value })}>
               {ITEM_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
-            {it.type === 'blank' && <Field className="pl-label nodrag" data-plan-label value={it.label || ''} maxLength={30} placeholder="라벨" title="라벨" onValue={(label) => setItem(i, { label })} />}
-            <Field as="textarea" className="pl-text nodrag nowheel" data-plan-text rows={1} value={it.text} title={LABEL[it.type]} aria-label={LABEL[it.type]} onValue={(text) => setItem(i, { text })} />
-            <button className="pl-x nodrag" data-plan-item-del title="줄 지우기" aria-label="줄 지우기" onClick={() => set({ items: node.items.filter((_, j) => j !== i) })}><IconX size={11} /></button>
+            {it.type === 'blank' && <Field className="pl-label nodrag" data-plan-label value={it.label || ''} maxLength={30} placeholder="라벨" title="라벨" readOnly={ro} onValue={(label) => setItem(i, { label }, true)} />}
+            <Field as="textarea" className="pl-text nodrag nowheel" data-plan-text rows={1} value={it.text} title={LABEL[it.type]} aria-label={LABEL[it.type]} readOnly={ro} onValue={(text) => setItem(i, { text }, true)} />
+            {!ro && <button className="pl-x nodrag" data-plan-item-del title="줄 지우기" aria-label="줄 지우기" onClick={() => set({ items: node.items.filter((_, j) => j !== i) })}><IconX size={11} /></button>}
           </div>
         ))}
-        <button className="pl-add nodrag" data-plan-item-add title="항목 더하기" aria-label="항목 더하기" onClick={() => set({ items: [...node.items, { type: 'query', text: '' }] })}>ㄴ<IconPlus size={11} /></button>
+        {!ro && <button className="pl-add nodrag" data-plan-item-add title="항목 더하기" aria-label="항목 더하기" onClick={() => set({ items: [...node.items, { type: 'query', text: '' }] })}>ㄴ<IconPlus size={11} /></button>}
       </div>
       {br ? <>
         <Handle type="source" position={Position.Right} id="yes" style={{ top: '38%' }} /><span className="pl-port" style={{ top: '38%' }}>맞음</span>
@@ -76,111 +97,367 @@ function PlanNode({ id, data, selected }) {
     </div>
   );
 }
-const nodeTypes = { plan: PlanNode };
-const PORT_LABEL = { yes: '맞음', no: '아님' };
+// 시작점 (11-28 C2): 점 + 언제. 출구 out 하나 (여러 화살표 = 병렬). 지우기·복제 안 됨
+const DAY = '월화수목금토일';
+function WhenPop({ when, onSet }) {
+  const kind = when?.every || '', at = when?.at || '09:00', days = when?.days || [1], n = when?.n || 3;
+  const pick = (k) => onSet(!k ? null : k === 'day' ? { every: k, at } : k === 'week' ? { every: k, days, at } : { every: k, n });
+  return (
+    <div className="pl-when-pop nodrag nowheel" data-plan-when-pop role="dialog" aria-label="언제">
+      <div className="pl-seg">{[['', '비움'], ['day', '매일'], ['week', '매주'], ['hours', 'N시간마다']].map(([k, l]) => (
+        <button key={k || 'none'} className={kind === k ? 'on' : ''} data-plan-when-kind={k || 'none'} aria-pressed={kind === k} onClick={() => pick(k)}>{l}</button>))}</div>
+      {kind === 'week' && <div className="pl-seg pl-days">{[1, 2, 3, 4, 5, 6, 7].map((d) => (
+        <button key={d} className={days.includes(d) ? 'on' : ''} data-plan-when-day={d} aria-pressed={days.includes(d)} onClick={() => { const x = days.includes(d) ? days.filter((v) => v !== d) : [...days, d].sort(); if (x.length) onSet({ ...when, days: x }); }}>{DAY[d - 1]}</button>))}</div>}
+      {(kind === 'day' || kind === 'week') && <input type="time" className="pl-when-in" data-plan-when-at value={at} title="시각" aria-label="시각" onChange={(e) => { if (/^\d\d:\d\d$/.test(e.target.value)) onSet({ ...when, at: e.target.value }); }} />}
+      {kind === 'hours' && <span className="pl-when-n"><input type="number" className="pl-when-in" data-plan-when-n min={1} max={24} value={n} title="몇 시간마다" aria-label="몇 시간마다" onChange={(e) => { const v = Math.round(+e.target.value); if (v >= 1 && v <= 24) onSet({ ...when, n: v }); }} />시간마다</span>}
+    </div>
+  );
+}
+function StartNode({ id, data, selected }) {
+  const ed = useContext(Ctx), w = data.node.when || null;
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  useEffect(() => {
+    if (!open) return undefined;
+    const down = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); }, esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', down); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className={`pl-start ${selected ? 'on' : ''}`} ref={ref} data-plan-start={id}>
+      <span className="pl-dot" title="시작점"><IconPlay size={22} /></span>
+      <button className={`pl-when nodrag ${w ? 'set' : ''}`} data-plan-when title={w ? `언제: ${whenText(w)}` : '언제 (비움 = 보낼 때 한 번)'} aria-label="언제" aria-expanded={open} disabled={ed.readOnly} onClick={() => setOpen((x) => !x)}>
+        <IconClock size={12} />{w ? <span>{whenText(w)}</span> : null}
+      </button>
+      {open && <WhenPop when={w} onSet={(when) => ed.update(id, { when })} />}
+      <Handle type="source" position={Position.Right} id="out" />
+    </div>
+  );
+}
+const nodeTypes = { plan: PlanNode, start: StartNode };
+const startRf = (n = { id: 'start', kind: 'start' }, position = { x: 0, y: 0 }) => ({ id: n.id, type: 'start', position, deletable: false, data: { node: { id: n.id, kind: 'start', items: [], ...(n.when ? { when: n.when } : {}) } } });
+const isStart = (n) => n.data.node.kind === 'start';
+const hasWork = (d) => !!d?.nodes?.some((n) => !isStart(n) || n.data.node.when); // 시작점만 있는 빈 캔버스는 초안으로 남기지 않음
+const edgeTypes = { plan: PlanEdge }; // Track D: 굵은 화살표 · 되돌아가는 길은 노드 아래로 · 꺾는 점 끌기 (bend)
+const PORT_LABEL = ops.PORT_LABEL;
+const edgeOut = (e) => ({ from: [e.source, e.sourceHandle || 'out'], to: [e.target, 'in'], ...(e.data?.bend ? { bend: e.data.bend } : {}) }); // Track D: RF 화살표 → plan edge (bend 포함)
+// 편집기 그림 {nodes, edges}(React Flow) → plan (보내기·카드 실행·가져오기·복사가 같이 씀)
+const toPlan = (d) => ({ nodes: d.nodes.map((n) => { const { when, ...x } = n.data.node; return { ...x, ...(when ? { when } : {}), pos: { x: Math.round(n.position.x), y: Math.round(n.position.y) } }; }),
+  edges: d.edges.map(edgeOut) });
+// 지금 편집 중인(또는 내려가며 남긴) 그림의 plan | null (11-29 C6: 대화 속 카드의 [실행]·[가져오기]·[적용]이 고친 판을 씀)
+export function getPlanDraft(dkey) { const d = live.get(dkey) || drafts.get(dkey); return d?.nodes?.length ? toPlan(d) : savedAll()[dkey]?.plan || null; }
+const focus = new Map(); // dkey → 다음에 열릴 때 화면에 맞출 노드 id 목록 | 'all' (가져오기·덧붙이기 뒤 화면이 그대로라 안 보이던 문제, 11-29)
+const FIT = { maxZoom: 1, padding: '10%' }; // @xyflow 13: 숫자 padding = px (0.2 → 0px라 가장자리 노드가 잘리던 원인, 11-29 I-0). 비율은 '%' 글로
 
-function Editor({ dkey, onSend }) {
+// 편집기 하나 (입력칸 캔버스 · 대화 속 workflow 카드 · Automation 제안 카드가 같이 씀, 11-29 C6·C7)
+// card = 대화 속 (휠은 대화 스크롤, 열릴 때마다 전체 보기) · readOnly = 보기만 · height · onWhen(when) = 시작점 '언제'가 바뀔 때 · onPlan(plan) = 그림이 바뀔 때 (Automation 화면이 저장한 것과 견줌, A3) · onSend 없으면 보내기 버튼 없음
+// 11-29 Track I: 편집 동작은 전부 planOps.js (캔버스·목록 보기가 같이 씀) · 되돌리기 Ctrl+Z / 다시 Ctrl+Shift+Z (초안마다 기록 하나)
+//   보기 = 캔버스 | 목록 (오른쪽 위 버튼, 마지막 고른 보기를 기억) · 지도(오른쪽 아래) · 단축키 목록(왼쪽 아래 전구) · Space 누른 동안 = 화면 이동만
+// 선택자: [data-plan-view=list|canvas] (누르면 그 보기로) [data-plan-keys] [data-plan-keys-pop] [data-plan-space] · 지도 PlanMap.jsx · 목록 ListView.jsx · 화살표 + PlanEdge.jsx
+const VIEW_KEY = 'acora.planView';
+const readView = () => { try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'canvas'; } catch { return 'canvas'; } };
+const hists = new Map(), choices = new Map(); // dkey → 되돌리기 기록 · 목록 보기 고름 (보기를 바꾸거나 닫았다 열어도 남음, 고친 적 없으면 내려갈 때 버림)
+const histOf = (k) => { if (!hists.has(k)) hists.set(k, ops.newHistory()); return hists.get(k); };
+const KEYS = [['이어서 새 단계', 'Ctrl+→'], ['병렬 하나 더', 'Ctrl+↓'], ['지우기', 'Delete'], ['되돌리기', 'Ctrl+Z'], ['다시', 'Ctrl+Shift+Z'], ['옆으로 넘기기', 'Shift+휠'], ['화면 이동', 'Space+끌기']];
+function KeysButton() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  useEffect(() => {
+    if (!open) return undefined;
+    const down = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); }, esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', down, true); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className="pl-keys" ref={ref}>
+      <button type="button" className={`pl-ib ${open ? 'on' : ''}`} data-plan-keys aria-expanded={open} title="단축키" aria-label="단축키" onClick={() => setOpen((x) => !x)}><IconBulb size={14} /></button>
+      {open && <div className="pl-keys-pop" data-plan-keys-pop role="dialog" aria-label="단축키">{KEYS.map(([l, k]) => <div className="pl-key" key={l}><span>{l}</span><kbd>{kbd(k)}</kbd></div>)}</div>}
+    </div>
+  );
+}
+// 캔버스 보기의 지도: 화면 네모 + 화면 안 노드 밝게. 누르면 화면 가운데를 그곳으로
+function CanvasMap({ nodes, edges, small, box }) {
+  const rf = useReactFlow();
+  const { x: tx, y: ty, zoom: z } = useViewport(), w = box.current?.clientWidth || 0, h = box.current?.clientHeight || 0;
+  const view = w && h ? { x: -tx / z, y: -ty / z, w: w / z, h: h / z } : null;
+  const bright = view ? new Set(nodes.filter((n) => { const s = ops.sizeOf(n); return n.position.x < view.x + view.w && n.position.x + s.w > view.x && n.position.y < view.y + view.h && n.position.y + s.h > view.y; }).map((n) => n.id)) : null;
+  return <PlanMap nodes={nodes} edges={edges} bright={bright} view={view} small={small} onJump={(p) => rf.setCenter(p.x, p.y, { zoom: rf.getZoom() })} />;
+}
+const nearest = (nodes, p) => {
+  let best = null, bd = Infinity;
+  for (const n of nodes) { const s = ops.sizeOf(n), dx = Math.max(n.position.x - p.x, 0, p.x - n.position.x - s.w), dy = Math.max(n.position.y - p.y, 0, p.y - n.position.y - s.h), d = dx * dx + dy * dy; if (d < bd) { bd = d; best = n; } }
+  return best;
+};
+
+function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, onPlan }) {
   const rf = useReactFlow();
   const init = drafts.get(dkey);
-  const [nodes, setNodes, onNodesChange] = useNodesState(init?.nodes || []);
+  const want = useRef(card ? 'all' : focus.get(dkey) || null).current;
+  useEffect(() => { if (want) focus.delete(dkey); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [nodes, setNodes, onNodesChange] = useNodesState(init?.nodes || [startRf()]);
   const [edges, setEdges, onEdgesChange] = useEdgesState(init?.edges || []);
-  const [menu, setMenu] = useState(null); // { x, y (창 안 자리), at (그리드 자리) }
+  const [menu, setMenu] = useState(null); // { x, y (창 안 자리), at (그리드 자리), edge? (화살표 사이에 끼우기) }
   const [busy, setBusy] = useState(false);
-  const wrap = useRef();
-  const latest = useRef({ nodes, edges }); latest.current = { nodes, edges };
-  useEffect(() => () => { if (latest.current.nodes.length) drafts.set(dkey, latest.current); }, [dkey]);
+  const [view, setView0] = useState(readView);
+  const [choice, setChoice0] = useState(() => choices.get(dkey) || {});
+  const [space, setSpace] = useState(false);
+  const wrap = useRef(), vpRef = useRef(null), hover = useRef(false), dragSnap = useRef(null);
+  const latest = useRef({ nodes, edges }); latest.current = { nodes, edges }; live.set(dkey, latest.current);
+  useEffect(() => () => {
+    live.delete(dkey); if (hasWork(latest.current)) drafts.set(dkey, latest.current);
+    // 고친 적 없는 편집기(읽기 전용 포함)는 내려갈 때 되돌리기 기록·목록 고름을 버림 (대화 카드마다 쌓이지 않게). 고친 게 있으면 남김 (스크롤로 내려갔다 와도 되돌리기)
+    const h = hists.get(dkey); if (!h?.past.length && !h?.future.length) { hists.delete(dkey); choices.delete(dkey); }
+  }, [dkey]);
+  useLayoutEffect(() => { // 빈 캔버스: 시작점을 왼쪽 1/3, 세로 가운데에 (화면 이동은 그대로, 점 자리만)
+    if (init) return;
+    const b = wrap.current?.getBoundingClientRect(), v = 24; // v = 처음 화면 이동 (defaultViewport x·y)
+    if (b?.width) setNodes((ns) => ns.map((n) => (isStart(n) ? { ...n, position: { x: Math.round(b.width / 3 - v), y: Math.round(b.height / 2 - 26 - v) } } : n)));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const update = useCallback((id, patch) => setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, node: { ...n.data.node, ...(typeof patch === 'function' ? patch(n.data.node) : patch) } } } : n))), [setNodes]);
-  const nums = planOrder({ nodes: nodes.map((n) => n.data.node), edges: edges.map((e) => ({ from: [e.source, e.sourceHandle || 'out'], to: [e.target, 'in'] })) }).num;
-  const ctx = { update, numOf: (id) => nums[id] || '' }; // 번호 = 흐름 순서, 단계만 (갈래는 아이콘만, 서버 n/N과 같은 계산 shared/planOrder.mjs)
-  const openAt = (cx, cy) => { const b = wrap.current.getBoundingClientRect(); setMenu({ x: Math.min(cx - b.left, b.width - 130), y: Math.min(cy - b.top, b.height - 90), at: rf.screenToFlowPosition({ x: cx, y: cy }) }); };
-  const newId = () => `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-  const add = (kind) => {
-    const id = newId();
-    setNodes((ns) => [...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), { id, type: 'plan', position: menu.at, selected: true, data: { node: { id, kind, items: [{ type: 'query', text: '' }] } } }]);
-    setMenu(null);
+  // 편집 = planOps 함수 하나를 지금 그림에 적용 + 되돌리기 기록 (key가 같으면 잠깐 사이 한 번으로 묶음: 글자 입력)
+  const hist = histOf(dkey);
+  const put = (d) => { latest.current = d; live.set(dkey, d); setNodes(d.nodes); setEdges(d.edges); if (!readOnly) persist(dkey, d); };
+  const apply = (fn, key = null) => {
+    if (readOnly) return;
+    const cur = latest.current, nx = fn(cur); if (!nx || nx === cur) return;
+    ops.record(hist, cur, key); put(nx);
+    requestAnimationFrame(() => { const el = wrap.current; if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); }); // 메뉴가 사라져도 단축키가 이 편집기로
+    if (view === 'canvas') seeNew(cur, nx);
   };
+  // 새로 생긴 노드(Ctrl+→·Ctrl+↓·메뉴·화살표 +)가 화면 밖이면 그 노드로 화면을 옮김 (확대 비율은 그대로)
+  const seeNew = (cur, nx) => {
+    const old = new Set(cur.nodes.map((n) => n.id)), n = nx.nodes.find((x) => !old.has(x.id)); if (!n) return;
+    requestAnimationFrame(() => {
+      const b = wrap.current?.getBoundingClientRect(); if (!b) return;
+      const { w, h } = ops.sizeOf(n), p1 = rf.flowToScreenPosition(n.position), p2 = rf.flowToScreenPosition({ x: n.position.x + w, y: n.position.y + h });
+      if (p1.x < b.left || p1.y < b.top || p2.x > b.right || p2.y > b.bottom) rf.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: rf.getZoom(), duration: 200 });
+    });
+  };
+  const update = (id, patch, typing = false) => apply((d) => ops.update(d, id, patch), typing ? `t:${id}` : null); // 글자 입력만 묶음, 깃발·종류·줄 지우기·언제는 한 번씩
+  const selectIds = (ids) => put(ops.select(latest.current, ids));
+  const undo = () => { const d = ops.undo(hist, latest.current); if (d) put(d); };
+  const redo = () => { const d = ops.redo(hist, latest.current); if (d) put(d); };
+  const setChoice = (c) => { choices.set(dkey, c); setChoice0(c); };
+  const setView = (v) => { if (view === 'canvas') vpRef.current = rf.getViewport(); try { localStorage.setItem(VIEW_KEY, v); } catch { /* 기억 못 해도 됨 */ } setMenu(null); cv.close(); setView0(v); };
+
+  const g = { nodes: nodes.map((n) => n.data.node), edges: edges.map((e) => ({ from: [e.source, e.sourceHandle || 'out'], to: [e.target, 'in'] })) };
+  const nums = planOrder(g).num, reach = reachable(g);
+  const lr = view === 'list' ? listRows(g, choice) : null;
+  const selId = nodes.find((n) => n.selected)?.id || null;
+  const shownSel = useRef(null);
+  useEffect(() => { // 목록 보기: 새로 고른 노드(새로 만든 것·목록으로 넘어올 때 골라 둔 것)가 안 보이는 길에 있으면 그 길을 고름. ‹ ›로 넘긴 뒤에는 되돌리지 않음
+    if (view !== 'list') { shownSel.current = null; return; }
+    if (!selId || shownSel.current === selId) return;
+    shownSel.current = selId;
+    if (!lr.path.has(selId)) { const c = choiceFor(g, selId, choice); if (c !== choice) setChoice(c); }
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+  const openAt = (cx, cy, edge = null) => {
+    if (readOnly) return; const b = wrap.current.getBoundingClientRect(); setMenu({ x: Math.min(cx - b.left, b.width - 130), y: Math.min(cy - b.top, b.height - 90), at: rf.screenToFlowPosition({ x: cx, y: cy }), edge }); };
+  // 번호 = 흐름 순서, 단계만 (갈래는 아이콘만, 서버 n/N과 같은 계산 shared/planOrder.mjs). 시작점에서 닿지 않는 노드 = 번호 없음 + 표시 (11-29)
+  const ctx = { update, readOnly, space, dragStart: () => dragStart(), dragEnd: () => dragEnd(), setBend: (id, b) => setBend(id, b), numOf: (id) => (reach.has(id) && nums[id]) || '', off: (id) => !reach.has(id), openInsert: (edge, cx, cy) => openAt(cx, cy, edge) };
+  const when = nodes.find(isStart)?.data.node.when || null, whenKey = JSON.stringify(when);
+  useEffect(() => { onWhen?.(when); }, [whenKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onPlan?.(toPlan({ nodes, edges })); }, [nodes, edges]); // eslint-disable-line react-hooks/exhaustive-deps
+  const add = (kind) => { const m = menu; setMenu(null); apply((d) => (m.edge ? ops.insertOnEdge(d, m.edge, kind) : ops.addNode(d, kind, m.at))); };
   // 오른쪽 메뉴: 노드 = 복제·삭제, 화살표 = 삭제, 빈 곳 = [단계|갈래]
   const cv = useCanvasMenu(rf);
-  useShiftWheel(wrap, rf);
-  const dup = (ids) => {
-    const copies = nodes.filter((n) => ids.includes(n.id)).map((n) => { const id = newId(); return { id, type: 'plan', position: { x: n.position.x + 40, y: n.position.y + 40 }, selected: true, data: { node: { ...JSON.parse(JSON.stringify(n.data.node)), id } } }; });
-    setNodes((ns) => [...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), ...copies]);
-  };
+  useShiftWheel(wrap, rf, view);
+  const dup = (ids) => apply((d) => ops.dup(d, ids));
+  const removeT = (t) => apply((d) => ops.remove(d, t.nodes, t.edges));
   useEffect(() => { // 메뉴 Esc (초점이 그리드 밖이어도)
     if (!menu) return undefined;
     const k = (e) => { if (e.key === 'Escape') setMenu(null); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [menu]);
+  // Space 누른 동안 = 화면 이동만 (노드·화살표·잇는 점·+ 안 눌림, 손 모양). 글 칸에서는 그냥 띄어쓰기
+  useEffect(() => {
+    if (readOnly || view !== 'canvas') { setSpace(false); return undefined; }
+    const down = (e) => {
+      if (e.code !== 'Space' || e.ctrlKey || e.altKey || e.metaKey || isTyping(e.target)) return;
+      const el = wrap.current; if (!el || !(hover.current || el.contains(document.activeElement))) return;
+      e.preventDefault(); if (!e.repeat) setSpace(true);
+    };
+    const up = (e) => { if (e.code === 'Space') setSpace(false); }, blur = () => setSpace(false);
+    window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
+  }, [readOnly, view]);
   // 빈 곳 누름: 네모 고르기를 켜면 React Flow의 onPaneClick엔 누른 횟수가 없음 → 바탕의 진짜 click으로 셈
-  const onWrapClick = (e) => { if (!e.target.classList?.contains('react-flow__pane')) return; if (e.detail === 2) openAt(e.clientX, e.clientY); else if (e.detail === 1) setMenu(null); };
-  // 갈래 출구(맞음·아님)는 화살표 하나 (다시 끌면 바꿈). 단계 출구는 여러 개 = 병렬 (11-25, 서브 agent로 동시에)
-  const onConnect = useCallback((c) => setEdges((es) => addEdge({ ...c, id: `e-${c.source}.${c.sourceHandle}-${c.target}`, markerEnd: arrow, label: PORT_LABEL[c.sourceHandle] },
-    es.filter((e) => !(e.source === c.source && e.sourceHandle === c.sourceHandle && (c.sourceHandle !== 'out' || e.target === c.target))))), [setEdges]);
-  // 단축키 (11-25, 노드 하나 골랐을 때): Ctrl+→ = 오른쪽에 이어진 새 단계 · Ctrl+↓ = 아래에 같은 내용 복제 + 같은 앞·뒤 화살표 (병렬)
-  const onKey = (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.key !== 'ArrowRight' && e.key !== 'ArrowDown')) return;
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return; // 글 칸에서는 보통 Ctrl+화살표 (낱말 이동)
-    const sel = nodes.filter((n) => n.selected); if (sel.length !== 1) return;
-    e.preventDefault(); e.stopPropagation(); // React Flow의 화살표 노드 옮기기 막음 (잡는 단계에서)
-    const s = sel[0], id = newId(), w = s.measured?.width || 260, h = s.measured?.height || 120;
-    const free = (p) => { let q = p; while (nodes.some((n) => Math.abs(n.position.x - q.x) < 120 && Math.abs(n.position.y - q.y) < 60)) q = { ...q, y: q.y + 40 }; return q; };
-    const put = (node, position) => setNodes((ns) => [...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), { id, type: 'plan', position: free(position), selected: true, data: { node } }]);
-    if (e.key === 'ArrowRight') {
-      const port = s.data.node.kind !== 'branch' ? 'out' : edges.some((x) => x.source === s.id && x.sourceHandle === 'yes') ? 'no' : 'yes';
-      put({ id, kind: 'step', items: [{ type: 'query', text: '' }] }, { x: s.position.x + w + 60, y: s.position.y + (port === 'no' ? h + 40 : 0) });
-      onConnect({ source: s.id, sourceHandle: port, target: id, targetHandle: 'in' });
-    } else {
-      put({ ...JSON.parse(JSON.stringify(s.data.node)), id }, { x: s.position.x, y: s.position.y + h + 40 });
-      setEdges((es) => [...es,
-        ...es.filter((x) => x.target === s.id && (x.sourceHandle || 'out') === 'out').map((x) => ({ ...x, id: `e-${x.source}.out-${id}`, target: id, selected: false })),
-        ...es.filter((x) => x.source === s.id && (x.sourceHandle || 'out') === 'out').map((x) => ({ ...x, id: `e-${id}.out-${x.target}`, source: id, selected: false }))]);
-    }
+  const onWrapClick = (e) => { if (!e.target.classList?.contains('react-flow__pane') || space) return; if (e.detail === 2) openAt(e.clientX, e.clientY); else if (e.detail === 1) setMenu(null); };
+  // 대화 카드: 노드 크기를 잰 뒤 + 카드 크기가 바뀔 때(처음 뜰 때·[크게]) 전체가 보이게 맞춤 (11-29)
+  // 캔버스 안 글 칸에 초점이 가면 브라우저가 캔버스 틀(overflow hidden)을 스크롤해 화면이 밀림 → 틀 스크롤은 늘 0으로 (글 칸 자체 스크롤은 둠, 11-29)
+  useEffect(() => {
+    const el = wrap.current; if (!el) return undefined;
+    const fix = (e) => { const t = e.target; if (t instanceof Element && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.closest('[data-plan-list]') && (t.scrollLeft || t.scrollTop)) { t.scrollLeft = 0; t.scrollTop = 0; } };
+    el.addEventListener('scroll', fix, true); return () => el.removeEventListener('scroll', fix, true);
+  }, []);
+  const measured = useNodesInitialized();
+  useEffect(() => {
+    const el = wrap.current; if (!card || !measured || !el || view !== 'canvas') return undefined;
+    const fit = () => requestAnimationFrame(() => rf.fitView(FIT));
+    if (!vpRef.current) fit();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    let w = el.clientWidth, h = el.clientHeight;
+    const ro = new ResizeObserver(([e]) => { const r = e.contentRect; if (r.width > 0 && (r.width !== w || r.height !== h)) { w = r.width; h = r.height; fit(); } });
+    ro.observe(el); return () => ro.disconnect();
+  }, [card, measured, rf, view]);
+  // 모든 출구(시작점·단계 out, 갈래 맞음·아님)는 여러 화살표 = 병렬 (11-28 C2, 서브 agent로 동시에). 같은 곳으로 두 번은 하나
+  const onConnect = (c) => apply((d) => ops.connect(d, c.source, c.sourceHandle || 'out', c.target));
+  // Track D: 잇는 점이 아니라 노드 몸통 어디에 놓아도 그 노드의 입구로 이음 (규칙은 onConnect 그대로)
+  const onConnectEnd = (e, st) => {
+    if (st.isValid || st.fromHandle?.type !== 'source' || !st.fromNode) return;
+    const p = e.changedTouches?.[0] || e, el = document.elementFromPoint(p.clientX, p.clientY)?.closest('.react-flow__node'), to = el?.dataset.id;
+    if (to && to !== st.fromNode.id) onConnect({ source: st.fromNode.id, sourceHandle: st.fromHandle.id, target: to, targetHandle: 'in' });
   };
-  const plan = () => ({ nodes: nodes.map((n) => ({ ...n.data.node, pos: { x: Math.round(n.position.x), y: Math.round(n.position.y) } })),
-    edges: edges.map((e) => ({ from: [e.source, e.sourceHandle || 'out'], to: [e.target, 'in'] })) });
+  // 끌기 (노드 · 화살표 꺾는 점) = 놓을 때 되돌리기 한 번: 잡을 때 그림을 두고, 놓을 때 보내는 모양(자리·꺾는 점)이 바뀌었으면 기록
+  const dragStart = () => { dragSnap.current = latest.current; };
+  const dragEnd = () => {
+    const b = dragSnap.current; dragSnap.current = null;
+    if (b && JSON.stringify(toPlan(b)) !== JSON.stringify(toPlan(latest.current))) { ops.record(hist, b); persist(dkey, latest.current); }
+  };
+  // 화살표 키로 노드 옮기기 (React Flow 기본, 끌기 아님) = 바뀌기 전 그림 기록, 잠깐 사이 여러 번은 한 번
+  const onNodesMove = (chs) => { // chs = NodeChangeset (@xyflow 13, 배열 아님)
+    if (!dragSnap.current && chs.getByType('position').some((c) => c.position && !c.dragging)) { ops.record(hist, latest.current, 'key-move'); if (!readOnly) persist(dkey, latest.current); }
+    onNodesChange(chs);
+  };
+  // 꺾는 점 바꾸기 (PlanEdge): 끄는 동안은 그림만, 기록은 dragStart·dragEnd
+  const setBend = (id, b) => { if (!readOnly) put(ops.bend(latest.current, id, b)); };
+  // 복사 → 붙여넣기 (A1): Ctrl+V = 클립보드의 workflow 조각을 오른쪽에 덧붙임(빈 캔버스면 그대로 놓음) · 붙인 노드가 골라진 채 · 되돌리기 한 번. 글 칸에서는 보통 붙여넣기
+  const onPaste = (e) => {
+    if (readOnly || isTyping(e.target)) return;
+    const part = clipToPart(e.clipboardData?.getData('text/plain')); if (part?.type !== 'workflow') return;
+    e.preventDefault();
+    apply((d) => { const r = pasteInto(d, part.plan); return ops.select(toDraft(r.plan), r.ids || r.plan.nodes.filter((n) => n.kind !== 'start').map((n) => n.id)); });
+  };
+  // 단축키 (두 보기 같음, 노드 하나 골랐을 때): Ctrl+→ = 이어진 새 단계 · Ctrl+↓ = 같은 내용 병렬 · Delete = 지우기(앞뒤 이어 줌) · Ctrl+Z / Ctrl+Shift+Z (글 칸 안에서는 브라우저 글 되돌리기)
+  const onKey = (e) => {
+    if (readOnly) return;
+    const typing = isTyping(e.target), mod = modKey(e);
+    if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyC') { // Ctrl+C = 고른 노드를 workflow 조각으로 복사 (글 칸·글을 긁어 둔 때는 보통 복사)
+      if (typing || String(window.getSelection?.() || '')) return;
+      const p = selPlan(latest.current), text = p && partToClip({ type: 'workflow', plan: p });
+      if (text && clipToPart(text)) { e.preventDefault(); copyText(text).catch(() => {}); }
+      return;
+    }
+    if (mod && !e.altKey && e.code === 'KeyZ') { if (typing) return; e.preventDefault(); e.stopPropagation(); if (e.shiftKey) redo(); else undo(); return; }
+    if (!mod && e.key === 'Delete') {
+      if (typing) return;
+      const d = latest.current, ns = d.nodes.filter((n) => n.selected && !isStart(n)).map((n) => n.id), es = d.edges.filter((x) => x.selected).map((x) => x.id);
+      if (ns.length || es.length) { e.preventDefault(); e.stopPropagation(); apply((x) => ops.remove(x, ns, es)); }
+      return;
+    }
+    if (!mod || e.altKey || (e.key !== 'ArrowRight' && e.key !== 'ArrowDown') || typing) return; // 글 칸에서는 보통 Ctrl+화살표 (낱말 이동)
+    const sel = latest.current.nodes.filter((n) => n.selected); if (sel.length !== 1) return;
+    e.preventDefault(); e.stopPropagation(); // React Flow의 화살표 노드 옮기기 막음 (잡는 단계에서)
+    const s = sel[0];
+    if (e.key === 'ArrowRight') apply((d) => ops.addAfter(d, s.id));
+    else if (!isStart(s)) apply((d) => ops.addParallel(d, s.id, { copy: true }));
+  };
+  const plan = () => toPlan({ nodes, edges });
   const ready = nodes.some((n) => n.data.node.kind === 'step' && n.data.node.items.some((i) => i.text.trim()));
   const send = async () => {
     if (!ready || busy) return;
     setBusy(true);
-    try { await onSend(plan()); drafts.delete(dkey); latest.current = { nodes: [], edges: [] }; } catch { /* 부르는 쪽이 알림 */ } finally { setBusy(false); }
+    try { await onSend(plan()); persist(dkey, null); drafts.delete(dkey); live.delete(dkey); hists.delete(dkey); choices.delete(dkey); latest.current = { nodes: [], edges: [] }; } catch { /* 부르는 쪽이 알림 */ } finally { setBusy(false); }
   };
+  const mapOn = !card || (height || 0) >= 600; // 작은 대화 카드는 지도가 노드를 가림 → [크게]에서만
+  const mapStyle = { right: onSend ? 48 : 8 }; // 보내기 버튼 옆
 
   return (
-    <div className="pl-grid" ref={wrap} data-plan-editor tabIndex={-1} onClick={onWrapClick} onKeyDownCapture={onKey}>
+    <div className={`pl-grid ${card ? 'pl-card-ed' : ''} ${readOnly ? 'ro' : ''} ${space ? 'pl-space' : ''} ${view === 'list' ? 'pl-listed' : ''}`} ref={wrap} {...(card ? { 'data-plan-card-ed': dkey } : { 'data-plan-editor': '' })} {...(space ? { 'data-plan-space': '' } : {})}
+      data-view={view} tabIndex={-1} onClick={onWrapClick} onKeyDownCapture={onKey} onPaste={onPaste} onPointerEnter={() => { hover.current = true; }} onPointerLeave={() => { hover.current = false; }} style={height ? { height } : undefined}>
       <Ctx.Provider value={ctx}>
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
-          {...canvasProps()} {...cv.handlers} onPaneContextMenu={(e) => { e.preventDefault(); cv.close(); openAt(e.clientX, e.clientY); }} zoomOnDoubleClick={false} connectionRadius={36}
-          onMoveStart={() => { setMenu(null); cv.close(); }} minZoom={0.4} maxZoom={1.5} defaultViewport={{ x: 24, y: 24, zoom: 1 }} deleteKeyCode="Delete" proOptions={{ hideAttribution: true }}>
-          <Background gap={16} size={1} />
-          <Panel position="bottom-right">
-            <button className="aw-send" data-plan-send title="보내기" aria-label="보내기" disabled={!ready || busy} onClick={send}><IconSend size={14} /></button>
-          </Panel>
-        </ReactFlow>
-        {!nodes.length && <div className="pl-hint" data-plan-hint aria-hidden="true">더블 클릭으로 단계 추가</div>}
+        {view === 'canvas' ? <>
+          <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesMove} onEdgesChange={onEdgesChange} onConnect={onConnect} onConnectEnd={onConnectEnd}
+            onNodeDragStart={dragStart} onNodeDragStop={dragEnd}
+            {...canvasProps(readOnly)} {...(card ? { panOnScroll: false, preventScrolling: false } : {})} {...(readOnly ? {} : cv.handlers)} nodesDraggable={!readOnly && !space} nodesConnectable={!readOnly && !space} elementsSelectable={!readOnly && !space}
+            {...(space ? { panOnDrag: true, selectionOnDrag: false } : {})}
+            onPaneContextMenu={(e) => { e.preventDefault(); cv.close(); openAt(e.clientX, e.clientY); }} zoomOnDoubleClick={false} connectionRadius={64}
+            onMoveStart={() => { setMenu(null); cv.close(); }} minZoom={0.4} maxZoom={1.5} defaultViewport={vpRef.current || { x: 24, y: 24, zoom: 1 }} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
+            {...(want && !vpRef.current ? { fitView: true, fitViewOptions: { ...FIT, ...(want === 'all' ? {} : { nodes: want.map((id) => ({ id })) }) } } : {})}>
+            <Background gap={16} size={1} />
+            {onSend && <Panel position="bottom-right">
+              <button className="aw-send" data-plan-send title="보내기" aria-label="보내기" disabled={!ready || busy} onClick={send}><IconSend size={14} /></button>
+            </Panel>}
+          </ReactFlow>
+          {!readOnly && !nodes.some((n) => !isStart(n)) && <div className="pl-hint" data-plan-hint aria-hidden="true">더블 클릭으로 단계 추가</div>}
+          {mapOn && <div className="pl-map-at" style={mapStyle}><CanvasMap nodes={nodes} edges={edges} box={wrap} /></div>}
+        </> : <>
+          <ListView nodes={nodes} edges={edges} rows={lr} choice={choice} setChoice={setChoice} act={apply} select={(id) => selectIds([id])} />
+          {mapOn && <div className="pl-map-at" style={mapStyle}><PlanMap vertical nodes={nodes} edges={edges} bright={lr.path} onJump={(p) => { const n = nearest(nodes, p); if (n) { setChoice(choiceFor(g, n.id, choice)); shownSel.current = n.id; selectIds([n.id]); } }} /></div>}
+          {onSend && <div className="pl-list-send"><button className="aw-send" data-plan-send title="보내기" aria-label="보내기" disabled={!ready || busy} onClick={send}><IconSend size={14} /></button></div>}
+        </>}
       </Ctx.Provider>
+      <div className="pl-tools">
+        {view === 'canvas' && <button type="button" className="pl-ib" data-plan-fit title="전체 보기" aria-label="전체 보기" onClick={() => rf.fitView({ ...FIT, duration: 200 })}><IconFit size={14} /></button>}
+        <button type="button" className="pl-ib" data-plan-view={view === 'canvas' ? 'list' : 'canvas'} title={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'} aria-label={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'}
+          onClick={() => setView(view === 'canvas' ? 'list' : 'canvas')}>{view === 'canvas' ? <IconList size={14} /> : <IconFlow size={14} />}</button>
+      </div>
+      {!readOnly && <KeysButton />}
       {menu && (
         <div className="pl-menu" role="menu" data-plan-menu style={{ left: menu.x, top: menu.y }}>
           <button role="menuitem" data-plan-add="step" title="단계" onClick={() => add('step')}><IconFlow size={13} />단계</button>
           <button role="menuitem" data-plan-add="branch" title="갈래" onClick={() => add('branch')}><IconBranch size={13} />갈래</button>
         </div>
       )}
-      {cv.cm && <CanvasMenu at={cv.cm} items={menuItems(cv.cm.t, { dup, remove: cv.remove })} onClose={cv.close} />}
+      {cv.cm && <CanvasMenu at={cv.cm} items={menuItems({ ...cv.cm.t, nodes: cv.cm.t.nodes.filter((id) => !nodes.some((n) => n.id === id && isStart(n))) }, { dup, remove: removeT })} onClose={cv.close} />}
     </div>
   );
 }
 // 가져오기 (bar → 편집기): 보낸 계획을 그 대화의 초안으로. 편집기가 열려 있으면 다시 그림 (rev가 바뀌면 key가 바뀜)
 const revs = new Map(), pending = new Map(), subs = new Set();
-export function loadPlanDraft(dkey, plan) {
-  const nodes = plan.nodes.map((n, i) => ({ id: n.id, type: 'plan', position: n.pos ? { x: n.pos.x, y: n.pos.y } : { x: i * 300, y: 0 },
-    data: { node: { id: n.id, kind: n.kind, ...(n.name ? { name: n.name } : {}), ...(n.pause ? { pause: true } : {}), items: (n.items || []).map((it) => ({ ...it })) } } }));
-  const edges = plan.edges.map((e) => ({ id: `e-${e.from[0]}.${e.from[1]}-${e.to[0]}`, source: e.from[0], sourceHandle: e.from[1], target: e.to[0], targetHandle: 'in', markerEnd: arrow, label: PORT_LABEL[e.from[1]] }));
-  const d = { nodes, edges };
-  drafts.set(dkey, d); pending.set(dkey, d); revs.set(dkey, (revs.get(dkey) || 0) + 1);
+// 시작점 없는 옛 workflow는 시작점을 붙임 (shared/plan.mjs withStart). 왼쪽·위로 넘친 그림은 0으로 당김
+// fit = 다음에 열릴 때 화면에 맞출 노드 ('all' | id 목록, 덧붙임은 붙인 노드만)
+export function loadPlanDraft(dkey, plan0, fit = 'all') {
+  const d = toDraft(plan0);
+  drafts.set(dkey, d); persist(dkey, d); pending.set(dkey, d); revs.set(dkey, (revs.get(dkey) || 0) + 1); focus.set(dkey, fit); hists.delete(dkey); // 새 그림 = 되돌리기 기록 새로
   for (const f of subs) f(dkey);
 }
+export const draftPlan = (plan) => toPlan(toDraft(plan)); // plan을 편집기가 읽었을 때의 모양 (onPlan·getPlanDraft 값과 견줄 때)
+function toDraft(plan0) {
+  let plan = withStart(plan0); if (!plan.nodes.every((n) => n.pos)) plan = layoutPlan(plan);
+  const x0 = Math.min(0, ...plan.nodes.map((n) => n.pos.x)), y0 = Math.min(0, ...plan.nodes.map((n) => n.pos.y));
+  const nodes = plan.nodes.map((n) => (n.kind === 'start' ? startRf(n, { x: n.pos.x - x0, y: n.pos.y - y0 }) : { id: n.id, type: 'plan', position: { x: n.pos.x - x0, y: n.pos.y - y0 },
+    data: { node: { id: n.id, kind: n.kind, ...(n.name ? { name: n.name } : {}), ...(n.pause ? { pause: true } : {}), items: (n.items || []).map((it) => ({ ...it })) } } }));
+  const edges = plan.edges.map((e) => ({ id: `e-${e.from[0]}.${e.from[1]}-${e.to[0]}`, source: e.from[0], sourceHandle: e.from[1], target: e.to[0], targetHandle: 'in', markerEnd: arrow, label: PORT_LABEL[e.from[1]],
+    type: 'plan', data: e.bend ? { bend: { dx: e.bend.dx, dy: e.bend.dy } } : {} })); // Track D
+  return { nodes, edges };
+}
+// 붙여넣기 대상 '캔버스' (11-28 S3·S4, docs/specs/workflow-quote-v0.md 구조 2): 비었으면 그대로, 그림이 있으면 오른쪽에 덧붙임 (id 새로 매김). 실행 안 함
+// 위치가 없는 workflow(AI가 쓴 것)는 layoutPlan으로 놓음. 반환 = 'load'|'append'
+export function pastePlanDraft(dkey, plan) {
+  const r = pasteInto(live.get(dkey) || drafts.get(dkey), plan);
+  loadPlanDraft(dkey, r.plan, r.ids || 'all'); return r.ids ? 'append' : 'load';
+}
+// 붙여넣을 그림 계산 (pastePlanDraft · 편집기 Ctrl+V가 같이 씀): cur = 지금 그림(React Flow) → { plan, ids: 덧붙인 노드 id 목록 | null(빈 캔버스에 그대로 놓음) }
+function pasteInto(cur, plan) {
+  const inc = layoutPlan(withStart(plan));
+  const curStart = cur?.nodes?.find(isStart)?.data.node;
+  if (!cur?.nodes?.some((n) => !isStart(n))) // 빈 캔버스(시작점만): 그대로 놓음. 걸어 둔 '언제'는 남김
+    return { plan: curStart?.when ? { ...inc, nodes: inc.nodes.map((n) => (n.kind === 'start' && !n.when ? { ...n, when: curStart.when } : n)) } : inc, ids: null };
+  // 덧붙임: 붙인 쪽 시작점과 그 화살표는 뺌 (시작점은 하나) → 덧붙인 흐름은 사람이 시작점에서 이어 줌 (안 이으면 보낼 때 오류)
+  const incStart = inc.nodes.find((n) => n.kind === 'start');
+  const body = { nodes: inc.nodes.filter((n) => n !== incStart), edges: inc.edges.filter((e) => e.from[0] !== incStart?.id) };
+  const curPlan = toPlan(cur);
+  const tag = Date.now().toString(36), rid = (id) => `${id}_${tag}`.slice(0, 40);
+  const right = Math.max(...curPlan.nodes.map((n) => n.pos.x)) + LAYOUT.dx, top = Math.min(...curPlan.nodes.map((n) => n.pos.y)), x0 = Math.min(...body.nodes.map((n) => n.pos.x)), y0 = Math.min(...body.nodes.map((n) => n.pos.y));
+  return { plan: { nodes: [...curPlan.nodes, ...body.nodes.map((n) => ({ ...n, id: rid(n.id), pos: { x: n.pos.x - x0 + right, y: n.pos.y - y0 + top } }))],
+    edges: [...curPlan.edges, ...body.edges.map((e) => ({ ...e, from: [rid(e.from[0]), e.from[1]], to: [rid(e.to[0]), 'in'] }))] }, ids: body.nodes.map((n) => rid(n.id)) };
+}
+// 고른 노드(와 그 사이 화살표) → 복사할 workflow | null (A1). 조각 검사(시작점에서 다 닿아야 함)를 지나게 시작점을 붙여 들어오는 화살표가 없는 노드에 이음 (붙여넣을 때 이 시작점은 빠짐)
+function selPlan(d) {
+  const ns = d.nodes.filter((n) => n.selected && !isStart(n)); if (!ns.length) return null;
+  const ids = new Set(ns.map((n) => n.id)), p = toPlan({ nodes: ns, edges: d.edges.filter((e) => ids.has(e.source) && ids.has(e.target)) });
+  let sid = 'start'; for (let i = 1; ids.has(sid); i++) sid = `start${i}`;
+  const edges = [...p.edges], reach = new Set(), walk = (id) => { if (reach.has(id)) return; reach.add(id); for (const e of p.edges) if (e.from[0] === id) walk(e.to[0]); };
+  for (const n of [...p.nodes.filter((x) => !p.edges.some((e) => e.to[0] === x.id)), ...p.nodes]) if (!reach.has(n.id)) { edges.push({ from: [sid, 'out'], to: [n.id, 'in'] }); walk(n.id); }
+  const x = Math.min(...p.nodes.map((n) => n.pos.x)), y = Math.min(...p.nodes.map((n) => n.pos.y));
+  return { nodes: [{ id: sid, kind: 'start', items: [], pos: { x: x - LAYOUT.dx / 2, y } }, ...p.nodes], edges };
+}
+// props: dkey, onSend?, initialPlan?(초안이 없을 때 이 plan으로 시작 · 대화 속 카드), card, readOnly, height, onWhen, onPlan
 export function PlanEditor(props) {
-  const { dkey } = props;
+  const { dkey, initialPlan } = props;
+  restore(dkey); // 이 PC에 남긴 고친 판 (앱을 다시 켠 뒤 처음 열 때)
+  if (initialPlan && !drafts.has(dkey) && !live.has(dkey)) drafts.set(dkey, toDraft(initialPlan)); // 같은 읽기 길 (withStart·layoutPlan)
   const [rev, setRev] = useState(revs.get(dkey) || 0);
   useEffect(() => { setRev(revs.get(dkey) || 0); const f = (k) => { if (k === dkey) setRev(revs.get(k)); }; subs.add(f); return () => { subs.delete(f); }; }, [dkey]);
   // 옛 편집기가 내려가며 남긴 초안이 가져온 계획을 덮지 않게 다시 넣음
@@ -190,17 +467,17 @@ export function PlanEditor(props) {
 
 // 칩 상태: done 끝남 · cur 지금 · pause 여기서 확인 대기 · halt 멈춘 단계 · skip 안 감(흐림) · wait 아직
 function chipStates(plan, run) {
-  const done = new Set(run.done.map((x) => x.nodeId)), off = new Set(), live = run.status === 'running' || run.status === 'paused';
+  const done = new Set(run.done.map((x) => x.nodeId)), off = new Set(), live = run.status === 'running' || run.status === 'paused' || (run.status === 'stopped' && !!run.at); // 멈춘 자리가 남은 중단(재개 가능) = 남은 단계는 '아직' (11-29 H)
   for (const x of run.done) if (x.choice) { const e = plan.edges.find((y) => y.from[0] === x.nodeId && y.from[1] !== x.choice); if (e && !done.has(e.to[0])) off.add(e.to[0]); }
   const at = new Set(run.group || [run.at]), pz = new Set(run.pausedGroup || [run.paused]); // 병렬 묶음 = 여러 칩이 같이 지금·확인 대기
   return Object.fromEntries(plan.nodes.map((n) => [n.id, run.status === 'paused' && pz.has(n.id) ? 'pause' : done.has(n.id) ? 'done'
     : at.has(n.id) && run.status !== 'paused' ? (run.status === 'running' ? 'cur' : 'halt') : !live || off.has(n.id) ? 'skip' : 'wait']));
 }
-// Claude가 세운 계획 (TodoWrite): todo 상태 → 칩
+// AI가 세운 계획 (앱 도구 todo_set): todo 상태 → 칩
 const TODO_CHIP = { completed: 'done', in_progress: 'cur', pending: 'wait' };
 const ST_WORD = { done: '끝남', cur: '지금', wait: '아직', pause: '여기서 확인', halt: '멈춤', skip: '안 감' };
 const byTime = (x, y) => String(x.createdAt || '').localeCompare(String(y.createdAt || ''));
-const planName = (plan) => (plan.by === 'claude' ? 'AI 할 일' : planStart(plan)?.name || 'workflow');
+const planName = (plan) => (plan.by === 'claude' ? 'AI 할 일' : planOrder(plan).order.find((n) => n.kind !== 'start')?.name || 'workflow');
 const itemLabel = (it) => (it.type === 'blank' ? it.label || 'blank' : LABEL[it.type]);
 
 const ROW = 36, PEEK = 10; // bar 한 줄 높이 · 아래 줄(아님 길)이 비치는 높이
@@ -228,7 +505,7 @@ export function planLanes(plan, order) {
   if (start) fill(start.id, 0, false);
   const lanes = [{ pre: [], branch: null }];
   for (let k = 0; k < lanes.length; k++) {
-    const row = order.filter((n) => lane.get(n.id) === k);
+    const row = order.filter((n) => lane.get(n.id) === k && n.kind !== 'start'); // 시작점은 칩 없음 (11-28 C2)
     lanes[k].nodes = row;
     row.forEach((b, i) => {
       if (b.kind !== 'branch') return;
@@ -246,7 +523,8 @@ export function planLanes(plan, order) {
  * - 왼쪽 '프롬프트 n/N' (누르면 목록 펼침 → 고르면 그 글로 스크롤) + 위·아래 = 프롬프트 단위
  * - 줄(row) = 프롬프트마다 1줄 + 갈래 '아님' 길은 아래 줄. 휠 한 칸 = 한 줄 (스냅, 부드럽게). 다음 줄이 아님 길이면 위쪽만 살짝 비침
  * - 계획 줄: [가져오기](사용자 계획만) 이름 + 칩 (마우스 올리면 항목 팝오버, 클릭 = 고정) · 글 줄: 요약(brief) 또는 앞 30자 + 본문 한 줄
- * - 기본 = 도는(멈춘) 계획 → barPlan(그 뒤 글이 없을 때) → 가장 최근. 전체 계획 목록은 GET /api/convs/:id/plans (conv.plans는 최근 것만)
+ * - 기본 = 가장 최근 프롬프트 (11-29 H6. workflow 단계 안에서 AI가 세운 할 일은 그 workflow 것이라 기본에서 뺌). 전체 계획 목록은 GET /api/convs/:id/plans (conv.plans는 최근 것만)
+ * - 도는(확인 대기 포함) workflow가 bar에 안 보이면 '프롬프트 n/N'이 빛남 · 멈춘 workflow(재개 가능)가 보이면 [재개] (11-29 H5·H6)
  */
 // 진행 막대 시간 (11-27 G): 경과 / 예상 (단계 est 합, Workflows 꾸러미만 있음). 예상보다 길어지면 경고색
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -257,7 +535,7 @@ function PlanClock({ plan, run }) {
   const est = plan.nodes.reduce((a, n) => a + (done.has(n.id) ? 0 : n.est || 0), 0), took = Math.max(0, (Date.now() - Date.parse(run?.startedAt || plan.createdAt)) / 1000);
   return <span className={`pl-clock ${est && took > est * 1.5 ? 'over' : ''}`} data-plan-clock title={est ? `경과 / 예상 ${Math.round(est / 60) || 1}분` : '경과'}>{mmss(took)}{est > 0 && <i>{` / ${mmss(est)}`}</i>}</span>;
 }
-export function PlanBar({ conv, convId, ME, onStop, queued = 0, messages = [], onImport }) {
+export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messages = [], onImport }) {
   const [all, setAll] = useState(null);
   const [cur, setCur] = useState(null); // 고른 줄 {key, lane} (null = 기본)
   const [pop, setPop] = useState(null); // {pid, id, x, pin}
@@ -276,8 +554,8 @@ export function PlanBar({ conv, convId, ME, onStop, queued = 0, messages = [], o
   const human = (messages || []).filter((m) => m.authorType === 'human' && !m.planStep && !m.planJudge && String(m.text || '').trim());
   const entries = [...plans.map((p) => ({ key: p.id, plan: p, at: p.createdAt })), ...human.map((m) => ({ key: m.id, msg: m, at: m.createdAt }))].sort(byAt);
   const live = run && (run.status === 'running' || run.status === 'paused') && map.has(run.planId) ? run.planId : null;
-  const bp = conv?.barPlan && map.get(conv.barPlan);
-  const defKey = live || (bp && !human.some((m) => String(m.createdAt || '') > String(bp.createdAt || '')) ? bp.id : null) || entries.at(-1)?.key;
+  const stepMsgs = new Set((messages || []).filter((m) => m.planStep || m.planJudge).map((m) => m.id));
+  const defKey = entries.filter((e) => !(e.plan?.by === 'claude' && stepMsgs.has(e.plan.turn))).at(-1)?.key;
   useEffect(() => { setCur(null); setPop(null); setList(false); }, [defKey, convId]);
   useEffect(() => {
     if (!pop && !list) return undefined;
@@ -388,13 +666,13 @@ export function PlanBar({ conv, convId, ME, onStop, queued = 0, messages = [], o
   const choice = pn && pv.r?.done.find((x) => x.nodeId === pn.id && x.choice)?.choice;
   const jump = () => { const t = target(pv.plan, pn); if (t) hit(t); setPop(null); };
 
-  const chipIn = (w, n) => <>{w.st[n.id] === 'done' ? <IconCheck size={11} /> : w.st[n.id] === 'pause' ? <IconFlag size={11} /> : n.kind === 'branch' ? <IconBranch size={11} /> : null}{w.nums[n.id] || ''}{n.name ? <span className="aw-ellipsis">{n.name}</span> : null}</>;
+  const chipIn = (w, n) => <>{w.st[n.id] === 'done' ? <IconCheck size={11} /> : w.st[n.id] === 'pause' ? <IconFlag size={11} /> : w.st[n.id] === 'cur' ? <StatusMark st={{ s: 'working' }} /> : n.kind === 'branch' ? <IconBranch size={11} /> : null}{w.nums[n.id] || ''}{n.name ? <span className="aw-ellipsis">{n.name}</span> : null}</>;
   // par = 앞 칩과 같은 번호의 단계 (한 단계에서 여러 단계로 갈라진 병렬, 서브 agent로 동시에)
   const chip = (w, n, prev) => {
     const open = pop?.pid === w.plan.id && pop.id === n.id;
     const par = !w.claude && prev && n.kind === 'step' && prev.kind === 'step' && !!w.nums[n.id] && w.nums[n.id] === w.nums[prev.id];
     return (
-      <button key={n.id} className={`pl-chip ${w.st[n.id]} ${open ? 'open' : ''} ${par ? 'par' : ''}`} data-plan-chip={n.id} data-st={w.st[n.id]} {...(par ? { 'data-par': '' } : {})} aria-expanded={open} title={`${par ? '병렬 · ' : ''}${n.name || n.items?.find((x) => x.text.trim())?.text || ''}`}
+      <button key={n.id} className={`pl-chip ${w.st[n.id]} ${open ? 'open' : ''} ${par ? 'par' : ''}`} data-plan-chip={n.id} data-st={w.st[n.id]} data-status={CHIP_STATE[w.st[n.id]] || ''} {...(par ? { 'data-par': '' } : {})} aria-expanded={open} title={`${par ? '병렬 · ' : ''}${n.name || n.items?.find((x) => x.text.trim())?.text || ''}`}
         onClick={(e) => clickChip(w.plan.id, n.id, e)} onMouseEnter={(e) => enter(w.plan.id, n.id, e)} onMouseLeave={leave}>{chipIn(w, n)}</button>
     );
   };
@@ -412,12 +690,13 @@ export function PlanBar({ conv, convId, ME, onStop, queued = 0, messages = [], o
       </div>
     );
   };
-  const r = v.r, side = r && ((r.error && r.status === 'stopped') || r.status === 'running' || r.status === 'paused');
+  const r = v.r, resumable = !!(r && r.status === 'stopped' && r.at && onResume), side = r && ((r.error && r.status === 'stopped') || r.status === 'running' || r.status === 'paused' || resumable);
+  const glow = !!live && entries[idx]?.key !== live; // 도는 workflow가 다른 프롬프트에 있음
   return (
     <div className="pl-bar" ref={ref} data-plan-bar data-by={v.claude ? 'claude' : 'user'} data-plan={v.plan?.id || ''} data-status={v.plan ? v.status : ''} data-kind={v.plan ? 'plan' : 'text'}>
       <span className="pl-nav">
         <button className="pl-nb" data-plan-prev title="앞 프롬프트" aria-label="앞 프롬프트" disabled={idx === 0} onClick={() => go(idx - 1)}><IconUp size={12} /></button>
-        <button className={`pl-pos ${list ? 'on' : ''}`} data-plan-pos aria-expanded={list} title="프롬프트 목록" onClick={() => { setPop(null); setList((x) => !x); }}>{`프롬프트 ${idx + 1}/${entries.length}`}</button>
+        <button className={`pl-pos ${list ? 'on' : ''} ${glow ? 'glow' : ''}`} data-plan-pos {...(glow ? { 'data-plan-glow': '' } : {})} aria-expanded={list} title={glow ? '프롬프트 목록 · 도는 workflow 있음' : '프롬프트 목록'} onClick={() => { setPop(null); setList((x) => !x); }}>{`프롬프트 ${idx + 1}/${entries.length}`}</button>
         <button className="pl-nb" data-plan-next title="다음 프롬프트" aria-label="다음 프롬프트" disabled={idx === entries.length - 1} onClick={() => go(idx + 1)}><IconDown size={12} /></button>
       </span>
       <div className="pl-rows" ref={rowsRef} data-plan-rows data-row={rowIdx} style={{ height: ROW + (peek ? PEEK : 0) }} onScroll={onScroll}>
@@ -430,6 +709,7 @@ export function PlanBar({ conv, convId, ME, onStop, queued = 0, messages = [], o
           {r.status === 'running' && v.plan?.createdAt && <PlanClock plan={v.plan} run={r} />}
           {r.status === 'paused' && queued > 0 && <span className="pl-wait" data-plan-queued title="workflow가 끝난 뒤 보낼 말">{`대기 ${queued}`}</span>}
           {(r.status === 'running' || r.status === 'paused') && <button className="pl-stop" data-plan-stop title="workflow 중단" onClick={onStop}><IconStop size={12} />중단</button>}
+          {resumable && <button className="pl-stop pl-resume" data-plan-resume title="멈춘 단계부터 재개" onClick={onResume}><IconPlay size={12} />재개</button>}
         </span>
       )}
       {pn && (
@@ -486,7 +766,7 @@ export function PlanStepCard({ msg }) {
   if (s.group?.length) return ( // 병렬 묶음 (11-25): 한 카드에 단계마다 한 칸, 서브 agent로 동시에
     <div className="aw-msg me" data-plan-step={s.nodeId} data-plan-group={s.group.map((g) => g.nodeId).join(' ')} data-plan-id={s.planId} data-retry={s.retry || 0}>
       <div className="pl-card">
-        <div className="pl-card-h"><IconFlow size={13} /><b>{s.n}/{s.N}</b><span className="pl-par-tag" title="서브 agent로 동시에 실행">{`병렬 ${s.group.length}`}</span>{s.retry ? <span className="pl-retry" title="고쳐서 다시">{`다시 ${s.retry}`}</span> : null}</div>
+        <div className="pl-card-h"><IconFlow size={13} /><b>{s.n}/{s.N}</b><span className="pl-par-tag" title="서브 agent로 동시에 실행">{`병렬 ${s.group.length}`}</span>{s.retry ? <span className="pl-retry" title="이 단계를 다시 실행">{`다시 ${s.retry}`}</span> : null}</div>
         {s.group.map((g) => (
           <div className="pl-par-one" key={g.nodeId} data-plan-par={g.nodeId}>
             {g.name ? <div className="pl-par-name aw-ellipsis">{g.name}</div> : null}
@@ -502,7 +782,7 @@ export function PlanStepCard({ msg }) {
   return (
     <div className="aw-msg me" data-plan-step={s.nodeId} data-plan-id={s.planId} data-retry={s.retry || 0}>
       <div className="pl-card">
-        <div className="pl-card-h"><IconFlow size={13} /><b>{s.n}/{s.N}</b>{s.name ? <span className="aw-ellipsis">{s.name}</span> : null}{s.retry ? <span className="pl-retry" title="고쳐서 다시">{`다시 ${s.retry}`}</span> : null}</div>
+        <div className="pl-card-h"><IconFlow size={13} /><b>{s.n}/{s.N}</b>{s.name ? <span className="aw-ellipsis">{s.name}</span> : null}{s.retry ? <span className="pl-retry" title="이 단계를 다시 실행">{`다시 ${s.retry}`}</span> : null}</div>
         {(s.items || []).map((it, i) => (
           <div className="pl-card-i" key={i}><span className="pl-tag">{it.type === 'blank' ? it.label || 'blank' : LABEL[it.type]}</span><span className="pl-card-t">{it.text}</span></div>
         ))}

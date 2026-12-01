@@ -1,0 +1,156 @@
+// Claude 번역기 세션: Claude Code 대화형 프로세스 1개 (stream-json 파이프, agent-desk에서 검증한 방식) ↔ 공통 이벤트 (server/engines/engine.mjs)
+// P3에서 옮겨 옴: server/agents/claude.mjs startSession·topText, workspace onMsg의 Claude 글 읽기 (system init·replay·stream_event·assistant·control_request·result)
+import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import osx from '../../../shared/os.cjs';
+import { spawnClaude, onLines } from './bin.mjs';
+import { buildArgv, alwaysLoad, claudeMcp } from './args.mjs';
+import { resolveMode } from '../engine.mjs';
+import { AGENT_TEXT_MAX, agentText, agentTool, agentResult } from '../tools.mjs';
+
+// 최상위(하위 agent 아님) assistant 글
+const topText = (m) => m.message.content.filter((b) => b.type === 'text' && b.text.trim()).map((b) => b.text).join('\n');
+
+// Claude permission_suggestions → 화면 한 줄 (예 'Bash(npm test:*)', 'Mode acceptEdits', '폴더 C:/x'). 모르는 꼴은 '이런 요청'
+export const suggLabel = (sg) => [...new Set(sg.flatMap((u) => u?.type === 'addRules' || u?.type === 'replaceRules' ? (u.rules || []).map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName || ''))) : u?.type === 'setMode' ? [`Mode ${u.mode}`] : u?.type === 'addDirectories' ? (u.directories || []).map((x) => `폴더 ${x}`) : []))].filter(Boolean).join(', ').slice(0, 200) || '이런 요청';
+// 공통 답 → Claude control_response (can_use_tool). input = 그 요청의 원래 입력. remember = 받은 suggestion.opaque (Claude permission_suggestions 그대로 updatedPermissions)
+export const claudeDecision = (d, input) => (d?.behavior === 'allow'
+  ? { behavior: 'allow', updatedInput: d.answers ? { ...input, answers: d.answers } : input, ...(d.remember ? { updatedPermissions: d.remember } : {}) }
+  : { behavior: 'deny', message: String(d?.message || '거부됨') });
+
+// MCP 상태 (공식 control_request mcp_status, 2.1.333 확인 12-01): 응답 mcpServers[{name, status, tools:[{name, description?}]}] → 공통 mcp_status 칸
+//   name = `claude mcp list` 줄 이름 그대로 (도구 이름 머리 mcp__x__ 는 바꾸기 규칙이 공개 안 돼 안 씀) · status 낱말 = inventory와 같게
+const MCP_ST = { connected: 'ok', 'needs-auth': 'auth', failed: 'failed', pending: 'pending' };
+export const mcpServersOf = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s.name === 'string').slice(0, 300).map((s) => ({
+  name: s.name, status: MCP_ST[s.status] || 'unknown',
+  tools: (Array.isArray(s.tools) ? s.tools : []).filter((t) => t && typeof t.name === 'string').slice(0, 500).map((t) => ({ name: t.name, description: typeof t.description === 'string' ? t.description.slice(0, 300) : '' })) }));
+
+// 하위 agent (12-01 E, 2.1.333 0단계 확인 · docs/specs/sidebar-automation-build-v1.md 2-1절): 원본 = stream 하나
+//   목록·상태 = system task_started(local_agent만)·task_progress·task_updated·task_notification. Agent tool_use 입력(종류·설명·지시)은 task_started에 같이 옴 → 따로 안 읽음
+//   대화 = parent_tool_use_id + agent_id(= task_id)가 붙은 완성 메시지 (--forward-subagent-text로 글도 옴. 부분 답 stream_event는 안 씀). 모르는 하위 agent의 것 = 버림
+//   상태 낱말 = running·done·failed·stopped (모르는 낱말 = 안 냄). st.tasks = task_id → {toolUseId}
+const TASK_ST = { pending: 'running', running: 'running', completed: 'done', failed: 'failed', killed: 'stopped', stopped: 'stopped' };
+const taskUsage = (u) => (u && typeof u === 'object' ? { tokens: +u.total_tokens || 0, tools: +u.tool_uses || 0, ms: +u.duration_ms || 0 } : undefined);
+const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x?.type === 'text').map((x) => x.text).join('\n') : '');
+function agentTask(m, st, emit) {
+  const id = typeof m.task_id === 'string' ? m.task_id : '', tasks = (st.tasks ||= new Map()); if (!id) return;
+  if (m.subtype === 'task_started') {
+    if (m.task_type !== 'local_agent') return; // 백그라운드 명령 등 다른 작업은 하위 agent가 아님
+    tasks.set(id, { toolUseId: String(m.tool_use_id || '') });
+    emit('agent_start', { id, toolUseId: String(m.tool_use_id || ''), type: String(m.subagent_type || ''), description: String(m.description || '').slice(0, 200), prompt: String(m.prompt || '').slice(0, AGENT_TEXT_MAX), background: m.is_backgrounded === true });
+    return;
+  }
+  if (!tasks.has(id)) return;
+  if (m.subtype === 'task_progress') emit('agent_update', { id, usage: taskUsage(m.usage), ...(m.last_tool_name ? { lastTool: String(m.last_tool_name) } : {}) });
+  else if (m.subtype === 'task_updated') { const s = TASK_ST[m.patch?.status]; if (s) emit('agent_update', { id, status: s }); }
+  else if (m.subtype === 'task_notification') emit('agent_end', { id, status: TASK_ST[m.status] || 'done', summary: String(m.summary || '').slice(0, AGENT_TEXT_MAX), usage: taskUsage(m.usage) });
+}
+function agentMsg(m, st, emit) {
+  const tasks = st.tasks || new Map();
+  const id = typeof m.agent_id === 'string' && tasks.has(m.agent_id) ? m.agent_id : [...tasks].find(([, t]) => t.toolUseId === m.parent_tool_use_id)?.[0];
+  if (!id) return;
+  const c = m.message?.content, blocks = [];
+  for (const b of typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []) {
+    if (b?.type === 'text' && String(b.text || '').trim()) blocks.push(agentText(b.text));
+    else if (b?.type === 'tool_use') blocks.push(agentTool(b.name, b.input));
+    else if (b?.type === 'tool_result') blocks.push(agentResult(resultText(b.content), b.is_error));
+  }
+  if (blocks.length) emit('agent_message', { id, role: m.type, blocks });
+}
+
+// stream-json 한 줄 → 공통 이벤트 (순수 번역, 시험 engine_claude). st = 세션 상태 {cur(지금 턴 id), echo, mine, started, inputs(요청 id → 입력), statusId(물어본 mcp_status 요청 id)}
+//   emit(이름, 값) · reply(request_id, response) = control_response · mcp(msg) = 앱 도구 처리기 · status() = mcp_status를 묻고 요청 id를 돌려줌 (턴 끝마다)
+export function translate(m, st, { emit, reply, mcp, status }) {
+  if (m.type === 'system' && m.subtype === 'init') { st.started = true; emit('session_start', {}); return; }
+  if (m.type === 'system' && /^task_/.test(m.subtype || '')) { agentTask(m, st, emit); return; }
+  if ((m.type === 'assistant' || m.type === 'user') && m.parent_tool_use_id && !m.isReplay) { agentMsg(m, st, emit); return; } // 하위 agent 대화 (최상위 번역은 그대로)
+  if (m.type === 'user' && !m.isReplay && !m.parent_tool_use_id && Array.isArray(m.message?.content)) { // 도구 결과 (tool_use id와 짝)
+    for (const c of m.message.content) if (c?.type === 'tool_result') emit('tool_result', { id: c.tool_use_id, isError: !!c.is_error });
+    return;
+  }
+  if (m.type === 'user' && m.isReplay && !m.parent_tool_use_id) {
+    // 11-25 턴 맞추기: Claude가 내 글(uuid)을 처리하기 시작함. 다른 글(백그라운드 작업 알림 등)로 시작한 턴은 mine=false → 그 결과는 foreign
+    st.echo = true;
+    if (st.cur && m.uuid === st.cur) { st.mine = true; emit('turn_start', { id: st.cur }); }
+    return;
+  }
+  if (m.type === 'stream_event') {
+    const e = m.event; if (m.parent_tool_use_id || !e) return;
+    if (e.type === 'message_start') emit('message_start', {});
+    else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') emit('text', { delta: e.delta.text || '' });
+    return;
+  }
+  if (m.type === 'assistant') {
+    if (m.parent_tool_use_id) return;
+    const t = topText(m); if (t) emit('text', { text: t });
+    for (const b of m.message.content.filter((x) => x.type === 'tool_use')) {
+      emit('tool_use', { id: b.id, name: b.name, input: b.input, background: b.input?.run_in_background === true, ...claudeMcp(b.name) });
+    }
+    return;
+  }
+  if (m.type === 'control_request' && m.request?.subtype === 'mcp_message') {
+    if (!mcp) return;
+    Promise.resolve().then(() => mcp(m.request.message)).then((r) => reply(m.request_id, { mcp_response: alwaysLoad(m.request.message, r) }))
+      .catch((e) => reply(m.request_id, { mcp_response: { jsonrpc: '2.0', id: m.request.message?.id, error: { code: -32603, message: e.message } } }));
+    return;
+  }
+  if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool') {
+    const r = m.request; // 내장 질문(AskUserQuestion)·할 일(TodoWrite)은 앱 도구 ask_user·todo_set이 대신 (args.mjs REPLACED_BUILTINS, 세션에서 꺼짐) → question·todo 이벤트를 내지 않음
+    const sg = Array.isArray(r.permission_suggestions) && r.permission_suggestions.length ? r.permission_suggestions : null;
+    st.inputs?.set(m.request_id, r.input);
+    emit('permission_request', { requestId: m.request_id, tool: r.tool_name, input: r.input, suggestion: sg ? { label: suggLabel(sg), opaque: sg } : null, ...claudeMcp(r.tool_name) });
+    return;
+  }
+  if (m.type === 'control_response') { // 우리가 보낸 요청의 답: mcp_status만 읽음 (그 밖의 답·실패는 조용히 버림)
+    const r = m.response; if (!r || !st.statusId || r.request_id !== st.statusId) return;
+    st.statusId = null;
+    if (r.subtype === 'success' && Array.isArray(r.response?.mcpServers)) emit('mcp_status', { servers: mcpServersOf(r.response.mcpServers) });
+    return;
+  }
+  if (m.type === 'control_cancel_request') { st.inputs?.delete(m.request_id); emit('request_cancel', { requestId: m.request_id }); return; }
+  if (m.type === 'rate_limit_event') { const i = m.rate_limit_info || {}; emit('usage', { limits: { status: i.status, percent: i.utilization, resetsAt: i.resetsAt, type: i.rateLimitType } }); return; }
+  if (m.type === 'result') {
+    const foreign = st.echo && !st.mine; if (!foreign) st.mine = false;
+    const ok = m.subtype === 'success';
+    emit('usage', { costUsd: m.total_cost_usd, usage: m.usage });
+    emit('turn_end', { ok, error: ok ? '' : String(m.result || m.subtype), ms: m.duration_ms, cost: m.total_cost_usd, foreign });
+    if (status) st.statusId = status(); // 턴이 끝나면 서버가 붙어 있음 (막 시작했을 때는 pending). 앞 질문의 답이 늦게 오면 id가 달라 버림
+  }
+}
+
+// 공통 약속 start(opts) (engine.mjs). ctx = { port } (훅 끝점 주소)
+export function startSession(o, ctx) {
+  if (!o.caps) throw new Error('Claude 세션에는 caps(규칙 묶음)가 꼭 있어야 함'); // 닫힌 쪽: 규칙 없이(앱 자체 금지 없이) 띄우지 않음
+  const resumed = !!o.resume?.started, state = resumed ? { ...o.resume } : { sid: crypto.randomUUID(), started: false };
+  const { argv, env, skillsRoot } = buildArgv(o, { sid: state.sid, resumed, port: ctx.port() });
+  const child = spawnClaude(argv, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const ev = new EventEmitter();
+  const st = { cur: null, echo: false, mine: false, started: false, inputs: new Map() };
+  let stderr = '', exitedRes;
+  const s = { state, resumed, skillsRoot, alive: true, exited: new Promise((r) => { exitedRes = r; }), on: (n, fn) => { ev.on(n, fn); return s; } };
+  const emit = (n, v) => { try { ev.emit(n, v); } catch (e) { console.error('[claude]', e?.message || e); } }; // 처리 중 오류가 서버를 죽이지 않게
+  child.stdin.on('error', () => {}); // 프로그램이 먼저 끝나 쓰기 실패(EPIPE)해도 서버가 죽지 않게. 종료 처리는 exit
+  const write = (x) => { if (child.stdin.writable) child.stdin.write(JSON.stringify(x) + '\n'); };
+  const control = (p, request) => { const request_id = p + Date.now(); write({ type: 'control_request', request_id, request }); return request_id; };
+  const reply = (request_id, response) => write({ type: 'control_response', response: { subtype: 'success', request_id, response } });
+  s.send = (text, id) => { st.cur = id || null; st.mine = false; write({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, ...(id ? { uuid: id } : {}) }); };
+  s.respond = (id, d) => { reply(id, claudeDecision(d, st.inputs.get(id))); st.inputs.delete(id); };
+  s.interrupt = () => control('int_', { subtype: 'interrupt' });
+  s.setModel = (model) => { control('model_', { subtype: 'set_model', model }); return true; }; // 11-27 (2.1.332 확인)
+  s.setEffort = (effortLevel) => { control('effort_', { subtype: 'apply_flag_settings', settings: { effortLevel } }); return true; }; // 11-27 (2.1.332 확인)
+  // 도는 세션의 Mode를 바로 바꿈 (2.1.332 확인, 11-26). 'claude'(플래그 없음)로는 못 바꿈 → false (쉬면 다시 띄움)
+  s.setMode = (mode) => { const f = resolveMode(mode); if (!f) return false; control('mode_', { subtype: 'set_permission_mode', mode: f }); return true; };
+  s.kill = () => osx.killTree(child); // 프로세스 트리째 (shared/os.cjs: Windows = taskkill /T /F)
+  s.close = () => { child.stdin.end(); setTimeout(() => s.alive && s.kill(), 5000); };
+  onLines(child.stdout, (m) => {
+    translate(m, st, { emit: (n, v) => {
+      if (n !== 'session_start') { emit(n, v); return; }
+      if (!s.state.started) { s.state = { ...s.state, started: true }; emit('session_start', { state: s.state }); } // 상태가 바뀔 때만 (이어 간 세션의 init마다 다시 쓰지 않음)
+    }, reply, mcp: o.appTools, status: () => control('mcp_status_', { subtype: 'mcp_status' }) });
+  });
+  child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-1500); });
+  const done = (code) => { if (!s.alive) return; s.alive = false; emit('exit', { code, stderr, started: st.started }); exitedRes(code); };
+  child.on('exit', done);
+  child.on('error', (e) => { emit('error', { message: `claude를 띄우지 못함: ${e.code || e.message}` }); done(-1); });
+  return s;
+}

@@ -23,3 +23,8 @@
 .av-composer { flex: none; padding: 8px 12px 14px; }
 .av-composer .aw-composer { max-width: none; }
 @media (max-width: 1000px) { .av-panel { width: 320px; } }
+
+/* Automation 화면 (AutomationTab, A3): 같은 배치 — 왼쪽 = workflow 편집기 전체, 오른쪽 = 전용 대화 */
+.au-when { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border-2); border-radius: var(--r-md); font-size: 12px; color: var(--muted); }
+.au-canvas .pl-grid { flex: 1; height: auto; min-height: 0; border: 0; border-radius: 0; }
+.au-acts { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 7; display: flex; gap: 8px; }

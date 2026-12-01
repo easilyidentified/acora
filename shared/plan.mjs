@@ -1,0 +1,156 @@
+// workflow 그림(plan) 규격 하나 (11-28 S3): 서버(보낼 때·조각 검사)와 화면(첨부 칩·생성형 UI Workflow·캔버스 붙여넣기)이 같은 검사·배치를 씀
+// plan = {nodes:[{id, kind:'start'|'step'|'branch', name?, pause?, est?, when?, items:[{type, label?, text}], pos:{x,y}}], edges:[{from:[id,'out'|'yes'|'no'], to:[id,'in'], bend?}]}
+// 11-28 C1 (빌드 계획 v2):
+// - 시작점(kind 'start') 하나. 단계 아님(번호·AI에게 보내는 단계 없음), 출구 out만, 들어오는 화살표 없음. when = 언제 (있으면 Automation)
+// - 모든 출구(start.out·step.out·branch.yes·branch.no)에 화살표 여러 개 = 병렬
+// - 뜻을 말없이 바꾸지 않음: 시작점에서 닿지 않는 노드·잘못된 화살표 = 오류 (지우지 않음). 같은 화살표 두 번만 하나로
+// - 옛 workflow(시작점 없음)는 읽을 때 시작점을 붙여 planStart가 고르던 노드로 이음
+import { planOrder, planStart } from './planOrder.mjs';
+
+export const ITEM_TYPES = ['query', 'ref', 'url', 'ban', 'blank'];
+export const KINDS = ['start', 'step', 'branch'];
+export const NODES_MAX = 40; // 시작점 빼고
+export const EDGES_MAX = 120;
+const ITEMS_MAX = 20, TEXT_MAX = 4000, NAME_MAX = 60, LABEL_MAX = 30;
+const ID_SRC = '^[\\w-]{1,40}$', HHMM_SRC = '^([01]\\d|2[0-3]):[0-5]\\d$'; // 검사(정규식)와 도구 입력 스키마(pattern)가 같은 글을 씀
+const ID = new RegExp(ID_SRC);
+const HHMM = new RegExp(HHMM_SRC);
+
+// 언제 (시작점): null = 비움(사람이 보낼 때 한 번) | {every:'day', at:'HH:MM'} | {every:'week', days:[1~7, 월=1], at} | {every:'hours', n:1~24}
+// 반환: 정리한 값 | null(비움) | undefined(형식 틀림)
+export function cleanWhen(w) {
+  if (w === undefined || w === null || w === '') return null;
+  if (w?.every === 'day' && HHMM.test(w.at)) return { every: 'day', at: w.at };
+  if (w?.every === 'week' && HHMM.test(w.at) && Array.isArray(w.days) && w.days.length && w.days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)) return { every: 'week', days: [...new Set(w.days)].sort(), at: w.at };
+  if (w?.every === 'hours' && Number.isInteger(w.n) && w.n >= 1 && w.n <= 24) return { every: 'hours', n: w.n };
+  return undefined;
+}
+export const WHEN_GUIDE = '{"every":"day","at":"08:00"} · {"every":"week","days":[1,3],"at":"09:00"} (월=1~일=7) · {"every":"hours","n":3} (1~24)';
+
+// 도구 입력 JSON 스키마 (11-29 G): AI가 형식을 글 설명보다 잘 따름. 위 검사(cleanWhen·checkPlan)와 같은 상수에서 만듦 → 어긋나지 않게 (tests/plan_engine G12가 견줌)
+const AT = { type: 'string', pattern: HHMM_SRC, description: 'HH:MM (24시간)' };
+export const WHEN_SCHEMA = { type: 'object', description: '언제 (셋 중 하나)', oneOf: [
+  { type: 'object', properties: { every: { const: 'day' }, at: AT }, required: ['every', 'at'], additionalProperties: false },
+  { type: 'object', properties: { every: { const: 'week' }, days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, minItems: 1, description: '월=1 ~ 일=7' }, at: AT }, required: ['every', 'days', 'at'], additionalProperties: false },
+  { type: 'object', properties: { every: { const: 'hours' }, n: { type: 'integer', minimum: 1, maximum: 24 } }, required: ['every', 'n'], additionalProperties: false },
+] };
+const ITEM_SCHEMA = { type: 'object', properties: { type: { enum: ITEM_TYPES, description: 'query 할 일 · ref 참고 자료 · url 주소 · ban 하지 말 것 · blank 주인이 채울 빈칸' }, label: { type: 'string', maxLength: LABEL_MAX, description: 'blank의 칸 이름 (blank면 필수)' }, text: { type: 'string', maxLength: TEXT_MAX } }, required: ['type', 'text'] };
+const NODE_SCHEMA = { type: 'object', properties: {
+  id: { type: 'string', pattern: ID_SRC, description: '영문·숫자·_·-' },
+  kind: { enum: KINDS, description: 'start 시작점(꼭 하나, 단계 아님) · step 단계 · branch 갈래(출구 yes·no, 조건은 query)' },
+  name: { type: 'string', maxLength: NAME_MAX },
+  pause: { type: 'boolean', description: 'true = 그 단계 뒤 주인 확인 (멈춤)' },
+  items: { type: 'array', maxItems: ITEMS_MAX, items: ITEM_SCHEMA, description: 'step·branch의 항목 (start는 비움)' },
+  when: { ...WHEN_SCHEMA, description: 'start만: 언제 (Automation)' },
+}, required: ['id', 'kind'] };
+const EDGE_SCHEMA = { type: 'object', properties: {
+  from: { type: 'array', prefixItems: [{ type: 'string', description: '출발 노드 id' }, { enum: ['out', 'yes', 'no'], description: 'start·step = out, branch = yes·no' }], minItems: 2, maxItems: 2 },
+  to: { type: 'array', prefixItems: [{ type: 'string', description: '도착 노드 id' }, { const: 'in' }], minItems: 2, maxItems: 2 },
+}, required: ['from', 'to'] };
+export const PLAN_SCHEMA = { type: 'object', description: 'workflow 그림. 모든 노드는 시작점에서 화살표로 닿아야 함. 한 출구에 화살표 여러 개 = 병렬. 위치(pos)는 쓰지 않음', properties: {
+  nodes: { type: 'array', minItems: 1, maxItems: NODES_MAX + 1, items: NODE_SCHEMA },
+  edges: { type: 'array', maxItems: EDGES_MAX, items: EDGE_SCHEMA },
+}, required: ['nodes', 'edges'] };
+const DAY = '월화수목금토일';
+export const whenText = (w) => (!w ? '' : w.every === 'day' ? `매일 ${w.at}` : w.every === 'week' ? `매주 ${w.days.map((d) => DAY[d - 1]).join('·')} ${w.at}` : `${w.n}시간마다`);
+const bendOf = (b) => (b && Number.isFinite(b.dx) && Number.isFinite(b.dy) ? { dx: Math.max(-5000, Math.min(5000, b.dx)), dy: Math.max(-5000, Math.min(5000, b.dy)) } : null); // 사람이 끌어 둔 화살표 꺾임 (편집기)
+const hasText = (n) => n.kind === 'step' && n.items.some((i) => i.text.trim());
+
+// 검사·정리 → { plan } | { error: 한 줄 (AI·사람에게 그대로 보여 줌) }
+export function checkPlan(raw) {
+  const bad = (error) => ({ error });
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return bad('plan은 {nodes, edges} 객체');
+  const rn = Array.isArray(raw.nodes) ? raw.nodes : [], re = Array.isArray(raw.edges) ? raw.edges : [];
+  if (re.length > EDGES_MAX) return bad(`화살표는 ${EDGES_MAX}개까지`);
+  const nodes = [], byId = new Map();
+  for (const n of rn) {
+    const id = String(n?.id ?? '');
+    if (!ID.test(id)) return bad(`노드 id "${id.slice(0, 40)}": 영문·숫자·_·- 1~40자`);
+    if (byId.has(id)) return bad(`노드 id "${id}" 중복`);
+    const kind = n.kind ?? 'step';
+    if (!KINDS.includes(kind)) return bad(`노드 ${id}: kind는 start·step·branch`);
+    const pos = n.pos && Number.isFinite(+n.pos.x) && Number.isFinite(+n.pos.y) ? { pos: { x: Math.round(+n.pos.x), y: Math.round(+n.pos.y) } } : {}; // 위치 없으면 layoutPlan이 놓음 (AI가 쓴 workflow)
+    let x;
+    if (kind === 'start') {
+      const when = cleanWhen(n.when);
+      if (when === undefined) return bad(`시작점 when 형식: null 또는 ${WHEN_GUIDE}`);
+      x = { id, kind, ...(when ? { when } : {}), items: [], ...pos };
+    } else {
+      const items = Array.isArray(n.items) ? n.items : [];
+      if (items.length > ITEMS_MAX) return bad(`노드 ${id}: 항목은 ${ITEMS_MAX}개까지`);
+      if (items.some((i) => String(i?.text ?? '').length > TEXT_MAX)) return bad(`노드 ${id}: 항목 글은 ${TEXT_MAX}자까지`);
+      const name = String(n.name || '').trim().slice(0, NAME_MAX);
+      x = { id, kind, ...(name ? { name } : {}), ...(n.pause ? { pause: true } : {}), ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}), // est = 예상 초 (Workflows 꾸러미, 진행 막대)
+        items: items.map((i) => {
+          const type = ITEM_TYPES.includes(i?.type) ? i.type : 'query', label = type === 'blank' ? String(i?.label || '').trim().slice(0, LABEL_MAX) : '';
+          return { type, ...(label ? { label } : {}), text: String(i?.text ?? '') };
+        }), ...pos };
+    }
+    nodes.push(x); byId.set(id, x);
+  }
+  const starts = nodes.filter((n) => n.kind === 'start');
+  if (starts.length > 1) return bad('시작점(kind start)은 하나만');
+  if (nodes.length - starts.length > NODES_MAX) return bad(`노드는 ${NODES_MAX}개까지`);
+  if (!nodes.some(hasText)) return bad('할 일 글이 있는 단계(step)가 하나도 없음');
+  const edges = [], seen = new Set();
+  for (const e of re) {
+    const a = String(e?.from?.[0] ?? ''), b = String(e?.to?.[0] ?? ''), n = byId.get(a);
+    if (!n) return bad(`화살표 출발 노드 "${a.slice(0, 40)}" 없음`);
+    if (!byId.has(b)) return bad(`화살표 도착 노드 "${b.slice(0, 40)}" 없음`);
+    if (a === b) return bad(`노드 ${a}: 자기 자신으로 가는 화살표`);
+    if (byId.get(b).kind === 'start') return bad('시작점으로 들어오는 화살표는 안 됨');
+    const port = e.from[1] ?? (n.kind === 'branch' ? null : 'out');
+    if (n.kind === 'branch' ? port !== 'yes' && port !== 'no' : port !== 'out') return bad(`노드 ${a}: 출구는 ${n.kind === 'branch' ? 'yes·no' : 'out'}`);
+    const k = `${a}.${port}>${b}`; if (seen.has(k)) continue; seen.add(k); // 같은 화살표 두 번 = 하나 (뜻 같음)
+    const bend = bendOf(e.bend);
+    edges.push({ from: [a, port], to: [b, 'in'], ...(bend ? { bend } : {}) });
+  }
+  let plan = { nodes, edges };
+  if (!starts.length) plan = withStart(plan);
+  const s = plan.nodes.find((n) => n.kind === 'start'), reach = new Set([s.id]), st = [s.id];
+  while (st.length) { const id = st.pop(); for (const e of plan.edges) if (e.from[0] === id && !reach.has(e.to[0])) { reach.add(e.to[0]); st.push(e.to[0]); } }
+  const lost = plan.nodes.filter((n) => !reach.has(n.id));
+  if (lost.length) return bad(`시작점에서 닿지 않는 노드: ${lost.slice(0, 8).map((n) => (n.name ? `${n.id}(${n.name})` : n.id)).join(', ')}${lost.length > 8 ? ` 외 ${lost.length - 8}개` : ''}. 화살표로 잇거나 지운다`);
+  return { plan };
+}
+// 시작점(planStart)에서 화살표로 닿는 노드 id (11-29 C6: 편집기가 안 이은 노드를 흐리게, 번호 없음)
+export function reachable(plan) {
+  const s = planStart(plan), seen = new Set(s ? [s.id] : []), st = s ? [s.id] : [];
+  while (st.length) { const id = st.pop(); for (const e of plan.edges) if (e.from[0] === id && !seen.has(e.to[0])) { seen.add(e.to[0]); st.push(e.to[0]); } }
+  return seen;
+}
+// 고친 plan | null (오류 글이 필요 없는 곳)
+export const cleanPlan = (raw) => checkPlan(raw).plan || null;
+
+// 배치: 흐름 순서대로 열(깊이) · 행. 위치가 다 있으면 그대로. 편집기 노드 크기 기준 간격 (시작점 열은 좁게)
+export const LAYOUT = { dx: 330, dy: 200 };
+export const START_GAP = 120;
+
+// 옛 workflow(시작점 없음) → 시작점을 앞에 붙여 planStart가 고르던 노드로 이음 (닿지 않는 노드는 그대로 → checkPlan이 오류)
+export function withStart(plan) {
+  if (plan.nodes.some((n) => n.kind === 'start')) return plan;
+  const head = planStart(plan), ids = new Set(plan.nodes.map((n) => n.id));
+  let id = 'start'; for (let i = 1; ids.has(id); i++) id = `start${i}`;
+  const pos = head?.pos && plan.nodes.every((n) => n.pos) ? { pos: { x: head.pos.x - START_GAP, y: head.pos.y } } : {};
+  return { ...plan, nodes: [{ id, kind: 'start', items: [], ...pos }, ...plan.nodes], edges: head ? [{ from: [id, 'out'], to: [head.id, 'in'] }, ...plan.edges] : plan.edges };
+}
+
+// 열(깊이) = 흐름 순서에서 앞으로 가는 화살표만 따라 가장 먼 거리 (되돌아가는 반복은 빼고). layoutPlan · 세로 지도(src/slots/planRows.js mapRows)가 같이 씀
+export function planCols(plan) {
+  const { order } = planOrder(plan), idx = new Map(order.map((n, i) => [n.id, i])), col = new Map();
+  for (const n of order) {
+    const pre = plan.edges.filter((e) => e.to[0] === n.id && idx.get(e.from[0]) < idx.get(n.id)).map((e) => col.get(e.from[0]) ?? 0);
+    col.set(n.id, pre.length ? Math.max(...pre) + 1 : 0);
+  }
+  return { order, col };
+}
+
+export function layoutPlan(plan) {
+  if (plan.nodes.every((n) => n.pos)) return plan;
+  const { col } = planCols(plan);
+  const s = plan.nodes.find((n) => n.kind === 'start'), shift = s ? START_GAP - LAYOUT.dx : 0; // 시작점 다음 열이 START_GAP에서 시작
+  const next = new Map(); // 열마다 다음 노드의 y: 앞 노드의 키(글 길이로 어림)만큼 내려 겹치지 않게, 짧은 노드끼리는 LAYOUT.dy 그대로
+  return { ...plan, nodes: plan.nodes.map((n) => { const c = col.get(n.id) ?? 0, y = next.get(c) || 0; next.set(c, y + Math.max(LAYOUT.dy, nodeHeight(n) + 60)); return { ...n, pos: { x: n === s ? 0 : c * LAYOUT.dx + shift, y } }; }) };
+}
+// 편집기 노드 키 어림 (plan.css .pl-node 폭 260: 머리 34 + 항목마다 한 줄 약 12자·17px, 항목 칸은 120px까지 보이고 그 위는 칸 안 스크롤)
+export const nodeHeight = (n) => (n.kind === 'start' ? 52 : 34 + (n.items || []).reduce((h, it) => h + 4 + Math.min(120, Math.max(24, Math.ceil(String(it.text || '').length / 12) * 17 + 8)), 0) + 10);

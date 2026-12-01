@@ -67,6 +67,15 @@ await shot('3_question_done.png');
 r.답한_질문_남음 = !!done && done.ans.join('/') === '카드/날짜, 금액' && done.inputs === 0;
 if (!r.답한_질문_남음) console.log({ done });
 
+// 4. 앱 도구 ask_user(P2)가 만든 기록 (tool만 다름, 기록 모양은 caps_api A2) = 같은 질문 카드
+await fire('acora:test-live', { convId: conv.id, approvals: [{ ...APV, id: 'APV-q2', tool: 'mcp__acora__ask_user' }] });
+const card2 = await until(`(() => { const c = document.querySelector('${pane} .qc[data-question="APV-q2"]'); if (!c) return null;
+  const qs = [...c.querySelectorAll('.qc-q')]; return { n: qs.length, opts: qs.map((q) => [...q.querySelectorAll('[data-qc-opt]')].map((b) => b.textContent + (b.dataset.rec === '1' ? '*' : '')).join('|')),
+    send: c.querySelector('[data-qc-send]')?.disabled, apv: !!document.querySelector('${pane} .apv[data-approval="APV-q2"]') }; })()`);
+await shot('4_ask_user_card.png');
+r.ask_user_같은_카드 = !!card2 && card2.n === 2 && card2.opts[0] === '표 (권장)*|카드' && card2.opts[1] === '날짜*|메모|금액' && card2.send === true && !card2.apv;
+if (!r.ask_user_같은_카드) console.log({ card2 });
+
 ws.close();
 console.log(r);
 const ok = Object.values(r).every(Boolean);

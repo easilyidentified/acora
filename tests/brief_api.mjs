@@ -4,6 +4,8 @@
 // B5 계획 보내기 → plan.brief + 첫 단계 글 brief + AI 제목 · B6 backfill(빠진 것만, 짧은 글 그대로, 다시 하면 0) · B7 주인 아님 403 · 동시 409 · 실패 502 뒤 429
 // 사용: node tests/brief_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn, execSync } from 'node:child_process';
+import { seedStore } from './seed.mjs';
+import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +19,7 @@ const ME = '@나', Q = `as=${encodeURIComponent(ME)}`;
 // 미리 심은 대화: 직접 고친 제목 · 'AI 제목 뒤 직접 고침' · backfill용 글(brief 없음)
 const T0 = '2026-11-24T00:00:00.000Z', cv = (id, title, extra = {}) => ({ id, title, projectId: null, owner: ME, createdAt: T0, updatedAt: T0, ...extra });
 const hm = (id, conv, text) => ({ id, channelId: 'conv:' + conv, createdAt: T0, author: ME, authorType: 'human', text });
-fs.writeFileSync(path.join(DIR, 'store.json'), JSON.stringify({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@남', name: '남' }],
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@남', name: '남' }],
   convs: [cv('CONV-manual', '내가 붙인 제목'), cv('CONV-renamed', '고친 제목', { autoTitle: '옛 자동 제목' }), cv('CONV-fill', '채우기'), cv('CONV-run', '동시'), cv('CONV-fail', '실패')],
   messages: [hm('M1', 'CONV-fill', '짧은 글'), hm('M2', 'CONV-fill', '이 글은 스무 자를 훨씬 넘기는 아주 긴 첫 번째 글입니다'), hm('M3', 'CONV-fill', '두 번째로 길게 쓴 글이라서 요약이 필요합니다 정말로'),
     { id: 'M4', channelId: 'conv:CONV-fill', createdAt: T0, author: 'agent', authorType: 'agent', text: '답' },
@@ -26,8 +28,8 @@ const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const poll = async (fn, ms = 10000) => { for (let t = 0; t < ms; t += 150) { const v = await fn(); if (v) return v; await sleep(150); } return fn(); };
-const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0',
-  CLAUDE_BIN: process.execPath, ACORA_TEST_CLAUDE_ARGS: JSON.stringify([path.join(ROOT, 'tests', 'fake-claude.mjs')]) };
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0',
+  ...fakeEngineEnv(ROOT) };
 delete env.WORKFLOW_AGENT_MOCK;
 let srvLog = '';
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env });
@@ -41,7 +43,7 @@ const titleOf = async (id) => (await view(id)).conv.title;
 const B = (s) => ('B:' + s.slice(0, 8)).trim(), TI = 'T:AI'; // 가짜 claude는 글에 AITITLE이 있을 때만 제목 'T:AI'를 돌려줌
 
 try {
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
 
   // B1 긴 글: 바로는 앞 30자 제목 → 곧 AI 제목, 글에 brief
   const long1 = '이번 분기 매출 보고서를 정리해서 표로 만들어 줘 부탁해요 AITITLE';

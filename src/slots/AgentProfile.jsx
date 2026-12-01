@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { api, when, q, onSse, uiHeaders } from './awUtil.js';
+import { api, when, q, onSse } from './awUtil.js';
 import { MODE_ITEMS } from './Composer.jsx';
+import AiPick from './AiPick.jsx';
+import { modKey, kbd } from './keys.js';
 import { IconX, IconPlus, IconCheck, IconDownload, IconFolder, IconDown, IconChevron } from './icons.jsx';
 import './agentProfile.css';
 
@@ -35,7 +37,7 @@ const TABS = [
   { k: 'instructions', label: '지침', tip: '이 agent가 항상 지킬 것', Ic: (p) => <Ic {...p}><path d="M5 4h11l3 3v13H5z" /><line x1="9" y1="10" x2="15" y2="10" /><line x1="9" y1="14" x2="15" y2="14" /></Ic> },
   { k: 'memory', label: '메모리', tip: '대화에서 기억한 것', Ic: (p) => <Ic {...p}><path d="M12 3l8 4-8 4-8-4z" /><path d="M4 12l8 4 8-4" /><path d="M4 17l8 4 8-4" /></Ic> },
   { k: 'files', label: '자료', tip: 'agent가 참고하는 파일', Ic: (p) => <IconFolder {...p} /> },
-  { k: 'mode', label: 'Mode', tip: '이 agent 대화의 기본 Mode', Ic: (p) => <Ic {...p}><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z" /></Ic> },
+  { k: 'mode', label: 'Mode·모델', tip: '이 agent 대화의 기본 Mode·엔진·모델', Ic: (p) => <Ic {...p}><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z" /></Ic> },
   { k: 'share', label: '공유', tip: '공유한 사람은 아티팩트만 봄', Ic: (p) => <Ic {...p}><circle cx="9" cy="9" r="3" /><path d="M3 19a6 6 0 0 1 12 0" /><circle cx="17" cy="8" r="2.5" /><path d="M16 13.5a5 5 0 0 1 5 5" /></Ic> },
 ];
 // icons.jsx와 같은 선 아이콘 틀 (그 파일은 고치지 않으려고 여기 둠)
@@ -140,7 +142,7 @@ export default function AgentProfile({ agent, as, initialTab = 'instructions', o
             : tab === 'instructions' ? <Instructions id={id} as={as} v={instr} setV={setInstr} saved={savedInstr} onSaved={(t) => changed({ instructions: t })} />
             : tab === 'memory' ? <Memory id={id} as={as} memory={memory} edit={memEdit} setEdit={setMemEdit} onSaved={setMemory} />
             : tab === 'files' ? <Files id={id} as={as} files={files} reload={load} />
-            : tab === 'mode' ? <ModeTab id={id} as={as} mode={proj.permMode || null} onSaved={(permMode) => changed({ permMode })} />
+            : tab === 'mode' ? <ModeTab id={id} as={as} mode={proj.permMode || null} onSaved={(permMode) => changed({ permMode })} ai={proj.ai || null} onAi={(ai) => changed({ ai })} />
             : <Share id={id} as={as} members={proj.shared?.members || []} onSaved={(shared) => changed({ shared })} />}
         </div>
       </div>
@@ -168,12 +170,12 @@ function Instructions({ id, as, v, setV, saved, onSaved }) {
     <div className="ap-pane">
       <textarea className="ap-ta" maxLength={8000} value={v} aria-label="지침" placeholder="항상 지킬 것"
         onChange={(e) => { setV(e.target.value); s.clear(); }}
-        onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (v !== saved && !busy) save(); } }} />
+        onKeyDown={(e) => { if (modKey(e) && e.key === 's') { e.preventDefault(); if (v !== saved && !busy) save(); } }} />
       <div className="ap-acts">
         <span className="ap-meta" title="최대 8000자">{v.length.toLocaleString()} / 8000</span>
         {s.view}
         <button className="aw-btn" disabled={v === saved || busy} onClick={() => { setV(saved); s.clear(); }}>되돌리기</button>
-        <button className="aw-btn pri" disabled={v === saved || busy} title="저장 (Ctrl+S)" onClick={save}>저장</button>
+        <button className="aw-btn pri" disabled={v === saved || busy} title={`저장 (${kbd('Ctrl+S')})`} onClick={save}>저장</button>
       </div>
     </div>
   );
@@ -189,11 +191,11 @@ function Memory({ id, as, memory, edit, setEdit, onSaved }) {
   if (edit != null) return (
     <div className="ap-pane">
       <textarea className="ap-ta" autoFocus value={edit} aria-label="메모리" onChange={(e) => { setEdit(e.target.value); s.clear(); }}
-        onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (edit !== text && !busy) save(); } }} />
+        onKeyDown={(e) => { if (modKey(e) && e.key === 's') { e.preventDefault(); if (edit !== text && !busy) save(); } }} />
       <div className="ap-acts">
         {s.view}
         <button className="aw-btn" disabled={busy} onClick={() => setEdit(null)}>취소</button>
-        <button className="aw-btn pri" disabled={edit === text || busy} title="저장 (Ctrl+S)" onClick={save}>저장</button>
+        <button className="aw-btn pri" disabled={edit === text || busy} title={`저장 (${kbd('Ctrl+S')})`} onClick={save}>저장</button>
       </div>
     </div>
   );
@@ -265,15 +267,17 @@ function Files({ id, as, files, reload }) {
 }
 
 // 11-27 agent 기본 Mode (대화 > agent > 앱 기본값). 고르면 바로 저장 (PUT /api/agents/:id/mode, 바탕화면 앱 화면 머리). 이 Mode와 다른 대화는 접힌 목록
-function ModeTab({ id, as, mode, onSaved }) {
+function ModeTab({ id, as, mode, onSaved, ai, onAi }) {
   const [err, setErr] = useState('');
   const [open, setOpen] = useState(false);
   const [convs, setConvs] = useState([]);
   const loadConvs = useCallback(() => api('GET', `/api/convs?${q(as)}`).then((d) => setConvs((d.convs || []).filter((c) => c.projectId === id && c.permMode))).catch(() => {}), [id, as]);
   useEffect(() => { loadConvs(); }, [loadConvs]);
-  const pick = async (m) => { setErr(''); try { const r = await api('PUT', `/api/agents/${encodeURIComponent(id)}/mode`, { as, mode: m }, await uiHeaders()); onSaved(r.mode || null); } catch (e) { setErr(`바꾸지 못했어요 (${e.reason || e.message})`); } };
-  const follow = async (cid) => { try { await api('PUT', `/api/convs/${encodeURIComponent(cid)}/mode`, { as, mode: null }, await uiHeaders()); loadConvs(); } catch (e) { setErr(`바꾸지 못했어요 (${e.reason || e.message})`); } };
+  const pick = async (m) => { setErr(''); try { const r = await api('PUT', `/api/agents/${encodeURIComponent(id)}/mode`, { as, mode: m }); onSaved(r.mode || null); } catch (e) { setErr(`바꾸지 못했어요 (${e.reason || e.message})`); } };
+  const follow = async (cid) => { try { await api('PUT', `/api/convs/${encodeURIComponent(cid)}/mode`, { as, mode: null }); loadConvs(); } catch (e) { setErr(`바꾸지 못했어요 (${e.reason || e.message})`); } };
   const opts = [[null, '앱 기본값 따름', '설정 화면의 기본 Mode'], ...MODE_ITEMS];
+  // 기본 엔진·모델·생각 깊이 (P4): 대화에서 고르지 않으면 이것 → 앱 기본값. 새 대화부터 이 엔진 (첫 말 뒤 대화 엔진은 고정)
+  const pickAi = async (v) => { setErr(''); try { const r = await api('PUT', `/api/agents/${encodeURIComponent(id)}/ai`, { as, ...(v || { engine: null }) }); onAi(r.ai || null); } catch (e) { setErr(`바꾸지 못했어요 (${e.reason || e.message})`); } };
   return (
     <div className="ap-mode" data-ap-mode>
       <div className="ap-mode-list" role="radiogroup" aria-label="기본 Mode">
@@ -281,6 +285,8 @@ function ModeTab({ id, as, mode, onSaved }) {
           <button key={k || 'app'} role="radio" aria-checked={mode === k} className={`ap-mode-opt ${mode === k ? 'on' : ''}`} data-ap-mode-pick={k || 'app'} onClick={() => pick(k)}><b>{n}</b><small>{d}</small><span className="ap-rd" /></button>
         ))}
       </div>
+      <div className="ap-sec" data-ap-ai title="이 agent 대화에서 따로 고르지 않았을 때">모델</div>
+      <AiPick value={ai} onPick={pickAi} follow="앱 기본값 따름" label="기본 엔진·모델" />
       {err && <div className="ap-err-line" role="alert">{err}</div>}
       <button className="ap-mode-fold" aria-expanded={open} onClick={() => setOpen(!open)} disabled={!convs.length}>{open ? <IconDown size={13} /> : <IconChevron size={13} />}다른 Mode를 쓰는 대화 {convs.length}</button>
       {open && convs.map((c) => (

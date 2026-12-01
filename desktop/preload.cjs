@@ -1,26 +1,42 @@
-// 첫 실행 안내 화면(로컬 파일)에만 최소 기능을 노출. 앱 본 화면(서버 주소)에는 아무것도 노출하지 않음
+// 화면에 노출하는 최소 기능: 첫 실행 창(로컬 파일) = acora · 앱 본 화면(서버 주소) = acoraDesktop
 const { contextBridge, ipcRenderer } = require('electron');
 
+// 화면 능력 (운영체제별, 메인 프로세스 desktop/main.cjs DESK.caps가 정해 additionalArguments로 넘김): 창 버튼 자리 · 음성 입력
+let caps = { platform: '', insetLeft: 0, voice: false };
+try { const a = process.argv.find((x) => x.startsWith('--acora-caps=')); if (a) caps = { ...caps, ...JSON.parse(a.slice('--acora-caps='.length)) }; } catch { /* 기본값 */ }
+// 맨 위 줄 왼쪽 비움(Mac 신호등 버튼 자리) = CSS 변수 --aw-inset-left 하나 + <html class="platform-<이름>">. 첫 실행 창·앱 화면 같음
+const markRoot = () => { const r = document.documentElement; if (!r) return; r.style.setProperty('--aw-inset-left', (+caps.insetLeft || 0) + 'px'); if (caps.platform) r.classList.add('platform-' + caps.platform); };
+markRoot(); window.addEventListener('DOMContentLoaded', markRoot);
+
+// 엔진 줄 다리 (desktop/engine-rows.js가 씀): 첫 실행 창과 앱 화면 설정 'AI 엔진'이 같은 모양. 메인 프로세스가 보낸 창·주소를 다시 확인
+let onInstall = null; // 설치 진행 알림을 받을 곳 하나 (화면을 다시 그려도 듣는 곳이 쌓이지 않게)
+ipcRenderer.on('acora:engines:install-state', (_e, id, st) => { if (onInstall) onInstall(String(id), st); });
+const engines = {
+  status: () => ipcRenderer.invoke('acora:engines:status'),
+  recheck: () => ipcRenderer.invoke('acora:engines:recheck'),
+  install: (id) => ipcRenderer.invoke('acora:engines:install', String(id)), // 이미 설치 중이면 그 설치의 상태를 돌려줌
+  login: (id) => ipcRenderer.invoke('acora:engines:login', String(id)),
+  saveKey: (id, key) => ipcRenderer.invoke('acora:engines:saveKey', String(id), String(key || '')),
+  clearKey: (id) => ipcRenderer.invoke('acora:engines:clearKey', String(id)),
+  openDocs: (id) => ipcRenderer.invoke('acora:engines:openDocs', String(id)),
+  onInstall: (cb) => { onInstall = typeof cb === 'function' ? cb : null; },
+};
+
+// 첫 실행 창(로컬 파일): 엔진 줄 + [시작]
 if (location.protocol === 'file:') {
-  contextBridge.exposeInMainWorld('acora', {
-    status: () => ipcRenderer.invoke('acora:status'),
-    install: () => ipcRenderer.invoke('acora:install'), // 이미 설치 중이면 그 설치의 상태를 돌려줌
-    installState: () => ipcRenderer.invoke('acora:installState'),
-    onInstall: (cb) => ipcRenderer.on('acora:install-state', (_e, st) => cb(st)),
-    login: () => ipcRenderer.invoke('acora:login'),
-    saveKey: (key) => ipcRenderer.invoke('acora:saveKey', key),
-    clearKey: () => ipcRenderer.invoke('acora:clearKey'),
-    continue: () => ipcRenderer.invoke('acora:continue'),
-    openDocs: () => ipcRenderer.invoke('acora:openDocs'),
-  });
+  contextBridge.exposeInMainWorld('acora', { ...engines, continue: () => ipcRenderer.invoke('acora:continue') });
 }
-// 앱 화면(서버 주소): 창 버튼 색 맞춤 · 'Claude 연결 설정' 열기 · 승인 머리. 데이터는 돌려주지 않음 (메인 프로세스가 보낸 창·주소를 다시 확인)
+// 앱 화면(서버 주소): 창 버튼 색 맞춤 · 엔진 줄 · 승인 머리 등 (메인 프로세스가 보낸 창·주소를 다시 확인)
 else if (/^https?:$/.test(location.protocol)) {
   contextBridge.exposeInMainWorld('acoraDesktop', {
     setTheme: (t) => ipcRenderer.invoke('acora:app:setTheme', t === 'light' ? 'light' : 'dark'),
-    openClaudeSetup: (t) => ipcRenderer.invoke('acora:app:openClaudeSetup', t === 'light' ? 'light' : 'dark'),
+    openEngineSetup: (t) => ipcRenderer.invoke('acora:app:openEngineSetup', t === 'light' ? 'light' : 'dark'), // 엔진 줄 창 (트레이 '엔진 연결 설정'과 같은 창)
+    engines, // 설정 'AI 엔진' 줄 (상태에는 위치·키가 없음)
     openArtifact: (url) => ipcRenderer.invoke('acora:app:openArtifact', String(url || '')), // 아티팩트를 기본 브라우저로 (메인이 이 서버의 /api/dashboards/<id>/raw 주소만 엶)
     uiHeaders: () => ipcRenderer.invoke('acora:app:uiHeaders'), // 명령 단계 승인 머리 {X-Acora-UI} (아티팩트 iframe에는 preload가 없음)
-    voiceType: () => ipcRenderer.invoke('acora:app:voiceType'), // 11-27 입력칸 마이크: Windows 음성 입력(Win+H) 열기 (Electron은 브라우저 음성 인식이 안 됨)
+    ...(caps.voice ? { voiceType: () => ipcRenderer.invoke('acora:app:voiceType') } : {}), // 11-27 입력칸 마이크: Windows 음성 입력(Win+H) 열기 (Electron은 브라우저 음성 인식이 안 됨). 없으면 화면이 마이크 버튼을 안 그림 (Composer)
+    copyText: (t) => ipcRenderer.invoke('acora:app:copy', typeof t === 'string' ? t : ''), // 11-29 G 복사: 클립보드 쓰기만 (읽기 없음). 권한 요청은 계속 모두 거절
+    notify: (title, body, tag) => ipcRenderer.invoke('acora:app:notify', String(title || ''), String(body || ''), String(tag || '')), // P6 OS 알림 (나를 기다림·실패만)
+    onNotifyClick: (cb) => { ipcRenderer.on('acora:app:notify-click', (_e, id) => cb(String(id || ''))); }, // 알림 누름 → 그 대화 열기
   });
 }

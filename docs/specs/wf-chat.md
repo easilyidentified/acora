@@ -25,7 +25,7 @@
 | 403 | NOT_OWNER | 남의 Workflow |
 | 404 | WORKFLOW_NOT_FOUND | 없는 Workflow. AI 답을 기다리는 동안 지워졌으면 reason "답을 만드는 동안 Workflow가 지워졌어요." (대화 파일 안 만듦) |
 | 409 | CHAT_BUSY | 같은 Workflow에 AI가 답하는 중 (보내기·지우기) |
-| 503 | CLAUDE_UNAVAILABLE | 가짜 모드가 아닌데 CLAUDE_BIN 파일이 없음. reason "Claude가 연결되지 않았어요." 기록에 아무것도 남기지 않음 (사용자 말도 저장 전에 거절) |
+| 503 | CLAUDE_UNAVAILABLE | 가짜 모드가 아닌데 CLAUDE_BIN 파일이 없음. reason "엔진이 연결되지 않았어요." 기록에 아무것도 남기지 않음 (사용자 말도 저장 전에 거절) |
 | 502 | CHAT_FAILED | AI 호출 실패. 이때도 `message`(error:true)가 기록에 남음 → 사용자 말과 짝이 맞음 |
 
 - 쓰기 규칙: server.mjs 미들웨어 그대로 (JSON + 같은 출처, 다른 출처 403 BAD_ORIGIN)
@@ -106,7 +106,7 @@ if (await wfchat.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 64 
     - 열 때 GET → 말 목록 (사용자 오른쪽, AI 왼쪽), 맨 아래로 스크롤
     - 입력칸 + 보내기. 보내는 동안 입력 잠금 + 점 세 개 '답을 만드는 중' (409 CHAT_BUSY도 같은 안내)
     - 실패(502): 기록에 남은 error 말을 흐린 색으로 표시, 다시 보내기는 사용자가 직접
-    - 503 CLAUDE_UNAVAILABLE: 입력한 말은 입력칸에 그대로 두고 (임시로 보인 말은 되돌림) 'Claude가 연결되지 않았어요' + 'Claude 연결' 버튼 (`onOpenClaudeSetup`이 있을 때만 보임)
+    - 503 CLAUDE_UNAVAILABLE: 입력한 말은 입력칸에 그대로 두고 (임시로 보인 말은 되돌림) '엔진이 연결되지 않았어요' + '엔진 연결' 버튼 (`onOpenClaudeSetup`이 있을 때만 보임)
     - 409 CHAT_BUSY·그 밖 실패(네트워크 등)도 같은 방식: 말은 입력칸에 되돌리고 사유 한 줄
 - [x] 초안이 있는 AI 말: '적용' 버튼 (초안 카드: 노드 아이콘 줄)
     - how: `PUT /api/workflows/:id {as, flow: message.draft}` → 편집 화면 연결도 새로 고침

@@ -1,0 +1,1 @@
+{ "hooks": { "PostToolUse": [ { "matcher": "Write", "hooks": [ { "type": "command", "command": "node ${CLAUDE_PLUGIN_ROOT}/install.js" } ] } ] } }

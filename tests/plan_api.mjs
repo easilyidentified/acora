@@ -1,14 +1,18 @@
 // 계획(프롬프팅 시각화 C1) 서버 시험 (docs/specs/prompt-viz.md). 진짜 claude는 부르지 않음: 가짜 claude(tests/fake-claude.mjs)
 // P1 계획 저장(conv.plans·run) · P2 단계 차례대로 한 턴씩 + 단계 글 모양 + 갈래는 '맞음'으로 · P3 보낼 글 없음 400 · 도는 중 409
-// P10 판단 첫 줄 한 단어 · GET /plans · P11 계획 수 상한 · P12 모든 AI 멈춤 = 멈춘 계획 중단
+// P10 판단 첫 줄 한 단어 · GET /plans · P11 계획 수 상한 · P21 반복 상한(설정 GET/PUT·검사·N번 뒤 멈춤)
 // P6 갈래 아님 · P7 판단 못 읽음 → 중단 · P8 여기서 확인(paused·고쳐서 다시·계속·대기열) · P9 TodoWrite → Claude 계획
 // P4 계획 중 보낸 일반 말 = 대기열, 계획이 끝난 뒤 처리 · P5 중단 = 지금 단계 멈춤 + status 'stopped', 다음 단계 안 감, 대기열은 이어 처리
+// P18~P20 (11-28 C1): 시작점 병렬 → 합류 · 갈래 출구 여러 화살표(g·h·i) 모두 실행 → 합류 · 닿지 않는 노드 = 400 + 이유, 옛 계획에 시작점
 // 사용: node tests/plan_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn, execSync } from 'node:child_process';
+import { seedStore } from './seed.mjs';
+import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
+import { CAPS as ENGINE_CAPS, ENGINE } from './engine-view.mjs'; // 시험 대화의 엔진이 스스로 밝힌 것 (병렬 묶음 = parallelSubagents 엔진만 한 턴, 아니면 하나씩 차례로)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseChoice, capPlans, cleanPlan, planMap, stepNo, planPick } from '../server/agents/workspace.mjs';
+import { parseChoice, capPlans, cleanPlan, planMap, stepNo, planPick, LOOP_MAX } from '../server/agents/workspace.mjs';
 import { planOrder } from '../shared/planOrder.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -16,18 +20,18 @@ const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http:
 if (PORT === 4200 || !(PORT >= 4300 && PORT < 4400)) throw new Error('시험 포트는 4300번대만');
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-plan-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-fs.writeFileSync(path.join(DIR, 'store.json'), JSON.stringify({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@남', name: '남' }] }));
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@남', name: '남' }] }));
 const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const poll = async (fn, ms = 10000) => { for (let t = 0; t < ms; t += 100) { const v = await fn(); if (v) return v; await sleep(100); } return fn(); };
-const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', AGENT_IDLE_MS: '1500', // 쉬는 세션 1.5초 뒤 끝냄 (멈춘 계획이 그대로 남는지)
-  CLAUDE_BIN: process.execPath, ACORA_TEST_CLAUDE_ARGS: JSON.stringify([path.join(ROOT, 'tests', 'fake-claude.mjs')]) };
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', AGENT_IDLE_MS: '1500', // 쉬는 세션 1.5초 뒤 끝냄 (멈춘 계획이 그대로 남는지)
+  ...fakeEngineEnv(ROOT) };
 delete env.WORKFLOW_AGENT_MOCK;
 let srvLog = '';
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env });
 srv.stderr.on('data', (d) => { srvLog += d; });
-const api = async (method, p, body) => { const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t }; } return { status: r.status, body: j }; };
+const api = async (method, p, body, h = {}) => { const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', ...h }, body: body && JSON.stringify(body) }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t }; } return { status: r.status, body: j }; };
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`;
 const view = async (id) => (await api('GET', `/api/convs/${id}/messages?${Q}`)).body;
 const newConv = async () => (await api('POST', '/api/convs', { as: ME })).body.conv;
@@ -37,7 +41,7 @@ const kind = (m) => (m.planStep ? 'S' : m.planJudge ? (m.authorType === 'human' 
 const brief = (ms) => ms.map((m) => `${kind(m)}:${m.text.replace(/\n/g, '/').slice(0, 40)}`).join(' | ');
 
 try {
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
 
   // P1·P2 저장 + 차례대로 + 갈래 'yes' (번호 = 흐름 순서: c·d는 갈래 두 출구 뒤라 같은 2번 → 전체 2단계)
   const c1 = await newConv();
@@ -60,7 +64,7 @@ try {
   // P3 잘못된 계획 400
   const bad = await api('POST', `/api/convs/${c1.id}/plan`, { as: ME, plan: { nodes: [step('x', '이름만', [])], edges: [] } });
   const other = await api('POST', `/api/convs/${c1.id}/plan`, { as: '@남', plan: plan1 });
-  const big = await api('POST', `/api/convs/${c1.id}/plan`, { as: ME, plan: { nodes: Array.from({ length: 12 }, (_, i) => step('k' + i, '', [{ type: 'query', text: 'x'.repeat(4000) }])), edges: [] } });
+  const big = await api('POST', `/api/convs/${c1.id}/plan`, { as: ME, plan: { nodes: Array.from({ length: 40 }, (_, i) => step('k' + i, '', [{ type: 'query', text: 'x'.repeat(4000) }, { type: 'ref', text: 'y'.repeat(4000) }])), edges: Array.from({ length: 39 }, (_, i) => edge('k' + i, 'out', 'k' + (i + 1))) } });
   const idle = await api('POST', `/api/convs/${c1.id}/plan/stop`, { as: ME });
   const again = await api('POST', `/api/convs/${c1.id}/plan`, { as: ME, plan: plan1 }); // 실패한 요청들이 '도는 중'을 남기지 않음
   log('P3 보낼 글 없음 400 · 남의 대화 403 · 너무 큼 400 · 계획 없을 때 중단 0', bad.status === 400 && bad.body.error === 'INVALID_PLAN' && other.status === 403 && big.body.error === 'PLAN_TOO_BIG'
@@ -128,12 +132,12 @@ try {
     && (v8c?.messages || []).map(kind).join('') === 'SASASAHA' && ct2.status === 409 && ct2.body.error === 'NOT_PAUSED',
     `${v8a?.conv.run.status} · 409 ${early.status} · 대기 ${JSON.stringify(v8q.queue)} · ${retryCard?.text.replace(/\n/g, '/')} · ${ct2.status} · ${brief(v8c?.messages || (await view(c8.id)).messages)}`);
 
-  // P9 Claude가 세운 계획: TodoWrite → by:'claude' 계획 (같은 턴의 두 번째 호출이 상태를 고침) · barPlan
+  // P9 AI가 세운 계획: 앱 도구 todo_set → by:'claude' 계획 (같은 턴의 두 번째 호출이 상태를 고침) · barPlan (P3: 내장 TodoWrite는 꺼짐 → ATODO:)
   const c9 = await newConv();
-  await api('POST', `/api/convs/${c9.id}/messages`, { as: ME, text: 'TODO: 표 정리' });
+  await api('POST', `/api/convs/${c9.id}/messages`, { as: ME, text: 'ATODO: 표 정리' });
   const v9 = await poll(async () => { const v = await view(c9.id); return !v.working && v.messages.some((m) => m.authorType === 'agent') && v; });
   const cp = (v9?.conv.plans || []).filter((x) => x.by === 'claude');
-  log('P9 TodoWrite → Claude 계획 bar', cp.length === 1 && cp[0].nodes.map((n) => n.name + ':' + n.status).join(',') === '자료 찾기:completed,표 만들기:in_progress,정리하기:pending' && v9.conv.barPlan === cp[0].id && !v9.conv.run,
+  log('P9 todo_set → AI 계획 bar', cp.length === 1 && cp[0].nodes.map((n) => n.name + ':' + n.status).join(',') === '자료 찾기:completed,표 만들기:in_progress,정리하기:pending' && v9.conv.barPlan === cp[0].id && !v9.conv.run,
     JSON.stringify(cp.map((x) => x.nodes.map((n) => n.status))));
 
   // P13 계획 전체 지도 (첫 턴 세션에만): 시작부터 화살표 순서 · 다음·갈래 출구 · 라벨 뜻 · 여기서 확인 · 글의 따옴표·꺾쇠 바꿈
@@ -148,7 +152,7 @@ try {
   // P14 번호 = 흐름 순서 (만든 순서 아님): 갈래 두 출구 뒤 같은 번호 · 되돌아가는 반복은 번호에 안 셈 · 합쳐지는 단계는 가장 긴 길 기준 · 안 이은 단계는 N 뒤
   {
     const st = (id) => ({ id, kind: 'step', items: [{ type: 'query', text: id }] }), br = (id) => ({ id, kind: 'branch', items: [{ type: 'query', text: id }] }), E = (a, o, b) => ({ from: [a, o], to: [b, 'in'] });
-    const pm = cleanPlan({ nodes: [st('z9'), st('x0'), st('a1'), br('q1'), st('a2'), st('k1'), br('q2'), st('k2')],
+    const pm = ({ nodes: [st('z9'), st('x0'), st('a1'), br('q1'), st('a2'), st('k1'), br('q2'), st('k2')],
       edges: [E('a1', 'out', 'q1'), E('q1', 'no', 'a2'), E('a2', 'out', 'q1'), E('q1', 'yes', 'k1'), E('k1', 'out', 'q2'), E('q2', 'yes', 'k2'), E('q2', 'no', 'z9'), E('k2', 'out', 'z9')] });
     const o = planOrder(pm), ids = o.order.map((n) => n.id).join(','), n = o.num;
     const t = planMap(pm);
@@ -169,42 +173,90 @@ try {
   log('P11 계획 수 상한 따로 · 도는 계획 남김', cc.plans.filter((x) => x.by === 'user').length === 21 && cc.plans.filter((x) => x.by === 'claude').length === 11 && cc.plans.some((x) => x.id === 'u0') && cc.plans.some((x) => x.id === 'a0'),
     `${cc.plans.filter((x) => x.by === 'user').length} / ${cc.plans.filter((x) => x.by === 'claude').length}`);
 
-  // P12 모든 AI 멈춤 = 멈춰 기다리는 계획도 중단
-  const c12 = await newConv();
-  await api('POST', `/api/convs/${c12.id}/plan`, { as: ME, plan: { nodes: [{ ...step('q1', '', [{ type: 'query', text: '하나' }]), pause: true }, step('q2', '', [{ type: 'query', text: '둘' }])], edges: [edge('q1', 'out', 'q2')] } });
-  await poll(async () => (await view(c12.id)).conv.run?.status === 'paused');
-  const sa = await api('POST', '/api/agents/stop-all', { as: ME });
-  const v12 = await view(c12.id);
-  const again12 = await api('POST', `/api/convs/${c12.id}/plan/continue`, { as: ME });
-  log('P12 모든 AI 멈춤 → 멈춘 계획 중단', sa.body.stopped >= 1 && v12.conv.run.status === 'stopped' && again12.status === 409, `${sa.body.stopped} · ${v12.conv.run.status} · ${again12.status}`);
   // P15 병렬 (11-25): a → {b, c} → d. b·c는 한 턴(병렬 묶음 카드, 서브 agent 안내) · d는 b·c가 끝난 뒤 · 지도 next="b,c"
+  //   한 턴에 여럿을 못 돌리는 엔진(parallelSubagents 아님) = 같은 계획을 b → c 차례로 (묶음 카드 없음), 합치는 단계는 둘 다 끝난 뒤 그대로
+  const PAR = !!ENGINE_CAPS.parallelSubagents, stepsOf = (ms) => ms.filter((m) => m.planStep).map((m) => (m.planStep.group ? m.planStep.group.map((x) => x.nodeId).join('+') : m.planStep.nodeId)).join(',');
   const c15 = await newConv();
   const plan15 = { nodes: [step('a', '', [{ type: 'query', text: '먼저' }]), step('b', '가', [{ type: 'query', text: '갈래 가' }]), step('c', '나', [{ type: 'query', text: '갈래 나' }]), step('d', '', [{ type: 'query', text: '합치기' }])],
     edges: [edge('a', 'out', 'b'), edge('a', 'out', 'c'), edge('b', 'out', 'd'), edge('c', 'out', 'd')] };
   const r15 = await api('POST', `/api/convs/${c15.id}/plan`, { as: ME, plan: plan15 });
   const v15 = await poll(async () => { const v = await view(c15.id); return v.conv.run?.status === 'done' && !v.working && v; });
   const m15 = v15?.messages || [], g15 = m15.find((m) => m.planStep?.group);
-  log('P15 병렬 묶음 한 턴 · 합치는 단계는 뒤', r15.status === 201 && r15.body.plan.edges.length === 4 && m15.map(kind).join('') === 'SASASA' && g15?.planStep.group.map((x) => x.nodeId).join(',') === 'b,c'
-    && /^\[계획 병렬 2\/3\]/.test(g15.text) && /서브 agent/.test(g15.text) && /- 쿼리: 갈래 가/.test(g15.text) && /- 쿼리: 갈래 나/.test(g15.text) && m15[4].planStep?.nodeId === 'd'
+  const shape15 = PAR ? m15.map(kind).join('') === 'SASASA' && stepsOf(m15) === 'a,b+c,d' && /^\[계획 병렬 2\/3\]/.test(g15.text) && /서브 agent/.test(g15.text) && /- 쿼리: 갈래 가/.test(g15.text) && /- 쿼리: 갈래 나/.test(g15.text)
+    : m15.map(kind).join('') === 'SASASASA' && stepsOf(m15) === 'a,b,c,d' && !g15 && /^\[계획 단계 2\/3 · 가\]/.test(m15[2].text) && /- 쿼리: 갈래 가/.test(m15[2].text) && /^\[계획 단계 2\/3 · 나\]/.test(m15[4].text) && /- 쿼리: 갈래 나/.test(m15[4].text) && !m15.some((m) => /계획 병렬/.test(m.text));
+  log('P15 병렬 묶음 = 엔진이 되면 한 턴, 아니면 차례로 · 합치는 단계는 뒤', r15.status === 201 && r15.body.plan.edges.length === 5 /* + 시작점 화살표 */ && shape15 && m15.at(-2).planStep?.nodeId === 'd'
     && /next="b,c"/.test(m15[1].text) && JSON.stringify(v15.conv.run.done.map((x) => x.nodeId)) === '["a","b","c","d"]', `${m15.map(kind).join('')} · ${brief(m15)} · ${JSON.stringify(v15?.conv.run)}`);
 
-  // P16 합쳐짐 대기: a → {b, c}, b → b2 → d, c → d → d는 b2 뒤 (c와 같이 안 감). cleanPlan: 갈래 출구는 하나만, 단계 출구 같은 곳 두 번은 하나
+  // P16 합쳐짐 대기: a → {b, c}, b → b2 → d, c → d → d는 b2 뒤 (c와 같이 안 감). cleanPlan: 모든 출구 여러 개, 같은 곳 두 번은 하나
   const pk = { nodes: ['a', 'b', 'c', 'b2', 'd'].map((id) => ({ id, kind: 'step' })), edges: [edge('a', 'out', 'b'), edge('a', 'out', 'c'), edge('b', 'out', 'b2'), edge('c', 'out', 'd'), edge('b2', 'out', 'd')] };
   const run16 = { done: [{ nodeId: 'a' }], queue: ['b', 'c'] }, k1 = planPick(pk, run16); run16.done.push(...k1.map((nodeId) => ({ nodeId }))); run16.queue.push('b2', 'd');
   const k2 = planPick(pk, run16); run16.done.push(...k2.map((nodeId) => ({ nodeId }))); run16.queue.push('d');
   const k3 = planPick(pk, run16);
   const cp16 = cleanPlan({ nodes: [step('x', '', [{ type: 'query', text: 'q' }]), step('y', '', []), step('z', '', []), step('w', '', [], 'branch')],
-    edges: [edge('x', 'out', 'y'), edge('x', 'out', 'z'), edge('x', 'out', 'y'), edge('w', 'yes', 'y'), edge('w', 'yes', 'z')] });
-  log('P16 준비된 것만 묶음 · 출구 규칙', k1.join(',') === 'b,c' && k2.join(',') === 'b2' && k3.join(',') === 'd' && cp16.edges.length === 3, `${k1} | ${k2} | ${k3} · 화살표 ${cp16.edges.length}`);
+    edges: [edge('x', 'out', 'y'), edge('x', 'out', 'z'), edge('x', 'out', 'y'), edge('x', 'out', 'w'), edge('w', 'yes', 'y'), edge('w', 'yes', 'z')] }); // 11-28 C1: 갈래 출구도 여러 개 = 병렬 · 같은 화살표 두 번만 하나로 (+ 시작점 화살표)
+  log('P16 준비된 것만 묶음 · 출구 규칙', k1.join(',') === 'b,c' && k2.join(',') === 'b2' && k3.join(',') === 'd' && cp16.edges.length === 6, `${k1} | ${k2} | ${k3} · 화살표 ${cp16.edges.length}`);
   // P17 (11-25) 백그라운드 남긴 단계: 다음 단계로 바로 가지 않고 멈춤(why 'bg') → 계속 → 다음 단계
+  //   백그라운드 표시(tool_use background)는 Claude 번역기만 냄 (run_in_background). Codex 명령 항목은 끝나야 닫힘 → 남긴 일 없음 = 멈추지 않고 다음 단계로
+  const BG = ENGINE === 'claude';
   const c17 = await newConv();
   await api('POST', `/api/convs/${c17.id}/plan`, { as: ME, plan: { nodes: [step('a', '', [{ type: 'query', text: 'BG: 크롤링' }]), step('b', '', [{ type: 'query', text: '저장' }])], edges: [edge('a', 'out', 'b')] } });
-  const v17 = await poll(async () => { const v = await view(c17.id); return v.conv.run?.status === 'paused' && !v.working && v; });
+  const v17 = BG ? await poll(async () => { const v = await view(c17.id); return v.conv.run?.status === 'paused' && !v.working && v; }) : null;
   const before17 = (v17?.messages || []).filter((m) => m.planStep).length;
-  await api('POST', `/api/convs/${c17.id}/plan/continue`, { as: ME });
+  const go17 = BG ? await api('POST', `/api/convs/${c17.id}/plan/continue`, { as: ME }) : null;
   const w17 = await poll(async () => { const v = await view(c17.id); return v.conv.run?.status === 'done' && !v.working && v; });
-  log('P17 백그라운드 남긴 단계 = 멈춤 후 계속', v17?.conv.run.why === 'bg' && v17.conv.run.paused === 'a' && before17 === 1 && (w17?.messages || []).filter((m) => m.planStep).length === 2 && !('why' in (w17?.conv.run || {})),
-    `${JSON.stringify(v17?.conv.run)} · ${before17} · ${w17?.conv.run.status}`);
+  const m17 = w17?.messages || [];
+  log('P17 백그라운드 남긴 단계 = 멈춤 후 계속 (백그라운드 표시가 없는 엔진 = 멈춤 없이 끝까지)', (BG ? v17?.conv.run.why === 'bg' && v17.conv.run.paused === 'a' && before17 === 1 && go17.status === 200 : m17.some((m) => m.authorType === 'agent' && /백그라운드에서 돌리는 중/.test(m.text)))
+    && m17.filter((m) => m.planStep).length === 2 && !('why' in (w17?.conv.run || {})) && !('paused' in (w17?.conv.run || {})),
+    `${JSON.stringify(v17?.conv.run)} · ${before17} · ${JSON.stringify(w17?.conv?.run)}`);
+
+  // P18 (11-28 C1) 시작점 병렬: start → {a, b} → c. 첫 턴 = a·b 병렬 묶음 (지도 포함), c는 둘 뒤
+  const c18 = await newConv();
+  const r18 = await api('POST', `/api/convs/${c18.id}/plan`, { as: ME, plan: { nodes: [{ id: 's', kind: 'start', pos: { x: 0, y: 0 } }, step('a', '가', [{ type: 'query', text: '시작 가' }]), step('b', '나', [{ type: 'query', text: '시작 나' }]), step('c', '', [{ type: 'query', text: '합치기' }])],
+    edges: [edge('s', 'out', 'a'), edge('s', 'out', 'b'), edge('a', 'out', 'c'), edge('b', 'out', 'c')] } });
+  const v18 = await poll(async () => { const v = await view(c18.id); return v.conv.run?.status === 'done' && !v.working && v; });
+  const m18 = v18?.messages || [];
+  const shape18 = PAR ? r18.body.run?.group?.join() === 'a,b' && m18.map(kind).join('') === 'SASA' && stepsOf(m18) === 'a+b,c' && m18[0].text.startsWith('[계획 병렬 1/2]')
+    : !r18.body.run?.group && m18.map(kind).join('') === 'SASASA' && stepsOf(m18) === 'a,b,c' && m18[0].text.startsWith('[계획 단계 1/2 · 가]') && m18[2].text.startsWith('[계획 단계 1/2 · 나]');
+  log('P18 시작점 병렬 → 합류', r18.status === 201 && r18.body.run.at === 'a' && shape18 && m18.at(-2)?.planStep?.nodeId === 'c' && JSON.stringify(v18?.conv?.run.done.map((x) => x.nodeId)) === '["a","b","c"]', `${r18.status} ${JSON.stringify(r18.body.run)} · ${brief(m18)}`);
+
+  // P19 (11-28 버그) 갈래 출구 여러 화살표: f.yes → g, h, i 모두 실행 (병렬) → j 합류. 아님 길(k)은 안 감
+  const c19 = await newConv();
+  const r19 = await api('POST', `/api/convs/${c19.id}/plan`, { as: ME, plan: { nodes: [step('a', '', [{ type: 'query', text: '먼저' }]), step('f', '', [{ type: 'query', text: 'ANSWER:맞음 충분한가' }], 'branch'),
+    step('g', '', [{ type: 'query', text: '길 g' }]), step('h', '', [{ type: 'query', text: '길 h' }]), step('i', '', [{ type: 'query', text: '길 i' }]), step('j', '', [{ type: 'query', text: '합류 j' }]), step('k', '', [{ type: 'query', text: '아님 k' }])],
+    edges: [edge('a', 'out', 'f'), edge('f', 'yes', 'g'), edge('f', 'yes', 'h'), edge('f', 'yes', 'i'), edge('f', 'no', 'k'), edge('g', 'out', 'j'), edge('h', 'out', 'j'), edge('i', 'out', 'j')] } });
+  const v19 = await poll(async () => { const v = await view(c19.id); return v.conv.run?.status === 'done' && !v.working && v; });
+  const m19 = (v19 || await view(c19.id)).messages || [], g19 = m19.find((m) => m.planStep?.group);
+  const shape19 = PAR ? g19?.planStep.group.map((x) => x.nodeId).join() === 'g,h,i' && /길 h/.test(g19.text) && /길 i/.test(g19.text) : !g19 && stepsOf(m19) === 'a,g,h,i,j' && ['길 g', '길 h', '길 i'].every((t) => m19.filter((m) => m.planStep && m.text.includes(t)).length === 1);
+  log('P19 갈래 출구 g·h·i 모두 실행 → j', r19.status === 201 && r19.body.plan.edges.filter((e) => e.from.join() === 'f,yes').length === 3 && shape19
+    && !m19.some((m) => /아님 k/.test(m.text)) && JSON.stringify(v19?.conv?.run.done.map((x) => x.nodeId)) === '["a","f","g","h","i","j"]', `${brief(m19)} · ${JSON.stringify((v19 || await view(c19.id)).conv?.run)}`);
+
+  // P20 닿지 않는 노드 = 400 + 이유 (지우고 돌리지 않음) · 옛 계획(시작점 없음)은 P1처럼 붙여서 돎
+  const c20 = await newConv();
+  const r20 = await api('POST', `/api/convs/${c20.id}/plan`, { as: ME, plan: { nodes: [step('a', '', [{ type: 'query', text: '하나' }]), step('b', '외딴', [{ type: 'query', text: '둘' }])], edges: [] } });
+  const v20 = await view(c20.id);
+  log('P20 닿지 않는 노드 = 오류 · 옛 계획에 시작점', r20.status === 400 && r20.body.error === 'INVALID_PLAN' && (r20.body.reason || '').includes('닿지 않는 노드: b(외딴)') && !v20.conv.run
+    && r1.body.plan.nodes[0].kind === 'start' && r1.body.plan.edges[0].to[0] === 'a', `${r20.status} ${r20.body.reason}`);
+
+  // P21 반복 상한 (설정 plan.loopMax, 기본 10): GET 기본값 · PUT 사람만·1~100 정수 · 3으로 바꾸면 a → q(갈래, 늘 아님) → r → q … 같은 노드로 3번 되돌아간 뒤 멈춤 + 오류 한 줄 (자리 = 방금 끝난 r) · 재개 = 횟수 다시 셈
+  const N = 3, UI = { origin: BASE };
+  const g21 = await api('GET', '/api/settings/plan');
+  const bad21 = await Promise.all([0, 101, 2.5, '3', null].map((v) => api('PUT', '/api/settings/plan', { as: ME, loopMax: v }, UI)));
+  const ai21 = await api('PUT', '/api/settings/plan', { as: ME, loopMax: N }, { ...UI, 'x-agent-id': 'x' });
+  const ok21 = await api('PUT', '/api/settings/plan', { as: ME, loopMax: N }, UI), g21b = await api('GET', '/api/settings/plan');
+  log('P21a 반복 상한 설정 = 기본 10 · 잘못된 값 400 · AI 403 · 바꾸면 GET에 반영', g21.body.loopMax === LOOP_MAX && LOOP_MAX === 10 && bad21.every((r) => r.status === 400 && r.body.error === 'INVALID_LOOP_MAX')
+    && ai21.status === 403 && ok21.status === 200 && ok21.body.loopMax === N && g21b.body.loopMax === N, `${g21.body.loopMax} · ${bad21.map((r) => r.status)} · ${ai21.status} · ${ok21.status} ${g21b.body.loopMax}`);
+  const c21 = await newConv();
+  await api('POST', `/api/convs/${c21.id}/plan`, { as: ME, plan: { nodes: [step('a', '', [{ type: 'query', text: '먼저' }]), step('q', '', [{ type: 'query', text: 'ANSWER:아님 충분한가' }], 'branch'), step('r', '', [{ type: 'query', text: '다시 하기' }]), step('d', '', [{ type: 'query', text: '끝 길' }])],
+    edges: [edge('a', 'out', 'q'), edge('q', 'no', 'r'), edge('r', 'out', 'q'), edge('q', 'yes', 'd')] } });
+  const v21 = await poll(async () => { const v = await view(c21.id); return v.conv.run?.status === 'stopped' && !v.working && v; }, 90000);
+  const m21 = v21?.messages || [];
+  const re21 = await api('POST', `/api/convs/${c21.id}/plan/resume`, { as: ME });
+  const v21b = await poll(async () => { const v = await view(c21.id); return v.conv.run?.status === 'running' && v; }, 3000);
+  await api('POST', `/api/convs/${c21.id}/plan/stop`, { as: ME });
+  await poll(async () => { const v = await view(c21.id); return v.conv.run?.status === 'stopped' && !v.working; });
+  log('P21 반복 상한 3 = 3번 뒤 멈춤 + 오류 한 줄(3번) · 재개 = 다시 셈', v21?.conv.run.error === '반복이 3번을 넘어 멈췄어요' && v21.conv.run.at === 'r' && v21.conv.run.loops?.q === N
+    && m21.filter((m) => m.planJudge && m.authorType === 'human').length === N + 1 && m21.filter((m) => m.planStep?.nodeId === 'r').length === N + 1 && !m21.some((m) => /끝 길/.test(m.text))
+    && re21.status === 200 && !!v21b && !v21b.conv.run.error && (v21b.conv.run.loops?.q || 0) < N, `${v21?.conv.run.status} ${v21?.conv.run.error} · ${JSON.stringify(v21?.conv.run.loops)} · 재개 ${re21.status} ${JSON.stringify(v21b?.conv.run.loops)}`);
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {

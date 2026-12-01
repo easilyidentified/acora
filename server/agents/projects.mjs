@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
 import { withData } from '../../shared/artifactData.mjs';
+import { writeAtomic } from '../store/repo.mjs';
 
 const MEM_MAX = 50 * 1024, FILE_MAX = 10 * 1024 * 1024, FILE_COUNT = 50, HTML_MAX = 2 * 1024 * 1024, INSTR_MAX = 8000, DATA_MAX = 5 * 1024 * 1024;
 const VIEW_GAP = 10 * 60 * 1000;
@@ -16,33 +17,18 @@ const FILE_TYPES = { '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown;
 
 // 내 PC·사내망·특수 주소 판정은 server/netguard.mjs 한 곳 (IPv4 대응 IPv6·CGNAT·fec0 등 포함). 기존 import 경로 유지용 재수출
 import { privateHost } from '../netguard.mjs';
+import { surfaceOf } from './workspace.mjs'; // 대화 목록 규칙 하나 (서로 읽음: 함수 선언만, 요청 때 씀)
 export { privateHost };
-// 메모리·자료는 agent.folder와 무관하게 항상 이 경로
-// 아티팩트 데이터 칸 읽기 (보드 블록 서빙도 씀): 없으면 빈 목록, 깨졌으면 오류 DATA_BROKEN (빈 것으로 보고 덮어쓰지 않게)
-export const readDataFile = (dataDir, id) => {
-  let t; try { t = fs.readFileSync(path.join(dataDir, 'dashboards', id, 'data.json'), 'utf8'); } catch { return { rows: [], updatedAt: null }; }
-  let j; try { j = JSON.parse(t); } catch { j = null; }
-  if (!j || typeof j !== 'object' || !Array.isArray(j.rows)) throw Object.assign(new Error('DATA_BROKEN'), { statusCode: 500 });
-  return { rows: j.rows, updatedAt: j.updatedAt || null };
-};
-// 읽기 전용 사본용: 깨졌으면 빈 목록
-export const readDataRows = (dataDir, id) => { try { return readDataFile(dataDir, id).rows; } catch { return []; } };
-export const projPaths = (dataDir, id) => {
-  const dir = path.join(dataDir, 'agent_work', id);
-  return { dir, mem: path.join(dir, 'MEMORY.md'), ctx: path.join(dir, 'context') };
-};
+// 메모리·자료는 agent.folder와 무관하게 항상 agent 폴더 안 (store.agentPaths: memory\MEMORY.md · files\자료, server/store/repo.mjs)
 // 실행 프롬프트에 붙일 메모리 앞 2000자 + 자료 폴더 안내
-export const projNote = (dataDir, id) => {
-  const { mem, ctx } = projPaths(dataDir, id);
+export const projNote = (store, id) => {
+  const { mem, ctx } = store.agentPaths(id);
   let m = ''; try { m = fs.readFileSync(mem, 'utf8').trim().slice(0, 2000); } catch {}
   return (m ? `\nagent 메모리(앞 2000자, 전체는 memory_read):\n${m}` : '') + (fs.existsSync(ctx) ? `\nagent 자료 폴더(읽을 수 있음): ${ctx}` : '');
 };
-// 대시보드 = 보드에 블록으로도 넣을 수 있음 (블록규격 11절). 블록 도우미·선언은 선택 — 강요하지 않는 말투로
-export const DASHBOARD_BLOCK_HINT = '저장한 아티팩트는 보드에 블록으로도 넣을 수 있다. 그때 앱이 Acora 블록 도우미를 문서 맨 앞에 넣어 준다(평소 화면에선 없음). 다른 칸과 값을 주고받는 게 의미 있으면(원하면) 받는 값은 `window.Acora && Acora.on("이름", fn)`, 내보내는 값은 `window.Acora && Acora.emit("이름", 값)`으로 쓰고, 문서 안에 `<script type="application/acora+json">{"inputs":[{"name":"setCustomer","title":"고객 선택","schema":{"type":"object","properties":{"id":{"type":"string"}}}}],"outputs":[]}</script>` 처럼 선언해 둔다. 의미 없으면 넣지 않아도 된다.';
 // 아티팩트(대화 속 artifact 블록·저장)·자동화(Workflow만) 규칙은 apptools.mjs APP_TOOLS_PERSONA에 (기본 비서와 같이 씀)
-export const PROJECT_PERSONA = `이 agent는 지침·메모리·자료·아티팩트를 갖고, Automation(자동화)와 보드도 이 agent에 속한다.
-대화에서 부탁받은 표·차트·화면은 대화 답 안에 artifact 블록으로 보여 준다. 아티팩트 저장은 주인이 저장해 달라고 분명히 말할 때만 한다. 기존 아티팩트를 고칠 때는 같은 id로 덮어써 저장한다. 자기 지침·메모리는 이 agent 안에서만 고친다.
-${DASHBOARD_BLOCK_HINT}`;
+export const PROJECT_PERSONA = `이 agent는 지침·메모리·자료·아티팩트를 갖고, Automation(자동화)도 이 agent에 속한다.
+대화에서 부탁받은 표·차트·화면은 대화 답 안에 artifact 블록으로 보여 준다. 아티팩트 저장은 주인이 저장해 달라고 분명히 말할 때만 한다. 기존 아티팩트를 고칠 때는 같은 id로 덮어써 저장한다. 자기 지침·메모리는 이 agent 안에서만 고친다.`;
 
 // 아티팩트 보기 화면 '메모': /raw?pick=1 일 때 문서 끝에 넣는 고르기 스크립트 (격리 iframe 안에서 돎. 부모 창과는 postMessage로만)
 //   부모 → {acoraPick: true|false} 고르기 켜기·끄기, {acoraPickClear: true} 고른 표시 지우기 (부모 창(parent)이 보낸 것만 받음)
@@ -79,12 +65,14 @@ const withPicker = (html) => { const i = html.toLowerCase().lastIndexOf('</html>
 let themeMod = null;
 const themed = async (html, t) => { themeMod ||= import('../../shared/artifactTheme.mjs').catch(() => null); const m = await themeMod; return typeof m?.themeHtml === 'function' ? m.themeHtml(html, t) : html; };
 
-export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, dataDir, workspace }) {
+export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, store, workspace }) {
   const err = (code, msg) => Object.assign(new Error(msg), { statusCode: code });
   const makeId = (p) => `${p}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
-  const dashDir = (id) => path.join(dataDir, 'dashboards', id);
-  // 아티팩트 = HTML 파일 하나, 저장마다 덮어씀 (버전 기록 없음, 11-22). 파일 이름 v1.html·기록의 versions(늘 1개, v=1)은 옛 이름 호환 (blocks.mjs 가져오기·GridBoard가 읽음)
-  const htmlFile = (id) => path.join(dashDir(id), 'v1.html');
+  const projPaths = (id) => store.agentPaths(id);
+  // 아티팩트 폴더 = agent 폴더\artifacts\<제목>\ (meta.json은 저장소가 씀, server/store/repo.mjs). index.html · data.json은 여기서
+  const dashDir = (id) => { const d = store.artifactDir(id); if (!d) throw err(404, 'DASHBOARD_NOT_FOUND'); return d; };
+  // 아티팩트 = HTML 파일 하나(index.html), 저장마다 덮어씀 (버전 기록 없음, 11-22). 기록의 versions(늘 1개, v=1)는 화면 호환
+  const htmlFile = (id) => path.join(dashDir(id), 'index.html');
   const now = () => new Date().toISOString();
 
   // ---------- 신원·역할 ----------
@@ -100,7 +88,7 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
 
   // ---------- 요약 ----------
   const latest = (x) => (x.versions?.length ? 1 : null); // 호환: 저장본이 있으면 1
-  const dashSum = (x) => ({ id: x.id, title: x.title, kind: x.kind, url: x.url || null, latest: latest(x), versionCount: x.versions?.length ? 1 : 0, savedAt: x.versions?.[0]?.at || null,
+  const dashSum = (x) => ({ id: x.id, title: x.title, kind: x.kind, url: x.url || null, convId: x.convId || null, latest: latest(x), versionCount: x.versions?.length ? 1 : 0, savedAt: x.versions?.[0]?.at || null,
     updatedAt: x.updatedAt, views: x.views || 0, lastViewedAt: x.lastViewedAt || null });
   const dashesOf = (d, id) => (d.dashboards || []).filter((x) => x.projectId === id).sort((p, q) => q.updatedAt.localeCompare(p.updatedAt));
   const projUpdated = (d, a) => [a.updatedAt || a.createdAt || '', ...(d.convs || []).filter((c) => c.projectId === a.id).map((c) => c.updatedAt),
@@ -110,17 +98,17 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
 
   // ---------- 메모리·자료 ----------
   const memRead = (id) => {
-    const { mem } = projPaths(dataDir, id);
+    const { mem } = projPaths(id);
     try { return { text: fs.readFileSync(mem, 'utf8'), updatedAt: fs.statSync(mem).mtime.toISOString() }; } catch { return { text: '', updatedAt: null }; }
   };
   const memWrite = (id, text, mode = 'replace') => {
     const t = mode === 'append' ? (memRead(id).text.replace(/\n*$/, '\n') + String(text)).replace(/^\n/, '') : String(text ?? '');
     if (Buffer.byteLength(t) > MEM_MAX) throw err(400, 'MEMORY_TOO_LARGE');
-    const { dir, mem } = projPaths(dataDir, id); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(mem, t);
+    const { memDir, mem } = projPaths(id); fs.mkdirSync(memDir, { recursive: true }); fs.writeFileSync(mem, t);
     return memRead(id);
   };
   const files = (id) => {
-    const { ctx } = projPaths(dataDir, id);
+    const { ctx } = projPaths(id);
     try { return fs.readdirSync(ctx).map((name) => { const s = fs.statSync(path.join(ctx, name)); return s.isFile() ? { name, size: s.size, at: s.mtime.toISOString() } : null; }).filter(Boolean); } catch { return []; }
   };
   const safeName = (n) => { const s = path.basename(String(n || '').replace(/\\/g, '/')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 120).replace(/[. ]+$/, ''); // 윈도우: 끝 점·공백은 사라지고 예약 이름은 장치
@@ -141,30 +129,30 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     return x.href;
   };
   // html 저장: dashId 없으면 새 아티팩트, 있으면 그 아티팩트를 덮어씀
-  async function saveHtml(projectId, { title, html, dashId, note, by }) {
+  // convId = 만든 대화 (12-01 E, AI 도구 artifact_save·artifact_add_url가 자기 세션의 대화를 넘김. 새로 만들 때 한 번만 적음, 덮어써도 그대로) → 채팅 옆 패널 '이 대화' 목록. 옛 아티팩트·사람이 저장한 것 = 없음
+  async function saveHtml(projectId, { title, html, dashId, note, by, convId }) {
     html = String(html || ''); if (!html.trim()) throw err(400, 'INVALID_HTML');
     if (Buffer.byteLength(html) > HTML_MAX) throw err(400, 'HTML_TOO_LARGE');
-    await ready;
     const { domain, result } = await mutateDomain((d) => {
       getProject(d, projectId);
       let x;
       if (dashId) { x = (d.dashboards || []).find((y) => y.id === dashId && y.projectId === projectId); if (!x) throw err(404, 'DASHBOARD_NOT_FOUND'); if (x.kind !== 'html') throw err(400, 'NOT_HTML'); }
-      else { x = { id: makeId('DB'), projectId, title: cleanTitle(title), kind: 'html', versions: [], views: 0, lastViewedAt: null, createdAt: now(), updatedAt: now() }; (d.dashboards ||= []).push(x); }
+      else { x = { id: makeId('DB'), projectId, title: cleanTitle(title), kind: 'html', ...(convId ? { convId } : {}), versions: [], views: 0, lastViewedAt: null, createdAt: now(), updatedAt: now() }; (d.dashboards ||= []).push(x); }
       const at = now();
-      fs.mkdirSync(dashDir(x.id), { recursive: true }); fs.writeFileSync(htmlFile(x.id), html);
       x.versions = [{ v: 1, at, note: String(note || '').slice(0, 200), by: ['agent', 'workflow'].includes(by) ? by : 'human' }];
       if (dashId && title) x.title = cleanTitle(title);
       x.updatedAt = at;
       return x;
     });
+    await dataLock(result.id, () => writeAtomic(htmlFile(result.id), html)); // 폴더는 저장소가 기록을 쓸 때 만듦 (새 아티팩트는 그 뒤에야 자리가 정해짐). 지우기·데이터 쓰기와 같은 줄
     after(domain, result, true);
     return result;
   }
-  async function addUrl(projectId, { title, url }, host) {
+  async function addUrl(projectId, { title, url }, host, convId = null) {
     const href = checkUrl(url, host);
     const { domain, result } = await mutateDomain((d) => {
       getProject(d, projectId);
-      const x = { id: makeId('DB'), projectId, title: cleanTitle(title), kind: 'url', url: href, versions: [], views: 0, lastViewedAt: null, createdAt: now(), updatedAt: now() };
+      const x = { id: makeId('DB'), projectId, title: cleanTitle(title), kind: 'url', url: href, ...(convId ? { convId } : {}), versions: [], views: 0, lastViewedAt: null, createdAt: now(), updatedAt: now() };
       (d.dashboards ||= []).push(x); return x;
     });
     after(domain, result, false);
@@ -187,10 +175,17 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     try { return fs.readFileSync(htmlFile(x.id), 'utf8'); } catch { throw err(404, 'HTML_NOT_FOUND'); }
   };
 
-  // ---------- 데이터 칸 (dashboards/<id>/data.json, 첫 쓰기 때 생김) ----------
+  // ---------- 데이터 칸 (아티팩트 폴더\data.json, 첫 쓰기 때 생김) ----------
   // 모양 {rows:[{_id, ...}], updatedAt} · 5MB까지 · 아티팩트를 지우면 폴더째 사라짐. 쓰기는 아티팩트마다 한 줄로 (lock)
   const dataFile = (id) => path.join(dashDir(id), 'data.json');
-  const dataRead = (id) => readDataFile(dataDir, id);
+  // 읽기: 없으면 빈 목록, 깨졌으면 오류 DATA_BROKEN (빈 것으로 보고 덮어쓰지 않게)
+  const dataRead = (id) => {
+    let t; try { t = fs.readFileSync(dataFile(id), 'utf8'); } catch { return { rows: [], updatedAt: null }; }
+    let j; try { j = JSON.parse(t); } catch { j = null; }
+    if (!j || typeof j !== 'object' || !Array.isArray(j.rows)) throw err(500, 'DATA_BROKEN');
+    return { rows: j.rows, updatedAt: j.updatedAt || null };
+  };
+  const readDataRows = (id) => { try { return dataRead(id).rows; } catch { return []; } }; // 읽기 전용 사본용: 깨졌으면 빈 목록
   const locks = new Map();
   const dataLock = (id, fn) => { const p = (locks.get(id) || Promise.resolve()).then(() => fn()); locks.set(id, p.catch(() => {})); return p; };
   const plain = (r) => !!r && typeof r === 'object' && !Array.isArray(r);
@@ -231,45 +226,20 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       } else throw err(400, 'INVALID_OP');
       const updatedAt = now(), text = JSON.stringify({ rows: next, updatedAt });
       if (Buffer.byteLength(text) > DATA_MAX) throw err(400, 'DATA_TOO_LARGE');
-      fs.mkdirSync(dashDir(dashId), { recursive: true });
+      fs.mkdirSync(dashDir(dashId), { recursive: true }); // 지워졌으면 dashDir가 404
       const f = dataFile(dashId);
       if (op === 'replace' && fs.existsSync(f)) fs.copyFileSync(f, f + '.bak'); // 전체 교체 전 직전 것 1벌
-      fs.writeFileSync(f + '.tmp', text); fs.renameSync(f + '.tmp', f);
+      await writeAtomic(f, text); // 잠겨 있으면 다시 시도 (store/repo.mjs)
       const a = (d.agents || []).find((y) => y.id === x.projectId);
       if (a) sendSseTo((cl) => cl.as === a.owner, { type: 'DASHBOARD_DATA', dashboardId: dashId });
       return { updatedAt, count: next.length, ...out };
     });
   }
 
-  // ---------- 한 번만: 옛 버전 기록 정리 (서버 시작 때) ----------
-  // 여러 버전이 있던 html 아티팩트 → 마지막 버전 내용만 v1.html로 남기고 나머지 v<n>.html 삭제, 기록은 versions 1개(v=1)로
-  // 다시 돌아도 같은 결과 (이미 정리된 것은 건너뜀). 파일이 없으면 남은 것 중 번호가 가장 큰 것, 하나도 없으면 versions = []
-  async function migrateVersions() {
-    const d0 = await loadDomainStore();
-    const todo = (d0.dashboards || []).filter((x) => x.kind === 'html' && (!Array.isArray(x.versions) || x.versions.length > 1 || (x.versions.length === 1 && x.versions[0].v !== 1))); // [] = 정리 끝(파일 없음)
-    if (!todo.length) return;
-    const keep = new Map(); // id → 남긴 버전 기록(없으면 null)
-    for (const x of todo) {
-      const dir = dashDir(x.id);
-      let nums = []; try { nums = fs.readdirSync(dir).map((f) => f.match(/^v(\d+)\.html$/)).filter(Boolean).map((m) => +m[1]).sort((a, b) => a - b); } catch { /* 폴더 없음 */ }
-      const want = (x.versions || []).at(-1)?.v, n = nums.includes(want) ? want : nums.at(-1);
-      if (n === undefined) { keep.set(x.id, null); console.error('[projects] 아티팩트 정리:', x.id, '파일 없음'); continue; }
-      if (n !== 1) fs.writeFileSync(path.join(dir, 'v1.html'), fs.readFileSync(path.join(dir, `v${n}.html`))); // 먼저 v1.html을 쓰고 나서 지움 (중간에 멈춰도 다음에 이어 감)
-      const removed = nums.filter((k) => k !== 1);
-      for (const k of removed) fs.rmSync(path.join(dir, `v${k}.html`), { force: true });
-      const last = (x.versions || []).find((y) => y.v === n) || (x.versions || []).at(-1) || {};
-      keep.set(x.id, { v: 1, at: last.at || x.updatedAt || now(), note: String(last.note || '').slice(0, 200), by: last.by || 'human' });
-      console.error('[projects] 아티팩트 정리:', x.id, `v${n} 남김`, removed.length ? `지움 ${removed.map((k) => 'v' + k).join(',')}` : '');
-    }
-    await mutateDomain((d) => { for (const x of d.dashboards || []) if (keep.has(x.id)) x.versions = keep.get(x.id) ? [keep.get(x.id)] : []; });
-  }
-  const ready = migrateVersions().catch((e) => console.error('[projects] 아티팩트 정리 실패', e?.message || e));
-
   // ---------- HTTP ----------
   async function route(req, res, url, { readJsonBody, sendJson }) {
     const p = url.pathname, M = req.method;
     if (!p.startsWith('/api/projects') && !p.startsWith('/api/dashboards')) return false;
-    await ready;
     const body = ['POST', 'PUT', 'PATCH'].includes(M) ? await readJsonBody(req) : null;
     const d = await loadDomainStore();
     const as = person(d, whoIs(req, url, body));
@@ -289,9 +259,9 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
         need(r, ['owner', 'member']);
         const dashboards = dashesOf(d, id).map(dashSum);
         if (r === 'member') return ok({ project: { id, name: a.name, role: a.role || '', owner: a.owner, avatarV: a.avatarV || null, ...cov(a) }, dashboards, role: r });
-        const convs = (d.convs || []).filter((c) => c.projectId === id && c.owner === as && !c.workflowId && c.surface !== 'bots') /* Bots 대화는 agent 페이지에 안 보임 (11-27) */.sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
+        const convs = (d.convs || []).filter((c) => c.projectId === id && c.owner === as && !c.workflowId && surfaceOf(c) === 'agent') /* 같은 화면 것만: Bots 대화(11-27)·Automation 전용 대화(12-01)는 agent 페이지에 안 보임 */.sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
           .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, working: !!workspace?.convWorking?.(c.id) }));
-        return ok({ project: { id, name: a.name, avatarV: a.avatarV || null, ...cov(a), role: a.role || '', instructions: a.instructions || '', schedule: a.schedule || null, shared: a.shared || null, folder: a.folder || '', permMode: a.permMode || null },
+        return ok({ project: { id, name: a.name, avatarV: a.avatarV || null, ...cov(a), role: a.role || '', instructions: a.instructions || '', schedule: a.schedule || null, shared: a.shared || null, folder: a.folder || '', permMode: a.permMode || null, ai: a.ai || null },
           convs, files: files(id), memory: memRead(id), dashboards, role: r });
       }
       if (sub === 'dashboards' && !pm[3] && M === 'GET') { need(r, ['owner', 'member']); sendJson(res, 200, dashesOf(d, id).map(dashSum)); return true; }
@@ -308,18 +278,18 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       if (sub === 'files' && !pm[3] && M === 'POST') {
         const name = safeName(body.name), buf = Buffer.from(String(body.base64 || ''), 'base64');
         if (buf.length > FILE_MAX) throw err(400, 'FILE_TOO_LARGE');
-        const { ctx } = projPaths(dataDir, id), list = files(id);
+        const { ctx } = projPaths(id), list = files(id);
         if (list.length >= FILE_COUNT && !list.some((f) => f.name === name)) throw err(409, 'TOO_MANY_FILES');
         fs.mkdirSync(ctx, { recursive: true }); fs.writeFileSync(path.join(ctx, name), buf);
         return ok({ file: files(id).find((f) => f.name === name) }, 201);
       }
       if (sub === 'files' && pm[3] && M === 'DELETE') {
-        const name = safeName(dec(pm[3])), f = path.join(projPaths(dataDir, id).ctx, name);
+        const name = safeName(dec(pm[3])), f = path.join(projPaths(id).ctx, name);
         if (!fs.existsSync(f)) throw err(404, 'FILE_NOT_FOUND');
         fs.rmSync(f); return ok({});
       }
       if (sub === 'files' && pm[3] && M === 'GET') { // 자료 내려받기 (주인만). 이름 검사 + 자료 폴더 밖 경로 거부
-        const name = safeName(dec(pm[3])), ctx = path.resolve(projPaths(dataDir, id).ctx), f = path.resolve(ctx, name);
+        const name = safeName(dec(pm[3])), ctx = path.resolve(projPaths(id).ctx), f = path.resolve(ctx, name);
         if (!f.startsWith(ctx + path.sep)) throw err(400, 'INVALID_NAME');
         let st; try { st = fs.statSync(f); } catch { st = null; }
         if (!st?.isFile()) throw err(404, 'FILE_NOT_FOUND');
@@ -363,7 +333,7 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
         if (th === 'light' || th === 'dark') html = await themed(html, th);
         if (url.searchParams.get('pick') === '1') html = withPicker(html); // 메모 고르기 (앱이 넣음, 저장된 원본은 그대로)
         // 데이터 칸 도우미 Acora.data: 아티팩트 보기 화면(data=live, 주인)은 부모 창이 중계, 그 밖(기본 앱에서 보기·보드 칸)은 읽기 전용 사본. 데이터는 주인만
-        html = withData(html, r !== 'owner' ? { rows: [] } : url.searchParams.get('data') === 'live' ? { live: true } : { rows: readDataRows(dataDir, x.id) });
+        html = withData(html, r !== 'owner' ? { rows: [] } : url.searchParams.get('data') === 'live' ? { live: true } : { rows: readDataRows(x.id) });
         await view(x.id, as);
         const host = String(req.headers.host || ''); // 서버가 이미 127.0.0.1/localhost:포트만 받지만 CSP에 넣기 전에 한 번 더 형식 확인
         if (!/^(127\.0\.0\.1|localhost):\d{1,5}$/.test(host)) throw err(400, 'BAD_HOST');
@@ -392,11 +362,11 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       }
       if (M === 'DELETE') {
         // 패널 대화는 agent의 일반 대화라 남김 (아티팩트 표시만 떼어 냄). 사용자 대화 기록을 아티팩트와 함께 지우지 않음
-        const { domain } = await mutateDomain((dd) => {
+        // 데이터 쓰기 중이면 끝난 뒤 지움. 폴더(data.json 포함)는 저장소가 기록이 없어진 것을 보고 폴더째 지움
+        const { domain } = await dataLock(x.id, () => mutateDomain((dd) => {
           dd.dashboards = (dd.dashboards || []).filter((y) => y.id !== x.id);
           for (const c of dd.convs || []) if (c.dashboardId === x.id) delete c.dashboardId;
-        });
-        await dataLock(x.id, () => fs.rmSync(dashDir(x.id), { recursive: true, force: true })); // 데이터 쓰기 중이면 끝난 뒤 (data.json 포함 폴더째)
+        }));
         locks.delete(x.id);
         after(domain, x, false);
         return ok({});
@@ -410,8 +380,8 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     memRead: (id) => memRead(id).text,
     memWrite: (id, text, mode) => memWrite(id, text, mode),
     dashList: async (id) => dashesOf(await loadDomainStore(), id).map(dashSum),
-    dashSave: (id, a) => saveHtml(id, { title: a.title, html: a.html, dashId: a.id, note: a.note, by: a.by === 'workflow' ? 'workflow' : 'agent' }), // by 'workflow' = Workflow 노드가 저장
-    dashAddUrl: (id, a) => addUrl(id, a),
+    dashSave: (id, a, { convId = null } = {}) => saveHtml(id, { title: a.title, html: a.html, dashId: a.id, note: a.note, by: a.by === 'workflow' ? 'workflow' : 'agent', convId }), // by 'workflow' = Workflow 노드가 저장
+    dashAddUrl: (id, a, { convId = null } = {}) => addUrl(id, a, undefined, convId),
     // 지금 아티팩트 읽기 (이 agent 것만): 앱 안 다른 기능(Workflow AI 단계 등)이 같은 원본을 이어 쓰게 — 복사본 파일을 따로 두지 않음
     dashRead: async (id, dashId) => {
       const x = (dashesOf(await loadDomainStore(), id)).find((y) => y.id === dashId);
@@ -428,5 +398,5 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     if (x.kind !== 'html') throw new Error('웹 주소 아티팩트에는 데이터 칸이 없음');
     return x;
   }
-  return { route, tools, ready }; // ready = 시작 때 옛 버전 정리가 끝나면 풀림 (시험용)
+  return { route, tools };
 }

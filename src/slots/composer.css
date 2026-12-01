@@ -18,6 +18,8 @@
 .cmp-stop { width: 10px; height: 10px; border-radius: 2px; background: currentColor; display: block; }
 .cmp-bar { position: relative; display: flex; align-items: center; gap: 2px; padding: 0 2px; min-height: 32px; flex-wrap: wrap; }
 .cmp-sp { flex: 1; }
+.cmp:focus { outline: none; }
+.cmp.cmp-shut .cmp-bar { visibility: hidden; } /* 접힘 (S1 시작 입력칸): 초점이 없으면 아래 줄 숨김. 자리는 남겨 둠 = 펼칠 때 입력칸이 움직이지 않고 그 아래에 나타남 (가운데 정렬 화면에서 위로 밀려 마우스를 다시 옮기던 문제, 12-01) */
 .cmp-ib { height: 30px; min-width: 30px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .cmp-ib:hover, .cmp-ib[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 .cmp-txt { color: var(--text); }

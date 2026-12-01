@@ -1,0 +1,7 @@
+[
+  { "name": "docs", "enabled": true, "disabled_reason": null, "transport": { "type": "streamable_http", "url": "https://docs.example.com/mcp", "bearer_token_env_var": null, "http_headers": null, "env_http_headers": null }, "startup_timeout_sec": null, "tool_timeout_sec": null, "auth_status": "not_logged_in" },
+  { "name": "files", "enabled": true, "disabled_reason": null, "transport": { "type": "stdio", "command": "npx", "args": ["-y", "files-mcp"], "env": null, "env_vars": [], "cwd": null }, "startup_timeout_sec": null, "tool_timeout_sec": null, "auth_status": "unsupported" },
+  { "name": "old", "enabled": false, "disabled_reason": null, "transport": { "type": "stdio", "command": "old-mcp", "args": [], "env": null, "env_vars": [], "cwd": null }, "startup_timeout_sec": null, "tool_timeout_sec": null, "auth_status": "unsupported" },
+  { "name": "demo-web", "enabled": true, "disabled_reason": null, "transport": { "type": "streamable_http", "url": "https://example.com/mcp", "bearer_token_env_var": null, "http_headers": null, "env_http_headers": null }, "startup_timeout_sec": null, "tool_timeout_sec": null, "auth_status": "o_auth" },
+  { "이름없음": true }
+]

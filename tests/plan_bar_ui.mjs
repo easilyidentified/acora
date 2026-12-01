@@ -116,8 +116,8 @@ const P2 = { id: 'PLAN-p2', by: 'user', createdAt: at(40), nodes: [S('Q1', '하�
 await fire('acora:test-conv', { convId: conv.id, conv: { plans: [P1, C1, P2], barPlan: 'PLAN-p2' } });
 await until(B(`b.dataset.plan === 'PLAN-p2'`), 3000);
 await click(`${bar} [data-cur] [data-plan-import]`);
-const i2 = await until(`(() => { const e = document.querySelector('${ed}'); const ns = e ? [...e.querySelectorAll('[data-plan-node]')].map((x) => x.dataset.planNode).sort().join(',') : ''; return ns === 'Q1,Q2' && e.querySelectorAll('.react-flow__edge').length === 1; })()`, 4000);
-r.가져오기_편집기 = i1?.mode === 'true' && i1.ids === 'A,B,N,Y,Z' && i1.name === '조사' && i1.edges === 4 && i1.labels === '맞음,아님' && !!i2;
+const i2 = await until(`(() => { const e = document.querySelector('${ed}'); const ns = e ? [...e.querySelectorAll('[data-plan-node]')].map((x) => x.dataset.planNode).sort().join(',') : ''; return ns === 'Q1,Q2' && !!e.querySelector('[data-plan-start]') && e.querySelectorAll('.react-flow__edge').length === 2; })()`, 4000);
+r.가져오기_편집기 = i1?.mode === 'true' && i1.ids === 'A,B,N,Y,Z' && i1.name === '조사' && i1.edges === 5 && i1.labels === '맞음,아님' && !!i2;
 if (!r.가져오기_편집기) console.log({ i1, i2 });
 
 // 8. 11-25: 칩 사이 선 · 병렬(한 단계에서 여럿으로) = 같이 '지금' + 두 줄 선 · 병렬 묶음 카드 (단계마다 한 칸)

@@ -1,7 +1,7 @@
 // 계획 그리드 입력칸·캔버스 조작 시험 (CDP, headless Edge). 진짜 claude 없음
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행 (dist 서빙)
 //   실행: node tests/run.mjs plan_input_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… node tests/plan_input_ui.mjs)
-// 항목: 가운데 커서 입력(끝으로 안 튐) · 한글 조합(Input.imeSetComposition) · 전환 뒤 값 남음 · 휠/Shift+휠/Space+휠 · 네모 고르기 · 오른쪽 메뉴 삭제(여럿)·복제·화살표 삭제 · 빈 곳 오른쪽 = [단계|갈래]
+// 항목: 가운데 커서 입력(끝으로 안 튐) · 한글 조합(Input.imeSetComposition) · 전환 뒤 값 남음 · 휠/Shift+휠/Space+휠 · 네모 고르기 · 오른쪽 메뉴 삭제(여럿)·복제·화살표 삭제 · 빈 곳 오른쪽 = [단계|갈래] · 시작점 Ctrl+→·못 지움·메뉴 없음 (11-28 C2)
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -42,7 +42,7 @@ await sleep(600);
 await click(`${pane} [data-mode="plan"]`); await until(`!!document.querySelector('${ed} .react-flow__pane')`);
 const nodeIds = () => ev(`[...document.querySelectorAll('${ed} [data-plan-node]')].map((e) => e.dataset.planNode)`);
 const freeSpot = () => ev(`(() => { const g = document.querySelector('${ed} .react-flow__pane').getBoundingClientRect();
-  const ns = [...document.querySelectorAll('${ed} [data-plan-node]')].map((e) => e.getBoundingClientRect());
+  const ns = [...document.querySelectorAll('${ed} [data-plan-node], ${ed} [data-plan-start]')].map((e) => e.getBoundingClientRect());
   for (let y = g.top + 20; y + 150 < g.bottom - 10; y += 30) for (let x = g.left + 20; x + 270 < g.right - 50; x += 30)
     if (!ns.some((b) => x < b.right + 30 && x + 270 > b.left - 30 && y < b.bottom + 30 && y + 150 > b.top - 30)) return { x, y };
   return null; })()`);
@@ -147,7 +147,10 @@ if (D) {
   if (p) await drag(hd, { cx: p.x + 20, cy: p.y + 15 });
   await drag(await hh(K, 'out'), await hh(D, 'in'));
   const e1 = await until(`document.querySelectorAll('${ed} .react-flow__edge').length === 1`, 3000);
-  const er = await ev(`(() => { const p = document.querySelector('${ed} .react-flow__edge path.react-flow__edge-path'); const L = p.getTotalLength(), q = p.getPointAtLength(L / 2), m = p.getScreenCTM(); return { cx: q.x * m.a + m.e, cy: q.y * m.d + m.f }; })()`);
+  // 화살표 위 점 중 화살표가 맨 위인 곳 (가운데부터, 짧은 화살표는 잇는 점 누름 자리에 가릴 수 있음)
+  const er = await ev(`(() => { const p = document.querySelector('${ed} .react-flow__edge path.react-flow__edge-path'); const L = p.getTotalLength(), m = p.getScreenCTM();
+    for (const f of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) { const q = p.getPointAtLength(L * f), x = q.x * m.a + m.e, y = q.y * m.d + m.f; if (document.elementFromPoint(x, y)?.closest('.react-flow__edge')) return { cx: x, cy: y }; }
+    const q = p.getPointAtLength(L / 2); return { cx: q.x * m.a + m.e, cy: q.y * m.d + m.f }; })()`);
   if (e1 && er) {
     await rclick(er.cx, er.cy);
     edgeMenu = await until(`[...document.querySelectorAll('[data-cv-menu] [data-cv-act]')].map((b) => b.dataset.cvAct).join(',')`, 3000);
@@ -181,11 +184,28 @@ await ctrl('ArrowDown', 'ArrowDown', 40);
 const down = await until(`document.querySelectorAll('${ed} [data-plan-node]').length === 4 && document.querySelectorAll('${ed} .react-flow__edge').length === 2`, 3000);
 const es9 = await edgeIds();
 const downOk = !!down && es9.every((x) => x.startsWith(`e-${K9}.out-`));
+const hsz = await ev(`document.querySelector('${ed} .react-flow__handle').getBoundingClientRect().width`); // 확대 1에서 (전체 보기 전)
+await ev(`document.querySelector('${ed} [data-plan-fit]')?.click(), true`); await sleep(500); // 새 노드를 따라 화면이 옮겨졌을 수 있음 (11-30) → 전체 보기 뒤 잇기
 await drag(await hh(K9, 'out'), await hh(D9, 'in'));
 const fan = await until(`document.querySelectorAll('${ed} .react-flow__edge').length === 3`, 3000);
-const hsz = await ev(`document.querySelector('${ed} .react-flow__handle').getBoundingClientRect().width`);
 r.단축키_병렬 = rightOk && downOk && !!fan && hsz >= 18;
 if (!r.단축키_병렬) console.log({ right, N1, rightOk, down, es9, fan, hsz });
+
+// 10. (11-28 C2) 시작점 고르고 Ctrl+→ = 시작점에서 이어진 새 단계 · Ctrl+↓ = 시작점은 복제 안 됨 · 시작점 오른쪽 누름 = 메뉴 없음 · Delete로 안 지워짐
+const sd10 = await rect(`${ed} [data-plan-start] .pl-dot`), n10 = (await nodeIds()).length, e10 = await ev(`document.querySelectorAll('${ed} .react-flow__edge').length`);
+await mouse('mouseMoved', sd10.cx, sd10.cy, { button: 'none' }); await mouse('mousePressed', sd10.cx, sd10.cy, { clickCount: 1, buttons: 1 }); await mouse('mouseReleased', sd10.cx, sd10.cy, { clickCount: 1 }); await sleep(250);
+await ctrl('ArrowRight', 'ArrowRight', 39);
+const r10 = await until(`document.querySelectorAll('${ed} [data-plan-node]').length === ${n10 + 1} && [...document.querySelectorAll('${ed} .react-flow__edge')].some((e) => (e.getAttribute('data-testid') || '').startsWith('rf__edge-e-start.out-'))`, 3000);
+const sd10b = await rect(`${ed} [data-plan-start] .pl-dot`); // 새 노드를 따라 화면이 옮겨졌을 수 있음 (11-30)
+await mouse('mousePressed', sd10b.cx, sd10b.cy, { clickCount: 1, buttons: 1 }); await mouse('mouseReleased', sd10b.cx, sd10b.cy, { clickCount: 1 }); await sleep(250);
+await ctrl('ArrowDown', 'ArrowDown', 40);
+await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 }); await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+await rclick(sd10b.cx, sd10b.cy); await sleep(300);
+const m10 = await ev(`!!document.querySelector('[data-cv-menu]')`);
+await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+const one10 = await until(`document.querySelectorAll('${ed} [data-plan-start]').length === 1 && document.querySelectorAll('${ed} [data-plan-node]').length === ${n10 + 1} && document.querySelectorAll('${ed} .react-flow__edge').length === ${e10 + 1}`, 2000);
+r.시작점_단축키_못지움 = !!r10 && !m10 && !!one10;
+if (!r.시작점_단축키_못지움) console.log({ r10, m10, one10, n: await nodeIds(), e: await ev(`document.querySelectorAll('${ed} .react-flow__edge').length`), e10 });
 
 ws.close();
 console.log(r);

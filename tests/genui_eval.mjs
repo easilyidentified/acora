@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { genuiNote } from '../server/genui.mjs';
 import { parseUi } from '../src/genui/expand.js';
-import { CLAUDE_BIN } from '../server/agents/claude.mjs';
+import { CLAUDE_BIN } from '../server/engines/claude/bin.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const LEVEL = arg('--level', 'normal'), ONLY = arg('--only', ''), MODEL = arg('--model', ''), N = +arg('--n', '999'), SKIP = +arg('--skip', '0');

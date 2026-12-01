@@ -1,58 +1,55 @@
 // Acora 바탕화면 앱: 서버(server.mjs)를 자식 프로세스로 띄우고 창을 엶. 창을 닫으면 트레이로 숨음(예약 Workflow 계속)
-// Claude 준비가 안 됐으면 첫 실행 안내(onboarding.html)를 먼저 보여 줌
-const { app, BrowserWindow, Tray, Menu, ipcMain, safeStorage, shell, nativeImage, session, net: enet, powerSaveBlocker } = require('electron');
+// 준비된 AI 엔진(설치 + 로그인 또는 API 키)이 하나도 없으면 첫 실행 창(onboarding.html = 엔진 줄)을 먼저 보여 줌. 엔진별 동작은 desktop/engines/
+const { app, BrowserWindow, Tray, Menu, ipcMain, safeStorage, shell, nativeImage, session, net: enet, powerSaveBlocker, clipboard, Notification } = require('electron');
 // 11-27 공개 전 점검 H: 설치본에서는 개발·시험용 환경변수를 맨 처음 한 곳에서 지움 (권한 모드 강제·가짜 claude·가짜 서버 주소 등이 설치본에서 먹히지 않게)
-// 남기는 것: ACORA_DATA_DIR(데이터 폴더) · ACORA_PORT · ACORA_HIDDEN(시작 프로그램)
-const DEV_ENV = /^(ACORA_TEST_|ACORA_SUPABASE_|ACORA_COMMUNITY_|WORKFLOW_|WFCHAT_|AGENT_|FAKE_CLAUDE|LLM_)|^(DIST_DIR|ACORA_RELEASES_REPO|CLAUDE_BIN|APP_AUTO_EXIT_MS|ACORA_UI_SECRET|ACORA_API_TOKEN|ACORA_DESKTOP|ACORA_ANTHROPIC_API_KEY|PORT|ELECTRON_RUN_AS_NODE)$/;
+// 남기는 것: ACORA_DATA_DIR(데이터 폴더) · ACORA_HOME(사용자 자산 폴더 덮어쓰기) · ACORA_PORT · ACORA_HIDDEN(시작 프로그램)
+const DEV_ENV = /^(ACORA_TEST_|ACORA_SUPABASE_|ACORA_COMMUNITY_|WORKFLOW_|WFCHAT_|AGENT_|FAKE_CLAUDE|LLM_)|^(DIST_DIR|ACORA_RELEASES_REPO|CLAUDE_BIN|CODEX_BIN|APP_AUTO_EXIT_MS|ACORA_UI_SECRET|ACORA_API_TOKEN|ACORA_DESKTOP|ACORA_ANTHROPIC_API_KEY|PORT|ELECTRON_RUN_AS_NODE)$/;
 if (app.isPackaged) for (const k of Object.keys(process.env)) if (DEV_ENV.test(k)) delete process.env[k];
 const { fork, execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
-const os = require('os');
 const path = require('path');
-const claude = require('./claude.cjs');
+const { createEngines, anyReady } = require('./engines/index.cjs');
+const osx = require('../shared/os.cjs'); // 운영체제 차이 원본 (데이터 폴더 · 로그인 셸 PATH · 프로세스 트리 끝내기)
 
 const ROOT = path.resolve(__dirname, '..');
-const DATA = process.env.ACORA_DATA_DIR || path.join(process.env.APPDATA || path.join(os.homedir(), '.config'), 'Acora', 'data');
+const DATA = osx.dataDir(); // Windows %APPDATA%\Acora\data · Mac ~/Library/Application Support/Acora/data (ACORA_DATA_DIR가 있으면 그것, server/store/paths.mjs와 같은 원본)
 const PREF_PORT = +(process.env.ACORA_PORT || 4310);
 const ONBOARD = path.join(__dirname, 'onboarding.html');
 const ONBOARD_URL = require('url').pathToFileURL(ONBOARD).href;
-const KEY_FILE = path.join(DATA, 'anthropic_key.bin'); // safeStorage(Windows DPAPI)로 암호화한 API 키
 const STATE_FILE = path.join(DATA, 'desktop.json'); // 창 크기·위치
 
 fs.mkdirSync(DATA, { recursive: true });
 app.setPath('userData', path.join(DATA, 'electron'));
-app.setAppUserModelId('Acora');
+if (process.platform === 'win32') app.setAppUserModelId('Acora'); // Windows 전용 API (알림·작업 표시줄 묶음)
 if (!app.requestSingleInstanceLock()) app.exit(0); // 두 번째 실행은 기존 창만 앞으로
 
 // 화면 비밀값: 실행마다 새로. 서버에는 환경변수로만(명령줄 X — 다른 프로세스가 명령줄을 읽을 수 있음), 화면에는 preload(IPC)로만. 명령 단계 승인 경계 (server/uisecret.mjs)
 const UI_SECRET = crypto.randomBytes(32).toString('hex');
 const API_TOKEN = crypto.randomBytes(32).toString('hex'); // API 출입증 (공개 전 점검 G, server/uisecret.mjs): 화면은 쿠키로, 메인 프로세스는 머리로
-let win = null, tray = null, server = null, origin = '', serverEnvSig = '', quitting = false, stopped = false, restarts = 0, claudeBin = null;
+let win = null, tray = null, server = null, origin = '', serverEnvSig = '', quitting = false, stopped = false, restarts = 0;
+// AI 엔진들 (찾기·설치·로그인·상태·API 키). 설치 진행 상태는 지금 창(첫 실행 창이든 앱 화면이든)에 계속 보냄. 앱 화면에서 한 설치가 끝나면 서버에 반영
+const engines = createEngines({ safeStorage, dataDir: DATA, onInstall: (id, st) => {
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('acora:engines:install-state', id, st);
+  if (st && st.phase === 'done' && win && !win.isDestroyed() && allowed(win.webContents.getURL())) applyFromApp();
+} });
 
 // ---------- 서버 ----------
 const portFree = (port) => new Promise((r) => { const s = net.createServer().once('error', () => r(false)).once('listening', () => s.close(() => r(true))).listen(port, '127.0.0.1'); });
 const randomPort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 
-function readKey() {
-  try { return safeStorage.decryptString(fs.readFileSync(KEY_FILE)); } catch { return ''; }
-}
 function serverEnv() {
-  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', ACORA_DATA_DIR: DATA, ACORA_DESKTOP: '1' }; // ACORA_DESKTOP: 서버가 artifact_check를 켬 (IPC 대상이 이 앱임)
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', ACORA_DATA_DIR: DATA, ACORA_HOME_DEFAULT: path.join(app.getPath('documents'), 'Acora'), ACORA_DESKTOP: '1' }; // ACORA_HOME_DEFAULT: 사용자 자산 첫 위치 = 실제 문서 폴더(OneDrive로 옮겨졌어도). 한 번 정하면 서버가 state.json에 적고 그 뒤로는 그것 (server/store/paths.mjs) // ACORA_DESKTOP: 서버가 artifact_check를 켬
   delete env.APP_AUTO_EXIT_MS; delete env.ACORA_ANTHROPIC_API_KEY;
   env.ACORA_UI_SECRET = UI_SECRET; env.ACORA_API_TOKEN = API_TOKEN;
-  if (claudeBin) env.CLAUDE_BIN = claudeBin;
-  const key = readKey();
-  if (key) env.ACORA_ANTHROPIC_API_KEY = key; // 서버가 받아 claude 프로세스에만 ANTHROPIC_API_KEY로 넘김
-  return env;
+  return Object.assign(env, engines.serverEnv()); // 엔진이 찾은 위치·내 API 키 (desktop/engines/<id>.cjs serverEnv)
 }
-const sigOf = (env) => `${env.CLAUDE_BIN || ''}|${env.ACORA_ANTHROPIC_API_KEY ? fs.statSync(KEY_FILE).mtimeMs : ''}`;
 
 async function startServer() {
   const port = origin ? +new URL(origin).port : ((await portFree(PREF_PORT)) ? PREF_PORT : await randomPort());
   const env = { ...serverEnv(), PORT: String(port) };
-  serverEnvSig = sigOf(env);
+  serverEnvSig = engines.sig();
   const child = fork(path.join(ROOT, 'server.mjs'), [], { cwd: ROOT, env, execPath: process.execPath, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
   server = child;
   child.stdout.on('data', (d) => process.stdout.write('[server] ' + d));
@@ -66,7 +63,7 @@ async function startServer() {
   origin = `http://127.0.0.1:${port}`;
   await session.defaultSession.cookies.set({ url: origin, name: 'acora_t', value: API_TOKEN, httpOnly: true, sameSite: 'strict' }).catch((e) => console.error('[Acora] 출입증 쿠키 실패', e));
   for (let i = 0; i < 120; i++) { // 최대 30초
-    try { if ((await fetch(origin + '/api/canvases', { headers: { 'X-Acora-Token': API_TOKEN } })).ok) { restarts = 0; return true; } } catch {}
+    try { if ((await fetch(origin + '/api/app/info', { headers: { 'X-Acora-Token': API_TOKEN } })).ok) { restarts = 0; return true; } } catch {}
     if (server !== child) return false;
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -78,16 +75,20 @@ function stopServer() {
   const child = server; server = null;
   if (!child || child.exitCode !== null) return Promise.resolve();
   return new Promise((resolve) => {
-    const t = setTimeout(() => execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => resolve()), 3000);
+    const t = setTimeout(() => { osx.killTree(child); setTimeout(resolve, 2000); }, 3000);
     child.once('exit', () => { clearTimeout(t); resolve(); });
     try { child.send('quit'); } catch { child.kill(); }
   });
 }
-// Claude 설정(위치·API 키)이 바뀌었으면 서버를 새 환경으로 다시 시작
+// 엔진 설정(위치·API 키)이 바뀌었으면 서버를 새 환경으로 다시 시작. 바뀌었으면 true
 async function applyConfig() {
-  if (sigOf(serverEnv()) === serverEnvSig && server) return;
+  if (engines.sig() === serverEnvSig && server) return false;
   await stopServer(); await startServer();
+  return true;
 }
+// 앱 화면(설정 'AI 엔진')에서 설치·API 키·다시 확인으로 엔진 설정이 바뀐 경우: 서버를 다시 띄우고 화면을 새로 불러옴 (바뀐 게 없으면 아무것도 안 함)
+let applying = Promise.resolve();
+const applyFromApp = () => (applying = applying.then(async () => { if (await applyConfig()) showMain(); }).catch((e) => console.error('[Acora] 엔진 설정 반영 실패', e)));
 
 // ---------- 아티팩트 검사 (서버 artifact_check 도구 → IPC): 숨은 창에서 실제 화면처럼 렌더, 오류 수집·캡처, 닫기 ----------
 // 서버(자식)가 보낸 {type:'acora:check', id, html, csp}만 받음. 창은 offscreen·sandbox·노드 없음·preload 없음, 임시(메모리) 세션,
@@ -161,24 +162,23 @@ if (process.env.ACORA_TEST_CHECK_DIR && !app.isPackaged) {
     checkChain = checkChain.then(() => checkArtifact({ html: req.html, csp: req.csp.split('__ORIGIN__').join(origin) }).catch((e) => ({ ok: false, error: e.message }))).then((r) => fs.writeFileSync(path.join(dir, 'res-' + m[1] + '.json'), JSON.stringify(r))); } } catch {} }, 300).unref();
 }
 
-// ---------- Claude 상태 ----------
-async function status() {
-  claudeBin = await claude.findClaude();
-  const s = claudeBin ? await claude.checkClaude(claudeBin) : { bin: null, version: null, loggedIn: false };
-  const apiKey = !!readKey(); // 복호화에 성공해야 '저장됨'
-  return { ...s, apiKey, ready: !!s.version && (s.loggedIn || apiKey), installCmd: claude.INSTALL_PS, docsUrl: claude.DOCS_URL, canEncrypt: safeStorage.isEncryptionAvailable() };
-}
-
 // ---------- 창 ----------
 const readState = () => { try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return {}; } };
 let saveT = null;
 const saveBounds = () => { clearTimeout(saveT); saveT = setTimeout(() => { if (win && !win.isMinimized()) fs.writeFileSync(STATE_FILE, JSON.stringify({ ...readState(), bounds: win.getNormalBounds(), maximized: win.isMaximized() })); }, 400); };
 
-const icon = () => nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.ico')); // build/make-icon.mjs로 만든 A 아이콘 (창·트레이)
+const icon = () => nativeImage.createFromPath(path.join(ROOT, 'build', DESK.icon)); // build/make-icon.mjs로 만든 A 아이콘 (창·트레이)
 
 // 화면 안에서 갈 수 있는 곳 = 서버 주소만. 안내 화면(file:)은 메인 프로세스의 loadFile로만 들어감 (앱 화면의 링크로 preload 기능에 닿지 못하게)
 // 위 줄(44px) 색(= CSS --side·--top: 어두움 #262628 · 밝음 #fafafa)과 같은 창 버튼 영역
 const OVERLAY = { dark: { color: '#262628', symbolColor: '#b0b0b6', height: 44 }, light: { color: '#fafafa', symbolColor: '#52525b', height: 44 } };
+// 창·트레이·메뉴·화면 능력의 운영체제 차이 (한 곳, M 12-01). 화면은 preload가 받은 caps만 봄 (--aw-inset-left · 음성 입력 버튼)
+//   Windows = 창 틀 없음 + 기본 창 버튼(오른쪽, 위 줄 색) · 트레이 .ico · 음성 입력(Win+H)
+//   Mac = hiddenInset(왼쪽 위 신호등 버튼, 위 줄 44px 가운데) + 맨 위 줄 왼쪽 76px 비움 · 메뉴 막대 아이콘 18px · 편집 메뉴(⌘C·⌘V는 메뉴 역할이 있어야 동작) · ⌘Q · 음성 입력 없음
+const MAC = process.platform === 'darwin';
+const DESK = MAC
+  ? { icon: 'icon.png', trayIcon: (img) => img.resize({ width: 18, height: 18 }), chrome: () => ({ titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } }), caps: { platform: 'darwin', insetLeft: 76, voice: false } }
+  : { icon: 'icon.ico', trayIcon: (img) => img, chrome: (t) => ({ titleBarStyle: 'hidden', titleBarOverlay: OVERLAY[t] }), caps: { platform: process.platform, insetLeft: 0, voice: process.platform === 'win32' } };
 const allowed = (url) => { try { return new URL(url).origin === origin; } catch { return false; } };
 // 앱 파일 주소면 그 앱 폴더 주소 (origin/api/apps/<id>/<버전>/), 아니면 null
 const appDir = (url) => { try { const u = new URL(url); const m = u.origin === origin && u.pathname.match(/^\/api\/apps\/[^/]+\/[^/]+\//); return m ? origin + m[0] : null; } catch { return null; } };
@@ -186,8 +186,9 @@ const appDir = (url) => { try { const u = new URL(url); const m = u.origin === o
 function createWindow() {
   const st = readState();
   win = new BrowserWindow({ width: 1280, height: 820, ...(st.bounds || {}), minWidth: 900, minHeight: 600, title: 'Acora', backgroundColor: getTheme() === 'light' ? '#ffffff' : '#1f1f21', icon: icon(), show: false,
-    titleBarStyle: 'hidden', titleBarOverlay: OVERLAY[getTheme()], // 창 틀 없음 + Windows 기본 창 버튼(최소화·최대화·닫기)은 그대로, 위 줄 색에 맞춤
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false } });
+    ...DESK.chrome(getTheme()), // Windows: 창 틀 없음 + 기본 창 버튼(최소화·최대화·닫기)은 그대로, 위 줄 색에 맞춤 · Mac: 신호등 버튼
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
+      additionalArguments: ['--acora-caps=' + JSON.stringify(DESK.caps)] } }); // preload가 읽는 화면 능력 (desktop/preload.cjs)
   if (st.maximized) win.maximize();
   win.on('page-title-updated', (e) => e.preventDefault()); // 제목은 'Acora' 고정
   win.on('resize', saveBounds); win.on('move', saveBounds);
@@ -239,39 +240,34 @@ function trayMenu() {
     { label: '컴퓨터 켤 때 시작', type: 'checkbox', checked: loginOn(), enabled: app.isPackaged, click: (i) => { setLogin(i.checked); trayMenu(); } },
     { label: '잠자기 막기', type: 'checkbox', checked: awakeId != null, click: (i) => { setKeepAwake(i.checked); trayMenu(); } },
     { type: 'separator' },
-    { label: 'Claude 연결 설정', click: () => { open(); showOnboarding(true); } }, { type: 'separator' }, { label: '완전 종료', click: () => app.quit() }]));
+    { label: '엔진 연결 설정', click: openEngineSetup }, { type: 'separator' }, { label: '완전 종료', click: () => app.quit() }]));
 }
 function open() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function openEngineSetup() { open(); showOnboarding(true); } // 엔진 줄 창 (트레이·메뉴·앱 화면이 같은 창을 엶)
 
-// ---------- 첫 실행 안내용 IPC (안내 화면에서 온 요청만 받음) ----------
-const fromOnboarding = (e) => (e.senderFrame?.url || '').split(/[?#]/)[0] === ONBOARD_URL;
-const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!fromOnboarding(e)) throw new Error('FORBIDDEN'); return fn(e, ...a); });
-handle('acora:status', () => status());
-// 설치는 메인 프로세스에 1개만 (두 번 눌러도·안내 화면을 새로 고쳐도 같은 설치). 진행 상태는 창에 계속 보냄
-const installer = claude.createInstaller({
-  ready: async () => !!(await status()).version,
-  onChange: (st) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('acora:install-state', st); },
-});
-handle('acora:install', () => installer.start());
-handle('acora:installState', () => installer.state());
-handle('acora:login', async () => { const s = await status(); if (!s.bin) return false; claude.openLogin(s.bin); return true; });
-handle('acora:saveKey', (e, key) => {
-  key = String(key || '').trim();
-  if (!/^sk-ant-[\w-]{10,}$/.test(key)) return { ok: false, error: 'API 키 형식이 아님 (sk-ant-로 시작)' };
-  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: '이 PC에서 암호화를 쓸 수 없음' };
-  fs.writeFileSync(KEY_FILE, safeStorage.encryptString(key));
-  return { ok: true };
-});
-handle('acora:clearKey', () => { try { fs.unlinkSync(KEY_FILE); } catch {} return { ok: true }; });
-handle('acora:continue', async () => { await applyConfig(); showMain(); return true; });
-handle('acora:openDocs', () => shell.openExternal(claude.DOCS_URL));
-
-// ---------- 앱 화면(서버 주소)용 IPC 2개: 창 버튼 색 · 'Claude 연결 설정' 열기. 본 창의 맨 위 문서가 서버 주소일 때만 받음 (블록 iframe·다른 창 거절) ----------
+// 앱 화면(서버 주소)에서 온 요청: 본 창의 맨 위 문서가 서버 주소일 때만 (블록 iframe·다른 창 거절)
 const fromApp = (e) => !!win && e.sender === win.webContents && e.senderFrame === win.webContents.mainFrame && allowed(e.senderFrame?.url || '');
+const fromOnboarding = (e) => (e.senderFrame?.url || '').split(/[?#]/)[0] === ONBOARD_URL;
+
+// ---------- 엔진 줄 IPC (첫 실행 창 + 앱 화면 설정 'AI 엔진'이 같은 통로). 상태에는 위치·키가 없음 ----------
+const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!fromOnboarding(e) && !fromApp(e)) throw new Error('FORBIDDEN'); return fn(e, ...a); });
+// 앱 화면에서 바꾼 것은 바로 서버에 반영 (첫 실행 창에서는 [시작]을 누를 때 = acora:continue)
+const applied = (e, r) => { if (fromApp(e)) applyFromApp(); return r; };
+handle('acora:engines:status', () => engines.status());
+handle('acora:engines:recheck', async (e) => { const r = await engines.status(); if (fromApp(e)) applyFromApp(); return r; }); // 사람이 누른 '다시 확인' (밖에서 설치한 경우)
+handle('acora:engines:install', (e, id) => engines.install(String(id))); // 이미 설치 중이면 그 설치의 상태
+handle('acora:engines:login', (e, id) => engines.login(String(id))); // 위치는 마지막 status가 정한 것
+handle('acora:engines:saveKey', async (e, id, key) => { const r = await engines.saveKey(String(id), key); return r.ok ? applied(e, r) : r; });
+handle('acora:engines:clearKey', async (e, id) => applied(e, await engines.clearKey(String(id))));
+handle('acora:engines:openDocs', (e, id) => shell.openExternal(engines.docsUrl(String(id))));
+ipcMain.handle('acora:continue', async (e) => { if (!fromOnboarding(e)) throw new Error('FORBIDDEN'); await applyConfig(); showMain(); return true; }); // 첫 실행 창 [시작]
+
+// ---------- 앱 화면(서버 주소)용 IPC: 창 버튼 색 · 엔진 줄 창 열기 등. 본 창의 맨 위 문서가 서버 주소일 때만 받음 (fromApp) ----------
 ipcMain.handle('acora:app:setTheme', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); setLastTheme(t); try { win.setTitleBarOverlay(OVERLAY[t === 'light' ? 'light' : 'dark']); } catch {} win.setBackgroundColor(t === 'light' ? '#ffffff' : '#1f1f21'); return true; });
 // 11-27 입력칸 마이크: 창에 초점을 둔 채 Win+H (Windows 음성 입력, 한국어 지원). 받아쓴 글은 초점이 있는 입력칸에 들어감
 const VOICE_PS = "Add-Type -Namespace A -Name K -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte b, byte s, uint f, System.UIntPtr e);'; [A.K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x48,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x48,0,2,[UIntPtr]::Zero); [A.K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero)";
-ipcMain.handle('acora:app:voiceType', (e) => { if (!fromApp(e) || process.platform !== 'win32') return false; win.focus(); execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', VOICE_PS], { windowsHide: true }, () => {}); return true; });
+ipcMain.handle('acora:app:voiceType', (e) => { if (!fromApp(e) || !DESK.caps.voice) return false; win.focus(); execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', VOICE_PS], { windowsHide: true }, () => {}); return true; });
+ipcMain.handle('acora:app:copy', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); if (typeof t !== 'string' || t.length > 1_000_000) return false; clipboard.writeText(t); return true; }); // 11-29 G 복사 (글만, 1MB까지, 쓰기만)
 ipcMain.handle('acora:app:uiHeaders', (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); return { 'X-Acora-UI': UI_SECRET }; }); // 승인 요청 머리 (앱 본 화면 맨 위 틀만)
 // 아티팩트 '기본 앱에서 보기': 이 서버(127.0.0.1·localhost + 지금 포트)의 /api/dashboards/<id>/raw 주소만 기본 브라우저로
 ipcMain.handle('acora:app:openArtifact', (e, url) => {
@@ -283,33 +279,51 @@ ipcMain.handle('acora:app:openArtifact', (e, url) => {
   u.searchParams.set('k', crypto.createHmac('sha256', API_TOKEN).update(u.pathname).digest('hex')); // API 출입증 대신 이 아티팩트만 열리는 열쇠 (server/uisecret.mjs rawKey)
   return shell.openExternal(u.href).then(() => true);
 });
-ipcMain.handle('acora:app:openClaudeSetup', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); setLastTheme(t); showOnboarding(true, getTheme()); return true; });
+// P6 OS 알림 (나를 기다림·실패만, 화면 src/status.jsx가 고름): 글만 받음. 누르면 창을 앞으로 + 그 대화 id를 화면에 돌려줌
+// 대화 id당 알림 하나 (같은 대화의 새 알림은 옛것을 닫고 바꿈 = tag처럼) · 최대 20개 (알림 센터로 넘어가 close가 안 와도 쌓이지 않게). 객체를 들고 있어야 클릭을 받음
+const notes = new Map();
+ipcMain.handle('acora:app:notify', (e, title, body, tag) => {
+  if (!fromApp(e)) throw new Error('FORBIDDEN');
+  if (!Notification.isSupported()) return false;
+  const id = String(tag || '').slice(0, 80) || String(Date.now()), n = new Notification({ title: String(title || 'Acora').slice(0, 120), body: String(body || '').slice(0, 240), icon: icon() });
+  const old = notes.get(id); if (old) { notes.delete(id); try { old.close(); } catch {} }
+  notes.set(id, n);
+  while (notes.size > 20) { const [k, o] = notes.entries().next().value; notes.delete(k); try { o.close(); } catch {} }
+  const drop = () => { if (notes.get(id) === n) notes.delete(id); };
+  n.on('click', () => { drop(); open(); if (win && !win.isDestroyed() && tag) win.webContents.send('acora:app:notify-click', id); });
+  for (const ev of ['close', 'failed', 'action']) n.on(ev, drop);
+  n.show(); return true;
+});
+ipcMain.handle('acora:app:openEngineSetup', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); setLastTheme(t); showOnboarding(true, getTheme()); return true; });
 
 // ---------- 시작·종료 ----------
 app.on('second-instance', (_e, argv) => (argv.includes('--acora-quit') ? app.quit() : open())); // 'Acora --acora-quit' = 완전 종료
-app.on('window-all-closed', () => {}); // 트레이 상주
+app.on('window-all-closed', () => {}); // 트레이(Mac 메뉴 막대) 상주
+app.on('activate', open); // Mac: Dock 아이콘을 누르면 숨은 창을 다시 엶 (Windows에서는 오지 않음)
 app.on('before-quit', (e) => {
   if (stopped) return;
   e.preventDefault();
   if (quitting) return;
   quitting = true;
+  engines.stop(); // 떠 있는 로그인 프로세스 정리
   stopServer().then(() => { stopped = true; tray?.destroy(); app.quit(); });
 });
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Acora', submenu: [
-    { label: 'Claude 연결 설정', click: () => { open(); showOnboarding(true); } },
+    { label: '엔진 연결 설정', click: openEngineSetup },
     { role: 'reload', label: '새로 고침' },
     { type: 'separator' },
-    { label: '완전 종료', click: () => app.quit() }] }]));
-  tray = new Tray(icon());
+    { label: '완전 종료', ...(MAC ? { accelerator: 'Cmd+Q' } : {}), click: () => app.quit() }] }, ...(MAC ? [{ role: 'editMenu' }, { role: 'windowMenu' }] : [])]));
+  await osx.hydratePath(); // Mac·Linux: Dock·Finder에서 연 앱은 로그인 셸 PATH가 없음 → 엔진 찾기·서버 전에 한 번 들여옴 (Windows = 아무것도 안 함)
+  tray = new Tray(DESK.trayIcon(icon()));
   tray.setToolTip('Acora');
   if (readState().keepAwake) setKeepAwake(true);
   trayMenu();
   tray.on('click', open);
   createWindow();
-  const s = await status(); // claudeBin을 정한 뒤 서버 시작
+  const sts = await engines.status().catch((e) => { console.error('[Acora] 엔진 확인 실패', e); return []; }); // 엔진 위치를 정한 뒤 서버 시작 (확인이 실패해도 앱은 열림 → 첫 실행 창)
   const ok = await startServer();
   if (!ok) { win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="background:#1f1f21;color:#dcdcdf;font:13px Segoe UI,Malgun Gothic,sans-serif;padding:56px 24px 24px">서버를 시작하지 못했습니다. 앱을 다시 실행해 주세요.</body>')); return; }
-  if (s.ready) showMain(); else showOnboarding(false);
+  if (anyReady(sts)) showMain(); else showOnboarding(false); // 엔진 하나라도 준비됨 → 앱 화면
 });

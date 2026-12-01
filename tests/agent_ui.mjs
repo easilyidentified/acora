@@ -46,14 +46,14 @@ const DOC = path.join(TMP, '자료메모.txt'); fs.writeFileSync(DOC, '분기 �
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
-// 1. 왼쪽: 위 줄에 종만(+ 없음) / 큰 'New' 버튼 / 섹션별 '+' 없음 / Workflow·보드 섹션 없음 / New 메뉴 2개 (보드는 agent 안에서 만듦)
+// 1. 왼쪽: 위 줄에 종만(+ 없음) / 큰 'New' 버튼 / 섹션별 '+' 없음 / Workflow·보드 섹션 없음 / New 메뉴 2개
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); true`);
 await go(`${BASE}/?mode=agent`);
 await until(`!!document.querySelector('.aw-side .aw-newbtn')`);
 const side = await ev(`(() => ({
-  bell: !!document.querySelector('.aw-ws [data-nav="back"]') && !document.querySelector('.aw-ws .aw-wf-bell'), // 11-27: 종 자리 = 뒤로·앞로
-  wsPlus: document.querySelectorAll('.aw-ws .aw-plus:not(.aw-wf-bell)').length,
+  bell: !!document.querySelector('[data-side-head] [data-nav="back"]') && !document.querySelector('[data-side-head] .aw-wf-bell'), // 11-27: 종 자리 = 뒤로·앞로 · 12-01 맨 위 줄 = App.jsx 하나
+  wsPlus: document.querySelectorAll('[data-side-head] .aw-plus:not(.aw-wf-bell)').length,
   newbtn: (document.querySelector('.aw-side .aw-newbtn')?.textContent || '').trim(),
   capPlus: document.querySelectorAll('.aw-nav .aw-cap button, .aw-nav section > button').length,
   caps: [...document.querySelectorAll('.aw-nav .aw-cap')].map((e) => e.textContent.trim()),
@@ -83,19 +83,16 @@ const contrast = (sel) => `(() => { const e = document.querySelector(${JSON.stri
   const a = L(rgb(getComputedStyle(e).color)), b = L(bgOf(e)); return +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(2); })()`;
 const empty = await ev(`(() => { const p = document.querySelector('${pane}'); return { n: p.querySelectorAll('.ag-cap .n').length, none: [...p.querySelectorAll('div')].some((x) => x.children.length === 0 && x.textContent.trim() === '없음'),
   add: p.querySelector('[data-box="artifact"] .ag-adddash')?.title || '' }; })()`);
-const cStart = await ev(contrast(`${pane} .pp-new .aw-btn.pri`));
+const cStart = await ev(contrast(`${pane} .pp-new textarea`)); // 새 대화 = 시작 입력칸 (S1)
 r.빈페이지_간결 = empty.n === 0 && !empty.none && empty.add === '주소로 추가' && cStart >= 4.5;
 if (!r.빈페이지_간결) console.log({ empty, cStart });
 
-// 2c. 두 번 눌러도 하나만: New → agent · agent 페이지 보드 칸 '+'
+// 2c. 두 번 눌러도 하나만: New → agent (옛 보드 칸 '+'는 11-28 제거)
 const cntA = async () => ((await api('GET', '/api/org?as=%40나')).agents || []).filter((a) => a.owner === '@나').length;
-const cntB = async () => ((await api('GET', '/api/canvases')).canvases || []).length;
 const dbl = async (k) => { await click('.aw-side .aw-newbtn'); await until(`!!document.querySelector('[data-new="${k}"]')`); await ev(`(() => { const b = document.querySelector('[data-new="${k}"]'); b.click(); b.click(); return true; })()`); await sleep(1500); };
 const a0 = await cntA(); await dbl('agent'); const a1 = await cntA();
-await click(`.aw-side [data-project="${aTab}"]`); await until(`!!document.querySelector('${pane} .ag-newboard')`);
-const b0 = await cntB(); await ev(`(() => { const b = document.querySelector('${pane} .ag-newboard'); b.click(); b.click(); return true; })()`); await sleep(1500); const b1 = await cntB();
-r.두번눌러도_하나 = a1 === a0 + 1 && b1 === b0 + 1;
-if (!r.두번눌러도_하나) console.log({ a0, a1, b0, b1 });
+r.두번눌러도_하나 = a1 === a0 + 1;
+if (!r.두번눌러도_하나) console.log({ a0, a1 });
 await click(`.aw-side [data-project="${aTab}"]`); await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'project:${aTab}'`);
 
 // 3. 이름 바로 고치기: 눌러서 입력 → Enter → 머리·왼쪽 줄 바뀜. 남이 쓰는 이름 → 빨간 한 줄, 서버 이름 그대로
@@ -124,17 +121,9 @@ const pic = await until(`(() => { const h = document.querySelector('${pane} .ag-
 r.사진올리기 = setOk && !!pic;
 if (!r.사진올리기) console.log({ setOk, pic });
 
-// Workflow 2개 (스크린샷용, 하나는 켬)
-await api('POST', '/api/workflows', { as: '@나', name: '주간 보고 정리', agentId: aTab });
-const w2 = (await api('POST', '/api/workflows', { as: '@나', name: '결제 실패 알림', agentId: aTab })).workflow;
-r.Workflow목록_SSE = !!(await until(`document.querySelectorAll('${pane} .ag-wfrow').length === 2`));
-await click(`${pane} .ag-wfrow[data-wf="${w2.id}"] .ag-sw`);
-r.Workflow켜기 = !!(await until(`!!document.querySelector('${pane} .ag-wfrow[data-wf="${w2.id}"] .ag-sw.on')`)) && (await api('GET', `/api/workflows/${w2.id}?as=%40나`)).workflow?.enabled === true;
+// (옛 연결도 Automation 줄 목록·켜기 시험은 11-28 제거. 새 Automation 칸은 project_ui 9)
 await sleep(400);
 await shot('2_agent_page_owner.png');
-const cSched = await ev(contrast(`${pane} .ag-wfrow small`));
-r.수동글자_대비 = cSched >= 4.5;
-if (!r.수동글자_대비) console.log({ cSched });
 
 // 5. agent profile 창: 열림 · 탭 바꾸기 · 지침 저장 · 저장 안 한 고침 닫기 막기 · 자료 올리기·내려받기 링크
 await click(`${pane} .ag-prof`);
@@ -161,18 +150,25 @@ r.프로필_자료 = !!link && dl.includes('매출 20%');
 if (!r.프로필_자료) console.log({ link, dl });
 await sleep(300);
 await shot('3b_profile_files.png');
+// P4 Mode·모델 탭: 기본 모델 (앱 기본값 따름 → Claude Code · Sonnet) = agent.ai
+await ev(`localStorage.setItem('acora.test', '1'), localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}), true`); // 사람 전용 API (화면 비밀값 머리)
+await click('.ap [data-ap-tab="mode"]');
+await until(`!!document.querySelector('.ap [data-ai-pick] [data-ai-engine]')`);
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-engines', { detail: [{ id: 'claude', label: 'Claude Code', installed: true, models: [{ id: 'default', label: 'Default', desc: '', efforts: [] }, { id: 'sonnet', label: 'Sonnet 5.5', desc: '', efforts: ['low', 'high'] }] }] })), true`);
+await until(`!!document.querySelector('.ap [data-ai-engine] option[value="claude"]')`);
+const pickSel = (sel, v) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+const follow0 = await ev(`(() => { const e = document.querySelector('.ap [data-ai-engine]'); return e.value === '' && !document.querySelector('.ap [data-ai-model]'); })()`);
+await pickSel('.ap [data-ai-engine]', 'claude');
+await until(`!!document.querySelector('.ap [data-ai-model]')`);
+await pickSel('.ap [data-ai-model]', 'sonnet');
+const ai5 = await (async () => { for (let i = 0; i < 25; i++) { const p = (await api('GET', `/api/projects/${aTab}?as=%40나`)).project; if (p?.ai?.model === 'sonnet') return p.ai; await sleep(200); } return null; })();
+await shot('3c_profile_model.png');
+await pickSel('.ap [data-ai-engine]', '');
+const ai5b = await (async () => { for (let i = 0; i < 25; i++) { const p = (await api('GET', `/api/projects/${aTab}?as=%40나`)).project; if (p && !p.ai) return true; await sleep(200); } return false; })();
+r.프로필_기본모델 = follow0 && ai5?.engine === 'claude' && ai5b;
+if (!r.프로필_기본모델) console.log({ follow0, ai5, ai5b, err: await ev(`document.querySelector('.ap .ap-err-line')?.textContent || ''`) });
 await click('.ap [data-ap-close]');
 r.프로필_닫기 = !!(await until(`!document.querySelector('.ap[role=dialog]')`));
-
-// 5b. Workflow를 다른 agent로 옮기면(PUT agentId) 열린 탭이 새 agent 묶음으로
-await click(`.aw-side [data-project="${aTab}"]`);
-await ev(`document.querySelector('${pane} .ag-wfrow[data-wf="${w2.id}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })), true`); // Ctrl+클릭 = 새 탭 (11-27: 기본은 지금 탭)
-await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'wf:${w2.id}' && !!document.querySelector('.aw-tabs [data-tab="project:${aTab}"]')`);
-await api('PUT', `/api/workflows/${w2.id}`, { as: '@나', agentId: other.id });
-r.옮긴Workflow_묶음 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'wf:${w2.id}' && !document.querySelector('.aw-tabs [data-tab="project:${aTab}"]')`))
-  && !!(await until(`!document.querySelector('${pane} .ag-wfrow[data-wf="${w2.id}"]')`));
-await ev(`document.querySelector('.aw-side [data-project="${other.id}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })), true`); // 새 탭으로 (지금 탭의 Workflow를 덮지 않게)
-r.옮긴Workflow_묶음 = r.옮긴Workflow_묶음 && !!(await until(`!!document.querySelector('.aw-tabs [data-tab="wf:${w2.id}"]') && !!document.querySelector('[data-pane="project:${other.id}"] .ag-wfrow[data-wf="${w2.id}"]')`));
 
 // 6. 멤버 보기: 공유받은 agent는 아티팩트만
 await api('PUT', `/api/projects/${aTab}/share`, { as: '@나', members: ['@동료'] });
@@ -181,7 +177,7 @@ await go(`${BASE}/?mode=agent&as=@동료`);
 await until(`!!document.querySelector('.aw-side [data-project="${aTab}"]')`);
 await click(`.aw-side [data-project="${aTab}"]`);
 const mv = await until(`(() => { const p = document.querySelector('${pane}'); return p && p.querySelector('.pp-member .pp-dashrow') && { rows: p.querySelectorAll('.pp-dashrow').length,
-  extra: !!p.querySelector('.pp-new, .ag-grid, .ag-wfs, .ag-boards, .ag-prof, .ag-inl, input[type=file], .ag-adddash') }; })()`);
+  extra: !!p.querySelector('.pp-new, .ag-grid, .ag-autos, .ag-prof, .ag-inl, input[type=file], .ag-adddash') }; })()`);
 await sleep(300);
 await shot('5_member_view.png');
 r.멤버_아티팩트만 = !!mv && mv.rows === 1 && !mv.extra;

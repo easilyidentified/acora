@@ -106,7 +106,7 @@ r.G4_자리표시 = !!p1 && !!p2;
 if (!r.G4_자리표시) console.log({ p1, p2 });
 
 // G5 설정: 끔 → 글 목록 · 사진 끔 → img 없음 · 되돌림
-const openSettings = async () => { await click('.aw-side-foot .aw-me'); await until(`!!document.querySelector('.aw-me-menu .aw-settings-btn')`); await click('.aw-me-menu .aw-settings-btn'); return until(`!!document.querySelector('[data-settings] [data-viz-pick]')`); };
+const openSettings = async () => { await click('.aw-side-foot .aw-me'); return until(`!!document.querySelector('[data-settings] [data-viz-pick]')`); };
 const back = async () => { await fire('mmp:open-conv', { id: conv.id }); return until(`document.querySelector('${pane}')?.style.display === 'flex'`); };
 const seg = await openSettings();
 const segTxt = await ev(`[...document.querySelectorAll('[data-settings] [data-viz-pick]')].map((b) => b.textContent + ':' + b.getAttribute('aria-checked')).join(',')`);
@@ -140,15 +140,9 @@ await shot('genui_4_g7.png');
 r.G7_묶음 = g7?.metrics === 2 && g7.delta === '+17%' && g7.steps === 2 && /권한/.test(g7.callout || '') && g7.chart;
 if (!r.G7_묶음) console.log({ g7, html: await ev(`(document.querySelector('${M('S7')}')?.innerHTML || 'no msg').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').slice(0, 600)`) });
 
-// H1 (11-25) 생성형 UI 블록 → 보드 칸: 마우스를 올리면 보이는 [보드에 올리기] → 새 보드 → 보드 칸 widget type 'ui' (같은 부품으로 그림)
-await click(`${M('S7')} .cm-wg.bare [data-wg-board]`);
-await until(`!!document.querySelector('${M('S7')} [data-wg-newboard]')`);
-await click(`${M('S7')} [data-wg-newboard]`);
-const h1 = await until(`!!document.querySelector('${M('S7')} [data-wg-added]') && document.querySelector('${M('S7')} [data-wg-added]').dataset.wgAdded`);
-const bd = h1 && (await api('GET', `/api/canvases?agent=${AG.id}&as=%40%EB%82%98`)).canvases?.find((c) => c.id === h1);
-const tile = bd?.nodes?.find((n) => n.kind === 'widget');
-r.H1_보드칸 = !!tile && tile.data.widget.type === 'ui' && /"bundle":"metrics"/.test(tile.data.widget.data.raw);
-if (!r.H1_보드칸) console.log({ h1, tile });
+// H1 생성형 UI 블록 카드: 테두리 없는 카드 + [코드]만 ('보드에 올리기'는 11-28 보드와 함께 제거)
+const h1 = await ev(`(() => { const c = document.querySelector('${M('S7')} .cm-wg.bare'); return !!c && !!c.querySelector('[data-wg-code]') && !c.querySelector('[data-wg-board]'); })()`);
+r.H1_코드만 = !!h1;
 
 // H2 (11-25) 양식: 한글 입력 → [검색] → 주인 글 "[양식 보냄]"으로 대화에 남음 · 보낸 뒤 잠금 · 피싱 칸은 그리지 않음
 await msg('F1', [`${F}ui`, JSON.stringify({ bundle: 'form', title: '검색 조건', fields: [{ key: 'q', label: '검색어', value: '' }, { key: 'k', label: '분야', type: 'choice', options: ['AI', '로봇'] }], submit: '검색' }), F,

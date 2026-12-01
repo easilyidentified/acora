@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import './chatMessage.css';
 import { api } from './awUtil.js';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
-import { IconBox, IconChart, IconCheck, IconChevron, IconCode, IconDownload, IconFlow, IconGrid, IconOpen, IconX } from './icons.jsx';
-import WfCard from './WfCard.jsx';
+import { IconBox, IconChart, IconChat, IconCheck, IconChevron, IconCode, IconDots, IconDownload, IconGrid, IconOpen, IconX } from './icons.jsx';
+import ConvPicker, { attachTo, popStyle } from './ConvPicker.jsx';
 import { toolWord } from './ApprovalCard.jsx';
 import { useUiPrefs } from '../genui/prefs.js';
 import { useZoom } from '../genui/Zoom.jsx';
@@ -14,14 +15,18 @@ import WidgetCard from '../widgets/WidgetCard.jsx';
 import { useAppTheme } from '../widgets/theme.js';
 import { themeHtml } from '../../shared/artifactTheme.mjs';
 import { withData } from '../../shared/artifactData.mjs';
+import { PartList } from './PartCard.jsx';
+import WorkflowCard from './WorkflowCard.jsx';
+import { legacyAttachments } from '../../shared/parts.mjs';
 
 /**
  * 채팅 글 하나 (계약: docs/specs/batch-e-u-html.md)
  * - 사람 글 = 글자 그대로 / AI 글 = 마크다운 (HTML은 글자로만 보임, dangerouslySetInnerHTML 없음)
  * - ```artifact title="..."``` 블록 = 격리 iframe (sandbox="allow-scripts"만, srcdoc + CSP: 인터넷 끊김, 앱 /lib/만) + 저장·새 창·코드
- * - ```widget``` 블록 = JSON {type, title?, data} → 앱 부품(src/widgets: chart·table·workflow·image) + 보드에 올리기·코드. 틀리면 코드 + 한 줄 오류
- * - 링크 acora:wf/<id> · acora:board/<id> · acora:artifact/<agentId>/<dashId> = '열기' 카드 → onOpen(kind, id, extra)
+ * - ```widget``` 블록 = JSON {type, title?, data} → 앱 부품(src/widgets: chart·table·image·ui) + 코드. 틀리면 코드 + 한 줄 오류
+ * - 링크 acora:artifact/<agentId>/<dashId> = '열기' 카드 → onOpen(kind, id, extra). 옛 acora:automation·wf·board 링크(11-28 제거)는 글자만
  * - msg.steps(AI가 한 단계, 글 배열) = 답 위 접힌 줄 "단계 N개" → 누르면 목록 (0개면 줄 없음)
+ * - more = 글 아래 ⋯ 메뉴 [다른 대화로] (A2): 고른 agent·대화의 입력칸에 이 글을 인용 조각으로 놓음 (조각이 붙은 글이면 그 조각도). 보내지는 않음
  * - live = 흘려보내는 중인 부분 답 (아티팩트는 다 올 때까지 iframe 대신 이름 줄만)
  */
 const MAX_H = 640, MIN_H = 80;
@@ -97,9 +102,10 @@ function ArtifactCard({ title, active, onClick }) {
   );
 }
 
+// 대화 속 아티팩트 블록의 격리 iframe 문서 (앱 테마를 <html data-theme>로 넘김, 바뀌면 다시). 채팅 옆 패널 갤러리 미리보기도 같은 것 (12-01 E)
+export const useArtSrcdoc = (html) => { const theme = useAppTheme(); return useMemo(() => buildSrcdoc(withData(themeHtml(html, theme), null)), [html, theme]); };
 export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill = false, onClose }) {
-  const theme = useAppTheme(); // 앱 테마를 <html data-theme>로 넘김 (바뀌면 다시 그림). 저장·코드 보기는 원본 html 그대로
-  const srcdoc = useMemo(() => buildSrcdoc(withData(themeHtml(html, theme), null)), [html, theme]);
+  const srcdoc = useArtSrcdoc(html); // 저장·코드 보기는 원본 html 그대로
   const csp = useMemo(() => artifactCsp(window.location.origin), []);
   const frame = useRef();
   const [h, setH] = useState(200);
@@ -169,13 +175,10 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
 
 // acora: 링크 → { kind, id, extra } (모르는 형식이면 null)
 export function parseAcora(href) {
-  const m = String(href || '').match(/^acora:(wf|board|artifact)\/([^/?#\s]+)(?:\/([^/?#\s]+))?$/i);
-  if (!m) return null;
-  const kind = m[1].toLowerCase(), a = decodeURIComponent(m[2]), b = m[3] && decodeURIComponent(m[3]);
-  if (kind === 'artifact') return b ? { kind, id: b, extra: { agentId: a } } : null;
-  return m[3] ? null : { kind, id: a, extra: {} };
+  const m = String(href || '').match(/^acora:artifact\/([^/?#\s]+)\/([^/?#\s]+)$/i);
+  return m ? { kind: 'artifact', id: decodeURIComponent(m[2]), extra: { agentId: decodeURIComponent(m[1]) } } : null;
 }
-const KIND = { wf: ['Automation', IconFlow], board: ['보드', IconGrid], artifact: ['아티팩트', IconChart] };
+const KIND = { artifact: ['아티팩트', IconChart] };
 const urlTransform = (u) => (/^(acora|media):/i.test(u) ? u : defaultUrlTransform(u));
 // 마크다운 속 사진 (A층): media:<번호>만 그림 (PC 안 /api/media). 인터넷 주소 사진은 설명 글만 (외부 접속·추적 막기). 제목 "s|m|l" = 크기. 누르면 크게 + 출처
 const MEDIA_ID = /^media:(m[0-9a-z]{6,20})$/;
@@ -198,7 +201,6 @@ function AiText({ text, onOpen, as }) {
         const t = parseAcora(href);
         if (!t) return <span>{children}</span>;
         const [label, Icon] = KIND[t.kind];
-        if (t.kind === 'wf') return <WfCard id={t.id} as={as} label={children} onOpen={onOpen} />;
         return (
           <button type="button" className="cm-link" data-acora={`${t.kind}:${t.id}`} title={`${label} 열기`} onClick={() => onOpen?.(t.kind, t.id, t.extra)}>
             <Icon size={14} /><span className="cm-link-name">{children}</span><span className="cm-link-open">열기</span>
@@ -231,24 +233,65 @@ function Steps({ steps }) {
 }
 
 // onPanel(art {key, title, html}) = 큰 아티팩트를 오른쪽 패널로 (대화 화면만 줌, 패널 대화 등은 없음 → 전처럼 대화 안에 그림) · panelKey = 지금 패널에 열린 것
-export default function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel, panelKey }) {
+// 사람 글 = 조각 미리보기(PartCard, S3) + 글. 옛 글의 "첨부:\n- 경로"도 같은 미리보기로 (legacyAttachments)
+function HumanBody({ msg }) {
+  const { text, parts } = useMemo(() => (msg.parts?.length ? { text: msg.text, parts: msg.parts } : legacyAttachments(msg.text)), [msg.text, msg.parts]);
+  return <>{parts.length > 0 && <PartList parts={parts} />}{String(text || '').trim() && <div className="aw-bubble">{text}</div>}</>;
+}
+// agent 글의 조각 (11-28 P1, workflow_draft 도구 → msg.parts): workflow = 그림 + [가져오기] [복사], 그 밖은 미리보기
+// 11-29 C6: workflow 카드 = 입력칸과 같은 편집기, 고친 판은 글·조각마다 따로 기억 (dkey card:<글 id>:<i>)
+function AgentParts({ parts, msgId }) {
+  return <>{parts.map((p, i) => (p.type === 'workflow' ? <WorkflowCard key={i} title={p.title} plan={p.plan} dkey={`card:${msgId}:${i}`} /> : <PartList key={i} parts={[p]} />))}</>;
+}
+
+// 글 아래 ⋯ (A2). 선택자: [data-msg-more] [data-msg-forward]
+function MsgMore({ msg, human, as, convId, flash }) {
+  const [st, setSt] = useState(null); // null | 'menu' | 'pick'
+  const btn = useRef(), menu = useRef();
+  useEffect(() => {
+    if (st !== 'menu') return undefined;
+    const down = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setSt(null); };
+    const key = (e) => { if (e.key === 'Escape') setSt(null); };
+    document.addEventListener('mousedown', down); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+  }, [st]);
+  const items = () => {
+    const { text, parts } = human && !msg.parts?.length ? legacyAttachments(msg.text) : { text: msg.text, parts: msg.parts || [] };
+    const t = String(text || '').trim();
+    return [...(t ? [{ part: { type: 'quote', text: t, source: msg.author || (human ? '나' : 'AI') } }] : []), ...parts.map((part) => ({ part }))];
+  };
+  const pick = (target) => { setSt(null); attachTo(as, target, items()).catch((e) => flash?.(`넘기지 못했어요 (${e.message})`)); };
+  return (
+    <div className={`cm-more ${st ? 'on' : ''}`}>
+      <button ref={btn} type="button" className="cm-more-b" data-msg-more aria-label="더 보기" title="더 보기" aria-haspopup="menu" aria-expanded={!!st} onClick={() => setSt(st ? null : 'menu')}><IconDots size={15} /></button>
+      {st === 'menu' && createPortal(<div ref={menu} className="cm-more-menu" role="menu" style={popStyle(btn.current, 180, 48)}>
+        <button type="button" role="menuitem" data-msg-forward onClick={() => setSt('pick')}><IconChat size={15} /><span>다른 대화로</span></button>
+      </div>, document.body)}
+      {st === 'pick' && <ConvPicker ME={as} anchor={btn.current} exclude={convId} onPick={pick} onClose={() => setSt(null)} />}
+    </div>
+  );
+}
+
+export default function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel, panelKey, more = false, convId, flash }) {
   const human = msg.authorType === 'human';
   const parts = useMemo(() => (human ? [] : splitArtifacts(msg.text)), [human, msg.text]);
   return (
     <div className={`aw-msg ${human ? 'me' : ''}`} data-msg={msg.id} {...(live ? { 'data-partial': '' } : {})}>
       {msg.steps?.length > 0 && <Steps steps={msg.steps} />}
       {human && msg.viaApp && <div className="cm-via" data-via-app={msg.viaApp} title={`${msg.viaApp} 앱에서 보냄`}><IconBox size={12} /><span>{msg.viaApp}</span></div>}
-      {human ? <div className="aw-bubble">{msg.text}</div> : parts.map((p, i) => (p.ui !== undefined
+      {!human && msg.parts?.length > 0 && <AgentParts parts={msg.parts} msgId={msg.id} />}
+      {human ? <HumanBody msg={msg} /> : parts.map((p, i) => (p.ui !== undefined
         ? (live ? <div key={i} className="cm-wg" data-ui-pending><div className="cm-art-bar"><IconGrid size={14} /><b className="cm-art-title">화면 요소</b></div></div>
-          : <WidgetCard key={i} bare raw={JSON.stringify({ type: 'ui', title: '화면 요소', data: { raw: p.ui } })} agentId={agentId} as={as} onOpen={onOpen} />) /* H1: 보드에 올리기 (마우스 올리면) */
+          : <WidgetCard key={i} bare raw={JSON.stringify({ type: 'ui', title: '화면 요소', data: { raw: p.ui } })} as={as} />)
         : p.wg !== undefined
         ? (live ? <div key={i} className="cm-wg"><div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">위젯</b></div></div>
-          : <WidgetCard key={i} raw={p.wg} agentId={agentId} as={as} onOpen={onOpen} />)
+          : <WidgetCard key={i} raw={p.wg} as={as} />)
         : p.art
         ? (live ? <div key={i} className="cm-art"><div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{p.art.title}</b></div></div>
           : onPanel && artInPanel(p.art) ? <ArtifactCard key={i} title={p.art.title} active={panelKey === `${msg.id}:${i}`} onClick={() => onPanel({ key: `${msg.id}:${i}`, ...p.art })} />
           : <ArtifactBlock key={i} {...p.art} agentId={agentId} as={as} onOpen={onOpen} onSaved={onSaved} />)
         : p.md.trim() ? <div key={i} className="aw-bubble cm-md"><AiText text={p.md} onOpen={onOpen} as={as} /></div> : null))}
+      {more && !live && (String(msg.text || '').trim() || msg.parts?.length > 0) && <MsgMore msg={msg} human={human} as={as} convId={convId} flash={flash} />}
     </div>
   );
 }

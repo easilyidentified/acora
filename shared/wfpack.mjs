@@ -45,7 +45,7 @@ export function checkPack(m, { official = false, id = null, version = null } = {
     does: (Array.isArray(m.does) ? m.does : []).filter((x) => Array.isArray(x) && str(x[0], 40)).map((x) => [str(x[0], 40), x[1] === true]).slice(0, 8),
     result: { cols: (Array.isArray(m.result?.cols) ? m.result.cols : []).map((x) => str(x, 20)).filter(Boolean).slice(0, 4), kind: str(m.result?.kind, 30), ex: typeof m.result?.ex === 'string' ? m.result.ex.slice(0, EX_MAX) : '' },
     plan: {
-      nodes: nodes.map((n, i) => ({ id: n.id, kind: n.kind === 'branch' ? 'branch' : 'step', ...(str(n.name, 60) ? { name: str(n.name, 60) } : {}), ...(n.pause ? { pause: true } : {}),
+      nodes: nodes.map((n, i) => ({ id: n.id, kind: n.kind === 'branch' || n.kind === 'start' ? n.kind : 'step', // start = 시작점 (11-28 C1, 없으면 읽을 때 붙음) ...(str(n.name, 60) ? { name: str(n.name, 60) } : {}), ...(n.pause ? { pause: true } : {}),
         ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}),
         items: n.items.slice(0, m.result?.ex ? 19 : 20).map((it) => ({ type: it.type, ...(it.type === 'blank' && str(it.label, 30) ? { label: str(it.label, 30) } : {}), text: String(it.text).slice(0, 4000) })),
         pos: { x: Math.round(+n.pos?.x || i * 300), y: Math.round(+n.pos?.y || 0) } })),

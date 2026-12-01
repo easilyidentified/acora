@@ -39,16 +39,6 @@
 .wg-table tbody tr:last-child td { border-bottom: 0; }
 .wg-table tbody tr:hover td { background: var(--hover); }
 
-.wg-flow { display: flex; flex-direction: column; gap: 6px; }
-.wg-flow-h { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.wg-flow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 500; }
-.wg-flow-svg { display: block; width: 100%; height: 160px; background: var(--canvas); border: 1px solid var(--border); border-radius: var(--r-md); }
-.wg-fill .wg-flow-svg { flex: 1; min-height: 0; height: auto; }
-.wg-edge { fill: none; stroke: var(--dim); stroke-width: 2; }
-.wg-node { fill: var(--surface); stroke: var(--border-2); stroke-width: 1.5; }
-.wg-node-t { fill: var(--text); font: 600 15px var(--font); }
-.wg-node-s { fill: var(--muted); font: 13px var(--font); }
-
 .wg-image { display: flex; justify-content: center; }
 .wg-image img { display: block; max-width: 100%; max-height: 420px; object-fit: contain; border-radius: var(--r-md); }
 .wg-fill .wg-image img { max-height: 100%; }

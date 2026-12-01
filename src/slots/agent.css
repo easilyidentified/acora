@@ -13,12 +13,7 @@
 .aw-meta { margin-left: auto; flex: none; font-size: 11px; color: var(--faint); }
 .aw-meta.ok { color: var(--ok); } .aw-meta.warn { color: var(--warn); } .aw-meta.err { color: var(--err); }
 
-/* 상태 점 (둥근 것은 이것만) */
-.aw-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); display: inline-block; flex: none; }
-.aw-dot.run { background: var(--ok); animation: aw-p 1.2s infinite; }
-.aw-dot.wait { background: var(--warn); }
-.aw-dot.err { background: var(--err); }
-@keyframes aw-p { 50% { opacity: .35; } }
+/* 상태 점 = src/status.css (상태 4종) */
 
 /* 버튼 */
 .aw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border-2); background: var(--surface); color: var(--text); border-radius: var(--r-md); font-size: 13px; font-weight: 500; white-space: nowrap; }
@@ -38,8 +33,9 @@
 .aw-navb { width: 28px; height: 28px; display: grid; place-items: center; background: transparent; border: 0; border-radius: var(--r-ctl); color: var(--muted); cursor: pointer; }
 .aw-navb:not(:disabled):hover { color: var(--text); background: var(--hover); }
 .aw-navb:disabled { opacity: .3; cursor: default; }
-.aw-tabs { min-width: 0; display: flex; align-items: flex-end; gap: 2px; padding: 0 10px 0 6px; margin-bottom: -1px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.aw-tab { flex: none; height: 37px; max-width: 240px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: var(--r-md) var(--r-md) 0 0; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; position: relative; }
+/* 11-29 탭 너비 (Chrome 방식): 모두 같은 너비 240px에서 시작해 탭이 많으면 함께 줄어듦 (같은 기준·같은 줄어듦 비율 → 같은 너비). 최소 64px, 그보다 많으면 가로 스크롤 */
+.aw-tabs { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; gap: 2px; padding: 0 4px 0 6px; margin-bottom: -1px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.aw-tab { flex: 0 1 240px; min-width: 64px; box-sizing: border-box; container-type: inline-size; height: 37px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: var(--r-md) var(--r-md) 0 0; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; position: relative; }
 .aw-tab:hover { color: var(--text); background: var(--hover); }
 .aw-tab.on { background: var(--bg); color: var(--text); z-index: 1; }
 /* 고른 탭 아래 양 끝의 오목한 모서리 (탭이 본문으로 흘러내리는 모양) */
@@ -49,21 +45,25 @@
 .aw-tab .k { font-size: 11px; font-weight: 400; color: var(--faint); flex: none; }
 .aw-tab .x { color: var(--faint); flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: var(--r-ctl); }
 .aw-tab .x:hover { color: var(--text); background: var(--hover); }
-.aw-drag { flex: 1; min-width: 24px; }
+.aw-tab > .aw-ellipsis { flex: 1; }
+/* 닫기(x): 고른 탭·마우스 올린 탭에만. 좁은 탭(110px 이하)은 종류 글자를 빼고 x는 고른 탭에만 */
+.aw-tab:not(.on):not(:hover) .x { visibility: hidden; }
+@container (max-width: 110px) {
+  .aw-tab .k, .aw-tab:not(.on) .x { display: none; }
+  .aw-tab .aw-ellipsis { margin-left: -4px; }
+}
+/* + 새 탭: 마지막 탭 바로 오른쪽. 탭이 넘쳐 스크롤되면 오른쪽 끝에 붙어 있음 */
+.aw-newtab { flex: none; align-self: center; position: sticky; right: 0; z-index: 2; width: 28px; height: 28px; margin: 0 0 1px 4px; display: grid; place-items: center; background: var(--side); border: 0; border-radius: var(--r-ctl); color: var(--muted); cursor: pointer; }
+.aw-newtab:hover { color: var(--text); background: linear-gradient(var(--hover), var(--hover)) var(--side); }
+.aw-drag { flex: none; width: 24px; } /* 탭 띠의 빈 자리도 창 끌기 영역 (탭 띠가 남는 너비를 모두 씀) */
 
 .aw-body { flex: 1; min-height: 0; display: flex; }
 
 /* ---------- 왼쪽 탐색 (시안 v2) ---------- */
 .aw-side { width: 252px; flex: none; display: flex; flex-direction: column; background: var(--side); border-right: 1px solid var(--border); min-height: 0; position: relative; }
-.aw-ws { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 6px; -webkit-app-region: drag; user-select: none; }
-.aw-ws button, .aw-ws .aw-dd, .aw-ws .as-wrap { -webkit-app-region: no-drag; }
-.aw-brand { flex: 1; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
 .aw-mark { width: 22px; height: 22px; border-radius: var(--r-ctl); background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
-.aw-plus-wrap, .aw-bell-wrap { flex: none; }
+.aw-plus-wrap { flex: none; }
 .aw-plus.on { color: var(--text); background: var(--hover); }
-.aw-wf-bell { position: relative; }
-.aw-wf-bell .aw-wf-unread { position: absolute; top: 1px; right: 0; padding: 0 4px; }
-.aw-ws { position: relative; }
 .aw-dd.aw-new-menu { left: 10px; right: 10px; top: 44px; width: auto; }
 .aw-plus { width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); border-radius: var(--r-ctl); }
 .aw-plus:hover { color: var(--text); background: var(--hover); }
@@ -108,21 +108,16 @@
 .aw-who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .aw-who b { font-size: 13px; font-weight: 500; color: var(--text); }
 .aw-who span { font-size: 12px; color: var(--faint); }
-.aw-me-menu { top: auto; bottom: calc(100% - 4px); left: 10px; right: 10px; width: auto; }
-.aw-stopall:hover { color: var(--err) !important; }
-.aw-wf-unread { background: var(--err); color: #1a0b09; min-width: 16px; height: 16px; font-size: 11px; font-weight: 700; }
-.aw-dd.aw-wf-notices { left: 10px; right: auto; top: 40px; width: 280px; max-width: calc(100vw - 20px); max-height: 360px; overflow: auto; font-size: 12px; }
-.aw-wf-notice { padding: 8px 10px; border-bottom: 1px solid var(--border); border-radius: var(--r-ctl); cursor: pointer; word-break: break-word; color: var(--muted); }
-.aw-wf-notice:last-child { border-bottom: 0; }
-.aw-wf-notice:hover { background: var(--hover); }
-.aw-wf-notice small { color: var(--faint); }
-.aw-wf-notice.error div { color: var(--err); }
-.aw-wf-notice.warn div { color: var(--warn); } /* 승인 대기 */
 
 /* ---------- 가운데 ---------- */
 .aw-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .aw-pane { flex: 1; min-height: 0; flex-direction: column; position: relative; }
 .aw-empty { margin: auto; color: var(--faint); font-size: 13px; }
+/* 시작 화면 (새 탭 · 첫 화면, S1): 제목 + 시작 입력칸 + 버튼 둘 */
+.aw-start { margin: auto; width: 100%; max-width: 760px; padding: 0 24px 96px; display: flex; flex-direction: column; gap: 18px; }
+.aw-start h1 { margin: 0 0 6px; text-align: center; font-size: 28px; font-weight: 700; color: var(--text); }
+.aw-start .cmp { width: 100%; }
+.aw-start-acts { display: flex; justify-content: center; gap: 8px; }
 .aw-toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--surface-2); border: 1px solid var(--border-2); color: var(--text); border-radius: var(--r-card); padding: 8px 14px; font-size: 12px; z-index: 80; max-width: 70%; }
 /* 화면 머리 한 줄 (대화·보드·Workflow 공통) */
 .aw-head { height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); min-width: 0; }
@@ -171,6 +166,7 @@
 .aw-settings { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .aw-settings-body { overflow: auto; max-width: 640px; width: 100%; padding: 24px; display: flex; flex-direction: column; gap: 24px; }
 .aw-settings-body section { display: flex; flex-direction: column; gap: 8px; }
+.aw-num { width: 72px; height: 30px; padding: 0 8px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; outline: 0; } /* 설정 숫자 칸 (반복 상한) */
 .aw-seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--border-2); border-radius: var(--r-md); overflow: hidden; }
 .aw-seg button { border: 0; background: transparent; color: var(--muted); height: 32px; padding: 0 16px; font-size: 13px; font-weight: 500; }
 .aw-seg button + button { border-left: 1px solid var(--border-2); }
@@ -182,9 +178,8 @@
 .pp-center { flex: 1; min-width: 0; overflow: auto; padding: 40px 36px; }
 .pp-center > * { max-width: 720px; margin-left: auto; margin-right: auto; }
 .pp-center h2 { margin-top: 0; margin-bottom: 4px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
-.pp-new { display: flex; gap: 8px; align-items: flex-end; margin-top: 22px; margin-bottom: 6px; background: var(--surface); border: 1px solid var(--border-2); border-radius: var(--r-card); padding: 12px 12px 10px 14px; }
-.pp-new:focus-within { border-color: var(--dim); }
-.pp-new textarea { flex: 1; border: 0; outline: 0; font: inherit; resize: none; background: transparent; color: var(--text); }
+.pp-new { margin-top: 22px; margin-bottom: 6px; } /* agent 페이지 새 대화 = 시작 입력칸 (S1) */
+.pp-new .cmp { max-width: none; }
 .pp-sec { font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 28px; margin-bottom: 8px; }
 .pp-convs, .pp-dash { display: flex; flex-direction: column; gap: 1px; }
 .pp-conv, .pp-dashrow, .pp-link { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 10px 12px; border-radius: var(--r-md); text-align: left; min-width: 0; color: var(--muted); font-size: 13px; width: 100%; }
@@ -448,7 +443,6 @@
 .wf-toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); white-space: nowrap; cursor: pointer; }
 .wf-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .wf-toggle.on { color: var(--ok); }
-.wf-toggle.on .aw-dot { background: var(--ok); }
 .wf-toggle:hover { color: var(--text); }
 .wf-toggle:focus-within { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: var(--r-ctl); }
 .wf-next { overflow: hidden; text-overflow: ellipsis; }
@@ -498,6 +492,9 @@
 .bi-row { display: flex; gap: 8px; align-items: center; }
 .bi-row .bi-in { flex: 1; }
 .bi-in { background: var(--surface); border: 1px solid var(--border-2); border-radius: var(--r-md); padding: 0 10px; height: 34px; font-size: 13px; color: var(--text); outline: 0; }
+/* 기본 엔진·모델·생각 깊이 (AiPick.jsx, P4) */
+.aip { display: flex; flex-wrap: wrap; gap: 8px; }
+.aip-sel { flex: none; width: auto; min-width: 150px; padding-right: 6px; }
 .bi-text { width: 100%; min-height: 120px; background: var(--surface); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--r-md); padding: 8px 10px; font: 12px/1.45 var(--mono); resize: vertical; outline: 0; }
 .bi-script { min-height: 220px; }
 .bi-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -589,7 +586,6 @@
 .aw-stopnow { margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--text); }
 .aw-stopnow:hover { color: var(--err); border-color: var(--err); }
 .aw-stopnow + .aw-send { margin-left: 6px; }
-@media (prefers-reduced-motion: reduce) { .aw-dot.run { animation: none; } }
 
 .nf-days { display: inline-flex; gap: 4px; }
 .nf-day { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--faint); cursor: pointer; font: inherit; font-size: 12px; }

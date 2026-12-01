@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, when, q, onSse } from './awUtil.js';
-import { IconPlus, IconChat, IconFlow, IconChart, IconGrid, IconOpen, IconMore } from './icons.jsx';
+import { IconPlus, IconChat, IconChart, IconOpen, IconFlow, IconPlay } from './icons.jsx';
 import AgentProfile from './AgentProfile.jsx';
+import StartComposer from './StartComposer.jsx';
+import { StatusMark, tipOf } from '../status.jsx';
 import './agentPage.css';
 
 const IconUser = ({ size = 14 }) => (
@@ -25,34 +27,30 @@ const IconImage = ({ size = 14 }) => (
 
 /**
  * agent 페이지
- * 주인: 머리(아바타·이름·설명·agent profile) / 새 대화 입력 / 2x2 칸 [대화 | Workflow] / [아티팩트 | 보드]
+ * 주인: 머리(아바타·이름·설명·agent profile) / 새 대화 = 시작 입력칸(StartComposer, S1: 새 탭과 같은 부품) / 칸: 왼쪽 = 대화 · 오른쪽 위 = Automation · 오른쪽 아래 = 아티팩트 (11-28 C5)
  *   칸 높이는 화면에 맞춰 고정, 목록이 길면 칸 안에서 스크롤 (좁으면 1열, 칸마다 고정 높이). 칸은 테두리·배경 없이 여백 + 제목 + 가운데 얇은 구분선
- *   Workflow 줄 '…' → 지우기 → 그 줄에서 한 번 더 확인 → DELETE (열린 탭은 WorkflowTab이 SSE로 알고 닫힘)
+ *   Automation 칸 = GET /api/automations?agent= (시작점에 '언제'가 걸린 workflow). 줄: 상태 점 · 이름 · 언제 · 켜기 스위치(PUT) · 지금 실행(POST run) · 줄 누르면 Automation 화면 (AutomationTab, A3)
+ *   API가 없거나(404) 실패하면 빈 칸. 만들기는 대화로 (automation_create 제안 → [적용])
  * 멤버: 아티팩트 칸만
  * 아티팩트 = 이 agent의 대시보드 데이터(API 이름은 dashboards 그대로)
  */
-export default function ProjectPage({ id, ME, flash, onStart, onOpenConv, onOpenDash, onGone, onOpenWf, onNewWf, onOpenBoard, onNewBoard }) {
+export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), onStart, onOpenConv, onOpenDash, onOpenAuto, onGone }) {
   const [d, setD] = useState(null);
-  const [wfs, setWfs] = useState([]);
-  const [boards, setBoards] = useState([]);
   const [prof, setProf] = useState(false);
-  const [text, setText] = useState('');
   const [urlForm, setUrlForm] = useState(null); // 아티팩트 '주소로 추가' 입력 (null = 닫힘)
+  const [autos, setAutos] = useState([]); // 이 agent의 Automation
   const load = useCallback(() => api('GET', `/api/projects/${id}?${q(ME)}`).then(setD)
     .catch((e) => { if (e.status === 403 || e.status === 404) onGone(); else flash(`agent를 열지 못했어요 (${e.message})`); }), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
-  // 이 agent의 Workflow·보드: 서버가 ?agent= 를 무시해도 agentId로 한 번 더 거름
-  const loadWf = useCallback(() => api('GET', `/api/workflows?${q(ME)}&agent=${encodeURIComponent(id)}`)
-    .then((x) => setWfs((x.workflows || []).filter((w) => w.agentId === id))).catch(() => {}), [id, ME]);
-  const loadBoards = useCallback(() => api('GET', `/api/canvases?agent=${encodeURIComponent(id)}`)
-    .then((x) => setBoards((x.canvases || []).filter((c) => c.mode === 'grid' && c.agentId === id))).catch(() => {}), [id]);
-  useEffect(() => { load(); loadWf(); loadBoards(); }, [load, loadWf, loadBoards]);
+  // 서버가 ?agent=를 무시해도 agentId로 한 번 더 거름. API가 없으면(404) 빈 목록
+  const loadAutos = useCallback(() => api('GET', `/api/automations?${q(ME)}&agent=${encodeURIComponent(id)}`)
+    .then((x) => setAutos((x.automations || []).filter((a) => a.agentId === id))).catch(() => setAutos([])), [id, ME]);
+  useEffect(() => { load(); loadAutos(); }, [load, loadAutos]);
   useEffect(() => onSse((m) => {
     if (m.type === 'DASHBOARD_UPDATED' && m.projectId === id) load();
     if (m.type === 'CONV_UPDATED' && !m.working) load();
     if (m.type === 'DOMAIN_MUTATED' && (m.mutation === 'AGENTS_UPDATED' || m.mutation === 'CONVS_UPDATED')) load();
-    if ((m.type === 'DOMAIN_MUTATED' && m.mutation === 'WORKFLOWS_UPDATED') || m.type === 'WORKFLOW_RUN') loadWf();
-    if (m.type === 'DOMAIN_MUTATED' && m.mutation === 'CANVAS_UPDATED') loadBoards();
-  }), [id, load, loadWf, loadBoards]);
+    if (m.type === 'AUTOMATIONS_UPDATED' || (m.type === 'DOMAIN_MUTATED' && m.mutation === 'AUTOMATIONS_UPDATED')) loadAutos();
+  }), [id, load, loadAutos]);
 
   if (!d) return <div className="aw-empty">불러오는 중…</div>;
   const { project: p, role } = d;
@@ -79,25 +77,10 @@ export default function ProjectPage({ id, ME, flash, onStart, onOpenConv, onOpen
       </div>
     );
 
-  const start = async () => {
-    const t = text.trim(); if (!t) return;
-    setText('');
-    try { await onStart(id, t); } catch (e) { setText(t); flash(`보내지 못했어요 (${e.message})`); }
-  };
-  const newWf = async () => {
-    // 작업공간이 목록을 다시 받은 뒤 탭을 열어야 WorkflowTab이 그려짐 → onNewWf 우선
-    if (onNewWf) { await onNewWf(); loadWf(); return; }
-    try { const x = await api('POST', '/api/workflows', { as: ME, name: '새 Automation', agentId: id }); loadWf(); onOpenWf?.(x.workflow.id); }
-    catch (e) { flash(`Automation을 만들지 못했어요 (${e.message})`); }
-  };
-  // 보드: 작업공간이 만들고(기본 이름, agentId) 이 agent 묶음 탭으로 엶
-  const newBoard = async () => { if (onNewBoard) { await onNewBoard(); loadBoards(); } };
-  const removeWf = (w) => api('DELETE', `/api/workflows/${w.id}?${q(ME)}`).then(() => {
-    flash('지웠어요'); loadWf();
-    try { const m = JSON.parse(localStorage.getItem('acora.wfCleared') || '{}'); if (m && m[w.id]) { delete m[w.id]; localStorage.setItem('acora.wfCleared', JSON.stringify(m)); } } catch { /* 저장소 못 씀 */ }
-  }).catch((e) => flash(`지우지 못했어요 (${e.message})`));
-  const toggleWf = (w) => api('PUT', `/api/workflows/${w.id}`, { as: ME, enabled: !w.enabled }).then(loadWf)
+  const toggleAuto = (a) => api('PUT', `/api/automations/${encodeURIComponent(a.id)}`, { as: ME, enabled: !a.enabled }).then(loadAutos)
     .catch((e) => flash(`바꾸지 못했어요 (${e.message})`));
+  const runAuto = (a) => api('POST', `/api/automations/${encodeURIComponent(a.id)}/run`, { as: ME }).then(() => { flash('실행했어요'); loadAutos(); })
+    .catch((e) => flash(`실행하지 못했어요 (${e.message})`));
   const patch = (b) => api('PATCH', `/api/agents/${id}`, { as: ME, ...b }).then(load);
   const upload = (f) => {
     if (!f) return;
@@ -119,41 +102,25 @@ export default function ProjectPage({ id, ME, flash, onStart, onOpenConv, onOpen
             <button className="aw-btn ag-prof" onClick={() => setProf(true)}><IconUser size={13} />agent profile</button>
           </div>
         </div>
-        <div className="pp-new">
-          <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="새 대화"
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); start(); } }} />
-          <button className="aw-btn pri" disabled={!text.trim()} onClick={start}>시작</button>
-        </div>
+        <div className="pp-new"><StartComposer ME={ME} agent={p} dkey={`start:${id}`} flash={flash} onStart={onStart} /></div>
         <div className="ag-grid">
           <section className="ag-box ag-convs" data-box="conv">
             <div className="ag-cap"><IconChat size={14} />대화</div>
             <div className="ag-list pp-convs">
               {d.convs.map((c) => (
-                <button key={c.id} className="pp-conv" onClick={() => onOpenConv(c.id)}>
-                  {c.working && <span className="aw-dot run" />}<span className="aw-ellipsis">{c.title}</span><span className="aw-muted">{when(c.updatedAt)}</span>
+                <button key={c.id} className="pp-conv" data-pp-conv={c.id} onClick={() => onOpenConv(c.id)}>
+                  <span className="aw-ellipsis">{c.title}</span><StatusMark st={stOf(c.id)} /><span className="aw-muted">{when(c.updatedAt)}</span>
                 </button>
               ))}
             </div>
           </section>
-          <section className="ag-box ag-wfs" data-box="wf">
-            <div className="ag-cap"><IconFlow size={14} />Automation
-              <button className="ag-act ag-newwf" title="새 Automation" aria-label="새 Automation" onClick={newWf}><IconPlus size={14} /></button></div>
+          <section className="ag-box ag-autos" data-box="auto">
+            <div className="ag-cap" title="정해진 때 자동으로 도는 workflow"><IconFlow size={14} />Automation</div>
             <div className="ag-list">
-              {wfs.map((w) => <WfRow key={w.id} w={w} onOpen={() => onOpenWf?.(w.id)} onToggle={() => toggleWf(w)} onDelete={() => removeWf(w)} />)}
+              {autos.map((a) => <AutoRow key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggleAuto(a)} onRun={() => runAuto(a)} />)}
             </div>
           </section>
           {artBox}
-          <section className="ag-box ag-boards" data-box="board">
-            <div className="ag-cap"><IconGrid size={14} />보드
-              <button className="ag-act ag-newboard" title="새 보드" aria-label="새 보드" onClick={newBoard}><IconPlus size={14} /></button></div>
-            <div className="ag-list">
-              {boards.map((c) => (
-                <button key={c.id} className="pp-conv ag-boardrow" data-canvas={c.id} onClick={() => onOpenBoard?.(c.id)}>
-                  <IconGrid size={14} /><span className="aw-ellipsis">{c.name}</span>{c.updatedAt && <span className="aw-muted">{when(c.updatedAt)}</span>}
-                </button>
-              ))}
-            </div>
-          </section>
         </div>
       </div>
       {prof && <AgentProfile agent={{ ...p, avatarUrl: avatarUrl(p) }} as={ME} onClose={() => setProf(false)} onChanged={load} />}
@@ -276,44 +243,27 @@ function Avatar({ a, onPick }) {
   );
 }
 
-// Workflow 한 줄: 상태 점 · 이름 · 예약 요약 · 마지막 실행 시각 · 켜기/끄기 · '…'(지우기)
-// 지우기 = 메뉴 → 그 줄이 '이름 · 지우기 · 취소'로 바뀜 (모달 없음). 바깥 누르기·Esc = 닫기
-function WfRow({ w, onOpen, onToggle, onDelete }) {
-  const [menu, setMenu] = useState(null); // null 닫힘 · { x, y } 메뉴 (칸 스크롤에 잘리지 않게 화면 기준) · 'ask' 확인
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!menu) return undefined;
-    const down = (e) => { if (!ref.current?.contains(e.target)) setMenu(null); };
-    const key = (e) => { if (e.key === 'Escape') setMenu(null); };
-    document.addEventListener('mousedown', down); document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
-  }, [menu]);
-  const st = w.running ? ['run', '실행 중'] : !w.lastRun ? ['', '실행 기록 없음'] : w.lastRun.status === 'error' ? ['err', '실패'] : ['ok', '성공'];
-  const sched = (w.triggers || []).filter((x) => x !== '수동').join(' · ') || '수동';
+// '언제' → 짧은 글: null = 수동 · {every:'day',at} = 매일 08:00 · {every:'week',days:[1..7],at} = 매주 월·수 09:00 · {every:'hours',n} = 3시간마다
+const DAY = ['', '월', '화', '수', '목', '금', '토', '일'];
+export const whenText = (w) => {
+  if (!w || typeof w !== 'object') return '수동';
+  if (w.every === 'day') return `매일 ${w.at || ''}`.trim();
+  if (w.every === 'week') return `매주 ${(Array.isArray(w.days) ? w.days : []).map((x) => DAY[x] || '').filter(Boolean).join('·')} ${w.at || ''}`.replace(/\s+/g, ' ').trim();
+  if (w.every === 'hours') return `${+w.n || 1}시간마다`;
+  return '수동';
+};
+// Automation 한 줄: 이름 · 상태(src/status.jsx, 마지막 실행) · 언제 · 켜기 스위치 · 지금 실행. 줄 = 그 Automation 화면 열기
+function AutoRow({ a, st, onOpen, onToggle, onRun }) {
   const stop = (e) => e.stopPropagation();
-  if (menu === 'ask')
-    return (
-      <div className="ag-wfrow ask" data-wf={w.id} data-wf-ask ref={ref}>
-        <span className="aw-ellipsis">{w.name}</span>
-        <button className="aw-btn ag-wfdel-yes" data-wf-del-yes title="결과 파일은 남음" autoFocus onClick={() => { setMenu(null); onDelete(); }}>지우기</button>
-        <button className="aw-btn" data-wf-del-no onClick={() => setMenu(null)}>취소</button>
-      </div>
-    );
   return (
-    <div className="ag-wfrow" data-wf={w.id} role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }}>
-      <span className={`ag-dot ${st[0]}`} title={st[1]} />
-      <span className="aw-ellipsis">{w.name}</span>
-      <small title="예약">{sched}</small>
-      {w.lastRun && <small title="마지막 실행">{when(w.lastRun.at)}</small>}
-      <button className={`ag-sw ${w.enabled ? 'on' : ''}`} role="switch" aria-checked={!!w.enabled} title={w.enabled ? '켜짐' : '꺼짐'}
-        onClick={(e) => { e.stopPropagation(); onToggle(); }} />
-      <span className="ag-more" ref={ref} onClick={stop}>
-        <button className={`ag-act ag-wfmore ${menu ? 'on' : ''}`} data-wf-more title="더보기" aria-label="더보기" aria-expanded={!!menu}
-          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.right, y: r.bottom + 4 }); }}><IconMore size={14} /></button>
-        {menu && <div className="ag-menu" role="menu" style={{ top: menu.y, left: menu.x }}>
-          <button role="menuitem" data-wf-del onClick={() => setMenu('ask')}>지우기</button>
-        </div>}
-      </span>
+    <div className="ag-wfrow" data-auto={a.id} role="button" tabIndex={0} title={a.nextAt ? `다음 실행 ${when(a.nextAt)}` : undefined}
+      onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }}>
+      <span className="aw-ellipsis">{a.title}</span>
+      <StatusMark st={st} tip={st?.s && a.lastRun?.at ? `${tipOf(st)} · ${when(a.lastRun.at)}` : undefined} />
+      <small data-auto-when title="언제">{whenText(a.when)}</small>
+      <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? '켜짐' : '꺼짐'} data-auto-sw
+        onClick={(e) => { stop(e); onToggle(); }} />
+      <button className="ag-act ag-autorun" title="지금 실행" aria-label="지금 실행" data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
     </div>
   );
 }

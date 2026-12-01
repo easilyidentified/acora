@@ -4,10 +4,13 @@
 // - B층 {"components": [...]} → 허용 목록·사진 주소·링크·크기·깊이 검사
 // - 사진: media:<번호>만 → /api/media/<번호>. 그 밖의 주소는 그리지 않음. photos=false면 사진 조각을 뺌
 export const UI_MAX_BYTES = 16 * 1024, UI_MAX_COMPONENTS = 60, UI_MAX_DEPTH = 4;
-export const UI_COMPONENTS = ['Text', 'Image', 'Row', 'Column', 'Card', 'List', 'Divider', 'Table', 'Grid', 'Metric', 'Link', 'Callout', 'Chart'];
+export const UI_COMPONENTS = ['Text', 'Image', 'Row', 'Column', 'Card', 'List', 'Divider', 'Table', 'Grid', 'Metric', 'Link', 'Callout', 'Chart', 'Workflow']; // Workflow = workflow 조각 (11-28 S3, shared/plan.mjs 규격)
+export const WORKFLOW_MAX_BYTES = PART_BYTES_MAX; // workflow 묶음은 조각 하나 상한까지 (그 밖의 묶음 16KB)
 export const UI_FORM_COMPONENTS = ['TextField', 'ChoicePicker', 'CheckBox', 'Button']; // H2 작은 양식 (규격 8절): 버튼 = 주인이 이 값으로 보냄
 // 피싱 막기 (8절): 비밀번호·결제·카드·계좌·인증번호·주민번호 입력은 만들 수 없음
 export const PHISHING_RE = /비밀\s*번호|패스워드|password|passcode|\bpin\b|카드\s*번호|card\s*number|cvc|cvv|유효\s*기간|결제|계좌|인증\s*번호|otp|주민(등록)?\s*번호|보안\s*코드|security\s*code/i;
+import { cleanPlan } from '../../shared/plan.mjs';
+import { PART_BYTES_MAX } from '../../shared/parts.mjs';
 const MEDIA_RE = /^media:(m[0-9a-z]{6,20})$/;
 export const mediaUrl = (s) => { const m = String(s || '').trim().match(MEDIA_RE); return m ? `/api/media/${m[1]}` : null; };
 const httpUrl = (s) => { try { const u = new URL(String(s)); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } };
@@ -22,6 +25,10 @@ function bundle(b, photos) {
   const text = (t, variant) => add({ id: nid('t'), component: 'Text', text: str(t), ...(variant ? { variant } : {}) });
   const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
   switch (b.bundle) {
+    case 'workflow': { // workflow 조각 (S3): AI가 만들거나 고친 workflow → 읽기 전용 그림 + [가져오기] [복사]
+      const plan = cleanPlan(b.plan); if (!plan) return { error: 'workflow 형식이 맞지 않아요' };
+      return { components: [{ id: 'root', component: 'Workflow', title: str(b.title || '이름 없는 workflow', 120), plan }] };
+    }
     case 'people': {
       const rows = list(b.rows, 20); if (!rows.length) return { error: '사람 명단이 비었어요' };
       const hasPhoto = photos && rows.some((r) => mediaUrl(r.photo)), hasNote = rows.some((r) => r.note);
@@ -130,6 +137,7 @@ function check(comps, photos, forms = false) {
         Object.assign(c, { component: 'Text', text: photos && alt ? `(사진: ${alt})` : ' ', variant: 'caption' });
       } else { c.url = u; if (c.variant && !IMG_VARIANTS.includes(c.variant)) delete c.variant; }
     }
+    if (c.component === 'Workflow') { const plan = cleanPlan(c.plan); if (!plan) return { error: 'workflow 형식이 맞지 않아요' }; c.plan = plan; c.title = str(c.title || '이름 없는 workflow', 120); }
     if (c.component === 'Link') { const u = httpUrl(c.url); if (!u) return { error: '링크 주소는 http·https만' }; c.url = u; }
     byId.set(c.id, c); out.push(c);
   }
@@ -145,10 +153,12 @@ function check(comps, photos, forms = false) {
 export function parseUi(raw, opts = {}) {
   const photos = opts.photos !== false;
   const t = String(raw || '');
-  if (new TextEncoder().encode(t).length > UI_MAX_BYTES) return { error: '화면 요소가 너무 커요 (16KB까지)' };
+  const bytes = new TextEncoder().encode(t).length; // 묶음 종류마다 상한: workflow는 조각 하나 상한, 나머지 16KB
+  if (bytes > WORKFLOW_MAX_BYTES) return { error: '화면 요소가 너무 커요' };
   let j; try { j = JSON.parse(t); } catch { return { error: '형식이 맞지 않아요 (JSON)' }; }
   if (Array.isArray(j)) j = j.find((m) => m?.createSurface)?.createSurface || {}; // A2UI 메시지 그대로 써도 받음 (테마·dataModel은 버림)
   else if (j?.createSurface) j = j.createSurface;
+  if (bytes > UI_MAX_BYTES && j?.bundle !== 'workflow') return { error: '화면 요소가 너무 커요 (16KB까지)' };
   const forms = opts.forms !== false;
   if (j && typeof j.bundle === 'string') { if (j.bundle === 'form' && !forms) return { error: '여기서는 양식을 쓸 수 없어요' }; const r = bundle(j, photos); if (r.error) return r; const c = check(r.components, photos, forms); return c.error ? c : { ...c, ...(r.dataModel ? { dataModel: r.dataModel } : {}) }; }
   if (j && Array.isArray(j.components)) { const c = check(j.components, photos, forms); if (c.error) return c; const dm = j.data ?? j.dataModel; return dm && typeof dm === 'object' && !Array.isArray(dm) && JSON.stringify(dm).length <= 8192 ? { ...c, dataModel: dm } : c; }

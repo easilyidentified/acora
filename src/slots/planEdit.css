@@ -1,0 +1,104 @@
+/* 11-29 Track I: 보기 전환 · 지도 · 단축키 전구 · 화살표 + · Space 화면 이동 · 목록 보기 (ListView.jsx). 모서리 6/8/12 */
+.pl-tools { position: absolute; top: 8px; right: 8px; z-index: 6; display: flex; gap: 6px; }
+.pl-grid .pl-ib.on { color: var(--text); background: var(--sel); }
+.pl-grid .react-flow__panel.bottom-right { margin: 8px; }
+.pl-keys { position: absolute; left: 8px; bottom: 8px; z-index: 7; }
+.pl-keys-pop { position: absolute; left: 0; bottom: 36px; min-width: 220px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.pl-key { display: flex; align-items: center; justify-content: space-between; gap: 18px; height: 28px; padding: 0 8px; border-radius: var(--r-ctl); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.pl-key kbd { font: inherit; font-size: 11px; color: var(--text); padding: 1px 7px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: var(--surface); }
+
+/* 지도 (PlanMap.jsx) */
+.pl-map-at { position: absolute; bottom: 8px; z-index: 6; }
+.pl-map { box-sizing: border-box; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); overflow: hidden; cursor: pointer; box-shadow: var(--shadow); }
+.pl-map svg { display: block; touch-action: none; }
+.pl-map-e { fill: none; stroke: var(--dim); stroke-width: 1; opacity: .45; vector-effect: non-scaling-stroke; }
+.pl-map-e.on { stroke: var(--muted); opacity: 1; }
+.pl-map-n { fill: var(--dim); opacity: .4; }
+.pl-map-n.br { fill: transparent; stroke: var(--dim); stroke-width: 1; stroke-dasharray: 2 1.5; }
+.pl-map-n.on { fill: var(--muted); opacity: 1; }
+.pl-map-n.br.on { fill: transparent; stroke: var(--muted); }
+.pl-map-n.st.on { fill: var(--text); }
+.pl-map-view { fill: rgba(237, 237, 239, .05); stroke: var(--accent); stroke-width: 1; pointer-events: none; }
+
+/* 화살표 + (PlanEdge.jsx): 마우스를 따라 선 위를 움직임 */
+.pl-grid .pl-ehit { pointer-events: stroke; cursor: pointer; }
+.pl-eplus { position: absolute; width: 22px; height: 22px; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: 1px solid var(--accent); border-radius: 50%; background: var(--surface-2); color: var(--text); cursor: pointer; pointer-events: all; box-shadow: var(--shadow); }
+.pl-eplus:hover { background: var(--text); color: var(--canvas); }
+
+/* Space 누른 동안 = 화면 이동만 */
+.pl-space .react-flow__node, .pl-space .react-flow__edge, .pl-space .react-flow__edgelabel-renderer *, .pl-space .react-flow__handle { pointer-events: none !important; }
+.pl-space .react-flow__pane, .pl-space .react-flow__pane.selection { cursor: grab !important; }
+.pl-space .react-flow__pane.dragging { cursor: grabbing !important; }
+
+/* 목록 보기: 왼쪽 번호 노드 + 세로 선, 오른쪽 글 (상자 없음) */
+.pl-grid.pl-listed { background: var(--canvas); }
+.pl-list { position: absolute; inset: 0; overflow: auto; padding: 24px 28px 160px 20px; box-sizing: border-box; background: var(--canvas); outline: none; color-scheme: dark; }
+.pl-card-ed .pl-list { padding-bottom: 56px; }
+.pl-lrow { position: relative; display: flex; align-items: stretch; gap: 10px; min-height: 46px; }
+.pl-lgut { position: relative; flex: none; width: 96px; }
+.pl-lnode { position: absolute; left: 46px; top: 2px; width: 28px; height: 28px; box-sizing: border-box; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--dim); background: var(--canvas); color: var(--text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; z-index: 1; }
+.pl-lnode.start { background: var(--text); border-color: var(--text); color: var(--canvas); }
+.pl-lnode.start svg { margin-left: 2px; fill: currentColor; }
+.pl-lnode.branch { border-color: transparent; background: transparent; }
+.pl-ldia { width: 17px; height: 17px; box-sizing: border-box; transform: rotate(45deg); border: 1.5px solid var(--muted); border-radius: 3px; background: var(--canvas); }
+.pl-lnode.loop { border-style: dashed; color: var(--muted); cursor: default; }
+.pl-lnode.off { border-style: dashed; color: var(--warn); }
+.pl-lrow.on .pl-lnode { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(237, 237, 239, .14); }
+.pl-lrow.on .pl-lnode.branch { box-shadow: none; }
+.pl-lrow.on .pl-ldia { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(237, 237, 239, .14); }
+.pl-lline { position: absolute; left: 49px; top: 32px; bottom: 0; width: 22px; cursor: pointer; }
+.pl-lline::before { content: ''; position: absolute; left: 10px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--border-2); }
+.pl-lline.tail { bottom: auto; height: 22px; }
+.pl-lline.tail::before { background: repeating-linear-gradient(to bottom, var(--border-2) 0 3px, transparent 3px 6px); }
+.pl-lline:hover::before { background: var(--muted); }
+.pl-lplus, .pl-lpar { position: absolute; width: 22px; height: 22px; box-sizing: border-box; display: grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer; }
+.pl-lplus { left: 0; transform: translateY(-50%); border: 1px solid var(--accent); background: var(--surface-2); color: var(--text); z-index: 2; box-shadow: var(--shadow); }
+.pl-lplus:hover, .pl-lpar:hover { background: var(--text); color: var(--canvas); }
+.pl-lpar { left: 0; top: 5px; border: 1px solid var(--border-2); background: var(--surface); color: var(--muted); opacity: 0; transition: opacity .12s; }
+.pl-lgut:has(.pl-lnode:hover) .pl-lpar, .pl-lgut:has(.pl-lnav:hover) .pl-lpar, .pl-lpar:hover, .pl-lpar:focus-visible { opacity: 1; }
+.pl-lnav { position: absolute; top: 7px; width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
+.pl-lnav:hover { color: var(--text); background: var(--hover); }
+.pl-lnav.prev { left: 26px; }
+.pl-lnav.next { left: 76px; }
+
+.pl-lc { flex: 1; min-width: 0; padding: 3px 0 18px; }
+.pl-lh { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; }
+.pl-lname { flex: 0 1 auto; min-width: 48px; max-width: 100%; field-sizing: content; height: 26px; padding: 0 2px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; outline: 0; }
+.pl-lname:hover { border-bottom-color: var(--border-2); }
+.pl-lname:focus { border-bottom-color: var(--dim); }
+.pl-lname::placeholder, .pl-llabel::placeholder { color: var(--faint); font-weight: 500; }
+.pl-lcount { flex: none; height: 18px; padding: 0 6px; display: inline-flex; align-items: center; border: 1px solid var(--border-2); border-radius: var(--r-ctl); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pl-lport { flex: none; font-size: 11px; color: var(--faint); }
+.pl-lpause { flex: none; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border-2); border-radius: 50%; background: transparent; color: var(--faint); cursor: pointer; opacity: 0; }
+.pl-lrow:hover .pl-lpause, .pl-lpause:focus-visible, .pl-lpause.on { opacity: 1; }
+.pl-lpause:hover { color: var(--text); background: var(--hover); }
+.pl-lpause.on { color: var(--warn); border-color: rgba(253, 176, 34, .6); background: rgba(253, 176, 34, .1); }
+.pl-litem { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pl-ltype { flex: none; appearance: none; height: 24px; min-width: 44px; padding: 0 2px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); font: inherit; font-size: 11px; cursor: pointer; outline: 0; }
+.pl-ltype:hover, .pl-ltype:focus { color: var(--text); }
+.pl-ltype:disabled { cursor: default; }
+.pl-ltype option { background: var(--surface-2); color: var(--text); }
+.pl-ltext, .pl-llabel { min-height: 24px; padding: 2px 2px; box-sizing: border-box; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; line-height: 1.5; outline: 0; }
+.pl-ltext { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 240px; }
+.pl-llabel { flex: none; width: 64px; font-size: 12px; color: var(--muted); }
+.pl-ltext:hover, .pl-llabel:hover { border-bottom-color: var(--border-2); }
+.pl-ltext:focus, .pl-llabel:focus { border-bottom-color: var(--dim); }
+.pl-lx, .pl-ladd { padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; }
+.pl-lx { flex: none; width: 20px; height: 24px; display: grid; place-items: center; }
+.pl-ladd { height: 20px; width: 26px; display: grid; place-items: center; margin-top: 2px; }
+.pl-litem:hover .pl-lx, .pl-lc:hover .pl-ladd, .pl-lx:focus-visible, .pl-ladd:focus-visible { opacity: 1; }
+.pl-lx:hover { color: var(--err); }
+.pl-ladd:hover { color: var(--text); background: var(--hover); }
+.pl-list.ro .pl-ltext, .pl-list.ro .pl-lname, .pl-list.ro .pl-llabel { cursor: default; }
+.pl-lc.start { padding-top: 6px; }
+.pl-lwhen { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.pl-lc.loop { display: flex; align-items: center; gap: 8px; padding-top: 7px; min-width: 0; cursor: pointer; }
+.pl-lback { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--text); }
+.pl-lmuted { color: var(--faint); font-size: 12px; }
+.pl-lrow.off .pl-lc { opacity: .72; }
+.pl-lrow.off .pl-lc:focus-within, .pl-lrow.off.on .pl-lc { opacity: 1; }
+.pl-loff-sep { height: 1px; margin: 4px 0 18px 46px; background: var(--border); }
+.pl-lmenu { z-index: 20; min-width: 150px; max-height: 260px; overflow: auto; }
+.pl-lpick { flex: none; min-width: 20px; height: 18px; padding: 0 4px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-ctl); background: var(--sel); color: var(--muted); font-size: 11px; font-weight: 600; }
+.pl-lnone { padding: 6px 10px; color: var(--faint); }
+.pl-list-send { position: absolute; right: 8px; bottom: 8px; z-index: 6; }

@@ -1,5 +1,5 @@
 // 서버가 대신 여는 외부 주소 막기 (SSRF): 내 PC·사내망·특수 주소 판정 + 실제 접속 주소를 확인하는 GET
-// 쓰는 곳: 연결 블록 fetch 노드(server/blocks.mjs), 웹 카드 확인(workspace.mjs /api/webcheck), url 대시보드 주소 검사(projects.mjs)
+// 쓰는 곳: 웹 카드 확인(workspace.mjs /api/webcheck), url 대시보드 주소 검사(projects.mjs)
 import net from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
@@ -58,12 +58,12 @@ const guardLookup = (resolver) => (host, opts, cb) => {
 };
 
 // GET 하나. 넘겨주기(3xx)는 주소마다 다시 검사. 반환 { status, headers, body(Buffer|null), url }
-// opts: timeoutMs, maxBytes, headOnly(본문 안 읽음), headers, maxRedirects, resolver(시험용 dns.lookup 대체)
-export async function safeGet(url, { timeoutMs = 8000, maxBytes = 1024 * 1024, headOnly = false, headers = {}, maxRedirects = 4, resolver = dns.lookup } = {}) {
+// opts: timeoutMs, maxBytes, headOnly(본문 안 읽음), headers, maxRedirects, resolver(시험용 dns.lookup 대체), httpsOnly
+export async function safeGet(url, { timeoutMs = 8000, maxBytes = 1024 * 1024, headOnly = false, headers = {}, maxRedirects = 4, resolver = dns.lookup, httpsOnly = false } = {}) {
   let u; try { u = new URL(String(url || '')); } catch { throw fail(400, 'INVALID_URL'); }
   const deadline = Date.now() + timeoutMs;
   for (let hop = 0; ; hop++) {
-    if (!/^https?:$/.test(u.protocol) || u.username || u.password || privateHost(u.hostname)) throw fail(400, 'INVALID_URL');
+    if (!/^https?:$/.test(u.protocol) || (httpsOnly && u.protocol !== 'https:') || u.username || u.password || privateHost(u.hostname)) throw fail(400, 'INVALID_URL'); // httpsOnly: 넘겨주기 뒤 주소도 https만 (플러그인 받기)
     const r = await new Promise((resolve, reject) => {
       const mod = u.protocol === 'https:' ? https : http;
       const req = mod.request(u, { method: 'GET', headers: { 'user-agent': 'acora-fetch/0', ...headers }, lookup: guardLookup(resolver), timeout: Math.max(1, deadline - Date.now()) }, (res) => {

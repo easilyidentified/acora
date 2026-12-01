@@ -36,16 +36,17 @@ function UiBlockInner({ raw }) {
     root.current?.dispatchEvent(ev);
     setSent(ev.detail.handled ? 'sent' : 'nowhere');
   }, []);
+  const wfOnly = !parsed.error && parsed.components?.[0]?.component === 'Workflow'; // workflow는 꾸밈이 아니라 조각: 시각화 끔이어도 그림 (S3)
   const surface = useMemo(() => {
-    if (parsed.error || prefs.viz === 'off') return { err: parsed.error };
+    if (parsed.error || (prefs.viz === 'off' && !wfOnly)) return { err: parsed.error };
     try {
       const p = new MessageProcessor([acoraCatalog], (a) => onAction(a)), sid = `ui${++seq}`;
       p.processMessages([{ version: '1.0', createSurface: { surfaceId: sid, catalogId: ACORA_CATALOG_ID, components: parsed.components, ...(parsed.dataModel ? { dataModel: parsed.dataModel } : {}) } }]);
       return { s: p.model.surfacesMap.get(sid) };
     } catch (e) { return { err: `그리지 못했어요 (${String(e?.message || e).split('\n')[0].slice(0, 120)})` }; }
-  }, [parsed, prefs.viz, onAction]);
+  }, [parsed, prefs.viz, onAction, wfOnly]);
 
-  if (prefs.viz === 'off' && !parsed.error) {
+  if (prefs.viz === 'off' && !parsed.error && !wfOnly) {
     const t = uiPlainText(parsed.components);
     return t ? <div className="aw-bubble cm-md" data-ui-plain><Markdown remarkPlugins={[remarkGfm]}>{t}</Markdown></div> : null;
   }

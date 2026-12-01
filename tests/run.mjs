@@ -3,7 +3,11 @@
 //       서버 1개 + Edge 1개(CDP 9338)씩, 포트 4315, 데이터는 임시 폴더. 협업툴 실서버(4200)·그 data/ 금지
 //       두 줄 동시 실행: TEST_PORT·TEST_CDP로 포트를 바꿈 (예: TEST_PORT=4317 TEST_CDP=9340). 시험 파일마다 새 임시 폴더
 //       화면 시험은 이 폴더의 dist/를 씀 (먼저 npx vite build)
+//       사용자 자산 폴더(ACORA_HOME)도 시험마다 임시 폴더 (문서Acora를 건드리지 않게): 시험 파일 env + 화면 서버
+//       엔진 바꿔 돌리기: ENGINES=codex node tests/run.mjs api → 가짜 codex만 설치된 상태 · ENGINES=claude,codex → 둘 다 설치 (tests/seed.mjs fakeEngineEnv, 기본 = 가짜 claude만)
+//         엔진이 받은 것은 tests/engine-view.mjs로 읽음 (엔진마다 그 엔진의 번역으로). docs/specs/engine-neutral-build-v1.md R4
 import { startFakeSupabase } from './fake-supabase.mjs';
+import { seedStore, homeOf } from './seed.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,41 +16,56 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = +(process.env.TEST_PORT || 4315), CDP = +(process.env.TEST_CDP || 9338), BASE = `http://localhost:${PORT}`;
 if (PORT === 4200 || !(PORT >= 4300 && PORT < 4400)) throw new Error('시험 포트는 4300번대만');
-const ENGINE = ['blocks_engine', 'workflow_engine', 'app_kit', 'genui_engine']; // genui_engine = 생성형 UI 읽기·지시문·사진 경로 (서버 없음) // app_kit = 앱 개발자 키트 검사기 (서버 없음)
-const API = ['project_flow', 'grid_api', 'blocks_api', 'workflow_api', 'wfchat_api', 'agent_avatar_api', 'pins_api', 'wf_catalog_api']; // 각자 4315에 서버를 띄우고 끔
+const ENGINE = ['store_engine', 'caps_engine', 'engine_contract', 'engine_claude', 'engine_codex', 'desktop_engines', 'desktop_platform', 'app_kit', 'genui_engine', 'terms_check', 'parts_engine', 'plan_engine', 'plan_ops_engine']; // engine_contract = 엔진 연결층 공통 약속 (가짜 엔진으로 workspace 끝까지, P3) // engine_claude = Claude 번역기 골든 인자·이벤트 번역·세션·models (가짜 claude, P3) // engine_codex = Codex 번역기 골든 칸·모드 표·규칙 번역·이벤트·승인·보호 거절·세션·http MCP·workspace 끝까지 (가짜 codex, C1) // caps_engine = 플러그인·지침·도구 원본 capabilities (P2, 서버 없음) // terms_check = 용어 원본·AI가 보는 이름 (11-28 S1, 서버 없음) // genui_engine = 생성형 UI 읽기·지시문·사진 경로 (서버 없음) // app_kit = 앱 개발자 키트 검사기 (서버 없음) // desktop_platform = 운영체제 차이 원본 (Mac·Linux 분기를 Windows에서: 데이터 폴더·엔진 후보·설치 명령·셸 PATH·단축키 글자, M)
+const API = ['project_flow', 'agent_avatar_api', 'wf_catalog_api']; // 각자 4315에 서버를 띄우고 끔 (보드·블록·옛 Automation·Pinned 시험은 11-28 archive/tests/)
 API.push('artifact_lib_api'); // 아티팩트 재료 (/lib/·artifact_guide·저장 단계 기본 화면)
 API.push('artifact_check_api'); // artifact_check 서버 쪽 (가짜 IPC, 서버·Electron 없음)
 API.push('perm_api'); // 권한 모드 + Workflow AI 단계 승인 (가짜 claude tests/fake-claude.mjs)
-API.push('question_api'); // 만들기 전 질문 카드 (AskUserQuestion) — 가짜 claude
+API.push('question_api'); // 만들기 전 질문 카드 (앱 도구 ask_user, P3부터 내장 AskUserQuestion 꺼짐) — 가짜 claude
 API.push('artifact_data_api'); // 아티팩트 데이터 칸 Acora.data ([라])
 API.push('panel_conv_api'); // 패널 대화 = agent 대화 · 패널 맥락 (가짜 claude, [가])
 API.push('queue_api'); // 대화 대기열·멈춤·진행 한 줄 (가짜 claude, [마])
+API.push('automation_api'); // Automation = 시작점에 '언제'가 걸린 workflow: 제안·적용·예약(가짜 시각)·지금 실행·끄기·지우기 (가짜 claude, 11-28 C3)
+API.push('conv_surface_api'); // 대화 화면(conv.surface) 한 규칙 (12-01 C): 목록 = 같은 화면 것만 · Automation 전용 대화 숨김 · 옛 데이터 옮김 · 보낸 화면 (가짜 claude)
 API.push('plan_api'); // 계획 저장·단계 차례 실행·중단·대기열 (가짜 claude, 프롬프팅 시각화 C1)
+API.push('resume_api'); // workflow 중단 → 재개 (11-29 H): 멈춘 자리 유지·중단 뒤 말은 보통 대화·재개 API·재시작 뒤 재개·말로 재개(workflow_resume) (가짜 claude)
 API.push('brief_api'); // AI 대화 제목·글별 요약·backfill (가짜 claude)
 API.push('app_api'); // 앱 실행: 목록·앱 파일 CSP·경로·통로 권한·저장 상한·대화 주인·X-Acora-App 거절·하루 한도·외부 앱 자동 모드 예외 (가짜 claude, 앱 규격 L3)
 API.push('app_manage_api'); // 앱 관리·설치: 사람 전용 경계·zip·내 폴더 설치 검사·게시자 신뢰·권한 바로 반영·민감 권한 동의·버전 고정·삭제·활동 기록 (앱 규격 L4·L5)
-API.push('proposal_api'); // 설정 제안 (11-27 보안 규칙 1·2): 지침·Automation 바꾸기 = 제안 → 사람 [적용]·[거절], 자동 허용 목록
-API.push('plugins_api'); // 플러그인 화면 서버: 가짜 Claude Code CLI로 목록 해석·켜기·설치·마켓·MCP 입력 검사·사람/바탕화면 경계·대기열
-const UI = ['project_ui', 'agent_ui', 'grid_board', 'blocks_ui', 'blocks_import_ui', 'workflow_ui', 'chat_html_ui']; // 아래에서 띄운 서버 1개 + Edge 1개를 함께 씀
-UI.push('wf_card_ui'); // 채팅 Workflow 카드 펼침 ([바])
+API.push('proposal_api');
+API.push('parts_api'); // 대화 조각 (11-28 S2): 글 + 파일·사진·workflow 조각 저장·세션 펼침·거절·긴 인용 (가짜 claude ECHO:) // 설정 제안 (11-27 보안 규칙 1·2): 지침·Automation 바꾸기 = 제안 → 사람 [적용]·[거절], 자동 허용 목록
+API.push('plugins_api'); // 플러그인 화면 서버 (P2): 폴더·마켓 불러오기 → MCP·스킬만 capabilities에 · 켜기·끄기·지우기 · 세션 인자 · 실행 없음 · 사람/바탕화면 경계
+API.push('conv_agents_api'); // 채팅 옆 패널 (12-01 E): 하위 agent = conv.agents (가짜 엔진 SUBAGENT:) · GET …/agents 한 곳·주인만 · artifact_save = 만든 대화 id
+API.push('caps_api'); // 플러그인·지침·도구 = Acora 주인 (P2): --settings·--mcp-config·스킬 인자 · ask_user·todo_set = 같은 카드·bar · 훅 끝점 · 지침.md 다시 읽기 · 모드 = rules.json
+const UI = ['project_ui', 'agent_ui', 'chat_html_ui']; // 아래에서 띄운 서버 1개 + Edge 1개를 함께 씀
 UI.push('widget_ui'); // 채팅 위젯 (D, 2차)
 UI.push('artifact_view_ui'); // 아티팩트 보기 화면 (F, 2차)
 UI.push('perm_ui'); // 승인 메시지·권한 모드·Workflow 승인 띠
 UI.push('question_ui'); // 질문 카드 화면
 UI.push('shell_nav_ui'); // 탭 탐색(뒤로/앞으로)·마지막 탭 닫기·채팅 입력칸 높이
+UI.push('tabs_ui'); // 탭 줄 (11-29 Track E): 같은 너비·함께 줄어듦·최소 너비·+ 새 탭(빈 화면)
 UI.push('plan_ui'); // 계획 그리드·단계 bar·단계 카드 (프롬프팅 시각화 C1)
 UI.push('plan_input_ui'); // 계획 노드 입력칸(가운데 커서·한글 조합) · 캔버스 조작(휠·네모 고르기·오른쪽 메뉴)
+UI.push('plan_edges_ui'); // workflow 편집기 화살표 (Track D): 근처·몸통에 놓아도 이음 · 굵은 선 · 되돌아가는 길 노드 아래로 · 꺾는 점 bend 저장
+UI.push('resume_ui'); // workflow 중단 → 재개 (11-29 H): 멈춘 workflow 줄에만 [재개]·누르면 재개 API · 도는 workflow가 bar에 안 보이면 n/N 빛남
 UI.push('plan_bar_ui'); // 프롬프트 bar: 글+계획 n/N·목록·갈래 아님 줄·올리면 팝오버·휠 한 줄·가져오기 (11-24)
-UI.push('app_shell_ui'); // 앱 전환 드롭다운, Agent 유지, 가짜 앱 전환, 마지막 앱 복원, App 관리 (L2)
+UI.push('app_shell_ui'); // 맨 위 줄 (12-01): 한 줄 순서 · Agent·Bots 같은 자리 · 드롭다운 Agent·Bots만 · 메뉴 접기·떠서 보기·Ctrl+B·기억
 UI.push('app_security_ui'); // 앱 격리: 악성 앱(서버 API·다른 출처·window.top·새 창·사칭·허락 안 한 함수) 차단 + hello 왕복 + 승인 카드는 호스트가 (앱 규격 L3)
-UI.push('app_manage_ui'); // App 관리 화면: 목록·zip 설치(게시자 신뢰·권한 동의)·상세 스위치·민감 권한 창(앱 위)·끄기·삭제 (앱 규격 L4·L5)
 UI.push('app_chat_ui'); // 채팅 앱 v1: agent 목록·보내기 말풍선·한글 조합 Enter·새 대화·대화 바꾸기·기억 (앱 규격 L7)
 UI.push('sidebar_new_ui'); // 사이드바 New 메뉴(대화·agent)·App·Plugins 줄·위 줄 + 없음
 UI.push('plugins_ui');
 UI.push('genui_ui'); // 생성형 UI: 마크다운 속 사진 · ```ui 묶음·조각(A2UI) · 테마 토큰 · 결과물 자리 표시 · 시각화 정도·사진 포함 설정 // 플러그인 화면: CLI 없음 한 줄 오류 · 목록·거르기·켜기·마켓 추가 확인 창·설치·제거 (창 안 fetch 가짜)
 UI.push('bots_ui'); // Bots 화면 (그록봇식)
 UI.push('composer_ui'); // 입력칸 (11-27): workflow↔키보드 · + · Mode · 모델 · 생각 깊이 · 사용량 · / 명령 · 첨부
+UI.push('parts_ui'); // 대화 조각 화면 (11-28 S3): workflow·사진 칩 · 말풍선 미리보기 · 옛 첨부 · workflow 부품 가져오기·덧붙이기·복사
 UI.push('wf_ui'); // Workflows 화면 · 바로 써보기 (11-27 F·G)
+UI.push('plan_list_ui'); // workflow 편집 구조 (11-29 Track I): 화살표 + 끼우기·되돌리기·Delete 이어 줌·Space 화면 이동·지도·전구·보기 전환 기억·목록 보기 넘기기·편집
+UI.push('status_ui'); // 상태 4종 + 알림 2단계 (P6): 대화 목록·agent 줄·배지·OS 알림(나를 기다림·실패만)·workflow 칩·Automation 줄
+UI.push('card_editor_ui'); // 대화 속 workflow 카드·Automation 제안 카드 = 입력칸과 같은 편집기 (11-29 C6·C7): 고쳐서 실행·가져오기·적용, 가져온 뒤 화면 맞춤, 안 이은 노드 표시
+UI.push('automation_ui'); // Automation 화면 (A3): agent 페이지 줄 → 탭 · workflow 전체 편집·저장·되돌리기 · 전용 대화 · 제안 [적용] 뒤 캔버스 · 스위치·지금 실행
+UI.push('chat_side_panel_ui'); // 채팅 옆 패널 (12-01 E): 머리 아이콘·열림 기억·도는 점·Sub Agent 3줄·제목 줄·대화 그대로(읽기만)·아티팩트 두 묶음·목록/갤러리·패널 안 보기·크게
+UI.push('automations_page_ui'); // Automation 화면 목록 (12-01 C): agent별 묶음·소속 없음 · 줄(언제·상태·지금 실행·스위치) · 전용 대화 목록에 없음 · 줄 → 탭 → 맨 위 ←
+process.env.CODEX_BIN ||= path.join(os.tmpdir(), 'acora-no-codex.exe'); // 시험은 진짜 codex를 부르지 않음 (가짜 엔진 시험은 fakeEngineEnv가 다시 정함)
 const UI_SECRET = 'ui-test-' + Math.random().toString(36).slice(2); // 화면 비밀값 (바탕화면 앱 흉내). 화면 시험은 localStorage 'acora.uiSecret'로 씀
 const args = process.argv.slice(2);
 const pick = (group, name) => !args.length || args.includes(group) || args.includes(name);
@@ -75,31 +94,29 @@ function run(file, env = {}) {
 
 const results = [];
 for (const f of ENGINE) if (pick('engine', f)) results.push(await run(f));
-for (const f of API) if (pick('api', f)) { needMem(); results.push(await run(f, { PORT: String(PORT), TEST_PORT: String(PORT), TEST_DIR: fs.mkdtempSync(path.join(os.tmpdir(), `acora-${f}-`)) })); }
+for (const f of API) if (pick('api', f)) { needMem(); const TEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), `acora-${f}-`)); results.push(await run(f, { PORT: String(PORT), TEST_PORT: String(PORT), TEST_DIR, ACORA_HOME: homeOf(TEST_DIR) })); } // ACORA_HOME: 시험이 깜빡해도 문서 폴더에 안 쓰게 (시험 서버는 보통 자기 DIRhome)
 
 const ui = UI.filter((f) => pick('ui', f));
 if (ui.length) {
   console.log('남은 메모리', needMem(), 'MB');
   if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) throw new Error('dist 없음: 먼저 npx vite build');
   const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-agent-ui-'));
-  const STORE = path.join(DIR, 'store.json');
-  fs.writeFileSync(STORE, JSON.stringify({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@동료', name: '동료' }],
-    canvases: [{ id: 'CV-free', name: '옛 자유 캔버스', nodes: [{ id: 'n1', kind: 'memo', x: 0, y: 0, data: { text: 'x' } }] }] })); // 옛 캔버스 숨김 시험용 1개
+  await seedStore(DIR, { people: [{ handle: '@나', name: '나' }, { handle: '@동료', name: '동료' }] });
   // Community 서버 = 가짜 Supabase (wf_ui U10): 공개 workflow 1개
   const FK = await startFakeSupabase(PORT + 2);
   FK.seed({ id: 'kim.weekly-report', version: '1.0.0', title: '주간 보고서 쓰기', summary: '한 주 일을 보고서로', industries: ['marketing'], time_min: 2, time_max: 4, author_name: '김', reviewed: true, step_names: ['정리'],
     pack: { id: 'kim.weekly-report', version: '1.0.0', title: '주간 보고서 쓰기', industries: ['marketing'], time: { min: 2, max: 4 }, author: '김',
       plan: { nodes: [{ id: 'a', kind: 'step', name: '정리', items: [{ type: 'blank', label: '이번 주 메모', text: '' }, { type: 'query', text: '보고서로 정리' }] }], edges: [] } } });
-  const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR,
-    CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_UI_SECRET: UI_SECRET, ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_RELEASES_REPO: '' } });
+  const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: homeOf(DIR),
+    CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_HOOKS: '1', ACORA_UI_SECRET: UI_SECRET, ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_RELEASES_REPO: '', ACORA_MCP_REGISTRY_URL: '' } }); // ACORA_MCP_REGISTRY_URL 빈 값 = 시험 중 바깥 레지스트리를 받지 않음
   children.add(srv); let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; });
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
   const edgeExe = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
   const edge = spawn(edgeExe, ['--headless=new', `--remote-debugging-port=${CDP}`, `--user-data-dir=${path.join(DIR, 'edge')}`, '--window-size=1500,950', '--no-first-run', '--disable-gpu', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--renderer-process-limit=3', 'about:blank'], { stdio: 'ignore' });
   children.add(edge);
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${CDP}/json`)).ok) break; } catch {} await sleep(250); }
   try {
-    for (const f of ui) results.push(await run(f, { BASE, CDP_PORT: String(CDP), TEST_PORT: String(PORT), TEST_CDP: String(CDP), STORE, DATA_DIR: DIR, UI_SECRET }));
+    for (const f of ui) results.push(await run(f, { BASE, CDP_PORT: String(CDP), TEST_PORT: String(PORT), TEST_CDP: String(CDP), DATA_DIR: DIR, HOME_DIR: homeOf(DIR), UI_SECRET }));
   } finally {
     killAll(); await FK.close();
     if (results.some((r) => r.code) && srvLog) console.log('[srv]', srvLog.slice(-1500));

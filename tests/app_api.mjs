@@ -11,6 +11,9 @@
 // A11 앱 말투(app.json style): 세션 차례 글 끝에만 붙고 저장된 사람 글은 그대로
 // 사용: node tests/app_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn, execSync } from 'node:child_process';
+import { seedStore } from './seed.mjs';
+import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
+import { engineView } from './engine-view.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,8 +23,8 @@ const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http:
 if (PORT === 4200 || !(PORT >= 4300 && PORT < 4400)) throw new Error('시험 포트는 4300번대만');
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-app-api-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-fs.writeFileSync(path.join(DIR, 'store.json'), JSON.stringify({ version: 1, people: [{ handle: '@나', name: '나' }] }));
-const LOG = path.join(DIR, 'fake-claude-argv.txt');
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }] }));
+const LOG = path.join(DIR, 'fake-claude-argv.txt'), V = engineView(LOG); // 엔진이 받은 모드 (그 엔진의 번역으로 읽음, tests/engine-view.mjs)
 const UI_SECRET = 'ui-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 // 설치 앱 (데이터 폴더 apps/): 정상 1개 + 검사에 걸릴 것 3개
@@ -44,8 +47,8 @@ const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${ok ? '' : detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const poll = async (fn, ms = 8000) => { for (let t = 0; t < ms; t += 150) { const v = await fn(); if (v) return v; await sleep(150); } return fn(); };
-const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_UI_SECRET: UI_SECRET, LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0',
-  CLAUDE_BIN: process.execPath, ACORA_TEST_CLAUDE_ARGS: JSON.stringify([path.join(ROOT, 'tests', 'fake-claude.mjs')]), FAKE_CLAUDE_LOG: LOG };
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), ACORA_UI_SECRET: UI_SECRET, LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0',
+  ...fakeEngineEnv(ROOT), ...V.env };
 delete env.AGENT_PERMISSION_MODE; delete env.WORKFLOW_AGENT_MOCK;
 let srvLog = '';
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env });
@@ -54,12 +57,12 @@ const raw = async (method, p, body, headers = {}) => { const r = await fetch(BAS
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`;
 const H = { origin: BASE, 'x-acora-ui': UI_SECRET }; // 사람(바탕화면 앱 화면) 머리
 const rpc = (app, method, params = {}, headers = {}) => raw('POST', `/api/app-rpc/${app}/${method}`, { as: ME, params }, { ...H, 'x-acora-app': app, ...headers });
-const argvs = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-const pm = (a) => a?.[a.indexOf('--permission-mode') + 1];
+const argvs = V.sessions;
+const pm = (s) => s?.mode;
 const today = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
 try {
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
   const agA = (await raw('POST', '/api/agents', { as: ME, name: '앱허락', role: '시험', visibility: 'public' }, H)).body.agent;
   const agB = (await raw('POST', '/api/agents', { as: ME, name: '앱금지', role: '시험', visibility: 'public' }, H)).body.agent;
   grants({ [EVIL]: { source: 'github', permissions: ['agent.list', 'agent.talk'], agents: [agA.id] } }); // notify는 선언만 하고 허락 안 함
@@ -146,7 +149,7 @@ try {
   const hum = [
     ['PUT', '/api/settings/permission', { as: ME, mode: 'manual' }], ['POST', '/api/approvals/APV-x/allow', { as: ME }], ['POST', '/api/approvals/APV-x/answer', { as: ME, answers: {} }],
     ['POST', '/api/blocks/import', { kind: 'html', name: 'x', html: '<p>x</p>' }], ['POST', '/api/agents', { as: ME, name: '앱이만듦' }], ['POST', '/api/convs', { as: ME }],
-    ['POST', `/api/convs/${plain.id}/messages`, { as: ME, text: 'x' }], ['POST', '/api/agents/stop-all', { as: ME }], ['GET', `/api/convs?${Q}`], ['GET', '/api/apps'], ['GET', `/api/events?${Q}`],
+    ['POST', `/api/convs/${plain.id}/messages`, { as: ME, text: 'x' }], ['GET', `/api/convs?${Q}`], ['GET', '/api/apps'], ['GET', `/api/events?${Q}`],
   ];
   const got = [];
   for (const [m, p, b] of hum) { const r = await raw(m, p, b, AH); got.push(`${m} ${p} ${r.status} ${r.body.error}`); }

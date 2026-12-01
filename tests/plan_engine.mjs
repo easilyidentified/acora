@@ -1,0 +1,141 @@
+// workflow 규격 시험 (11-28 C1, shared/plan.mjs · planOrder · workspace 실행 순서 함수). 서버·화면 없음
+// G1 옛 workflow → 시작점 붙임 · G2 시작점 규칙 · G3 갈래 출구 여러 화살표 그대로 · G4 말없이 안 바꿈(닿지 않음·잘못된 화살표 = 오류, 같은 화살표만 하나로)
+// G5 공식 꾸러미 8개 통과 · G6 첫 묶음(시작점 병렬·옛 계획) · G7 번호·지도에 시작점 · G8 언제 형식 · G9 화살표 꺾임 보존 · G10 배치 · G12 도구 입력 스키마 ↔ 검사 같은 판정
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkPlan, cleanPlan, cleanWhen, whenText, layoutPlan, nodeHeight, START_GAP, PLAN_SCHEMA, WHEN_SCHEMA } from '../shared/plan.mjs';
+import { planOrder, planStart } from '../shared/planOrder.mjs';
+import { checkPack, planWithResult } from '../shared/wfpack.mjs';
+import { planFirst, planMap, planPick, planNexts, planAdvance, LOOP_MAX, loopError, partsToAI } from '../server/agents/workspace.mjs';
+
+const r = {};
+const log = (k, ok, extra = '') => { r[k] = !!ok; console.log(`${ok ? 'PASS' : 'FAIL'} ${k}${extra ? ' — ' + extra : ''}`); };
+const st = (id, extra = {}) => ({ id, kind: 'step', items: [{ type: 'query', text: id }], ...extra });
+const br = (id) => ({ id, kind: 'branch', items: [{ type: 'query', text: id }] });
+const E = (a, o, b) => ({ from: [a, o], to: [b, 'in'] });
+
+// G1
+const g1 = checkPlan({ nodes: [st('a', { pos: { x: 300, y: 50 } }), st('b', { pos: { x: 600, y: 50 } })], edges: [E('a', 'out', 'b')] }).plan;
+const g1b = checkPlan({ nodes: [st('start'), st('x')], edges: [E('x', 'out', 'start')] }).plan; // id 'start'가 이미 있음
+log('G1 옛 workflow → 시작점', g1?.nodes[0].kind === 'start' && g1.nodes[0].id === 'start' && g1.edges[0].from.join() === 'start,out' && g1.edges[0].to[0] === 'a' && g1.nodes[0].pos.x === 300 - START_GAP
+  && g1b?.nodes[0].id === 'start1' && g1b.edges[0].to[0] === 'x', JSON.stringify(g1?.nodes[0]));
+
+// G2
+const two = checkPlan({ nodes: [{ id: 's', kind: 'start' }, { id: 't', kind: 'start' }, st('a')], edges: [E('s', 'out', 'a')] });
+const into = checkPlan({ nodes: [{ id: 's', kind: 'start' }, st('a')], edges: [E('s', 'out', 'a'), E('a', 'out', 's')] });
+const sport = checkPlan({ nodes: [{ id: 's', kind: 'start' }, st('a')], edges: [E('s', 'yes', 'a')] });
+const ok2 = checkPlan({ nodes: [st('a'), { id: 's', kind: 'start', items: [{ type: 'query', text: '무시' }] }], edges: [E('s', 'out', 'a')] }).plan;
+log('G2 시작점 하나·들어옴 없음·출구 out', /하나만/.test(two.error) && /들어오는/.test(into.error) && /출구는 out/.test(sport.error) && ok2?.nodes.find((n) => n.id === 's').items.length === 0 && ok2.nodes.length === 2,
+  [two.error, into.error, sport.error].join(' | '));
+
+// G3: 11-28 버그 (f.yes→g,h,i 중 g만 남던 것)
+const g3 = checkPlan({ nodes: [st('a'), br('f'), st('g'), st('h'), st('i'), st('j')], edges: [E('a', 'out', 'f'), E('f', 'yes', 'g'), E('f', 'yes', 'h'), E('f', 'yes', 'i'), E('f', 'no', 'j'), E('f', 'no', 'a')] }).plan;
+log('G3 갈래 출구 여러 화살표 그대로', g3?.edges.filter((e) => e.from[0] === 'f' && e.from[1] === 'yes').map((e) => e.to[0]).join() === 'g,h,i' && planNexts(g3, g3.nodes.find((n) => n.id === 'f'), 'yes').join() === 'g,h,i'
+  && planNexts(g3, g3.nodes.find((n) => n.id === 'f'), 'no').join() === 'j,a');
+
+// G4
+const lost = checkPlan({ nodes: [st('a'), st('b', { name: '정리' }), st('c')], edges: [E('a', 'out', 'c')] });
+const dup = checkPlan({ nodes: [st('a'), st('b')], edges: [E('a', 'out', 'b'), E('a', 'out', 'b')] }).plan;
+const badPort = checkPlan({ nodes: [st('a'), br('b'), st('c')], edges: [E('a', 'out', 'b'), E('b', 'out', 'c')] });
+const noTo = checkPlan({ nodes: [st('a')], edges: [E('a', 'out', 'zz')] }), self = checkPlan({ nodes: [st('a')], edges: [E('a', 'out', 'a')] });
+const badId = checkPlan({ nodes: [{ ...st('a b') }], edges: [] }), dupId = checkPlan({ nodes: [st('a'), st('a')], edges: [] }), badKind = checkPlan({ nodes: [{ ...st('a'), kind: 'loop' }], edges: [] });
+const empty = checkPlan({ nodes: [{ id: 'a', kind: 'step', items: [] }], edges: [] });
+log('G4 말없이 안 바꿈', /닿지 않는 노드: b\(정리\)/.test(lost.error) && dup?.edges.length === 2 && /출구는 yes·no/.test(badPort.error) && /도착 노드 "zz"/.test(noTo.error) && /자기 자신/.test(self.error)
+  && /id/.test(badId.error) && /중복/.test(dupId.error) && /kind/.test(badKind.error) && /할 일 글/.test(empty.error) && cleanPlan({ nodes: [], edges: [] }) === null,
+  [lost.error, badPort.error, noTo.error].join(' | '));
+
+// G5 공식 꾸러미
+const B = path.join(import.meta.dirname, '..', 'workflows', 'built'), packs = [];
+for (const id of fs.readdirSync(B)) for (const v of fs.readdirSync(path.join(B, id))) {
+  const c = checkPack(JSON.parse(fs.readFileSync(path.join(B, id, v, 'workflow.json'), 'utf8')), { official: true, id, version: v });
+  const ck = c.error ? { error: c.error } : checkPlan(planWithResult(c)), again = ck.plan && checkPlan(ck.plan); // 한 번 고친 것을 다시 넣어도 같음
+  packs.push(`${id}: ${ck.error || (JSON.stringify(again.plan) === JSON.stringify(ck.plan) ? 'ok' : '다시 넣으면 달라짐')}`);
+}
+log('G5 공식 꾸러미 8개 통과', packs.length === 8 && packs.every((x) => x.endsWith(': ok')), packs.filter((x) => !x.endsWith(': ok')).join(' | ') || `${packs.length}개`);
+
+// G6 첫 묶음
+const p6 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a'), st('b'), br('q'), st('d')], edges: [E('s', 'out', 'a'), E('s', 'out', 'b'), E('s', 'out', 'q'), E('a', 'out', 'd'), E('b', 'out', 'd'), E('q', 'yes', 'd')] });
+const f6 = planFirst(p6), legacy = planFirst({ nodes: [st('x'), st('y')], edges: [E('y', 'out', 'x')] });
+const one = planFirst(cleanPlan({ nodes: [st('a'), st('b')], edges: [E('a', 'out', 'b')] }));
+log('G6 첫 묶음 = 시작점 다음 전부', f6.at === 'a' && f6.group?.join() === 'a,b' && f6.queue?.join() === 'q' && legacy.at === 'y' && !legacy.group && one.at === 'a' && !one.group && !one.queue, JSON.stringify(f6));
+
+// G7 번호·지도
+const o7 = planOrder(p6), t7 = planMap(p6), q7 = partsToAI([{ type: 'workflow', title: 't', plan: { ...p6, edges: p6.edges.map((e, i) => (i ? e : { ...e, bend: { dx: 1, dy: 2 } })) } }]);
+log('G7 시작점은 번호 없음 · 지도 맨 앞', o7.order[0].id === 's' && o7.num.s === undefined && o7.num.a === 1 && o7.num.b === 1 && o7.num.d === 2 && o7.N === 2 && planStart(p6).id === 's'
+  && t7.indexOf('<start id="s" next="a,b,q"/>') > 0 && t7.indexOf('<start') < t7.indexOf('<step') && !/<step id="s"/.test(t7) && t7.includes('<plan steps="2">') && !q7.includes('bend') && q7.includes('"kind":"start"'), t7.split('\n').find((l) => l.startsWith('<start')));
+
+// G8 언제
+const w = [cleanWhen(null), cleanWhen({ every: 'day', at: '08:00' }), cleanWhen({ every: 'week', days: [3, 1, 1], at: '09:30' }), cleanWhen({ every: 'hours', n: 3 }), cleanWhen({ every: 'day', at: '8:00' }), cleanWhen({ every: 'week', days: [0], at: '09:00' }), cleanWhen({ every: 'hours', n: 25 })];
+const p8 = checkPlan({ nodes: [{ id: 's', kind: 'start', when: { every: 'day', at: '08:00' } }, st('a')], edges: [E('s', 'out', 'a')] }).plan, bad8 = checkPlan({ nodes: [{ id: 's', kind: 'start', when: { every: 'month' } }, st('a')], edges: [E('s', 'out', 'a')] });
+log('G8 언제 형식', w[0] === null && w[1].at === '08:00' && w[2].days.join() === '1,3' && w[3].n === 3 && w.slice(4).every((x) => x === undefined) && whenText(w[2]) === '매주 월·수 09:30' && whenText(w[3]) === '3시간마다'
+  && p8?.nodes[0].when.every === 'day' && planMap(p8).includes('when="매일 08:00"') && /when 형식/.test(bad8.error), JSON.stringify(w));
+
+// G9 꺾임
+const p9 = cleanPlan({ nodes: [st('a'), st('b'), st('c')], edges: [{ ...E('a', 'out', 'b'), bend: { dx: 12.5, dy: -9000 } }, { ...E('b', 'out', 'c'), bend: { dx: 'x', dy: 1 } }] });
+log('G9 화살표 꺾임 보존', p9.edges[1].bend?.dx === 12.5 && p9.edges[1].bend.dy === -5000 && !('bend' in p9.edges[2]) && !('bend' in p9.edges[0]), JSON.stringify(p9.edges));
+
+// G10 배치
+const L = layoutPlan(p6), at = Object.fromEntries(L.nodes.map((n) => [n.id, n.pos]));
+log('G10 배치: 시작점 왼쪽, 다음 열은 좁게', at.s.x === 0 && at.a.x === START_GAP && at.b.x === START_GAP && at.d.x > at.a.x && at.a.y !== at.b.y, JSON.stringify(at));
+
+// G11 planPick: 갈래 뒤 병렬 묶음 → 합류는 묶음 뒤
+const run = { done: [{ nodeId: 'a' }, { nodeId: 'f', choice: 'yes' }], queue: planNexts(g3, g3.nodes.find((n) => n.id === 'f'), 'yes') };
+log('G11 갈래 뒤 병렬 묶음', planPick(g3, run).join() === 'g,h,i');
+
+// G12 (11-29 G) 도구 입력 스키마(PLAN_SCHEMA·WHEN_SCHEMA)와 검사(checkPlan·cleanWhen)가 주요 경우에 같은 판정 (한 원본에서 만듦 → 어긋나면 여기서 잡힘)
+const Ajv = (await import('ajv/dist/2020.js')).default, ajv = new Ajv({ strict: false });
+const vW = ajv.compile(WHEN_SCHEMA), vP = ajv.compile(PLAN_SCHEMA);
+const whens = [[{ every: 'day', at: '08:00' }, true], [{ every: 'week', days: [1, 7], at: '23:59' }, true], [{ every: 'hours', n: 24 }, true],
+  [{ every: 'day', at: '25:00' }, false], [{ every: 'day', at: '8:00' }, false], [{ every: 'week', days: [0], at: '09:00' }, false], [{ every: 'week', days: [], at: '09:00' }, false],
+  [{ every: 'hours', n: 0 }, false], [{ every: 'hours', n: 1.5 }, false], [{ mode: 'daily', at: '08:00' }, false], [{ kind: 'daily', time: '08:00' }, false], ['{"every":"day","at":"08:00"}', false]];
+const wBad = whens.filter(([w, ok]) => vW(w) !== ok || (cleanWhen(w) !== undefined) !== ok).map(([w]) => JSON.stringify(w));
+const S0 = { id: 's', kind: 'start' }, A = st('a'), plans = [
+  [{ nodes: [S0, A], edges: [E('s', 'out', 'a')] }, true],
+  [{ nodes: [S0, A, br('b'), st('c')], edges: [E('s', 'out', 'a'), E('a', 'out', 'b'), E('b', 'yes', 'c'), E('b', 'no', 'a')] }, true],
+  [{ nodes: [{ ...S0, when: { every: 'day', at: '08:00' } }, A], edges: [E('s', 'out', 'a')] }, true],
+  [{ nodes: [{ ...S0, when: { every: 'day', at: '99:00' } }, A], edges: [E('s', 'out', 'a')] }, false],
+  [{ nodes: [S0, { ...A, kind: 'task' }], edges: [E('s', 'out', 'a')] }, false],
+  [{ nodes: [S0, { ...A, id: 'a b' }], edges: [E('s', 'out', 'a b')] }, false],
+  [{ nodes: [S0, A], edges: [E('s', 'side', 'a')] }, false],
+  [{ nodes: [S0, A, br('b')], edges: [E('s', 'out', 'a'), E('a', 'out', 'b'), E('b', 'out', 'a')] }, false], // 갈래 출구 out: 스키마는 낱개로 못 봄 → 검사만 (아래 제외)
+  [{ nodes: [S0, { ...A, items: Array.from({ length: 21 }, () => ({ type: 'query', text: 'x' })) }], edges: [E('s', 'out', 'a')] }, false],
+  [{ nodes: [S0, { ...A, items: [{ type: 'query', text: 'x'.repeat(4001) }] }], edges: [E('s', 'out', 'a')] }, false],
+  [{ name: 'x', flow: [] }, false],
+];
+const schemaOnlyMiss = new Set([7]); // 노드 kind에 따른 출구·닿음·시작점 하나는 검사(checkPlan)만 봄
+const pBad = plans.filter(([p, ok], i) => (!!checkPlan(p).plan) !== ok || (!schemaOnlyMiss.has(i) && vP(p) !== ok)).map(([p]) => JSON.stringify(p).slice(0, 60));
+log('G12 스키마 ↔ 검사 같은 판정', !wBad.length && !pBad.length, [...wBad, ...pBad].join(' | '));
+
+// G13 자동 배치: 글이 긴 노드 아래 노드는 그 키만큼 내려감 (짧으면 200 간격 그대로)
+const long = 'x'.repeat(400);
+const p13 = { nodes: [{ id: 'a', kind: 'step', items: [{ type: 'query', text: '앞' }] }, { id: 'b1', kind: 'step', items: [{ type: 'query', text: long }, { type: 'query', text: long }] }, { id: 'b2', kind: 'step', items: [{ type: 'query', text: '짧음' }] }, { id: 'b3', kind: 'step', items: [{ type: 'query', text: '짧음' }] }],
+  edges: [{ from: ['a', 'out'], to: ['b1', 'in'] }, { from: ['a', 'out'], to: ['b2', 'in'] }, { from: ['a', 'out'], to: ['b3', 'in'] }] };
+const L13 = Object.fromEntries(layoutPlan(p13).nodes.map((n) => [n.id, n.pos]));
+log('G13 자동 배치 = 긴 노드 키만큼 띄움', L13.b2.y - L13.b1.y >= nodeHeight(p13.nodes[1]) + 60 && nodeHeight(p13.nodes[1]) > 200 && L13.b3.y - L13.b2.y === 200, JSON.stringify(L13));
+
+// G14 갈래 반복: 시작 → a → q(갈래) · 아님 → r → q (다시 판단) · 맞음 → d. '아님' 뒤 다시 돈 q가 '맞음'이면 d로 감 (12-01: 끝난 노드라 못 가고 끝나던 문제)
+const p14 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a'), br('q'), st('r'), st('d')], edges: [E('s', 'out', 'a'), E('a', 'out', 'q'), E('q', 'no', 'r'), E('r', 'out', 'q'), E('q', 'yes', 'd')] });
+const r14 = { done: [], ...planFirst(p14) }, seq14 = [r14.at];
+const go14 = (choice) => { const at = r14.at, k = planAdvance(p14, r14, [{ id: at }], p14.nodes.find((n) => n.id === at).kind === 'branch' ? choice : null); r14.at = k[0] || null; seq14.push(r14.at); };
+go14(); go14('no'); go14(); go14('yes'); go14();
+const p14b = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a'), st('b'), br('q'), st('d')], edges: [E('s', 'out', 'a'), E('a', 'out', 'b'), E('b', 'out', 'q'), E('q', 'no', 'a'), E('q', 'yes', 'd')] });
+const r14b = { done: [], ...planFirst(p14b) }, seq14b = [r14b.at];
+for (const c of [null, null, 'no', null, null, 'yes', null]) { const at = r14b.at; const k = planAdvance(p14b, r14b, [{ id: at }], p14b.nodes.find((n) => n.id === at).kind === 'branch' ? c : null); r14b.at = k[0] || null; seq14b.push(r14b.at); }
+log('G14 갈래 반복 = 다시 돈 뒤 맞음 길로', seq14.join() === 'a,q,r,q,d,' && seq14b.join() === 'a,b,q,a,b,q,d,', seq14.join() + ' | ' + seq14b.join());
+
+// G15 반복 상한: 늘 '아님'이면 같은 노드로 LOOP_MAX번까지만 되돌아감 → 그다음은 null + run.error, 자리(at)·기록 그대로. run.loops를 지우면(재개) 다시 LOOP_MAX번
+const r15 = { done: [], ...planFirst(p14) }; let turns15 = 0, k15 = [];
+const loop15 = () => { while (k15 && turns15++ < 200) { const at = r15.at; k15 = planAdvance(p14, r15, [{ id: at }], at === 'q' ? 'no' : null); if (k15) r15.at = k15[0] || null; } };
+loop15();
+const stop15 = k15 === null && r15.error === loopError(LOOP_MAX) && r15.at === 'r' && r15.loops.q === LOOP_MAX && !r15.done.some((x) => x.nodeId === 'r') && r15.done.filter((x) => x.nodeId === 'q').length === 1 && turns15 === 2 * LOOP_MAX + 3;
+const t15a = turns15; delete r15.loops; delete r15.error; k15 = []; loop15(); // 재개 = 멈춘 노드(r)부터 다시
+log('G15 반복 상한 = LOOP_MAX번 뒤 멈춤 · 재개 뒤 다시 셈', stop15 && LOOP_MAX === 10 && k15 === null && r15.error === loopError(LOOP_MAX) && r15.at === 'r' && r15.loops.q === LOOP_MAX && turns15 - t15a === 2 * LOOP_MAX + 1 && !r14.loops?.d && r14.loops.q === 1,
+  `${t15a}턴 · ${turns15 - t15a}턴 · ${JSON.stringify(r15.loops)} · ${r15.error}`);
+// G15b 상한 = 인자 (설정 plan.loopMax): 3이면 3번 뒤 멈춤 + 오류 글에 3
+const r15b = { done: [], ...planFirst(p14) }; let k15b = [], turns15b = 0;
+while (k15b && turns15b++ < 200) { const at = r15b.at; k15b = planAdvance(p14, r15b, [{ id: at }], at === 'q' ? 'no' : null, Infinity, 3); if (k15b) r15b.at = k15b[0] || null; }
+log('G15b 반복 상한 인자 3 = 3번 뒤 멈춤 · 오류 글에 3', k15b === null && r15b.loops.q === 3 && r15b.error === '반복이 3번을 넘어 멈췄어요' && turns15b === 2 * 3 + 3, `${turns15b}턴 · ${JSON.stringify(r15b.loops)} · ${r15b.error}`);
+
+const n = Object.values(r).filter(Boolean).length, all = Object.keys(r).length;
+console.log(`\n${n}/${all} 통과`);
+process.exit(n === all ? 0 : 1);

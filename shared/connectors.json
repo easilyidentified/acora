@@ -1,0 +1,25 @@
+{
+  "note": "Acora 추천 커넥터 목록 (Plugins 둘러보기 · 계정 커넥터 설명). 앱과 함께 배포, 앱 업데이트 때 바뀜. 연결은 각 엔진 계정 화면에서 (주소 = 번역기 account.url). links = 그 서비스 전용 연결 주소가 있을 때만 {엔진 id: 주소}",
+  "items": [
+    { "id": "gmail", "name": "Gmail", "description": "메일 찾기·읽기·초안 쓰기" },
+    { "id": "google-calendar", "name": "Google Calendar", "description": "일정 보기·만들기·고치기" },
+    { "id": "google-drive", "name": "Google Drive", "description": "문서·파일 찾기·읽기" },
+    { "id": "notion", "name": "Notion", "description": "페이지·데이터베이스 읽고 쓰기" },
+    { "id": "slack", "name": "Slack", "description": "채널·대화 찾기·읽기·메시지 보내기" },
+    { "id": "figma", "name": "Figma", "description": "디자인 파일 읽기·코드로 옮기기" },
+    { "id": "canva", "name": "Canva", "description": "디자인 찾기·만들기·내보내기" },
+    { "id": "linear", "name": "Linear", "description": "이슈·프로젝트 찾기·만들기·고치기" },
+    { "id": "asana", "name": "Asana", "description": "할 일·프로젝트 보기·만들기" },
+    { "id": "atlassian", "name": "Atlassian", "description": "Jira 이슈·Confluence 문서 찾기·쓰기" },
+    { "id": "github", "name": "GitHub", "description": "저장소·이슈·PR 보기·만들기" },
+    { "id": "hubspot", "name": "HubSpot", "description": "고객·거래·연락처 조회" },
+    { "id": "intercom", "name": "Intercom", "description": "고객 대화·문의 찾기" },
+    { "id": "stripe", "name": "Stripe", "description": "결제·고객·청구 조회" },
+    { "id": "paypal", "name": "PayPal", "description": "결제·청구서·거래 조회" },
+    { "id": "box", "name": "Box", "description": "파일 찾기·읽기·정리" },
+    { "id": "monday", "name": "monday.com", "description": "보드·항목 보기·만들기" },
+    { "id": "clickup", "name": "ClickUp", "description": "할 일·문서 보기·만들기" },
+    { "id": "sentry", "name": "Sentry", "description": "오류·성능 문제 찾기" },
+    { "id": "zapier", "name": "Zapier", "description": "여러 앱의 자동화 실행" }
+  ]
+}

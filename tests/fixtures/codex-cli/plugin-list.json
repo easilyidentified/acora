@@ -1,0 +1,21 @@
+{
+  "installed": [
+    { "pluginId": "demo-kit@openai-curated", "name": "demo-kit", "marketplaceName": "openai-curated", "version": "1.0.0", "installed": true, "enabled": true,
+      "source": { "source": "git", "url": "https://github.com/openai/demo-kit.git", "sha": "0123abc" }, "installPolicy": "AVAILABLE", "authPolicy": "ON_USE" },
+    { "pluginId": "off-kit@openai-curated", "name": "off-kit", "marketplaceName": "openai-curated", "version": null, "installed": true, "enabled": true,
+      "source": { "source": "local", "path": "C:/Users/x/.codex/marketplaces/openai-curated/plugins/off-kit" }, "installPolicy": "AVAILABLE", "authPolicy": "ON_USE" },
+    { "pluginId": "이상한 것", "name": "bad", "marketplaceName": "x", "installed": true, "enabled": true, "source": { "source": "remote", "id": "r1" } }
+  ],
+  "available": [
+    { "pluginId": "figma@openai-curated", "name": "figma", "marketplaceName": "openai-curated", "version": "2.1.0", "installed": false, "enabled": false,
+      "source": { "source": "git", "url": "https://github.com/openai/figma-plugin", "sha": "abc1234" }, "installPolicy": "AVAILABLE", "authPolicy": "ON_USE" },
+    { "pluginId": "sheet@acme", "name": "sheet", "marketplaceName": "acme", "version": null, "installed": false, "enabled": false,
+      "source": { "source": "git-subdir", "url": "https://github.com/acme/plugins.git", "path": "./plugins/sheet", "ref": "main" }, "installPolicy": "AVAILABLE", "authPolicy": "ON_USE" },
+    { "pluginId": "local-one@acme", "name": "local-one", "marketplaceName": "acme", "version": null, "installed": false, "enabled": false,
+      "source": { "source": "local", "path": "C:/x/local-one" }, "installPolicy": "AVAILABLE", "authPolicy": "ON_USE" },
+    { "pluginId": "gitlab-one@acme", "name": "gitlab-one", "marketplaceName": "acme", "version": "0.1.0", "installed": false, "enabled": false,
+      "source": { "source": "git", "url": "https://gitlab.com/acme/one" }, "installPolicy": "AVAILABLE", "authPolicy": "ON_USE" },
+    { "pluginId": "hidden@openai-curated", "name": "hidden", "marketplaceName": "openai-curated", "version": "1.0.0", "installed": false, "enabled": false,
+      "source": { "source": "git", "url": "https://github.com/openai/hidden" }, "installPolicy": "NOT_AVAILABLE", "authPolicy": "ON_USE" }
+  ]
+}

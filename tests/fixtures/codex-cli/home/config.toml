@@ -1,0 +1,11 @@
+# 내 Codex 설정 (시험용)
+model = "gpt-5.5"   # 기본 모델
+
+[mcp_servers.docs]
+url = "https://docs.example.com/mcp"
+
+[plugins."off-kit@openai-curated"]
+enabled = false  # 꺼 둠
+
+[features]
+plugins = true

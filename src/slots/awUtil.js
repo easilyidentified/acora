@@ -1,10 +1,13 @@
 // Agent 화면 공용: API 호출 · 시각 표시
-export const api = (method, url, body, headers = {}) =>
-  fetch(url, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body && JSON.stringify(body) }).then(async (r) => {
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(d.error || `HTTP ${r.status}`); e.status = r.status; if (d.reason) e.reason = d.reason; throw e; }
-    return d;
-  });
+//   쓰기 요청(GET·HEAD 아님)에는 화면 비밀값 머리(uiHeaders)를 여기서 붙임 = 사람 전용 API(server/uisecret.mjs humanOnly)가 호출 자리마다 빠지지 않게. 같은 출처에만 (다른 서버로 비밀값이 나가지 않게)
+const sameOrigin = (url) => { try { return new URL(url, location.href).origin === location.origin; } catch { return false; } };
+export const api = async (method, url, body, headers = {}) => {
+  const ui = !/^(GET|HEAD)$/i.test(method) && sameOrigin(url) ? await uiHeaders() : {};
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...ui, ...headers }, body: body && JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.error || `HTTP ${r.status}`); e.status = r.status; if (d.reason) e.reason = d.reason; throw e; }
+  return d;
+};
 export const when = (ts) => {
   if (!ts) return '-';
   const d = new Date(ts), p = (n) => String(n).padStart(2, '0'), t = `${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -13,10 +16,16 @@ export const when = (ts) => {
 export const q = (ME) => `as=${encodeURIComponent(ME)}`;
 // SSE 알림 구독 (window 'mmp:sse')
 export const onSse = (fn) => { const h = (ev) => fn(ev.detail || {}); window.addEventListener('mmp:sse', h); return () => window.removeEventListener('mmp:sse', h); };
-// 명령 단계 승인 머리 {X-Acora-UI}: 바탕화면 앱 preload만 줌 (server/uisecret.mjs). 시험: localStorage 'acora.test'==='1' + 'acora.uiSecret'
+// 화면 비밀값 머리 {X-Acora-UI}: 바탕화면 앱 preload만 줌 (server/uisecret.mjs). api()가 쓰기 요청에 붙임. 시험: localStorage 'acora.test'==='1' + 'acora.uiSecret'
 export async function uiHeaders() {
   try { if (typeof window.acoraDesktop?.uiHeaders === 'function') return (await window.acoraDesktop.uiHeaders()) || {}; } catch { /* 앱 창이 아님 */ }
   try { if (localStorage.getItem('acora.test') === '1' && localStorage.getItem('acora.uiSecret')) return { 'X-Acora-UI': localStorage.getItem('acora.uiSecret') }; } catch { /* 저장소 못 씀 */ }
   return {};
 }
 export const testMode = () => { try { return localStorage.getItem('acora.test') === '1'; } catch { return false; } }; // 시험 고리 켜짐 (11-27 Composer도 씀)
+// 앱 공용 복사 (11-29 G): 바탕화면 앱은 권한 요청을 모두 거절해 navigator.clipboard가 막힘 → preload 다리(메인 프로세스 clipboard.writeText). 그 밖에는 브라우저 클립보드. 실패면 throw
+export async function copyText(text) {
+  const t = String(text ?? '');
+  if (typeof window.acoraDesktop?.copyText === 'function') { if (await window.acoraDesktop.copyText(t)) return; throw new Error('COPY_FAILED'); }
+  await navigator.clipboard.writeText(t);
+}

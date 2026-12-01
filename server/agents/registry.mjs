@@ -1,6 +1,6 @@
 // 사람·프로젝트(agent) 등록과 AI 프로세스 상한. 협업툴 hub.mjs에서 채널 agent·총괄 AI를 빼고 남긴 부분
 // API: GET /api/org, POST /api/agents, PATCH|DELETE /api/agents/:id (PATCH {as, name?, role?, folder?, instructions?, schedule?, visibility?, cover?, coverY?})
-// agent 지우기: 그 agent에 속한(agentId) Workflow나 그 agent를 노드에서 쓰는 Workflow가 있으면 409 AGENT_HAS_WORKFLOWS, 그 agent 소속 보드가 있으면 409 AGENT_HAS_BOARDS (먼저 지우거나 옮김)
+// agent 지우기: 대화·아티팩트를 함께 지움 (server.mjs dropAgentData). 옛 Automation·보드 확인(409)은 11-28 제거
 import crypto from 'node:crypto';
 
 const MAX_PROCS = +(process.env.AGENT_MAX_PROCS || 4); // 대화 세션 합계
@@ -26,7 +26,7 @@ export function addAgent(d, { name, owner, role = '', folder = '', visibility = 
 }
 
 export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, onDelete = null }) { // onDelete(id): agent를 지운 뒤 부름 (예: 프로필 사진 avatars.drop)
-  let ext = { count: () => 0, evictIdle: () => false, killAgent: () => {} }; // 세션을 가진 모듈(Agent 작업공간)이 share()로 넣어 줌
+  let ext = { count: () => 0, evictIdle: () => false, killAgent: async () => {}, agentBusy: () => false }; // 세션을 가진 모듈(Agent 작업공간)이 share()로 넣어 줌
   // 상한에 닿으면 놀고 있는 세션부터 끝내 자리를 만듦. 그래도 없으면 false
   const room = () => {
     while (ext.count() >= MAX_PROCS) if (!ext.evictIdle()) return false;
@@ -69,18 +69,18 @@ export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, on
       if (rename !== null && badAgentName(rename)) throw err(400, 'INVALID_AGENT_NAME', NAME_BAD);
       const self = req.headers['x-agent-id']; // agent 도구가 보낸 요청: 자기 것만 (역할·일정·지침 모두 페르소나·매일 실행에 들어감. 기본 비서 'assistant'는 어떤 프로젝트도 못 고침)
       if (self && self !== am[1]) throw err(403, 'NOT_SELF');
+      // agent 폴더 이름이 바뀌거나 지워지면(.deleted로 옮김) 그 폴더를 작업 폴더로 쓰는 세션을 먼저 끝냄 (Windows는 쓰는 중인 폴더 이름을 못 바꿈). 일하는 중이면 이름 바꾸기는 거절
+      const before = (await loadDomainStore()).agents?.find((a) => a.id === am[1] && a.owner === (b.as || url.searchParams.get('as')));
+      if (before && (req.method === 'DELETE' || (rename !== null && rename !== before.name))) {
+        if (req.method === 'PATCH' && ext.agentBusy?.(am[1])) throw err(409, 'AGENT_BUSY', '일하는 중에는 이름을 바꿀 수 없어요.');
+        await ext.killAgent?.(am[1]);
+      }
       const agent = await mutate('AGENTS_UPDATED', (d) => {
         const as = who(d, b.as || url.searchParams.get('as'));
         const i = (d.agents || []).findIndex((a) => a.id === am[1]);
         if (i < 0) throw err(404, 'AGENT_NOT_FOUND');
         if (d.agents[i].owner !== as) throw err(403, 'NOT_OWNER');
-        if (req.method === 'DELETE') {
-          const id = d.agents[i].id, n = (d.workflows || []).filter((w) => w.agentId === id || (w.flow?.nodes || []).some((x) => x.config?.projectId === id)).length;
-          if (n) throw err(409, 'AGENT_HAS_WORKFLOWS', `이 agent를 쓰는 Automation이 ${n}개 있어요. 먼저 Automation을 지우거나 다른 agent로 옮기세요.`);
-          const nb = (d.canvases || []).filter((c) => c && c.mode === 'grid' && c.agentId === id).length;
-          if (nb) throw err(409, 'AGENT_HAS_BOARDS', `이 agent의 보드가 ${nb}개 있어요. 먼저 보드를 지우거나 다른 agent로 옮기세요.`);
-          return d.agents.splice(i, 1)[0];
-        }
+        if (req.method === 'DELETE') return d.agents.splice(i, 1)[0]; // 옛 연결도 Automation·보드(11-28 제거)는 막지 않음: 저장소에 남아도 화면이 없어 지울 수 없으니
         if (rename !== null && rename !== d.agents[i].name) { if (agentNameTaken(d, rename)) throw err(409, 'AGENT_NAME_TAKEN', NAME_TAKEN); d.agents[i].name = rename; }
         for (const k of ['role', 'folder', 'instructions']) if (typeof b[k] === 'string') d.agents[i][k] = k === 'role' ? b[k].slice(0, 200) : k === 'instructions' ? b[k].slice(0, 8000) : b[k];
         if (b.schedule === null) delete d.agents[i].schedule;

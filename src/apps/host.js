@@ -2,7 +2,7 @@
 // 보낸 앱은 event.source === 그 앱 iframe의 contentWindow 로만 확인 (앱이 보낸 id·이름은 안 믿음). 모르는 창의 신호는 버림
 // 앱에 보내는 알림 {acora:2, event, data}: theme(테마 바뀜) · visibility({visible, focused}: 앱이 보이는지·창 초점) · conv(이 앱 대화의 진행·새 글·부분 답, 새·바뀐 글 message·제목 title 포함) · approval(승인 대기 여부만, 내용은 호스트 화면에만)
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, uiHeaders, onSse, q } from '../slots/awUtil.js';
+import { api, onSse, q } from '../slots/awUtil.js';
 import { methodAllowed, HOST_METHODS, APP_METHODS, needsPrompt } from '../../shared/appRules.mjs';
 
 // 윈도우 알림: 호스트 화면의 Web Notification (Electron이 윈도우 알림으로 보임). 권한이 없으면 한 번 묻고, 거절·없음이면 조용히 건너뜀
@@ -13,11 +13,11 @@ const osNotify = (appName, title, body, last) => {
   else if (Notification.permission === 'default') Notification.requestPermission().then((p) => { if (p === 'granted') show(); }).catch(() => {});
 };
 export const fetchApp = (appId) => api('GET', `/api/apps/${encodeURIComponent(appId)}`).then((d) => d.app);
-export const appRpc = async (appId, method, as, params, ticket) =>
-  api('POST', `/api/app-rpc/${encodeURIComponent(appId)}/${encodeURIComponent(method)}`, { as, params, ...(ticket ? { ticket } : {}) }, { ...(await uiHeaders()), 'X-Acora-App': appId });
+export const appRpc = (appId, method, as, params, ticket) =>
+  api('POST', `/api/app-rpc/${encodeURIComponent(appId)}/${encodeURIComponent(method)}`, { as, params, ...(ticket ? { ticket } : {}) }, { 'X-Acora-App': appId });
 // 민감 권한 동의 (사람 전용 API, 앱 머리 없음): decision 'once'면 1회용 표 { ticket }
-export const appConsent = async (appId, permission, decision) =>
-  api('POST', `/api/apps/${encodeURIComponent(appId)}/consent`, { permission, decision }, await uiHeaders());
+export const appConsent = (appId, permission, decision) =>
+  api('POST', `/api/apps/${encodeURIComponent(appId)}/consent`, { permission, decision });
 
 const TOKENS = ['bg', 'surface', 'surface-2', 'text', 'muted', 'faint', 'border', 'accent', 'on-accent', 'ok', 'warn', 'err', 'font', 'r-ctl', 'r-md', 'r-card', 'hover'];
 export const themeData = () => {

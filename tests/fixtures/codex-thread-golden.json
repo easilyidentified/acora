@@ -1,0 +1,995 @@
+{
+ "note": "Codex 번역기 골든 (tests/engine_codex.mjs X1). 입력 = 그 시험의 cases, <TMP> = 임시 폴더",
+ "cases": {
+  "A": {
+   "start": {
+    "cwd": "<TMP>\\work",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "user",
+    "permissions": "acora_ro",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny"
+      }
+     },
+     "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
+     "mcp_servers.acora.http_headers": {
+      "X-Acora-Mcp": "TOKEN"
+     },
+     "mcp_servers.acora.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.tools": {
+      "list_org": {
+       "approval_mode": "approve"
+      },
+      "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "ask_user": {
+       "approval_mode": "approve"
+      },
+      "todo_set": {
+       "approval_mode": "approve"
+      },
+      "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "automation_list": {
+       "approval_mode": "approve"
+      },
+      "memory_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_list": {
+       "approval_mode": "approve"
+      },
+      "artifact_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_save": {
+       "approval_mode": "approve"
+      },
+      "artifact_check": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_guide": {
+       "approval_mode": "approve"
+      },
+      "app_help": {
+       "approval_mode": "approve"
+      },
+      "agent_create": {
+       "approval_mode": "approve"
+      },
+      "agent_update": {
+       "approval_mode": "approve"
+      },
+      "automation_create": {
+       "approval_mode": "approve"
+      },
+      "automation_update": {
+       "approval_mode": "approve"
+      }
+     }
+    },
+    "developerInstructions": "S-A",
+    "threadSource": "user"
+   },
+   "resume": {
+    "threadId": "th-1",
+    "excludeTurns": true,
+    "cwd": "<TMP>\\work",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "user",
+    "permissions": "acora_ro",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny"
+      }
+     },
+     "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
+     "mcp_servers.acora.http_headers": {
+      "X-Acora-Mcp": "TOKEN"
+     },
+     "mcp_servers.acora.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.tools": {
+      "list_org": {
+       "approval_mode": "approve"
+      },
+      "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "ask_user": {
+       "approval_mode": "approve"
+      },
+      "todo_set": {
+       "approval_mode": "approve"
+      },
+      "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "automation_list": {
+       "approval_mode": "approve"
+      },
+      "memory_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_list": {
+       "approval_mode": "approve"
+      },
+      "artifact_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_save": {
+       "approval_mode": "approve"
+      },
+      "artifact_check": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_guide": {
+       "approval_mode": "approve"
+      },
+      "app_help": {
+       "approval_mode": "approve"
+      },
+      "agent_create": {
+       "approval_mode": "approve"
+      },
+      "agent_update": {
+       "approval_mode": "approve"
+      },
+      "automation_create": {
+       "approval_mode": "approve"
+      },
+      "automation_update": {
+       "approval_mode": "approve"
+      }
+     }
+    }
+   },
+   "turn": {},
+   "turnAfterMode": {
+    "effort": "high",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "permissions": "acora_ws"
+   },
+   "skillRoots": [],
+   "soft": [
+    "Bash(*127.0.0.1*/api/*)",
+    "PowerShell(*127.0.0.1*/api/*)",
+    "Bash(*localhost*/api/*)",
+    "PowerShell(*localhost*/api/*)",
+    "Write(**/Acora/data/**)",
+    "Edit(**/Acora/data/**)",
+    "Write(**/Acora/agents/*/agent.json)",
+    "Edit(**/Acora/agents/*/agent.json)",
+    "Write(**/Acora/agents/*/지침.md)",
+    "Edit(**/Acora/agents/*/지침.md)",
+    "Write(**/Acora/agents/*/workflows/**)",
+    "Edit(**/Acora/agents/*/workflows/**)",
+    "Write(**/Acora/workflows/**)",
+    "Edit(**/Acora/workflows/**)",
+    "Write({HOME}/agents/*/agent.json)",
+    "Edit({HOME}/agents/*/agent.json)",
+    "Write({HOME}/agents/*/지침.md)",
+    "Edit({HOME}/agents/*/지침.md)",
+    "Write({HOME}/agents/*/workflows/**)",
+    "Edit({HOME}/agents/*/workflows/**)"
+   ]
+  },
+  "C": {
+   "start": {
+    "cwd": "<TMP>\\work",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny"
+      }
+     }
+    },
+    "developerInstructions": "S-C",
+    "threadSource": "user"
+   },
+   "resume": {
+    "threadId": "th-1",
+    "excludeTurns": true,
+    "cwd": "<TMP>\\work",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny"
+      }
+     }
+    }
+   },
+   "turn": {},
+   "turnAfterMode": {
+    "effort": "high",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "permissions": "acora_ws"
+   },
+   "skillRoots": [],
+   "soft": [
+    "Bash(*127.0.0.1*/api/*)",
+    "PowerShell(*127.0.0.1*/api/*)",
+    "Bash(*localhost*/api/*)",
+    "PowerShell(*localhost*/api/*)",
+    "Write(**/Acora/data/**)",
+    "Edit(**/Acora/data/**)",
+    "Write(**/Acora/agents/*/agent.json)",
+    "Edit(**/Acora/agents/*/agent.json)",
+    "Write(**/Acora/agents/*/지침.md)",
+    "Edit(**/Acora/agents/*/지침.md)",
+    "Write(**/Acora/agents/*/workflows/**)",
+    "Edit(**/Acora/agents/*/workflows/**)",
+    "Write(**/Acora/workflows/**)",
+    "Edit(**/Acora/workflows/**)",
+    "Write({HOME}/agents/*/agent.json)",
+    "Edit({HOME}/agents/*/agent.json)",
+    "Write({HOME}/agents/*/지침.md)",
+    "Edit({HOME}/agents/*/지침.md)",
+    "Write({HOME}/agents/*/workflows/**)",
+    "Edit({HOME}/agents/*/workflows/**)"
+   ]
+  },
+  "B": {
+   "start": {
+    "cwd": "<TMP>\\work",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "permissions": "acora_ws",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny",
+       "<TMP>\\data\\run\\skills\\<VER>": "read"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny",
+       "<TMP>\\data\\run\\skills\\<VER>": "read"
+      }
+     },
+     "mcp_servers.notes.url": "https://mcp.example.com/n",
+     "mcp_servers.notes.http_headers": {
+      "A": "b"
+     },
+     "mcp_servers.notes.default_tools_approval_mode": "prompt",
+     "mcp_servers.notes.tools": {
+      "read": {
+       "approval_mode": "approve"
+      }
+     },
+     "mcp_servers.notes.disabled_tools": [
+      "drop"
+     ],
+     "mcp_servers.local.command": "node",
+     "mcp_servers.local.args": [
+      "s.js"
+     ],
+     "mcp_servers.local.env": {
+      "K": "v"
+     },
+     "mcp_servers.local.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
+     "mcp_servers.acora.http_headers": {
+      "X-Acora-Mcp": "TOKEN"
+     },
+     "mcp_servers.acora.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.tools": {
+      "list_org": {
+       "approval_mode": "approve"
+      },
+      "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "ask_user": {
+       "approval_mode": "approve"
+      },
+      "todo_set": {
+       "approval_mode": "approve"
+      },
+      "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "automation_list": {
+       "approval_mode": "approve"
+      },
+      "memory_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_list": {
+       "approval_mode": "approve"
+      },
+      "artifact_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_save": {
+       "approval_mode": "approve"
+      },
+      "artifact_check": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_guide": {
+       "approval_mode": "approve"
+      },
+      "app_help": {
+       "approval_mode": "approve"
+      },
+      "agent_create": {
+       "approval_mode": "approve"
+      },
+      "agent_update": {
+       "approval_mode": "approve"
+      },
+      "automation_create": {
+       "approval_mode": "approve"
+      },
+      "automation_update": {
+       "approval_mode": "approve"
+      }
+     }
+    },
+    "model": "gpt-5.5",
+    "developerInstructions": "S-B",
+    "threadSource": "user"
+   },
+   "resume": {
+    "threadId": "th-1",
+    "excludeTurns": true,
+    "cwd": "<TMP>\\work",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "permissions": "acora_ws",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny",
+       "<TMP>\\data\\run\\skills\\<VER>": "read"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny",
+       "<TMP>\\data\\run\\skills\\<VER>": "read"
+      }
+     },
+     "mcp_servers.notes.url": "https://mcp.example.com/n",
+     "mcp_servers.notes.http_headers": {
+      "A": "b"
+     },
+     "mcp_servers.notes.default_tools_approval_mode": "prompt",
+     "mcp_servers.notes.tools": {
+      "read": {
+       "approval_mode": "approve"
+      }
+     },
+     "mcp_servers.notes.disabled_tools": [
+      "drop"
+     ],
+     "mcp_servers.local.command": "node",
+     "mcp_servers.local.args": [
+      "s.js"
+     ],
+     "mcp_servers.local.env": {
+      "K": "v"
+     },
+     "mcp_servers.local.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
+     "mcp_servers.acora.http_headers": {
+      "X-Acora-Mcp": "TOKEN"
+     },
+     "mcp_servers.acora.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.tools": {
+      "list_org": {
+       "approval_mode": "approve"
+      },
+      "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "ask_user": {
+       "approval_mode": "approve"
+      },
+      "todo_set": {
+       "approval_mode": "approve"
+      },
+      "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "automation_list": {
+       "approval_mode": "approve"
+      },
+      "memory_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_list": {
+       "approval_mode": "approve"
+      },
+      "artifact_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_save": {
+       "approval_mode": "approve"
+      },
+      "artifact_check": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_guide": {
+       "approval_mode": "approve"
+      },
+      "app_help": {
+       "approval_mode": "approve"
+      },
+      "agent_create": {
+       "approval_mode": "approve"
+      },
+      "agent_update": {
+       "approval_mode": "approve"
+      },
+      "automation_create": {
+       "approval_mode": "approve"
+      },
+      "automation_update": {
+       "approval_mode": "approve"
+      }
+     }
+    },
+    "model": "gpt-5.5"
+   },
+   "turn": {},
+   "turnAfterMode": {
+    "effort": "high",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "permissions": "acora_ws"
+   },
+   "skillRoots": [
+    "<TMP>\\data\\run\\skills\\<VER>\\skills"
+   ],
+   "soft": [
+    "Bash(*127.0.0.1*/api/*)",
+    "PowerShell(*127.0.0.1*/api/*)",
+    "Bash(*localhost*/api/*)",
+    "PowerShell(*localhost*/api/*)",
+    "Write(**/Acora/data/**)",
+    "Edit(**/Acora/data/**)",
+    "Write(**/Acora/agents/*/agent.json)",
+    "Edit(**/Acora/agents/*/agent.json)",
+    "Write(**/Acora/agents/*/지침.md)",
+    "Edit(**/Acora/agents/*/지침.md)",
+    "Write(**/Acora/agents/*/workflows/**)",
+    "Edit(**/Acora/agents/*/workflows/**)",
+    "Write(**/Acora/workflows/**)",
+    "Edit(**/Acora/workflows/**)",
+    "Write({HOME}/agents/*/agent.json)",
+    "Edit({HOME}/agents/*/agent.json)",
+    "Write({HOME}/agents/*/지침.md)",
+    "Edit({HOME}/agents/*/지침.md)",
+    "Write({HOME}/agents/*/workflows/**)",
+    "Edit({HOME}/agents/*/workflows/**)",
+    "Bash(a,b)"
+   ]
+  },
+  "D": {
+   "start": {
+    "cwd": "<TMP>\\work",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "user",
+    "permissions": "acora_ro",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny"
+      }
+     },
+     "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
+     "mcp_servers.acora.http_headers": {
+      "X-Acora-Mcp": "TOKEN"
+     },
+     "mcp_servers.acora.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.tools": {
+      "list_org": {
+       "approval_mode": "approve"
+      },
+      "memory_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_list": {
+       "approval_mode": "approve"
+      },
+      "artifact_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_check": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_guide": {
+       "approval_mode": "approve"
+      },
+      "app_help": {
+       "approval_mode": "approve"
+      }
+     }
+    },
+    "developerInstructions": "S-D",
+    "threadSource": "user"
+   },
+   "resume": {
+    "threadId": "th-1",
+    "excludeTurns": true,
+    "cwd": "<TMP>\\work",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "user",
+    "permissions": "acora_ro",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny"
+      }
+     },
+     "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
+     "mcp_servers.acora.http_headers": {
+      "X-Acora-Mcp": "TOKEN"
+     },
+     "mcp_servers.acora.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.tools": {
+      "list_org": {
+       "approval_mode": "approve"
+      },
+      "memory_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_list": {
+       "approval_mode": "approve"
+      },
+      "artifact_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_check": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_guide": {
+       "approval_mode": "approve"
+      },
+      "app_help": {
+       "approval_mode": "approve"
+      }
+     }
+    }
+   },
+   "turn": {
+    "collaborationMode": {
+     "mode": "plan",
+     "settings": {
+      "model": "gpt-5.5",
+      "reasoning_effort": null,
+      "developer_instructions": null
+     }
+    }
+   },
+   "turnAfterMode": {
+    "effort": "high",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "permissions": "acora_ws",
+    "collaborationMode": {
+     "mode": "default",
+     "settings": {
+      "model": "gpt-5.5",
+      "reasoning_effort": "high",
+      "developer_instructions": null
+     }
+    }
+   },
+   "skillRoots": [],
+   "soft": [
+    "Bash(*127.0.0.1*/api/*)",
+    "PowerShell(*127.0.0.1*/api/*)",
+    "Bash(*localhost*/api/*)",
+    "PowerShell(*localhost*/api/*)",
+    "Write(**/Acora/data/**)",
+    "Edit(**/Acora/data/**)",
+    "Write(**/Acora/agents/*/agent.json)",
+    "Edit(**/Acora/agents/*/agent.json)",
+    "Write(**/Acora/agents/*/지침.md)",
+    "Edit(**/Acora/agents/*/지침.md)",
+    "Write(**/Acora/agents/*/workflows/**)",
+    "Edit(**/Acora/agents/*/workflows/**)",
+    "Write(**/Acora/workflows/**)",
+    "Edit(**/Acora/workflows/**)",
+    "Write({HOME}/agents/*/agent.json)",
+    "Edit({HOME}/agents/*/agent.json)",
+    "Write({HOME}/agents/*/지침.md)",
+    "Edit({HOME}/agents/*/지침.md)",
+    "Write({HOME}/agents/*/workflows/**)",
+    "Edit({HOME}/agents/*/workflows/**)",
+    "Bash(a,b)"
+   ]
+  },
+  "E": {
+   "start": {
+    "cwd": "<TMP>\\work",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "user",
+    "permissions": "acora_ws",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny",
+       "<TMP>\\data\\run\\skills\\<VER>": "read"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny",
+       "<TMP>\\data\\run\\skills\\<VER>": "read"
+      }
+     },
+     "mcp_servers.notes.url": "https://mcp.example.com/n",
+     "mcp_servers.notes.http_headers": {
+      "A": "b"
+     },
+     "mcp_servers.notes.default_tools_approval_mode": "prompt",
+     "mcp_servers.notes.tools": {
+      "read": {
+       "approval_mode": "approve"
+      }
+     },
+     "mcp_servers.notes.disabled_tools": [
+      "drop"
+     ],
+     "mcp_servers.local.command": "node",
+     "mcp_servers.local.args": [
+      "s.js"
+     ],
+     "mcp_servers.local.env": {
+      "K": "v"
+     },
+     "mcp_servers.local.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
+     "mcp_servers.acora.http_headers": {
+      "X-Acora-Mcp": "TOKEN"
+     },
+     "mcp_servers.acora.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.tools": {
+      "list_org": {
+       "approval_mode": "approve"
+      },
+      "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "ask_user": {
+       "approval_mode": "approve"
+      },
+      "todo_set": {
+       "approval_mode": "approve"
+      },
+      "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "automation_list": {
+       "approval_mode": "approve"
+      },
+      "memory_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_list": {
+       "approval_mode": "approve"
+      },
+      "artifact_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_save": {
+       "approval_mode": "approve"
+      },
+      "artifact_check": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_guide": {
+       "approval_mode": "approve"
+      },
+      "app_help": {
+       "approval_mode": "approve"
+      },
+      "agent_create": {
+       "approval_mode": "approve"
+      },
+      "agent_update": {
+       "approval_mode": "approve"
+      },
+      "automation_create": {
+       "approval_mode": "approve"
+      },
+      "automation_update": {
+       "approval_mode": "approve"
+      }
+     }
+    },
+    "developerInstructions": "S-E",
+    "threadSource": "user"
+   },
+   "resume": {
+    "threadId": "th-1",
+    "excludeTurns": true,
+    "cwd": "<TMP>\\work",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "user",
+    "permissions": "acora_ws",
+    "config": {
+     "permissions.acora_ro": {
+      "extends": ":read-only",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny",
+       "<TMP>\\data\\run\\skills\\<VER>": "read"
+      }
+     },
+     "permissions.acora_ws": {
+      "extends": ":workspace",
+      "filesystem": {
+       "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
+       "<TMP>\\data": "deny",
+       "<TMP>\\home\\workflows": "deny",
+       "C:\\secret": "deny",
+       "<TMP>\\data\\run\\skills\\<VER>": "read"
+      }
+     },
+     "mcp_servers.notes.url": "https://mcp.example.com/n",
+     "mcp_servers.notes.http_headers": {
+      "A": "b"
+     },
+     "mcp_servers.notes.default_tools_approval_mode": "prompt",
+     "mcp_servers.notes.tools": {
+      "read": {
+       "approval_mode": "approve"
+      }
+     },
+     "mcp_servers.notes.disabled_tools": [
+      "drop"
+     ],
+     "mcp_servers.local.command": "node",
+     "mcp_servers.local.args": [
+      "s.js"
+     ],
+     "mcp_servers.local.env": {
+      "K": "v"
+     },
+     "mcp_servers.local.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
+     "mcp_servers.acora.http_headers": {
+      "X-Acora-Mcp": "TOKEN"
+     },
+     "mcp_servers.acora.default_tools_approval_mode": "prompt",
+     "mcp_servers.acora.tools": {
+      "list_org": {
+       "approval_mode": "approve"
+      },
+      "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "ask_user": {
+       "approval_mode": "approve"
+      },
+      "todo_set": {
+       "approval_mode": "approve"
+      },
+      "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "automation_list": {
+       "approval_mode": "approve"
+      },
+      "memory_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_list": {
+       "approval_mode": "approve"
+      },
+      "artifact_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_save": {
+       "approval_mode": "approve"
+      },
+      "artifact_check": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_read": {
+       "approval_mode": "approve"
+      },
+      "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_guide": {
+       "approval_mode": "approve"
+      },
+      "app_help": {
+       "approval_mode": "approve"
+      },
+      "agent_create": {
+       "approval_mode": "approve"
+      },
+      "agent_update": {
+       "approval_mode": "approve"
+      },
+      "automation_create": {
+       "approval_mode": "approve"
+      },
+      "automation_update": {
+       "approval_mode": "approve"
+      }
+     }
+    }
+   },
+   "turn": {},
+   "turnAfterMode": {
+    "effort": "high",
+    "approvalPolicy": "on-request",
+    "approvalsReviewer": "auto_review",
+    "permissions": "acora_ws"
+   },
+   "skillRoots": [
+    "<TMP>\\data\\run\\skills\\<VER>\\skills"
+   ],
+   "soft": [
+    "Bash(*127.0.0.1*/api/*)",
+    "PowerShell(*127.0.0.1*/api/*)",
+    "Bash(*localhost*/api/*)",
+    "PowerShell(*localhost*/api/*)",
+    "Write(**/Acora/data/**)",
+    "Edit(**/Acora/data/**)",
+    "Write(**/Acora/agents/*/agent.json)",
+    "Edit(**/Acora/agents/*/agent.json)",
+    "Write(**/Acora/agents/*/지침.md)",
+    "Edit(**/Acora/agents/*/지침.md)",
+    "Write(**/Acora/agents/*/workflows/**)",
+    "Edit(**/Acora/agents/*/workflows/**)",
+    "Write(**/Acora/workflows/**)",
+    "Edit(**/Acora/workflows/**)",
+    "Write({HOME}/agents/*/agent.json)",
+    "Edit({HOME}/agents/*/agent.json)",
+    "Write({HOME}/agents/*/지침.md)",
+    "Edit({HOME}/agents/*/지침.md)",
+    "Write({HOME}/agents/*/workflows/**)",
+    "Edit({HOME}/agents/*/workflows/**)",
+    "Bash(a,b)"
+   ]
+  }
+ }
+}

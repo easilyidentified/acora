@@ -106,7 +106,7 @@ await until(`[...document.querySelectorAll('[data-wf-start] [data-wf-go]')].find
 await ev(`[...document.querySelectorAll('[data-wf-start] [data-wf-go]')].find((e) => e.offsetParent).click(), true`);
 const sentPlan = await (async () => { for (let i = 0; i < 30; i++) { const d = await api('GET', `/api/convs/${convs1[0]?.id}/messages?as=${encodeURIComponent(ME)}`); const p = d.conv?.plans?.[0]; if (p) return p; await sleep(300); } return null; })();
 const started = await until(`!![...document.querySelectorAll('[data-wf-started]')].find((e) => e.offsetParent)`);
-r.U6_바로써보기 = !!pk && contOff && !!card && convs1.length === 1 && goOff === true && sentPlan?.nodes[0].items[0].text === '회의/주간회의.txt' && sentPlan.nodes.every((x) => x.est > 0) && !!started;
+r.U6_바로써보기 = !!pk && contOff && !!card && convs1.length === 1 && goOff === true && sentPlan?.nodes[1]?.items[0].text === '회의/주간회의.txt' && sentPlan.nodes[0].kind === 'start' && sentPlan.nodes.every((x) => x.kind === 'start' || x.est > 0) && !!started;
 if (!r.U6_바로써보기) console.log((await convsOf()).map((c) => [c.id, c.title, c.createdAt, c.origin, c.via]));
 if (!r.U6_바로써보기) console.log({ pk, contOff, card, convs: convs1.length, goOff, sentPlan: sentPlan?.nodes?.[0], started });
 

@@ -8,6 +8,7 @@ import { A2uiText, A2uiImage, A2uiRow, A2uiColumn, A2uiList, A2uiCard, A2uiDivid
 import { createComponentImplementation } from '@a2ui/react';
 import WidgetView from '../widgets/Widget.jsx';
 import { checkWidget } from '../widgets/parse.js';
+import WorkflowCard from '../slots/WorkflowCard.jsx';
 
 const Table = createComponentImplementation({
   name: 'Table',
@@ -62,5 +63,11 @@ const Chart = createComponentImplementation({
   return w.error ? <div className="gu-callout warn"><span>{w.error}</span></div> : <div className="gu-chart">{props.title ? <b className="gu-chart-t">{props.title}</b> : null}<WidgetView widget={w.widget} /></div>;
 });
 
+// workflow 조각 (옛 글 호환): 그림·버튼은 src/slots/WorkflowCard.jsx 하나 (agent 글의 workflow 조각과 같은 부품)
+const Workflow = createComponentImplementation({
+  name: 'Workflow',
+  schema: z.object({ title: z.string().optional(), plan: z.any(), weight: z.number().optional() }),
+}, ({ props }) => (props.plan?.nodes ? <WorkflowCard title={props.title || '이름 없는 workflow'} plan={props.plan} /> : <div className="gu-callout warn"><span>workflow 형식이 맞지 않아요</span></div>));
+
 export const ACORA_CATALOG_ID = 'acora:catalog/v0';
-export const acoraCatalog = new Catalog(ACORA_CATALOG_ID, '1.0', [A2uiText, A2uiImage, A2uiRow, A2uiColumn, A2uiList, A2uiCard, A2uiDivider, A2uiTextField, A2uiChoicePicker, A2uiCheckBox, A2uiButton, Table, Grid, Metric, Link, Callout, Chart], BASIC_FUNCTIONS);
+export const acoraCatalog = new Catalog(ACORA_CATALOG_ID, '1.0', [A2uiText, A2uiImage, A2uiRow, A2uiColumn, A2uiList, A2uiCard, A2uiDivider, A2uiTextField, A2uiChoicePicker, A2uiCheckBox, A2uiButton, Table, Grid, Metric, Link, Callout, Chart, Workflow], BASIC_FUNCTIONS);

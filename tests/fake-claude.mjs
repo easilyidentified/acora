@@ -1,14 +1,36 @@
-// 시험 전용 가짜 claude (진짜 claude는 부르지 않음). 서버를 CLAUDE_BIN=<node.exe> + ACORA_TEST_CLAUDE_ARGS=["<이 파일>"]로 띄워 씀 (server/agents/claude.mjs)
+// 시험 전용 가짜 claude (진짜 claude는 부르지 않음). 서버를 CLAUDE_BIN=<node.exe> + ACORA_TEST_CLAUDE_ARGS=["<이 파일>"]로 띄워 씀 (server/engines/claude/bin.mjs)
 // stream-json 흉내: 시작 때 system init, user 글마다 답 1개(assistant + result)
 // 글에 'TOOL:<도구>'(Write·Bash·mcp__slack__send)가 있으면 도구 승인 요청(control_request can_use_tool)을 보내고 답(control_response)을 기다림 → '도구 허용됨' / '도구 거절됨: …'
 // 글에 'SLOW:<ms>'가 있으면 WebSearch 도구 쓰는 척(query '환율') 뒤 ms만큼 기다렸다 답함. 그사이 interrupt(control_request)가 오면 바로 끝냄(result error_during_execution)
-// 글에 'MCP:<앱 도구>'(update_project·workflow_create)가 있으면 앱 도구를 부르는 척 (mcp_message tools/call) → '앱 도구 결과: …'
-// FAKE_CLAUDE_LOG: 실행 인자를 한 줄 JSON으로 덧붙임 (시험이 --permission-mode·도구 묶음 확인)
+// 글에 'ECHO:'가 있으면 받은 글 전체를 답으로 되돌림 (parts_api)
+// 글에 'MCP:<앱 도구>'(agent_update·automation_create·workflow_resume)가 있으면 앱 도구를 부르는 척 (mcp_message tools/call) → '앱 도구 결과: …'
+// 글에 'ATODO:'가 있으면 앱 도구 todo_set을 두 번 (진행 중 → 끝남) 부른 뒤 답 (TODO: = 내장 TodoWrite와 같은 화면인지 보는 짝, P2)
+// 글에 'HOOK:'가 있으면 --settings의 PreToolUse http 훅을 진짜 Claude처럼 부름 (출입증 머리 = env ACORA_HOOK_TOKEN, 입력 Bash 'git push') → '훅 결과: {답 JSON}' / '훅 없음'
+// 글에 'SUBAGENT:<n>'이 있으면 하위 agent n개 (tests/fixtures/claude-subagent.jsonl 줄을 id·설명만 바꿔 그대로: 시작·대화·진행·끝). 'SUBRUN'도 있으면 마지막 하나는 끝 줄 없이 도는 채로 (12-01 E)
+// FAKE_CLAUDE_LOG: 실행 인자를 한 줄 JSON으로 덧붙임 (시험이 --permission-mode·도구 묶음·--settings·--mcp-config·--add-dir 확인)
 import fs from 'node:fs';
+import path from 'node:path';
 
 const argv = process.argv.slice(2);
-// 플러그인 화면 CLI 흉내 (server/plugins.mjs): 첫 인자가 'plugin'·'mcp'면 tests/fake-claude-cli.mjs가 답하고 바로 끝냄
-if (argv[0] === 'plugin' || argv[0] === 'mcp') (await import('./fake-claude-cli.mjs')).runCli(argv);
+// 대화가 아닌 명령 (Plugins 화면, server/engines/claude/inventory.mjs): 출력 = tests/fixtures/claude-cli/ ({FIX} → tests/fixtures 전체 경로)
+//   plugin list --json · plugin list --available --json · plugin marketplace list --json · mcp list (FAKE_CLAUDE_MCP_MS 만큼 늦게) · plugin enable|disable <id> --json -s user
+//   켜고 끈 값은 FAKE_CLAUDE_STATE 파일에 (list가 그 값을 반영). 받은 인자는 FAKE_CLAUDE_LOG.cli 에 한 줄씩
+if (argv[0] === 'plugin' || argv[0] === 'mcp') {
+  const FIX = import.meta.dirname.split(path.sep).join('/') + '/fixtures', rd = (n) => fs.readFileSync(FIX + '/claude-cli/' + n, 'utf8').replaceAll('{FIX}', FIX);
+  if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.cli', JSON.stringify(argv) + '\n');
+  const stf = process.env.FAKE_CLAUDE_STATE, state = (() => { try { return JSON.parse(fs.readFileSync(stf, 'utf8')); } catch { return {}; } })();
+  const list = () => JSON.parse(rd('plugin-list.json')).map((p) => (p.id in state ? { ...p, enabled: state[p.id] } : p));
+  const cmd = argv.slice(0, 2).join(' ');
+  if (cmd === 'plugin list') console.log(argv.includes('--available') ? JSON.stringify({ installed: list(), available: JSON.parse(rd('plugin-available.json')) }) : JSON.stringify(list(), null, 2));
+  else if (cmd === 'plugin marketplace') console.log(rd('marketplace-list.json'));
+  else if (cmd === 'plugin enable' || cmd === 'plugin disable') {
+    const id = argv[2], on = argv[1] === 'enable', ok = list().some((p) => p.id === id) && argv.includes('--json') && argv[argv.indexOf('-s') + 1] === 'user';
+    if (ok && stf) fs.writeFileSync(stf, JSON.stringify({ ...state, [id]: on }));
+    console.log(JSON.stringify(ok ? { command: argv[1], outcome: 'ok', pluginId: id, scope: 'user', message: `Successfully ${on ? 'enabled' : 'disabled'} plugin` } : { command: argv[1], outcome: 'error', message: 'Plugin not found' }));
+  } else if (cmd === 'mcp list') { await new Promise((r) => setTimeout(r, +(process.env.FAKE_CLAUDE_MCP_MS || 0))); process.stdout.write(rd('mcp-list.txt')); }
+  else { console.error('unknown command'); process.exit(1); }
+  process.exit(0);
+}
 const SCHEMA = argv.indexOf('--json-schema') >= 0 ? argv[argv.indexOf('--json-schema') + 1] : ''; // 구조화 출력 호출(server/ai/llm.mjs callModel)이면 JSON 스키마가 옴
 if (process.env.FAKE_CLAUDE_LOG && !SCHEMA) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify(argv) + '\n');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
@@ -16,16 +38,32 @@ const REPLAY = argv.includes('--replay-user-messages'); // 처리 시작한 사�
 const at = argv.indexOf('--session-id');
 out({ type: 'system', subtype: 'init', session_id: at >= 0 ? argv[at + 1] : 'fake' });
 // TOOL:AskUserQuestion = 객관식 질문 요청 (허용되면 '질문 답: {답 JSON}'으로 답함, 거절되면 '도구 거절됨: …')
-const TOOLS = { Write: { file_path: 'C:/tmp/fake.txt', content: 'x' }, Bash: { command: 'rm -rf build', description: '빌드 폴더 지우기' }, mcp__slack__send: { text: 'hi' },
-  AskUserQuestion: { questions: [
-    { question: '어떤 모양으로 만들까요?', header: '모양', multiSelect: false, options: [{ label: '표 (권장)', description: '행과 열' }, { label: '카드', description: '칸마다 카드' }] },
-    { question: '넣을 항목은?', header: '항목', multiSelect: true, options: [{ label: '날짜', description: '' }, { label: '메모', description: '' }, { label: '금액', description: '' }] }] } };
+import { TOOLS, MCP_ARGS, MCP_TOOL, todoArgs } from './fake-args.mjs'; // 도구 인자 본보기 (가짜 codex와 같이 씀)
 let buf = '', waiting = null, slow = null, mcpWait = null;
-const MCP_ARGS = { update_project: { instructions: '주입된 지침' }, workflow_create: { name: '제안 시험', flow: { nodes: [{ id: 'go', type: 'trigger.manual', config: {} }, { id: 'n', type: 'notify', config: { message: 'x' } }], edges: [{ from: ['go', 'out'], to: ['n', 'in'] }] } } };
+let atodo = false, mcpNext = []; // 차례로 부를 앱 도구 [{tool, args}] (앞 호출의 답이 오면 다음)
+const mcpCall = (tool, args) => {
+  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tm' + Date.now(), name: 'mcp__acora__' + tool, input: args }] }, parent_tool_use_id: null });
+  mcpWait = 'mcp_' + Date.now() + Math.random().toString(36).slice(2, 6);
+  out({ type: 'control_request', request_id: mcpWait, request: { subtype: 'mcp_message', server_name: 'acora', message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } } } });
+};
+// --settings (글 JSON 또는 파일 경로) → 객체
+const settingsArg = () => { const i = argv.indexOf('--settings'); if (i < 0) return null; const v = argv[i + 1]; try { return JSON.parse(v.trim().startsWith('{') ? v : fs.readFileSync(v, 'utf8')); } catch { return null; } };
 const reply = (text) => {
   out({ type: 'assistant', message: { content: [{ type: 'text', text }] }, parent_tool_use_id: null });
   out({ type: 'result', subtype: 'success', result: text, duration_ms: 1, total_cost_usd: 0 });
 };
+let subSeq = 0;
+const SUB_FIX = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'claude-subagent.jsonl'), 'utf8').split('\n').filter(Boolean).slice(0, -1); // 마지막 줄(최상위 답)은 reply가
+function subagents(n, run) {
+  for (let i = 1; i <= n; i++) {
+    const k = ++subSeq, last = run && i === n;
+    for (const l of SUB_FIX) {
+      const m = JSON.parse(l.replaceAll('a0000000000000001', 'a' + String(k).padStart(16, '0')).replaceAll('toolu_SUB1', 'toolu_SUB' + k).replaceAll('count letters', '조사 ' + k));
+      if (last && m.type === 'system' && (m.subtype === 'task_updated' || m.subtype === 'task_notification' || (m.subtype === 'background_tasks_changed' && !m.tasks.length))) continue;
+      out(m);
+    }
+  }
+}
 function handle(m) {
   if (m.type === 'user') {
     const text = typeof m.message?.content === 'string' ? m.message.content : '';
@@ -45,7 +83,7 @@ function handle(m) {
     // 계획 갈래 판단 턴: 조건 글에 'ANSWER:<답>'이 있으면 그 답, 없으면 '맞음'
     if (text.includes('[계획 갈래')) { reply((text.match(/ANSWER:(\S+)/) || [, '맞음'])[1]); return; }
     // 'TODO:' = TodoWrite 두 번 (진행 중 → 끝남) 뒤 답 (Claude가 세운 계획 시험)
-    if (text.includes('TODO:')) {
+    if (/(^|[^A])TODO:/.test(text)) { // ATODO:(앱 도구 todo_set)는 아래
       const tw = (st) => out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tw' + st.join(''), name: 'TodoWrite', input: { todos: [{ content: '자료 찾기', status: st[0], activeForm: '자료 찾는 중' }, { content: '표 만들기', status: st[1] }, { content: '정리하기', status: st[2] }] } }] }, parent_tool_use_id: null });
       tw(['in_progress', 'pending', 'pending']); setTimeout(() => { tw(['completed', 'in_progress', 'pending']); reply('가짜 답: 할 일 진행'); }, 300); return;
     }
@@ -57,14 +95,20 @@ function handle(m) {
     // 'BG:' = 백그라운드 명령을 띄우고(run_in_background) 바로 답을 끝냄 (11-25 계획 단계 멈춤 시험)
     if (text.includes('BG:')) { out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tbg', name: 'Bash', input: { command: 'python crawl.py', description: '크롤링', run_in_background: true } }] }, parent_tool_use_id: null }); reply('백그라운드에서 돌리는 중'); return; }
     // 'MCP:<앱 도구>' = 앱 도구(mcp__acora__) 호출 흉내 (11-27 설정 제안 시험): 서버에 mcp_message tools/call → 결과 글로 답함
-    const mc = text.match(/MCP:(\w+)/);
-    if (mc) {
-      const args = MCP_ARGS[mc[1]] || {};
-      out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tm1', name: 'mcp__acora__' + mc[1], input: args }] }, parent_tool_use_id: null });
-      mcpWait = 'mcp_' + Date.now();
-      out({ type: 'control_request', request_id: mcpWait, request: { subtype: 'mcp_message', server_name: 'acora', message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: mc[1], arguments: args } } } });
+    if (text.includes('ECHO:')) { reply('받은 글:\n' + text); return; }
+    const sa = text.match(/SUBAGENT:(\d+)/);
+    if (sa) { subagents(+sa[1], text.includes('SUBRUN')); reply('하위 agent 답'); return; } // 세션에 실제로 들어간 글 전체 (대화 조각 펼침 시험, parts_api)
+    if (text.includes('ATODO:')) { atodo = true; mcpNext = [{ tool: 'todo_set', args: todoArgs(['completed', 'in_progress', 'pending']) }]; mcpCall('todo_set', todoArgs(['in_progress', 'pending', 'pending'])); return; }
+    if (text.includes('HOOK:')) {
+      const h = settingsArg()?.hooks?.PreToolUse?.[0]?.hooks?.[0];
+      if (!h) { reply('훅 없음'); return; }
+      const headers = Object.fromEntries(Object.entries(h.headers || {}).map(([k, v]) => [k, String(v).replace(/\$(\w+)/g, (_, n) => ((h.allowedEnvVars || []).includes(n) ? process.env[n] || '' : ''))]));
+      fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push origin main' } }) })
+        .then(async (r) => reply(`훅 결과: ${r.status} ${await r.text()}`)).catch((e) => reply('훅 실패: ' + e.message));
       return;
     }
+    const mc = text.match(/MCP:(\w+)/);
+    if (mc) { mcpCall(MCP_TOOL[mc[1]] || mc[1], MCP_ARGS[mc[1]] || {}); return; }
     const t = text.match(/TOOL:(\w+)/);
     if (!t) { reply('가짜 답: ' + text.slice(-60)); return; }
     const name = t[1], input = TOOLS[name] || {};
@@ -76,8 +120,18 @@ function handle(m) {
     const v = m.request.subtype === 'set_model' ? 'model:' + m.request.model : 'effort:' + m.request.settings?.effortLevel;
     if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.mode', JSON.stringify({ mode: v }) + '\n');
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
-  } else if (m.type === 'control_request' && m.request?.subtype === 'initialize') { // 11-27: 입력칸 정보 (server/claudeinfo.mjs)
+  } else if (m.type === 'control_request' && m.request?.subtype === 'initialize') { // 11-27: 입력칸 정보 (server/engines/claude/info.mjs)
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { models: [{ value: 'default', displayName: 'Default (recommended)', description: 'Opus 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] }, { value: 'sonnet', displayName: 'Sonnet 5.5', description: '빠름', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] }], commands: [{ name: '리뷰분석', description: '리뷰를 분석한다' }], account: { email: 'x@y', subscriptionType: 'Claude Max' } } } });
+  } else if (m.type === 'control_request' && m.request?.subtype === 'mcp_status') { // 12-01 A: MCP 서버별 도구 (진짜 2.1.333 모양: mcpServers[{name, status, tools:[{name, description?}], …}]). 이름은 tests/fixtures/claude-cli/mcp-list.txt 줄 이름
+    const tl = (...ns) => ns.map((n, i) => ({ name: n, ...(i % 2 ? {} : { description: `${n} 설명` }), annotations: {} }));
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { mcpServers: [
+      { name: 'claude.ai Gmail', status: 'connected', tools: tl('search_threads', 'get_thread', 'get_message', 'create_draft', 'send_message', 'list_labels', 'label_thread', 'trash_thread', 'list_drafts', 'forward', 'reply'), scope: 'claudeai', source: 'claudeai' },
+      { name: 'claude.ai Notion', status: 'needs-auth', scope: 'claudeai' },
+      { name: 'chrome', status: 'connected', tools: tl('click', 'navigate'), scope: 'user' },
+      { name: 'plugin:demo-kit:demo-web', status: 'connected', tools: tl('web_fetch'), scope: 'dynamic', source: 'plugin' },
+      { name: 'Higgsfield (2)', status: 'connected', tools: tl('decoy_same_as_row_name') }, // 줄 이름(머리 뺀 것)과 같은 글자 = 서버 이름이 아님 → 안 붙어야 함
+      { name: 'gone-server', status: 'connected', tools: tl('old_tool') }, // 엔진 목록(mcp list)에 없는 서버 → 안 보여야 함
+    ] } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'get_settings') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: { effortLevel: 'high' }, applied: { model: 'claude-opus-5-5', effort: 'high' } } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'get_usage') {
@@ -89,8 +143,10 @@ function handle(m) {
     if (slow) { clearTimeout(slow); slow = null; out({ type: 'result', subtype: 'error_during_execution', result: '', duration_ms: 1, total_cost_usd: 0 }); }
   } else if (m.type === 'control_response' && mcpWait && m.response?.request_id === mcpWait) {
     mcpWait = null;
+    if (mcpNext.length) { const n = mcpNext.shift(); setTimeout(() => mcpCall(n.tool, n.args), 300); return; } // ATODO: 두 번째 호출 (첫 상태가 화면에 보일 틈)
+    if (atodo) { atodo = false; reply('가짜 답: 할 일 진행'); return; }
     const r = m.response.response?.mcp_response?.result;
-    reply('앱 도구 결과: ' + (r?.content?.[0]?.text || JSON.stringify(m.response.response)).slice(0, 200));
+    reply('앱 도구 결과: ' + (r?.content?.[0]?.text || JSON.stringify(m.response.response)).slice(0, 600)); // 600: 오류 글의 기대 형식까지 (11-29 G)
   } else if (m.type === 'control_response' && waiting && m.response?.request_id === waiting) {
     waiting = null;
     const r = m.response.response || {};

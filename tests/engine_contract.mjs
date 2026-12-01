@@ -1,0 +1,227 @@
+// 엔진 연결층 공통 약속 시험 (P3, 서버·진짜 claude 없음). 가짜 엔진 번역기 하나를 register()하고 workspace로 대화를 끝까지 돌림
+//   = 두 번째 엔진(P5)도 번역기 하나만 쓰면 workspace가 그대로 도는지 (workspace는 공통 이벤트만 봄)
+// E1 엔진 고르기: agent(agent.ai.engine) ← 앱 기본값(state.json ai.engine) ← 설치된 첫 엔진 · 등록 안 됨·설치 안 됨은 건너뜀 (claude도 시험에서는 설치 안 됨) · 아무것도 설치 안 됨 → claude
+// E10 대화에 고정된 엔진이 설치 안 됨 → 한 줄 오류 · 모르는 엔진 → 오류(다른 엔진으로 안 바꿈) · E11 workspace 뒤에 등록한 엔진도 세션 표(engines\<id>\sessions.json)를 처음 쓸 때 읽음
+// E2 start opts (system·mode·addDirs·resume·caps 묶음) · session_start → engines\fake\sessions.json
+// E3 한 턴: 부분 답(CONV_DELTA) · 도구 → 단계·진행 한 줄 · 할 일 → AI 계획 bar · 끝 글·ms·cost
+// E4 승인 요청 → 대기 승인 기록(경고) → 엔진이 거둠(request_cancel) = 만료 · 질문 요청 → 질문 카드 · 시간 초과 → respond deny
+// E5 남의 턴 끝(foreign) = 따로 글, 지금 턴은 계속 · E6 멈춤 → interrupt → (중단됨)
+// E7 Mode 바꾸기 → setMode (true = 바로) · 쉬면 close → 다음 말 = 이어 가기(resume state) · E8 시작 전에 끝남 → 이어 가기 정보 지움 + 작업 중 종료 글
+// E9 Automation 전용 대화(workflowId): 질문·승인 요청 = 바로 거절 (respond deny)
+// E12 모델 고르기 (P4): 앱 기본값·앱 AI·agent 기본값 저장 · 대화 → agent → 앱 순서 (그 엔진 것만) · aiBase · 첫 말 전에만 엔진 바꿈 (ENGINE_LOCKED) · 공통 AI = 앱 AI 설정
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+
+process.env.CLAUDE_BIN = path.join(os.tmpdir(), 'no-claude-here.exe'); // 공통 AI(제목 요약)가 진짜 claude를 부르지 않게
+process.env.LLM_PREWARM = '0'; process.env.AGENT_IDLE_MS = '1500';
+delete process.env.AGENT_PERMISSION_MODE; delete process.env.AGENT_MODEL;
+const { register, pickEngine, EVENTS, aiOpts } = await import('../server/engines/index.mjs');
+const { setAppAiSource, callModel } = await import('../server/ai/llm.mjs');
+const { createWorkspace } = await import('../server/agents/workspace.mjs');
+
+const r = [];
+const log = (k, ok, extra = '') => { r.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k}${extra && !ok ? ' — ' + extra : ''}`); };
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+const poll = async (fn, ms = 5000) => { for (let t = 0; t < ms; t += 30) { const v = await fn(); if (v) return v; await sleep(30); } return fn(); };
+
+// ---------- 가짜 엔진 번역기 (공통 약속만) ----------
+const starts = [], sent = [], responses = [], modes = [], intr = [];
+let nextExitEarly = false, live = null, fakeOn = true; // fakeOn = 가짜 엔진 설치됨 (E1에서 잠깐 끔)
+const emitters = new Map(); // 대화 → 그 세션의 이벤트 쏘기 (엔진이 먼저 내는 이벤트 흉내)
+const fakeAdapter = register({
+  id: 'fake', label: 'Fake', installed: () => fakeOn, models: async () => [{ id: 'f1', label: 'F1', desc: '', efforts: [] }], status: async () => ({ installed: true }),
+  capabilities: () => ({ rules: [], ask: true, hooks: [], mcp: true, skills: false, live: ['mode'] }), complete: async () => ({ ok: false, error: 'fake' }),
+  start(opts) {
+    starts.push(opts);
+    const ev = new EventEmitter(); const emit = (n, v = {}) => ev.emit(n, v); emitters.set(opts.convId, emit);
+    let res; const s = { state: opts.resume?.started ? { ...opts.resume } : { n: starts.length, started: false }, resumed: !!opts.resume?.started, skillsRoot: null, alive: true, exited: new Promise((x) => { res = x; }) };
+    const end = (code, started) => { if (!s.alive) return; s.alive = false; emit('exit', { code, stderr: 'fake stderr', started }); res(code); };
+    s.on = (n, fn) => { ev.on(n, fn); return s; };
+    s.send = (text, id) => {
+      sent.push({ text, id });
+      if (nextExitEarly) { nextExitEarly = false; setTimeout(() => end(1, false), 10); return; }
+      setTimeout(() => {
+        if (!s.state.started) { s.state = { ...s.state, started: true }; emit('session_start', { state: s.state }); }
+        if (text.includes('FOREIGN')) { emit('text', { text: '백그라운드 알림' }); emit('turn_end', { ok: true, error: '', ms: 1, cost: 0, foreign: true }); }
+        emit('turn_start', { id });
+        emit('message_start'); emit('text', { delta: '부분 ' }); emit('text', { delta: '답' });
+        if (text.includes('ASK')) { emit('tool_use', { id: 't1', name: 'Bash', input: { command: 'rm -rf x', description: '지우기' }, background: false }); emit('permission_request', { requestId: 'R1', tool: 'Bash', input: { command: 'rm -rf x' }, suggestions: null }); return; }
+        if (text.includes('Q?')) { emit('question', { requestId: 'Q1', tool: 'AskUserQuestion', questions: [{ question: '색은?', options: ['빨강', '파랑'] }] }); return; }
+        if (text.includes('SLOW')) { live = { emit, id }; return; }
+        emit('tool_use', { id: 't2', name: 'WebSearch', input: { query: '환율' }, background: false });
+        emit('todo', { todos: [{ content: '찾기', status: 'in_progress' }, { content: '정리', status: 'pending' }] });
+        emit('text', { text: '끝 답: ' + text.slice(-20) });
+        emit('turn_end', { ok: true, error: '', ms: 5, cost: 0.01, foreign: false });
+      }, 10);
+    };
+    s.respond = (id, d) => { responses.push({ id, d, conv: opts.convId }); setTimeout(() => { emit('text', { text: `답 ${id} ${d.behavior}` }); emit('turn_end', { ok: true, error: '', ms: 1, cost: 0, foreign: false }); }, 10); };
+    s.interrupt = () => { intr.push(1); if (live) { const l = live; live = null; setTimeout(() => l.emit('turn_end', { ok: false, error: 'interrupted', ms: 1, cost: 0, foreign: false }), 10); } };
+    s.close = () => end(0, s.state.started); s.kill = () => end(-1, s.state.started);
+    s.setModel = () => true; s.setEffort = () => true; s.setMode = (m) => { modes.push(m); return m !== 'claude'; };
+    return s;
+  },
+});
+
+const ghostStarts = [];
+const ghostBase = { installed: () => false, models: async () => [], status: async () => ({ installed: false }), capabilities: () => ({}), complete: async () => ({ ok: false }), start: (o) => { ghostStarts.push(o); throw new Error('설치 안 됨'); } };
+
+// ---------- workspace (메모리 저장소) ----------
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-engine-'));
+let D = { version: 1, people: [{ handle: '@나', name: '나' }], agents: [{ id: 'AG-1', name: '조사원', owner: '@나', ai: { engine: 'claude' } }, { id: 'AG-2', name: '정리원', owner: '@나' }, { id: 'AG-3', name: '유령', owner: '@나', ai: { engine: 'ghost' } }, { id: 'AG-4', name: '가짜', owner: '@나', ai: { engine: 'fake' } }], convs: [], messages: [], approvals: [], ai: { engine: 'fake' } };
+const loadDomainStore = async () => structuredClone(D);
+let q = Promise.resolve(); // 쓰기는 차례대로 (진짜 저장소 store/repo.mjs와 같음)
+const mutateDomain = (fn) => { const run = q.then(async () => { const d = structuredClone(D); const result = await fn(d); d.version = (d.version || 0) + 1; D = d; return { domain: D, result: structuredClone(result) }; }); q = run.catch(() => {}); return run; };
+const sse = [];
+const store = { agentPaths: (id) => ({ files: path.join(tmp, 'agents', id, 'files'), ctx: path.join(tmp, 'agents', id, 'context') }), assistantDir: () => path.join(tmp, 'assistant'), artifactDir: () => null, readInstructions: () => null };
+const forSession = []; const caps = { forSession: (o) => { forSession.push(o); return { rules: { allow: [], ask: [], deny: [] }, hooks: [], mcp: {}, skills: null }; }, useLive: () => {}, dropConv: () => {} };
+let appMode = 'claude';
+const ws = createWorkspace({ loadDomainStore, mutateDomain, broadcastSse: (e) => sse.push(e), sendSseTo: (_f, e) => sse.push(e), dataDir: tmp, store, registry: null, caps, permMode: () => appMode });
+const msgs = (c) => D.messages.filter((m) => m.channelId === 'conv:' + c.id);
+const agentMsgs = (c) => msgs(c).filter((m) => m.authorType === 'agent');
+const sessFile = path.join(tmp, 'engines', 'fake', 'sessions.json');
+const sessJson = () => { try { return JSON.parse(fs.readFileSync(sessFile, 'utf8')); } catch { return {}; } };
+
+try {
+  // E1
+  register({ ...ghostBase, id: 'ghost', label: 'Ghost' }); // 등록됐지만 설치 안 된 엔진
+  D.ai = { engine: 'ghost' }; const cG = await ws.newConv('@나'); D.ai = { engine: 'fake' };
+  fakeOn = false; const none = pickEngine('ghost'); fakeOn = true; // 설치된 엔진이 하나도 없을 때
+  const c1 = await ws.newConv('@나'), cA = await ws.newConv('@나', 'AG-1'), cB = await ws.newConv('@나', 'AG-2'), cC = await ws.newConv('@나', 'AG-3'), cF = await ws.newConv('@나', 'AG-4');
+  log('E1 엔진 고르기: 앱 기본값 fake · agent fake가 이김 · agent claude·ghost(설치 안 됨)는 건너뜀 → 앱 기본값 · 앱 기본값도 설치 안 됨 → 설치된 첫 엔진(fake) · 아무것도 설치 안 됨 → claude · 모르는 이름 건너뜀', c1.engine === 'fake' && cA.engine === 'fake' && cB.engine === 'fake' && cC.engine === 'fake' && cF.engine === 'fake'
+    && cG.engine === 'fake' && pickEngine('nope', undefined, 'fake') === 'fake' && pickEngine('ghost') === 'fake' && pickEngine() === 'fake' && none === 'claude' && EVENTS.includes('permission_request'),
+    JSON.stringify([c1.engine, cA.engine, cB.engine, cC.engine, cG.engine]));
+
+  // E2·E3
+  await ws.appSay(c1, '안녕 첫 말', '@나', { id: 'x', source: 'test' });
+  const a3 = await poll(() => agentMsgs(c1)[0]);
+  const st = starts[0], key = 'default:' + c1.id;
+  await poll(() => sessJson()[key]?.started);
+  log('E2 start opts: system·mode(앱 기본 claude)·resume 없음·caps 묶음(대화별) · session_start → engines\\fake\\sessions.json', !!st && /기본 비서/.test(st.system) && st.mode === 'claude' && st.resume === null && st.convId === c1.id && Array.isArray(st.addDirs) && st.appTools === null
+    && forSession[0]?.convId === c1.id && forSession[0].readOnly === false && sessJson()[key]?.started === true && sent[0].id && typeof sent[0].text === 'string', JSON.stringify({ st: st && { ...st, system: st.system.slice(0, 40), caps: !!st.caps }, sess: sessJson() }));
+  const deltas = sse.filter((e) => e.type === 'CONV_DELTA' && e.convId === c1.id).map((e) => e.text);
+  const plan3 = (D.convs.find((c) => c.id === c1.id).plans || []).find((p) => p.by === 'claude');
+  log('E3 한 턴: 부분 답 CONV_DELTA · 도구 → 단계 · 할 일 → AI 계획 bar · 끝 글·ms·cost', a3?.text === '끝 답: ' + '안녕 첫 말'.slice(-20) && a3.steps?.[0] === 'WebSearch · 환율' && a3.ms === 5 && a3.cost === 0.01 && deltas.some((t) => t.includes('부분'))
+    && plan3?.nodes.length === 2 && plan3.nodes[0].status === 'in_progress' && D.convs.find((c) => c.id === c1.id).barPlan === plan3.id, JSON.stringify({ plan3, conv: D.convs.find((c) => c.id === c1.id) }));
+
+  // E4 승인 → 엔진이 거둠 · 질문 카드 · 시간 초과
+  const c4 = await ws.newConv('@나');
+  await ws.appSay(c4, 'ASK 지워 줘', '@나', { id: 'x', source: 'test' });
+  const apv = await poll(() => D.approvals.find((x) => x.convId === c4.id && x.status === 'pending'));
+  const working4 = ws.convWorking(c4.id);
+  emitters.get(c4.id)('request_cancel', { requestId: 'R1' }); // 엔진이 요청을 거둠
+  const can4 = await poll(() => D.approvals.find((x) => x.id === apv?.id && x.status === 'expired'), 1000);
+  log('E4a 승인 요청 → 대기 승인 기록 (도구·무엇·경고) · 일하는 중 · 엔진이 거두면(request_cancel) 만료 (답 안 보냄)', apv?.tool === 'Bash' && apv.what === 'rm -rf x' && apv.warn === '파일 삭제·덮어쓰기 가능' && working4 === true
+    && !!can4 && !responses.some((x) => x.conv === c4.id), JSON.stringify({ apv, can4 }));
+  emitters.get(c4.id)('turn_end', { ok: true, error: '', ms: 1, cost: 0, foreign: false });
+  const c4b = await ws.newConv('@나');
+  await ws.appSay(c4b, 'ASK 또 지워 줘', '@나', { id: 'x', source: 'test' });
+  const apv4b = await poll(() => D.approvals.find((x) => x.convId === c4b.id && x.status === 'pending'));
+  const exp4 = await poll(() => D.approvals.find((x) => x.id === apv4b?.id && x.status === 'expired'), 4000);
+  const rsp4 = responses.find((x) => x.conv === c4b.id);
+  const done4 = await poll(() => agentMsgs(c4b).find((m) => /답 R1 deny/.test(m.text)));
+  log('E4b 시간 초과 → respond deny(만료 글) → 기록 expired → 턴 끝 글', !!exp4 && rsp4?.d.behavior === 'deny' && /제때/.test(rsp4.d.message) && !!done4, JSON.stringify({ apv4b, exp4, rsp4, m: msgs(c4b) }));
+  const cq = await ws.newConv('@나');
+  await ws.appSay(cq, 'Q? 색 골라', '@나', { id: 'x', source: 'test' });
+  const qa = await poll(() => D.approvals.find((x) => x.convId === cq.id && x.status === 'pending'));
+  log('E4c 질문 요청 → 질문 카드 (tool·질문·보기)', qa?.tool === 'AskUserQuestion' && qa.questions?.[0]?.question === '색은?' && qa.questions[0].options.length === 2 && qa.what === '색은?', JSON.stringify(qa));
+  await poll(() => D.approvals.find((x) => x.id === qa?.id && x.status === 'expired'), 4000);
+
+  // E5 남의 턴
+  const c5 = await ws.newConv('@나');
+  await ws.appSay(c5, 'FOREIGN 다음', '@나', { id: 'x', source: 'test' });
+  const m5 = await poll(() => agentMsgs(c5).length >= 2 && agentMsgs(c5));
+  log('E5 남의 턴 끝 = 따로 글 (백그라운드 알림), 지금 턴은 이어서 끝 답', m5?.[0]?.text === '백그라운드 알림' && /^끝 답: /.test(m5?.[1]?.text || ''), JSON.stringify(msgs(c5)));
+
+  // E6 멈춤
+  const c6 = await ws.newConv('@나');
+  await ws.appSay(c6, 'SLOW 오래', '@나', { id: 'x', source: 'test' });
+  await poll(() => live);
+  const stopped = ws.stopByConv(c6.id);
+  const m6 = await poll(() => agentMsgs(c6)[0]);
+  log('E6 멈춤 → interrupt → (중단됨) 글 · stopped 표시', stopped === true && intr.length === 1 && /^\(중단됨\)/.test(m6?.text || '') && m6.stopped === true, JSON.stringify(m6));
+
+  // E7 Mode 바꾸기 → setMode · 쉬면 close → 이어 가기
+  appMode = 'auto'; ws.permChanged();
+  const modeLive = modes.includes('auto');
+  const n7 = starts.length;
+  await sleep(1800); // AGENT_IDLE_MS 1.5초 → 쉬는 세션 끝냄
+  await ws.appSay(c1, '다시 이어서', '@나', { id: 'x', source: 'test' });
+  await poll(() => agentMsgs(c1).length >= 2);
+  const st7 = starts.slice(n7).find((o) => o.convId === c1.id);
+  log('E7 Mode 바꾸기 → setMode(auto) 바로 · 쉬면 끝냄 → 다음 말 = 이어 가기 (resume state = 저장된 것) · 새 모드로 시작', modeLive && st7?.resume?.started === true && st7.resume.n === 1 && st7.mode === 'auto', JSON.stringify({ modes, st7: st7 && { resume: st7.resume, mode: st7.mode } }));
+
+  // E8 시작 전에 끝남
+  const c8 = await ws.newConv('@나');
+  nextExitEarly = true;
+  await ws.appSay(c8, '곧 죽음', '@나', { id: 'x', source: 'test' });
+  const m8 = await poll(() => agentMsgs(c8)[0]);
+  await sleep(100);
+  log('E8 세션이 시작 전에 끝남 → 이어 가기 정보 지움 · 작업 중 종료 글 (엔진 stderr)', /작업 중 종료됐어요/.test(m8?.text || '') && /fake stderr/.test(m8.text) && m8.failed === true && !sessJson()['default:' + c8.id], JSON.stringify({ m8, s: sessJson() }));
+
+  // E9 Automation 전용 대화
+  const c9 = await mutateDomain((d) => { const c = { id: 'CONV-wf', title: 'wf', projectId: null, owner: '@나', engine: 'fake', workflowId: 'WF-1', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; d.convs.push(c); return c; }).then((x) => x.result);
+  const nr = responses.length;
+  await ws.appSay(c9, 'ASK 지워', '@나', { id: 'x', source: 'test' });
+  const r9 = await poll(() => responses.slice(nr).find((x) => x.conv === 'CONV-wf'));
+  const st9 = starts.find((o) => o.convId === 'CONV-wf');
+  log('E9 Automation 전용 대화: 승인 요청 = 바로 거절 · caps·앱 도구 읽기 전용', r9?.d.behavior === 'deny' && /Automation 실행 중/.test(r9.d.message) && !D.approvals.some((x) => x.convId === 'CONV-wf') && forSession.find((o) => o.convId === 'CONV-wf')?.readOnly === true
+    && /Automation 실행 전용/.test(st9?.system || '') && /질문하지 말고 가장 무난한 가정/.test(st9.system), JSON.stringify({ r9 }));
+
+  // E10 고정된 엔진이 설치 안 됨 · 모르는 엔진
+  const mk = (id, engine) => mutateDomain((d) => { const c = { id, title: id, projectId: null, owner: '@나', engine, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; d.convs.push(c); return c; }).then((x) => x.result);
+  const n10 = starts.length, cg = await mk('CONV-ghost', 'ghost'), cu = await mk('CONV-nope', 'nope');
+  await ws.appSay(cg, '안녕', '@나', { id: 'x', source: 'test' }); await ws.appSay(cu, '안녕', '@나', { id: 'x', source: 'test' });
+  const mg = await poll(() => agentMsgs(cg)[0]), mu = await poll(() => agentMsgs(cu)[0]);
+  log('E10 고정된 엔진 설치 안 됨 → "이 대화의 엔진(Ghost)이 설치되어 있지 않아요" · 모르는 엔진 → 오류 한 줄 (claude로 안 바꿈) · 세션 안 띄움', mg?.text === '이 대화의 엔진(Ghost)이 설치되어 있지 않아요.' && mg.failed === true
+    && /엔진\(nope\)을 알 수 없어요/.test(mu?.text || '') && mu.failed === true && starts.length === n10 && ghostStarts.length === 0, JSON.stringify({ mg, mu }));
+
+  // E11 workspace를 만든 뒤 등록한 엔진: 세션 표를 처음 쓸 때 읽음
+  const lateFile = path.join(tmp, 'engines', 'late', 'sessions.json');
+  fs.mkdirSync(path.dirname(lateFile), { recursive: true }); fs.writeFileSync(lateFile, JSON.stringify({ 'default:CONV-late': { n: 99, started: true } }));
+  const lateStarts = [];
+  register({ ...fakeAdapter, id: 'late', label: 'Late', start: (o) => { lateStarts.push(o); return fakeAdapter.start(o); } });
+  const cl = await mk('CONV-late', 'late');
+  await ws.appSay(cl, '이어서', '@나', { id: 'x', source: 'test' });
+  await poll(() => agentMsgs(cl)[0]);
+  log('E11 나중에 등록한 엔진도 세션 표를 읽어 이어 감 (resume = 파일의 state)', lateStarts[0]?.resume?.n === 99, JSON.stringify(lateStarts[0]?.resume));
+
+  // E12 모델 고르기 (P4)
+  const call = async (method, p, body) => { let out = null; try { await ws.route({ method, headers: { origin: 'http://t' } }, {}, new URL('http://t' + p), { readJsonBody: async () => body, sendJson: (_r, st, b) => { out = { st, ...b }; } }); } catch (e) { out = { st: e.statusCode, error: e.message }; } return out; };
+  const s1 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'fake', model: 'f1', effort: 'high' }, appAi: { engine: 'fake', model: 'f2' } });
+  const bad1 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'nope' } }), bad2 = await call('PUT', '/api/settings/ai', { as: '@나', appAi: { engine: 'fake', effort: 'high' } }), bad3 = await call('PUT', '/api/settings/ai', { as: '@나', ai: { engine: 'fake', model: 'a b' } });
+  const g1 = await call('GET', '/api/settings/ai');
+  const ag2 = await call('PUT', '/api/agents/AG-2/ai', { as: '@나', engine: 'fake', model: 'f3' }), ag1 = await call('PUT', '/api/agents/AG-1/ai', { as: '@나', engine: 'claude', model: 'opus', effort: 'max' });
+  const notMine = await call('PUT', '/api/agents/AG-2/ai', { as: '@남', engine: 'fake' });
+  log('E12a 저장: 앱 기본값·앱 AI(생각 깊이 없음)·agent 기본값 · 잘못된 엔진·모델·앱 AI 깊이 400 · 남의 agent 거절', s1?.st === 200 && D.ai?.model === 'f1' && D.appAi?.model === 'f2' && g1?.ai?.effort === 'high' && g1.appAi?.engine === 'fake'
+    && bad1?.st === 400 && bad2?.st === 400 && bad3?.st === 400 && ag2?.ai?.model === 'f3' && D.agents.find((a) => a.id === 'AG-2').ai.engine === 'fake' && ag1?.st === 200 && notMine?.st >= 400, JSON.stringify({ s1, bad1, bad2, bad3, g1, ag2, ag1, notMine }));
+  const n12 = starts.length;
+  const c12a = await ws.newConv('@나', 'AG-2'), c12b = await ws.newConv('@나'), c12c = await ws.newConv('@나', 'AG-1');
+  for (const c of [c12a, c12b, c12c]) await ws.appSay(c, '모델 확인', '@나', { id: 'x', source: 'test' });
+  await poll(() => [c12a, c12b, c12c].every((c) => agentMsgs(c)[0]));
+  const so = (c) => starts.slice(n12).find((o) => o.convId === c.id) || {};
+  const v12 = await call('GET', `/api/convs/${c12a.id}/messages?as=${encodeURIComponent('@나')}`);
+  log('E12b 대화 → agent → 앱 순서: agent 모델 f3 + 앱 깊이 high · agent 없음 = 앱 f1 · agent 기본값이 다른 엔진(claude opus) = 건너뛰고 앱 f1 · aiBase', c12a.engine === 'fake' && so(c12a).model === 'f3' && so(c12a).effort === 'high'
+    && so(c12b).model === 'f1' && c12c.engine === 'fake' && so(c12c).model === 'f1' && so(c12c).effort === 'high' && v12?.conv?.aiBase?.model === 'f3' && v12.conv.engine === 'fake'
+    && JSON.stringify(aiOpts('x', { model: 'm' }, { engine: 'x', model: 'n', effort: 'low' })) === JSON.stringify({ model: 'm', effort: 'low' }), JSON.stringify({ a: so(c12a), b: so(c12b), c: so(c12c), base: v12?.conv?.aiBase }));
+  const c12d = await ws.newConv('@나');
+  const lock = await call('PUT', `/api/convs/${c12a.id}/opts`, { as: '@나', engine: 'late' }), ghost = await call('PUT', `/api/convs/${c12d.id}/opts`, { as: '@나', engine: 'ghost' });
+  await call('PUT', `/api/convs/${c12d.id}/opts`, { as: '@나', model: 'f1', effort: 'low' });
+  const sw = await call('PUT', `/api/convs/${c12d.id}/opts`, { as: '@나', engine: 'late' }), cd = D.convs.find((c) => c.id === c12d.id);
+  log('E12c 엔진은 첫 말 전에만: 보낸 대화 409 ENGINE_LOCKED · 설치 안 된 엔진 400 · 바꾸면 모델·깊이 비움', lock?.st === 409 && lock.error === 'ENGINE_LOCKED' && ghost?.st === 400 && sw?.engine === 'late' && cd.engine === 'late' && !cd.model && !cd.effort, JSON.stringify({ lock, ghost, sw, cd }));
+  const calls = []; fakeAdapter.complete = async (o) => { calls.push(o); return { ok: true, output: 'x' }; }; fakeAdapter.fastModel = 'fq';
+  let src = { engine: 'fake', model: 'f2' }; setAppAiSource(async () => src);
+  await callModel({ prompt: 'a' }); src = { engine: 'fake' }; await callModel({ prompt: 'b' });
+  log('E12d 공통 AI = 앱 AI 설정: 고른 모델 f2 · 안 골랐으면 엔진 fastModel', calls[0]?.model === 'f2' && calls[1]?.model === 'fq', JSON.stringify(calls));
+  // E13 (R1) Plugins 약속(inventory·catalog·setEnabled)을 안 쓴 엔진 = 그 엔진에서 온 항목 없음 · 켜고 끌 것 없음 (register가 채움, 쓴 엔진 것은 그대로)
+  const bare = register({ id: 'bare', label: 'Bare', installed: () => true }), own = async () => 'mine', has = register({ id: 'has', label: 'Has', installed: () => true, inventory: own });
+  const inv13 = await bare.inventory({ fresh: true }), cat13 = await bare.catalog(), set13 = await bare.setEnabled('plugin', 'x@y', false).then(() => null, (e) => e);
+  log('E13 Plugins 약속 없는 엔진: 빈 목록·빈 마켓·켜고 끄기 400 (규칙 한 곳 = register)', ['plugins', 'mcp', 'skills', 'connectors'].every((k) => Array.isArray(inv13[k]) && !inv13[k].length) && inv13.checkedAt === null && inv13.checking === false
+    && cat13.items.length === 0 && cat13.refreshing === false && set13?.statusCode === 400 && set13.message === 'INVALID_TARGET' && has.inventory === own, JSON.stringify({ inv13, cat13, set13: set13?.message }));
+} finally {
+  ws.quit();
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+console.log(`\n${r.filter(Boolean).length}/${r.length} 통과`);
+process.exit(r.every(Boolean) ? 0 : 1);

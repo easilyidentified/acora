@@ -1,5 +1,5 @@
-// 채팅 위젯 화면 시험 (CDP, headless Edge): ```widget JSON → 앱 부품 (chart·table·workflow·image) · 오류면 코드 + 한 줄 오류
-// · 바깥 주소 이미지는 그리지 않고 이름만 · 코드 보기 · '보드에 올리기'(기존 보드 / 새 보드) → 보드 칸에서 같은 부품으로 그림
+// 채팅 위젯 화면 시험 (CDP, headless Edge): ```widget JSON → 앱 부품 (chart·table·image) · 오류면 코드 + 한 줄 오류
+// · 바깥 주소 이미지는 그리지 않고 이름만 · 코드 보기 · 옛 workflow 위젯·'보드에 올리기'는 11-28 제거 (옛 글의 workflow 위젯 = 모르는 종류 오류)
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버(가짜 claude) + 시험 창에서 실행 (dist 서빙: 쓰기 API가 같은 출처여야 함)
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/widget] node tests/widget_ui.mjs
 // 시험 고리: localStorage 'acora.test' === '1' + window 'acora:test-msg' {convId, msg} (AgentWorkspace ConvPane)
@@ -25,22 +25,19 @@ process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); 
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
 await call('Network.enable');
 
-// 준비: agent · 대화 · Workflow(2단계) · 보드 · 자료 그림 1장
+// 준비: agent · 대화 · 자료 그림 1장
 const ME = '@나';
 const AG = (await api('POST', '/api/agents', { as: ME, name: '위젯' + Date.now().toString(36).slice(-4), role: '', visibility: 'public' })).agent;
 const conv = (await api('POST', '/api/convs', { as: ME, projectId: AG.id })).conv;
-const WF = (await api('POST', '/api/workflows', { as: ME, name: '매출 알림', agentId: AG.id, flow: {
-  nodes: [{ id: 't1', type: 'trigger.manual', config: {} }, { id: 'n2', type: 'notify', config: { message: '끝' } }], edges: [{ from: ['t1', 'out'], to: ['n2', 'in'] }] } })).workflow;
-const BD = (await api('POST', '/api/canvases', { as: ME, name: '위젯 보드', agentId: AG.id })).canvas;
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const up = await api('POST', `/api/projects/${AG.id}/files`, { as: ME, name: 'dot.png', base64: PNG });
-r.준비 = !!AG && !!conv && !!WF && !!BD && up.status === 201;
-if (!r.준비) { console.log({ AG, conv, WF, BD, up }); process.exit(1); }
+r.준비 = !!AG && !!conv && up.status === 201;
+if (!r.준비) { console.log({ AG, conv, up }); process.exit(1); }
 
 const fence = (o) => ['```widget', typeof o === 'string' ? o : JSON.stringify(o, null, 1), '```'].join('\n');
 const CHART = { type: 'chart', title: '월별 매출', data: { kind: 'bar', labels: ['1월', '2월', '3월'], series: [{ name: '매출', values: [3, 5, 4] }, { name: '비용', values: [2, 2, 3] }] } };
 const TABLE = { type: 'table', title: '거래처', data: { columns: ['이름', '지역', '금액'], rows: [['가나상사', '서울', 1200], ['다라무역', '부산', 900]] } };
-const FLOW = { type: 'workflow', data: { id: WF.id } };
+const FLOW = { type: 'workflow', data: { id: 'WF-old' } }; // 옛 글의 연결도 위젯
 const IMG = { type: 'image', title: '자료 그림', data: { src: `/api/projects/${AG.id}/files/dot.png` } };
 const EXT = { type: 'image', title: '바깥 그림', data: { src: 'https://example.com/cat.png' } };
 const msgs = {
@@ -68,11 +65,8 @@ r.차트제목 = await ev(`document.querySelector('${chart} .cm-art-title')?.tex
 const table = `${m1} .cm-wg[data-widget="table"]`;
 r.표 = await ev(`document.querySelectorAll('${table} thead th').length === 3 && document.querySelectorAll('${table} tbody tr').length === 2`);
 r.표숫자 = await ev(`(() => { const td = document.querySelector('${table} tbody tr td.n'); return !!td && td.textContent === '1,200'; })()`);
-// 3. workflow: 미니 연결도(노드 2 · 화살표 1, 읽기 전용) + 열기 → Workflow 탭
-const flow = `${m1} .cm-wg[data-widget="workflow"]`;
-r.연결도 = !!(await until(`document.querySelectorAll('${flow} [data-wf-node]').length === 2 && document.querySelectorAll('${flow} .wg-edge').length === 1`));
-r.연결도이름 = await ev(`(document.querySelector('${flow} .wg-flow-name')?.textContent || '') === '매출 알림'`);
-r.연결도읽기전용 = await ev(`!document.querySelector('${flow} input, ${flow} textarea, ${flow} .react-flow')`);
+// 3. 옛 workflow 위젯(연결도 Automation, 11-28 제거): 모르는 종류 → 코드 + 한 줄 오류 (그림·열기 없음)
+r.옛연결도_오류 = await ev(`(() => { const e = document.querySelector('${m1} [data-widget-error]'); return !!e && e.querySelector('.cm-art-err').textContent.includes('모르는 위젯 종류: workflow') && !document.querySelector('${m1} [data-wf-node], ${m1} [data-wg-openwf]'); })()`);
 // 4. image: 앱 안 파일은 그림
 const img = `${m1} .cm-wg[data-widget="image"]`;
 r.이미지 = !!(await until(`(() => { const i = document.querySelector('${img} img'); return !!i && i.complete && i.naturalWidth === 1 && i.getAttribute('src').startsWith('/api/projects/'); })()`));
@@ -101,40 +95,8 @@ await click(`${chart} [data-wg-code]`);
 r.코드보기 = !!(await until(`(document.querySelector('${chart} .cm-art-code')?.textContent || '').includes('"kind": "bar"') && !document.querySelector('${chart} canvas')`));
 await click(`${chart} [data-wg-code]`);
 r.코드닫기 = !!(await until(`!!document.querySelector('${chart} canvas[data-drawn="1"]')`, 10000));
-
-// 8. 보드에 올리기: 메뉴에 이 agent의 보드 → 고르면 칸 추가 (chart · workflow → 위젯 보드)
-const toBoard = async (card) => {
-  await click(`${card} [data-wg-board]`);
-  if (!(await until(`!!document.querySelector('${card} .cm-wg-menu [data-board="${BD.id}"]')`))) return false;
-  await click(`${card} .cm-wg-menu [data-board="${BD.id}"]`);
-  return !!(await until(`!!document.querySelector('${card} [data-wg-added="${BD.id}"]')`));
-};
-r.차트올림 = await toBoard(chart);
-r.연결도올림 = await toBoard(flow);
-const bd = (await api('GET', `/api/canvases?agent=${AG.id}&as=${encodeURIComponent(ME)}`)).canvases?.find((c) => c.id === BD.id);
-const wnodes = (bd?.nodes || []).filter((x) => x.kind === 'widget');
-r.서버저장 = wnodes.length === 2 && wnodes.some((x) => x.data?.widget?.type === 'chart' && x.data.widget.data.series.length === 2) && wnodes.some((x) => x.data?.widget?.type === 'workflow' && x.data.widget.data.id === WF.id);
-// 9. 새 보드에 올리기 (table)
-const before = (await api('GET', `/api/canvases?agent=${AG.id}&as=${encodeURIComponent(ME)}`)).canvases?.length || 0;
-await click(`${table} [data-wg-board]`);
-await until(`!!document.querySelector('${table} .cm-wg-menu [data-wg-newboard]')`);
-await click(`${table} .cm-wg-menu [data-wg-newboard]`);
-r.새보드올림 = !!(await until(`!!document.querySelector('${table} [data-wg-added]')`));
-const after = (await api('GET', `/api/canvases?agent=${AG.id}&as=${encodeURIComponent(ME)}`)).canvases || [];
-r.새보드생김 = after.length === before + 1 && after.some((c) => c.name === '거래처' && c.agentId === AG.id && c.nodes.some((x) => x.kind === 'widget' && x.data?.widget?.type === 'table'));
-await shot('3_added.png');
-
-// 10. 보드에서 같은 부품으로 그림 (열기 → 보드 탭 → 칸 안 차트·연결도)
-await click(`${chart} [data-wg-openboard]`);
-r.보드탭 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'canvas:${BD.id}'`));
-const bp = `[data-pane="canvas:${BD.id}"]`;
-r.보드차트 = !!(await until(`(() => { const c = document.querySelector('${bp} .gb-tile .gb-widget[data-widget="chart"] canvas[data-drawn="1"]'); return !!c && c.getBoundingClientRect().height > 60; })()`, 10000));
-r.보드연결도 = !!(await until(`document.querySelectorAll('${bp} .gb-tile .gb-widget[data-widget="workflow"] [data-wf-node]').length === 2`));
-r.보드칸제목 = await ev(`[...document.querySelectorAll('${bp} .gb-tile .gb-title')].some((e) => e.textContent === '월별 매출')`);
-await shot('4_board.png');
-// 11. 보드 칸의 연결도 '열기' → Workflow 탭
-await click(`${bp} .gb-widget[data-widget="workflow"] [data-wg-openwf]`);
-r.보드에서WF열기 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'wf:${WF.id}'`));
+// 8. '보드에 올리기' 없음 (보드 제거, 11-28)
+r.보드버튼없음 = await ev(`!document.querySelector('${pane} [data-wg-board], ${pane} [data-wg-added]')`);
 
 console.log(r);
 const bad = Object.entries(r).filter(([, v]) => v !== true);

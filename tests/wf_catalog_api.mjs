@@ -2,20 +2,22 @@
 //   · 결과물 틀(H) · Workflow 도우미 가짜 답(I) · Community 받기·좋아요·올리기(J, 가짜 Supabase)
 // 사용: node tests/wf_catalog_api.mjs   (포트 PORT=4315 기본, 빈 저장소)
 import { spawn, execSync } from 'node:child_process';
+import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { checkPack, packBlanks, timeText, RESULT_HEAD } from '../shared/wfpack.mjs';
 import { startFakeSupabase } from './fake-supabase.mjs';
 import { createUpdate } from '../server/update.mjs';
-import { appHelp, READONLY_TOOLS, APP_TOOLS_PERSONA } from '../server/agents/apptools.mjs';
+import { appHelp, READONLY_TOOLS, appToolsPersona } from '../server/agents/apptools.mjs';
+const APP_TOOLS_PERSONA = appToolsPersona(); // 지시문 속 엔진 낱말 = 기본 글 (엔진별 글은 번역기 phrases)
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http://127.0.0.1:${PORT}`;
 if (PORT === 4200) throw new Error('실서버 포트 금지');
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-wfcat-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-fs.writeFileSync(path.join(DIR, 'store.json'), JSON.stringify({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@동료', name: '동료' }] }));
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@동료', name: '동료' }] }));
 // 다운로드 폴더: 정상 1개(버전 둘 → 새것) · acora.* 흉내(거부) · 깨진 JSON · 공식과 같은 id(공식이 이김)
 const DL = path.join(DIR, 'workflows');
 const pack = (id, version, extra = {}) => ({ id, version, title: `${id} ${version}`, time: { min: 1, max: 2 }, industries: ['invest'], plan: { nodes: [{ id: 'a', kind: 'step', name: '하나', items: [{ type: 'blank', label: '종목', text: '' }, { type: 'query', text: '정리' }] }], edges: [] }, author: '@hana', ...extra });
@@ -34,7 +36,7 @@ FK.seed({ id: 'kim.waiting', version: '1.0.0', title: '대기', time_min: 1, tim
 const results = [];
 const log = (k, ok, detail = '') => { results.push({ k, ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR,
+const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'),
   LLM_PREWARM: '0', CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key } });
 let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; }); srv.stdout.on('data', (d) => { srvLog += d; });
 const api = async (method, p, body, headers = {}) => {
@@ -55,7 +57,7 @@ function listen(as) {
 }
 
 try {
-  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/canvases')).ok) break; } catch {} await sleep(250); }
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
 
   // C1 공식 꾸러미: 8개 모두 공식·검사 통과·빈칸 1개 이상·단계 est · 처음 상태 (Saved 빈 목록, 업종 탭 기본 2개)
   const c1 = await cat(), off = c1.items.filter((p) => p.official);
@@ -102,7 +104,7 @@ try {
   // C7 빈칸을 채워 보내기: 예상 시간(est)이 보낸 workflow에 남음 (진행 막대가 씀). claude 없음 → 단계는 실패해도 저장은 됨
   const plan = { ...m.wfStart.plan, nodes: m.wfStart.plan.nodes.map((n) => ({ ...n, items: n.items.map((it) => (it.type === 'blank' ? { ...it, text: '회의록.txt' } : it)) })) };
   const p1 = await api('POST', `/api/convs/${conv.id}/plan`, { as: '@나', plan, fromMsg: m.id });
-  log('C7 예상 시간 보존', p1.status === 201 && p1.body.plan.nodes.every((n) => n.est > 0) && p1.body.plan.nodes[0].items[0].text === '회의록.txt' && p1.body.plan.fromMsg === m.id && !!p1.body.run.startedAt, `${p1.status} ${p1.body.plan?.nodes.map((n) => n.est)}`);
+  log('C7 예상 시간 보존', p1.status === 201 && p1.body.plan.nodes.every((n) => n.kind === 'start' || n.est > 0) && p1.body.plan.nodes[1].items[0].text === '회의록.txt' && p1.body.plan.fromMsg === m.id && !!p1.body.run.startedAt, `${p1.status} ${p1.body.plan?.nodes.map((n) => n.est)}`);
 
   // C8 규격 검사기: 잘못된 꾸러미 거부
   const bad = [{}, pack('X', '1.0.0'), pack('a.b', '1.0'), pack('a.b', '1.0.0', { title: '' }), pack('a.b', '1.0.0', { time: { min: 3, max: 1 } }), pack('a.b', '1.0.0', { plan: { nodes: [], edges: [] } }),
@@ -111,7 +113,7 @@ try {
 
   // C10 H2 app_help: 주제 목록 · 주제 절 · 본문 낱말('깃발') · 읽기 전용 도구 · 지시문 한 줄
   const hl = appHelp(''), hi = appHelp('입력칸'), hf = appHelp('깃발');
-  log('C10 app_help', /주제: .*입력칸.*권한 Mode/.test(hl) && hi.startsWith('## 입력칸') && /여기서 확인/.test(hf) && READONLY_TOOLS.includes('app_help') && APP_TOOLS_PERSONA.includes('app_help'), `${hl.length}/${hi.length}/${hf.length}`);
+  log('C10 app_help', /주제: .*입력칸.*권한 Mode/.test(hl) && hi.startsWith('용어') && hi.includes('\n## 입력칸') && /여기서 확인/.test(hf) && READONLY_TOOLS.includes('app_help') && APP_TOOLS_PERSONA.includes('app_help'), `${hl.length}/${hi.length}/${hf.length}`);
 
   // C11 결과물 틀 (H): 공식 8개 모두 예시(```ui 묶음) · 바로 써보기 글의 끝 단계에만 '결과물 틀' 레퍼런스 · 꾸러미 원본 계획은 그대로
   const c11 = await cat(), endRef = (pl) => pl.nodes.filter((n) => n.items.some((i) => i.type === 'ref' && i.text.startsWith(RESULT_HEAD))).map((n) => n.id);
@@ -156,7 +158,7 @@ try {
   const lo = await api('POST', '/api/wf-community/logout', { as: '@나' }), l5 = (await api('GET', '/api/wf-community?as=%40나')).body;
   log('C14 Community 올리기', !!pick0 && pick0.steps.length === 3 && up0.status === 401 && lg.map((x) => x.status).join() === '400,200,400,200' && lg[3].body.me?.email === 'me@example.com'
     && up1.status === 200 && up1.body.status === 'pending' && up2.status === 400 && !l3.items.some((x) => x.id === up1.body.id) && l3.mine.some((x) => x.id === up1.body.id && x.status === 'pending')
-    && row?.pack?.plan.nodes[0].items[0].text === '' && row.industries.join() === 'hr' && row.author_name === '나' && l4.items.some((x) => x.id === up1.body.id && x.reviewed === false && x.steps.length === 3)
+    && row?.pack?.plan.nodes[1].items[0].text === '' && row.industries.join() === 'hr' && row.author_name === '나' && l4.items.some((x) => x.id === up1.body.id && x.reviewed === false && x.steps.length === 3)
     && lo.status === 200 && l5.me === null && !fs.readFileSync(path.join(DIR, 'community_auth.json'), 'utf8').includes('me@example.com'),
     `${up0.status} 로그인 ${lg.map((x) => x.status)} 올리기 ${up1.status}/${up2.status} 내 것 ${l3.mine?.map((x) => x.status)}`);
 

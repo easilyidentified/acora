@@ -73,3 +73,21 @@
 .gu-ui button { font: inherit; border-radius: var(--r-md); }
 .gu-sent [data-ui-block], .gu-sent a2ui-button, .gu-sent input, .gu-sent textarea { pointer-events: none; opacity: .7; }
 .gu-sent-t { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+/* workflow 부품 (catalog.jsx WorkflowBlock, 11-28 S3): 읽기 전용 그림 + 가져오기·복사 */
+.gu-wf { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface); max-width: 640px; }
+.gu-wf-h { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); }
+.gu-wf-h b { color: var(--text); font-size: 14px; min-width: 0; }
+.gu-wf-n { margin-left: auto; flex: none; font-size: 12px; color: var(--faint); }
+.gu-wf-g { max-height: 240px; padding: 8px; border-radius: var(--r-md); background: var(--canvas); display: grid; place-items: center; overflow: hidden; }
+.gu-wf-g .wf-mini { width: 100%; max-height: 224px; }
+.gu-wf-a { display: flex; align-items: center; gap: 8px; }
+.gu-wf-st { font-size: 12px; color: var(--muted); }
+/* 11-29 C6: 대화 속 workflow 카드 = 입력칸과 같은 편집기 (WorkflowCard.jsx CardCanvas) */
+.gu-wf { max-width: 760px; }
+.gu-wf-c { position: relative; }
+.gu-wf-c .wf-mini { width: 100%; max-height: 100%; }
+.gu-wf .pl-ib.on { color: var(--text); background: var(--sel); }
+.pl-ib.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pl-ib.pri:not(:disabled):hover { background: var(--accent-hover); color: var(--on-accent); }
+.pl-ib:disabled { opacity: .5; cursor: default; }

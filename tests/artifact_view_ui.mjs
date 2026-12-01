@@ -5,6 +5,7 @@
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/artifact_view] node tests/artifact_view_ui.mjs
 // 시험 고리: localStorage 'acora.test' === '1' → window 'acora:test-msg' {convId, msg} 로 패널에 AI 글 넣기 (진짜 claude 없음)
 import fs from 'node:fs';
+import { artifactDirOf } from './seed.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -116,7 +117,7 @@ r.덮어쓰기_API = s2.status === 201 && s2.dashboard?.id === HD.id && s2.dashb
 r.덮어쓰기_바로보임 = !!(await until(`(() => { const f = document.querySelector('${dp} iframe'); return !!f && f.dataset.mark !== 'old' && !f.getAttribute('src').includes('v='); })()`));
 const g2 = await api('GET', `/api/dashboards/${HD.id}?as=${meQ}`);
 r.내용바뀜_기록하나 = String(g2.html || '').includes('월별 매출 2판') && g2.dashboard?.versions?.length === 1;
-if (process.env.DATA_DIR) r.파일하나 = fs.readdirSync(`${process.env.DATA_DIR}/dashboards/${HD.id}`).join() === 'v1.html';
+if (process.env.DATA_DIR) r.파일하나 = fs.readdirSync(artifactDirOf(process.env.DATA_DIR, HD.id)).sort().join() === 'index.html,meta.json'; // 11-30: agent 폴더/artifacts/<제목>/
 r.다른agent_id거부 = (await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', id: 'DB-없음', html: page(9) })).status === 404;
 await mark('same');
 await api('PATCH', `/api/dashboards/${HD.id}`, { as: ME, title: '월별 매출 새 제목' });
@@ -181,7 +182,7 @@ r.데이터_live주소 = !!(await until(`(document.querySelector('${dp} iframe')
 r.데이터_처음get = !!(await until(`window.__t9.some((m) => m.k === 'got' && m.n === 0)`));
 await ev(`document.querySelector('${dp} iframe').contentWindow.postMessage({ t9add: '가' }, '*'); true`);
 const added = await until(`window.__t9.find((m) => m.k === 'added' || m.k === 'err')`);
-const dfile = process.env.DATA_DIR ? `${process.env.DATA_DIR}/dashboards/${HD.id}/data.json` : null;
+const dfile = process.env.DATA_DIR ? artifactDirOf(process.env.DATA_DIR, HD.id) + '/data.json' : null;
 const dj = dfile ? (fs.existsSync(dfile) ? JSON.parse(fs.readFileSync(dfile, 'utf8')) : {}) : await api('GET', `/api/dashboards/${HD.id}/data?as=${meQ}`);
 r.데이터_iframe에서추가 = added?.k === 'added' && dj.rows?.length === 1 && dj.rows[0].name === '가' && dj.rows[0]._id === added.id && !!dj.updatedAt;
 if (!r.데이터_iframe에서추가) console.log('데이터 추가', added, dj);

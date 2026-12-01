@@ -1,16 +1,27 @@
 /* 앱 전환 + 앱 영역 (L2). 토큰은 shell.css, 드롭다운은 agent.css의 .aw-dd 재사용 */
 .app-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .app-view[hidden] { display: none; }
-.app-head { height: 44px; flex: none; display: flex; align-items: center; background: var(--side); border-bottom: 1px solid var(--border); position: relative; z-index: 80; -webkit-app-region: drag; user-select: none;
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); /* 창 버튼(최소화·최대화·닫기) 자리 비움 */ }
-.app-head { padding-left: 6px; }
-.app-head-fill { flex: 1; }
+/* 맨 위 줄 (12-01, App.jsx 하나): [Acora ▾] [메뉴 접기] [←] [→] — 창 왼쪽 위에 고정, Agent·Bots 화면이 같은 자리
+   왼쪽 메뉴 맨 위 .app-head-sp(44px)가 그 자리를 비워 둠. 왼쪽 여백 칸 = :root의 --aw-inset-left (Windows 0, Mac 창 버튼 자리는 M이 채움) */
+.app-agent { position: relative; --app-head-folded: calc(var(--aw-inset-left, 0px) + 104px); /* 접었을 때 [펼치기][←][→] 너비 */ }
+.app-head { position: absolute; top: 0; left: 0; z-index: 90; height: 44px; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 calc(6px + var(--aw-inset-left, 0px)); -webkit-app-region: drag; user-select: none; }
+.app-head button { -webkit-app-region: no-drag; }
+.app-head .st-badge { margin-left: 6px; }
+.app-head-sp { height: 44px; flex: none; user-select: none; } /* 자리만. 창 끌기는 위의 .app-head 하나 (여기서 drag를 주면 문서 순서상 뒤라 맨 위 줄 버튼의 no-drag를 덮어 클릭이 안 먹음, 12-01) */
+/* 메뉴 접기 (12-01): data-side = open | closed | peek. 메뉴(data-side-menu)는 화면마다 하나 — 같은 것을 숨기거나 본문 위에 띄움 */
+.app-agent[data-side="closed"] [data-side-menu] { display: none; }
+.app-agent[data-side="peek"] [data-side-menu] { position: fixed; top: 4px; bottom: 4px; left: 4px; z-index: 85; border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+.app-agent:not([data-side="open"]) .bots { grid-template-columns: minmax(0, 1fr); }
+.app-agent:not([data-side="open"]) .bots.with-details { grid-template-columns: minmax(0, 1fr) 300px; }
+.app-agent:not([data-side="open"]) :is(.aw-top, .bots-head) { padding-left: var(--app-head-folded); }
+/* 접혔을 때·떠 있을 때는 창 끌기 없음 (바탕화면 앱): 끌기 영역 위에서는 화면이 마우스를 못 받아 '나감'으로 보여 떠 있는 메뉴가 닫힘. 맨 위 줄 버튼 사이 틈 · 떠 있는 메뉴 위쪽이 탭 줄·Bots 머리 줄과 겹치는 곳 (12-01) */
+.app-agent:not([data-side="open"]) .app-head, .app-agent[data-side="peek"] :is(.aw-top, .bots-head) { -webkit-app-region: no-drag; }
 .app-frame { flex: 1; min-height: 0; background: var(--bg); }
 .app-manage { flex: 1; padding: 24px 32px; background: var(--bg); overflow: auto; }
 .app-manage h1 { font-size: 18px; font-weight: 600; }
 
-/* 앱 전환 버튼: 옛 로고 자리와 같은 크기·좌표 (.aw-ws 안 / .app-head 안) */
-.as-wrap { position: relative; flex: none; margin-right: auto; display: flex; align-items: center; height: 44px; padding-left: 4px; }
+/* 앱 전환 버튼 (맨 위 줄 맨 앞) */
+.as-wrap { position: relative; flex: none; margin-right: 4px; display: flex; align-items: center; height: 44px; padding-left: 4px; }
 .as-btn, .aw-dd.as-menu { -webkit-app-region: no-drag; }
 .as-btn { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px 0 6px; border: 0; background: transparent; border-radius: var(--r-md); font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; }
 .as-btn:hover, .as-btn.on { background: var(--hover); }
@@ -19,9 +30,6 @@
 .as-menu button { align-items: center; }
 .as-menu button .as-ck { margin-left: auto; display: grid; color: var(--text); }
 .as-menu button > span.as-ck { flex-direction: row; }
-.as-ico { width: 16px; height: 16px; border-radius: 4px; background: var(--sel); color: var(--text); display: grid !important; place-items: center; font-size: 10px; font-weight: 700; flex: none; }
 .as-menu button[aria-checked="true"] { color: var(--text); }
-/* 뒤로·앞으로 (11-27, 왼쪽 위 옛 알림 종 자리) */
-.app-nav { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; -webkit-app-region: no-drag; }
-.app-head .app-nav { margin-left: 6px; }
+/* 새 버전 받기 (맨 위 줄, 화살표 뒤) */
 .app-upd { color: var(--ok); }

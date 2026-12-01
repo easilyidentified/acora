@@ -8,3 +8,12 @@
 .prop.applied .prop-s { color: var(--ok); }
 .prop.failed .prop-s, .prop-err { color: var(--err); font-size: 12px; }
 .prop.rejected, .prop.applied { opacity: .85; }
+/* 11-29 C7: Automation 제안 = 이름 + 언제 + 같은 편집기 (고친 뒤 [적용]) */
+.prop.auto { max-width: 760px; }
+.prop-h .pl-ib { margin-left: auto; }
+.prop-auto { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.prop-name { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: 0; }
+.prop-name:focus { border-color: var(--dim); }
+.prop-name:read-only { border-color: transparent; padding-left: 0; }
+.prop-when { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--r-md); background: var(--sel); color: var(--text); font-size: 13px; font-weight: 600; }
+.prop-when.none { color: var(--err); background: transparent; border: 1px dashed var(--err); }

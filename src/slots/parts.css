@@ -1,0 +1,31 @@
+/* 대화 조각 미리보기 (PartCard.jsx, 11-28 S3): 입력칸 첨부 · 보낸 말풍선 공용. 모서리 8/12, 카드 한 변 112 */
+.part-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.part { position: relative; width: 112px; height: 112px; flex: none; box-sizing: border-box; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface-2); overflow: hidden; color: var(--text); }
+.part.busy { opacity: .55; }
+.part.workflow, .part.quote { width: 168px; display: flex; flex-direction: column; }
+.part-qt { flex: 1; min-height: 0; padding: 10px 10px 0; box-sizing: border-box; font-size: 12px; line-height: 1.45; color: var(--muted); white-space: pre-wrap; word-break: break-word; overflow: hidden; }
+.part-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.part-file { height: 100%; padding: 12px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+.part-name { font-size: 12px; line-height: 1.4; word-break: break-all; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.part-ext { align-self: flex-start; padding: 2px 6px; border-radius: var(--r-ctl); background: var(--btn); color: var(--muted); font-size: 11px; }
+.part-wf { flex: 1; min-height: 0; padding: 8px 10px 0; box-sizing: border-box; display: grid; place-items: center; }
+.part-wf .wf-mini { width: 100%; height: 100%; }
+.part-cap { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; box-sizing: border-box; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); }
+.part-cap span { min-width: 0; color: var(--text); }
+.part-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border-2); border-radius: 50%; background: var(--surface); color: var(--muted); cursor: pointer; opacity: 0; }
+.part:hover .part-x, .part-x:focus-visible { opacity: 1; }
+.part-x:hover { color: var(--text); }
+
+/* workflow 그림 (WorkflowMini.jsx) */
+.wf-mini { display: block; }
+.wf-mini-e { fill: none; stroke: var(--dim); stroke-width: 6; }
+.wf-mini-a { fill: var(--dim); } /* 화살촉 (Track D) */
+.wf-mini-n { fill: var(--surface); stroke: var(--dim); stroke-width: 4; }
+.wf-mini-n.br { stroke-dasharray: 14 10; }
+.wf-mini-n.chk { stroke: var(--warn); }
+.wf-mini-s { fill: var(--text); } /* 시작점 (11-28 C2) */
+.wf-mini-p { fill: var(--canvas); } /* 시작점 ▶ (11-29) */
+.wf-mini-t { fill: var(--text); font-size: 26px; font-weight: 600; }
+
+/* 보낸 말풍선 위 조각 (ChatMessage) */
+.aw-msg.me .part-list { justify-content: flex-end; margin-bottom: 6px; }

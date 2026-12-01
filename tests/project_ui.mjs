@@ -1,6 +1,6 @@
-// agent 탭(2x2)·아티팩트 탭·공유 화면 시험 (CDP, headless Edge). 계약 docs/CONTRACT_project_dashboard_1121.md 4·5절
+// agent 탭(왼쪽 대화 · 오른쪽 위 Automation · 오른쪽 아래 아티팩트)·아티팩트 탭·공유 화면 시험 (CDP, headless Edge). 계약 docs/CONTRACT_project_dashboard_1121.md 4·5절
 // 실서버(4200)에 쓰지 말 것: 시험 서버 + 시험 창을 먼저 띄운 뒤 실행
-//   저장소: 임시 폴더의 store.json에 사람 @나·@동료 (tests/run.mjs가 만듦)
+//   저장소: 임시 폴더에 사람 @나·@동료 (tests/run.mjs가 seedStore로 깜)
 //   빌드:   npx vite build
 //   서버:   PORT=4315 ACORA_DATA_DIR=<임시 폴더> DIST_DIR=<임시 dist> CLAUDE_BIN=<없는 경로> node server.mjs
 //   창:     msedge --headless=new --remote-debugging-port=9338 --user-data-dir=<임시> --window-size=1500,950 about:blank
@@ -12,7 +12,8 @@ const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || pro
 const ws = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl);
 await new Promise((r) => ws.addEventListener('open', r));
 let n = 0; const wait = new Map();
-ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } });
+const onEvent = new Map(); // CDP 알림 (Fetch.requestPaused: 가짜 /api/automations)
+ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } else if (d.method && onEvent.has(d.method)) onEvent.get(d.method)(d.params); });
 const call = (method, params = {}) => new Promise((r) => { const id = ++n; wait.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
 const ev = async (js) => { const r = await call('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) console.log('JS 오류', r.result.exceptionDetails.exception?.description); return r.result.result?.value; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -48,15 +49,15 @@ r.프로젝트탭 = !!(await until(`(() => { const p = document.querySelector('$
 await sleep(500);
 await shot('1_project_owner.png');
 
-// 1b. 2x2 칸: [대화 | Workflow] / [아티팩트 | 보드], 네 칸 같은 고정 높이, 머리 = 아이콘 + 한 단어 (+ 버튼)
+// 1b. 칸 (11-28 C5): 왼쪽 = 대화(두 줄 높이) · 오른쪽 위 = Automation · 오른쪽 아래 = 아티팩트. 머리 = 아이콘 + 한 단어. Automation API 없음(404) = 빈 칸
 const boxes = () => ev(`[...document.querySelectorAll('${pane} .ag-grid > .ag-box')].map((b) => { const r = b.getBoundingClientRect(); return { k: b.dataset.box, x: Math.round(r.left), y: Math.round(r.top), h: Math.round(r.height), cap: b.querySelector('.ag-cap').textContent.trim() }; })`);
 const b0 = await boxes();
 const pageH0 = await ev(`document.querySelector('${pane} .pp-center').scrollHeight`);
-r.칸_2x2 = b0.length === 4 && b0.map((b) => b.k).join() === 'conv,wf,artifact,board' && b0.map((b) => b.cap).join() === '대화,Automation,아티팩트,보드'
-  && b0[0].y === b0[1].y && b0[2].y === b0[3].y && b0[0].x === b0[2].x && b0[1].x > b0[0].x && b0[2].y > b0[0].y
-  && b0.every((b) => Math.abs(b.h - b0[0].h) <= 1 && b.h >= 200)
-  && !!(await ev(`!!document.querySelector('${pane} [data-box="wf"] .ag-cap .ag-newwf') && !!document.querySelector('${pane} [data-box="board"] .ag-cap .ag-newboard') && !!document.querySelector('${pane} [data-box="artifact"] .ag-cap .ag-adddash[title="주소로 추가"]')`));
-if (!r.칸_2x2) console.log('2x2', b0);
+const [bc, ba, bd] = b0;
+r.칸_배치 = b0.length === 3 && b0.map((b) => b.k).join() === 'conv,auto,artifact' && b0.map((b) => b.cap).join() === '대화,Automation,아티팩트'
+  && bc.y === ba.y && ba.x > bc.x && bd.x === ba.x && bd.y > ba.y && Math.abs(ba.h - bd.h) <= 1 && ba.h >= 200 && bc.h > ba.h + bd.h
+  && !!(await ev(`!!document.querySelector('${pane} [data-box="artifact"] .ag-cap .ag-adddash[title="주소로 추가"]') && !document.querySelector('${pane} [data-box="wf"], ${pane} [data-box="board"]') && !document.querySelector('${pane} [data-box="auto"] [data-auto]')`));
+if (!r.칸_배치) console.log('칸 배치', b0);
 // 1b-2. 미니멀: 칸 테두리·배경 없음 (여백 + 제목 + 가운데 얇은 구분선 = 격자의 ::before/::after 1px)
 const flat = await ev(`(() => { const bx = [...document.querySelectorAll('${pane} .ag-grid > .ag-box')], g = document.querySelector('${pane} .ag-grid');
   const noBox = bx.every((b) => { const cs = getComputedStyle(b); return ['Top', 'Right', 'Bottom', 'Left'].every((s) => cs['border' + s + 'Width'] === '0px') && /rgba\\(0, 0, 0, 0\\)|transparent/.test(cs.backgroundColor); });
@@ -70,13 +71,13 @@ await until(`document.querySelectorAll('${pane} [data-box="conv"] .pp-conv').len
 const b1 = await boxes();
 const scroll = await ev(`(() => { const l = document.querySelector('${pane} [data-box="conv"] .ag-list'); const cs = getComputedStyle(l); return { sh: l.scrollHeight, ch: l.clientHeight, ov: cs.overflowY }; })()`);
 const pageH1 = await ev(`document.querySelector('${pane} .pp-center').scrollHeight`);
-r.칸_고정높이_안쪽스크롤 = b1.length === 4 && b1.every((b, i) => Math.abs(b.h - b0[i].h) <= 1) && scroll.sh > scroll.ch && /auto|scroll/.test(scroll.ov) && pageH1 === pageH0;
+r.칸_고정높이_안쪽스크롤 = b1.length === 3 && b1.every((b, i) => Math.abs(b.h - b0[i].h) <= 1) && scroll.sh > scroll.ch && /auto|scroll/.test(scroll.ov) && pageH1 === pageH0;
 if (!r.칸_고정높이_안쪽스크롤) console.log({ b0, b1, scroll, pageH0, pageH1 });
 // 1d. 좁은 창(900px 미만): 1열, 칸마다 같은 고정 높이
 await call('Emulation.setDeviceMetricsOverride', { width: 860, height: 950, deviceScaleFactor: 1, mobile: false });
 await sleep(400);
 const bn = await boxes();
-r.좁은창_1열 = bn.length === 4 && bn.every((b) => b.x === bn[0].x && Math.abs(b.h - bn[0].h) <= 1) && bn[1].y > bn[0].y;
+r.좁은창_1열 = bn.length === 3 && bn.every((b) => b.x === bn[0].x && Math.abs(b.h - bn[0].h) <= 1) && bn[1].y > bn[0].y && bn[2].y > bn[1].y;
 if (!r.좁은창_1열) console.log('narrow', bn);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
 await sleep(300);
@@ -230,12 +231,50 @@ if (!r.agent할당) console.log({ asgBtn, asgList, asgDone, asgAfter });
 await go(`${BASE}/?mode=agent&as=@동료`);
 await until(`!!document.querySelector('.aw-side [data-project="${pj.id}"]')`);
 await click(`.aw-side [data-project="${pj.id}"]`);
-const mm = await until(`(() => { const p = document.querySelector('${pane}'); return p && p.querySelector('.pp-member') && { rows: p.querySelectorAll('.pp-dashrow').length, conv: !!p.querySelector('.pp-new, .pp-convs, .ag-grid, .ag-wfs, .ag-boards, .ag-prof, .ag-inl, input[type=file], .ag-adddash') }; })()`);
+const mm = await until(`(() => { const p = document.querySelector('${pane}'); return p && p.querySelector('.pp-member') && { rows: p.querySelectorAll('.pp-dashrow').length, conv: !!p.querySelector('.pp-new, .pp-convs, .ag-grid, .ag-autos, .ag-prof, .ag-inl, input[type=file], .ag-adddash') }; })()`);
 const total = (await api('GET', `/api/projects/${pj.id}/dashboards?as=%40동료`)).length;
 r.멤버_아티팩트만 = !!mm && mm.rows === total && total >= 3 && !mm.conv && !!(await noDash(pane));
 await shot('3_member_view.png');
 await ev(`[...document.querySelectorAll('${pane} .pp-dashrow')].find((b) => b.textContent.includes('매출 현황')).click()`);
 r.멤버_아티팩트탭 = !!(await until(`!!document.querySelector('${dpane} iframe[sandbox="allow-scripts"]')`)) && !(await ev(`!!document.querySelector('${dpane} [data-av-panel], ${dpane} [data-memo-toggle]')`));
+
+// 9. Automation 칸 (11-28 C5): 가짜 GET /api/automations (CDP Fetch로 가로챔, Track A API 대신) → 줄: 이름 · 언제 짧은 글 · 켜기 스위치(PUT) · 지금 실행(POST run) · 줄 누르면 Automation 화면 (A3, 자세한 시험 automation_ui)
+const aconv = (await api('POST', '/api/convs', { as: '@나', projectId: pj.id })).conv;
+const fakeAutos = [
+  { id: 'AU-1', title: '아침 뉴스 요약', agentId: pj.id, convId: aconv.id, when: { every: 'day', at: '08:00' }, enabled: true, lastRun: { at: new Date().toISOString(), status: 'ok' }, nextAt: null },
+  { id: 'AU-2', title: '주간 보고', agentId: pj.id, convId: aconv.id, when: { every: 'week', days: [1, 3], at: '09:00' }, enabled: false, lastRun: null, nextAt: null },
+  { id: 'AU-3', title: '가격 확인', agentId: pj.id, convId: aconv.id, when: { every: 'hours', n: 3 }, enabled: true, lastRun: { at: new Date().toISOString(), status: 'error' }, nextAt: null,
+    plan: { nodes: [{ id: 'st', kind: 'start', when: { every: 'hours', n: 3 } }, { id: 'n1', kind: 'step', items: [{ type: 'query', text: '가격 확인' }] }], edges: [{ from: ['st', 'out'], to: ['n1', 'in'] }] } },
+  { id: 'AU-x', title: '남의 agent 것', agentId: 'AG-other', convId: aconv.id, when: null, enabled: true, lastRun: null, nextAt: null },
+];
+const sent = [];
+onEvent.set('Fetch.requestPaused', (p) => {
+  const u = new URL(p.request.url); sent.push({ m: p.request.method, path: u.pathname, body: p.request.postData ? JSON.parse(p.request.postData) : null });
+  const body = p.request.method === 'GET' ? { ok: true, automations: fakeAutos } : { ok: true };
+  call('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }], body: Buffer.from(JSON.stringify(body)).toString('base64') });
+});
+await call('Fetch.enable', { patterns: [{ urlPattern: '*/api/automations*', requestStage: 'Request' }] });
+await go(`${BASE}/?mode=agent`);
+await until(`!!document.querySelector('.aw-side [data-project="${pj.id}"]')`);
+await click(`.aw-side [data-project="${pj.id}"]`);
+const rows = await until(`(() => { const l = [...document.querySelectorAll('${pane} [data-box="auto"] [data-auto]')]; return l.length >= 3 && l.map((e) => ({ id: e.dataset.auto, t: e.querySelector('.aw-ellipsis').textContent, w: e.querySelector('[data-auto-when]').textContent,
+  on: e.querySelector('[data-auto-sw]').getAttribute('aria-checked'), dot: e.querySelector('[data-status]')?.dataset.status || '', run: !!e.querySelector('[data-auto-run] svg') && !e.querySelector('[data-auto-run]').textContent.trim() })); })()`);
+r.Automation_줄 = Array.isArray(rows) && rows.length === 3 && rows.map((x) => x.w).join('|') === '매일 08:00|매주 월·수 09:00|3시간마다' && rows[0].t === '아침 뉴스 요약'
+  && rows.map((x) => x.on).join() === 'true,false,true' && rows[0].dot === '' && rows[2].dot === 'failed' && rows.every((x) => x.run)
+  && sent.some((x) => x.m === 'GET' && x.path === '/api/automations');
+if (!r.Automation_줄) console.log('Automation 줄', rows, sent);
+await click(`${pane} [data-auto="AU-2"] [data-auto-sw]`);
+await click(`${pane} [data-auto="AU-1"] [data-auto-run]`);
+for (let i = 0; i < 30 && !(sent.some((x) => x.m === 'POST') && sent.some((x) => x.m === 'PUT')); i++) await sleep(150);
+const acts = sent;
+r.Automation_켜기_지금실행 = acts.some((x) => x.m === 'PUT' && x.path === '/api/automations/AU-2' && x.body?.enabled === true && x.body?.as === '@나')
+  && acts.some((x) => x.m === 'POST' && x.path === '/api/automations/AU-1/run' && x.body?.as === '@나')
+  && (await ev(`document.querySelector('.aw-tab.on')?.dataset.tab === 'project:${pj.id}'`)); // 스위치·실행 버튼은 줄 열기로 번지지 않음
+if (!r.Automation_켜기_지금실행) console.log('켜기·실행', acts);
+await shot('4_automation_box.png');
+await click(`${pane} [data-auto="AU-3"]`);
+r.Automation_줄_화면열기 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'auto:AU-3' && !!document.querySelector('[data-pane="auto:AU-3"] [data-auto-tab="AU-3"] [data-plan-node="n1"]')`));
+await call('Fetch.disable');
 
 // 정리: 시험 프로젝트 삭제는 하지 않음 (사본 저장소)
 ws.close();
