@@ -36,4 +36,5 @@ const dir = Buffer.concat(sizes.map((s, n) => { const e = Buffer.alloc(16); e[0]
 const out = path.join(import.meta.dirname, 'icon.ico');
 fs.writeFileSync(out, Buffer.concat([head, dir, ...imgs]));
 fs.writeFileSync(path.join(import.meta.dirname, 'icon.png'), imgs[sizes.indexOf(256)]); // 미리보기
+fs.writeFileSync(path.join(import.meta.dirname, 'icon-1024.png'), render(1024)); // Mac(.icns는 electron-builder가 이 PNG로 만듦, 512px 이상 필요)
 console.log('icon.ico', fs.statSync(out).size, 'bytes,', sizes.join('/'));

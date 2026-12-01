@@ -71,6 +71,7 @@
         }
       ],
       "category": "public.app-category.productivity",
+      "icon": "build/icon-1024.png",
       "identity": "-",
       "artifactName": "Acora-${version}-${arch}.${ext}"
     },

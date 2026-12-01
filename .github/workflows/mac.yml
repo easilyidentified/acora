@@ -20,9 +20,7 @@ jobs:
       TAG: ${{ github.event.inputs.tag || github.event.release.tag_name }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
+      - uses: actions/checkout@v4 # 손으로 실행 = 기본 가지(main) · 릴리스 때 = 그 태그
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
