@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 const ROOT = path.resolve(import.meta.dirname, '..'), OUT = path.resolve(process.argv[2] || '');
 if (!process.argv[2]) throw new Error('사용: node build/export-public.mjs <대상 폴더>');
 if (fs.existsSync(OUT) && fs.readdirSync(OUT).length) throw new Error('대상 폴더가 비어 있지 않음: ' + OUT);
-const KEEP = [/^\.github\/workflows\//, /^docs\/mac-test\.md$/, /^src\//, /^server\//, /^shared\//, /^desktop\//, /^public\//, /^blocks\//, /^apps\//, /^workflows\//, /^supabase\//, /^build\//, /^tests\//, /^docs\/specs\//, /^docs\/apps\//, /^docs\/readme\//,
+const KEEP = [/^\.github\/workflows\//, /^src\//, /^server\//, /^shared\//, /^desktop\//, /^public\//, /^blocks\//, /^apps\//, /^workflows\//, /^supabase\//, /^build\//, /^tests\//, /^docs\/specs\//, /^docs\/apps\//, /^docs\/readme\//,
   /^(server\.mjs|index\.html|vite\.config\.mjs|package\.json|package-lock\.json|\.gitignore|LICENSE|SECURITY\.md|TRADEMARKS\.md|THIRD-PARTY-NOTICES\.md)$/];
 const DROP = [/^docs\/specs\/batch-/, /^docs\/specs\/wf-measure-/, /^docs\/specs\/remote-runner-/, /(^|\/)\.claude\//, /(^|\/)\.impeccable\//, /\.cmd$/];
 const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean)
