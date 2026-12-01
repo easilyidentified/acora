@@ -34,7 +34,11 @@ jobs:
       - name: 릴리스에 올리기
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" release/*.dmg --clobber
+        run: |
+          gh release upload "$TAG" release/*.dmg --clobber
+          # README 버튼용 고정 이름 (releases/latest/download/Acora-Mac-<arch>.dmg)
+          cp release/*-arm64.dmg release/Acora-Mac-arm64.dmg && cp release/*-x64.dmg release/Acora-Mac-x64.dmg
+          gh release upload "$TAG" release/Acora-Mac-arm64.dmg release/Acora-Mac-x64.dmg --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: dmg

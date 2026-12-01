@@ -17,6 +17,9 @@
   </p>
   <p>
     <a href="https://github.com/easilyidentified/acora/releases/latest/download/Acora-Setup.exe"><img alt="Windows용 다운로드" src="docs/readme/download-windows.svg" height="48"></a>
+    &nbsp;
+    <a href="https://github.com/easilyidentified/acora/releases/latest/download/Acora-Mac-arm64.dmg"><img alt="Mac용 다운로드" src="docs/readme/download-mac.svg" height="48"></a>
+    <br><sub>Intel Mac은 <a href="https://github.com/easilyidentified/acora/releases/latest/download/Acora-Mac-x64.dmg">여기</a></sub>
   </p>
   <sub><a href="#english">English</a></sub>
 </div>
@@ -87,6 +90,7 @@
 
 1. [Releases](https://github.com/easilyidentified/acora/releases/latest)에서 설치 파일을 받습니다.
 2. Windows에서 파란 경고 창이 뜨면 **[추가 정보] → [실행]** 을 누릅니다.
+   Mac에서 "열 수 없음" 창이 뜨면 **[시스템 설정] → [개인정보 보호 및 보안] → [그래도 열기]** 를 누릅니다.
 3. 안내에 따라 Claude 또는 GPT에 연결합니다.
 
 준비물: Windows 10·11 (64비트) 또는 Mac, Claude(Pro·Max)·ChatGPT(Plus·Pro) 구독 또는 API 키.
