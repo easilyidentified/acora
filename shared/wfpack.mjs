@@ -6,6 +6,7 @@
 //   setup [준비물] (비면 '설정 없음') · does [[하는 일, true|false]] (내 PC에서 하는 일 · 안 하는 일) · result {cols:[열 이름 3개], kind, ex: 결과물 예시 (대화 글 형식 — ```ui 묶음·마크다운 표, 화면 미리보기 + 바로 써보기 때 마지막 단계의 '결과물 틀')}
 //   plan {nodes, edges} = 단계 그림 (입력칸 workflow와 같은 형식, server/agents/workspace.mjs cleanPlan) · 노드 est = 예상 초
 //   빈칸 = 항목 type 'blank' + label (바로 써보기에서 사람이 채움) · author ('' = 공식) · official (공식 폴더만 true)
+import { ANSWERS } from './plan.mjs'; // 답변 형식 값 (12-02 T7)
 export const INDUSTRIES = [['invest', '투자'], ['pe', '사모펀드'], ['blog', '블로그'], ['creator', '인플루언서'], ['shop', '자영업'], ['marketing', '마케팅'], ['sales', '영업'], ['hr', '인사']];
 export const IND_KEYS = INDUSTRIES.map(([k]) => k);
 export const DEFAULT_TABS = ['invest', 'blog']; // 처음 보이는 업종 탭 (사람이 (+)로 바꿈)
@@ -45,8 +46,8 @@ export function checkPack(m, { official = false, id = null, version = null } = {
     does: (Array.isArray(m.does) ? m.does : []).filter((x) => Array.isArray(x) && str(x[0], 40)).map((x) => [str(x[0], 40), x[1] === true]).slice(0, 8),
     result: { cols: (Array.isArray(m.result?.cols) ? m.result.cols : []).map((x) => str(x, 20)).filter(Boolean).slice(0, 4), kind: str(m.result?.kind, 30), ex: typeof m.result?.ex === 'string' ? m.result.ex.slice(0, EX_MAX) : '' },
     plan: {
-      nodes: nodes.map((n, i) => ({ id: n.id, kind: n.kind === 'branch' || n.kind === 'start' ? n.kind : 'step', // start = 시작점 (11-28 C1, 없으면 읽을 때 붙음) ...(str(n.name, 60) ? { name: str(n.name, 60) } : {}), ...(n.pause ? { pause: true } : {}),
-        ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}),
+      nodes: nodes.map((n, i) => ({ id: n.id, kind: n.kind === 'branch' || n.kind === 'start' ? n.kind : 'step', ...(str(n.name, 60) ? { name: str(n.name, 60) } : {}), ...(n.pause ? { pause: true } : {}), // start = 시작점 (11-28 C1, 없으면 읽을 때 붙음) · name·pause는 주석 뒤에 묻혀 빠지던 것 되살림 (12-02)
+        ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}), ...(n.kind === 'step' && ANSWERS.includes(n.answer) ? { answer: n.answer } : {}), // 답변 형식 (12-02 T7)
         items: n.items.slice(0, m.result?.ex ? 19 : 20).map((it) => ({ type: it.type, ...(it.type === 'blank' && str(it.label, 30) ? { label: str(it.label, 30) } : {}), text: String(it.text).slice(0, 4000) })),
         pos: { x: Math.round(+n.pos?.x || i * 300), y: Math.round(+n.pos?.y || 0) } })),
       edges: edges.map((e) => ({ from: [e.from[0], e.from[1] === 'yes' || e.from[1] === 'no' ? e.from[1] : 'out'], to: [e.to[0], 'in'] })),

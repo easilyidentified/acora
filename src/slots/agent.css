@@ -113,7 +113,7 @@
 .aw-pane { flex: 1; min-height: 0; flex-direction: column; position: relative; }
 .aw-empty { margin: auto; color: var(--faint); font-size: 13px; }
 /* 시작 화면 (새 탭 · 첫 화면, S1): 제목 + 시작 입력칸 + 버튼 둘 */
-.aw-start { margin: auto; width: 100%; max-width: 760px; padding: 0 24px 96px; display: flex; flex-direction: column; gap: 18px; }
+.aw-start { margin: auto; width: 100%; padding: 0 24px 96px; display: flex; flex-direction: column; gap: 18px; } /* 넓이는 정하지 않음: 입력칸 넓이 = Composer 규칙 하나 (composer.css --cmp-w·--cmp-plan-w, 12-02 T2) */
 .aw-start h1 { margin: 0 0 6px; text-align: center; font-size: 28px; font-weight: 700; color: var(--text); }
 .aw-start .cmp { width: 100%; }
 .aw-start-acts { display: flex; justify-content: center; gap: 8px; }

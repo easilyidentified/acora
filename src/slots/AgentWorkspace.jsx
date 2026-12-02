@@ -674,7 +674,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
       </div>
       {panel && <div className="aw-artpanel"><ArtifactBlock key={panel.key} fill title={panel.title} html={panel.html} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash('아티팩트로 저장했어요')} onClose={() => setPanel(null)} /></div>}
       {!bare && side && data.conv && <ChatSidePanel convId={convId} conv={data.conv} ME={ME} agents={subAgents} agentId={agentId} agentName={proj?.name || ''} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
-        onClose={() => setSide(false)} onOpenDash={onOpenDash} flash={flash} />}
+        onClose={() => setSide(false)} onOpen={onOpen} onPanel={setPanel} flash={flash} />}
     </div>
   );
 }

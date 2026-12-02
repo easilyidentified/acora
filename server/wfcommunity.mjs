@@ -173,7 +173,7 @@ export function createWfCommunity({ loadDomainStore, dataDir, url = process.env.
       const industries = (Array.isArray(b.industries) ? b.industries : []).filter((k) => IND_KEYS.includes(k)).slice(0, 8);
       const id = `u${s.user.id.replace(/-/g, '').slice(0, 8)}.w${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
       // 빈칸에 채웠던 값(내 파일 경로 등)은 비우고 보냄. 그 밖의 단계 글은 사람이 올리기 화면에서 보고 고침
-      const plan = { nodes: hit.p.nodes.map((n) => ({ id: n.id, kind: n.kind, ...(n.name ? { name: n.name } : {}), ...(n.pause ? { pause: true } : {}), pos: n.pos,
+      const plan = { nodes: hit.p.nodes.map((n) => ({ id: n.id, kind: n.kind, ...(n.name ? { name: n.name } : {}), ...(n.pause ? { pause: true } : {}), ...(n.answer ? { answer: n.answer } : {}), pos: n.pos,
         items: (n.items || []).map((i) => ({ type: i.type, ...(i.label ? { label: i.label } : {}), text: i.type === 'blank' ? '' : i.text })) })), edges: hit.p.edges };
       const raw = { id, version: '1.0.0', title, summary: str(b.summary, 120), industries, time: { min, max }, setup: [], does: [], plan, author: str(b.author, 40) };
       const c = checkPack(raw, { official: false, id, version: '1.0.0' }); if (c.error) throw err(400, 'WF_PACK_INVALID', `올릴 수 없는 workflow예요: ${c.error}`);

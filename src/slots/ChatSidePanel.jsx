@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './chatSidePanel.css';
 import { api, onSse } from './awUtil.js';
-import { ArtifactBlock, splitArtifacts, useArtSrcdoc } from './ChatMessage.jsx';
+import { AiText, splitArtifacts, useArtSrcdoc } from './ChatMessage.jsx';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
 import { toolWord } from './ApprovalCard.jsx';
 import { useAppTheme } from '../widgets/theme.js';
-import { IconBack, IconChart, IconExpand, IconGlobe, IconGrid, IconList, IconX } from './icons.jsx';
+import { IconChart, IconGlobe, IconGrid, IconList, IconX } from './icons.jsx';
 import Composer from './Composer.jsx';
 import { PlanEditor } from './Plan.jsx';
 import { partsLabel } from '../../shared/parts.mjs';
@@ -15,7 +15,7 @@ import { partsLabel } from '../../shared/parts.mjs';
  * - Sub Agent 탭: 위 = 이 대화의 하위 agent 목록 (3줄까지 보이고 스크롤) · 아래 = 고른 하위 agent의 대화 그대로 (읽기만: 사람이 하위 agent에게 말할 길은 엔진에 없음, 메인 agent만 말함)
  *     원본 = 서버 conv.agents (번역기 agent_* 이벤트, GET /api/convs/:id/agents) 하나
  * - 아티팩트 탭: '이 대화' = 이 대화에서 저장한 것(dashboards[].convId) + 이 대화 답 안 artifact 블록(저장 안 한 것, ChatMessage와 같은 splitArtifacts) · '<agent> agent' = 그 agent의 나머지 (GET /api/projects/:id/dashboards)
- *     목록/갤러리 (기억) · 갤러리 미리보기 = 아티팩트 보기와 같은 격리 iframe을 작게, 보일 때만 · 누르면 패널 안 보기 (← 목록 · [크게] = 아티팩트 탭)
+ *     목록/갤러리 (기억) · 갤러리 미리보기 = 아티팩트 보기와 같은 격리 iframe을 작게, 보일 때만 · 목록만: 누르면 대화와 같은 여는 길 (답 안 블록 = 대화 옆 아티팩트 창, 저장한 것 = 대화의 [열기], 12-02 T8)
  * - btw 탭 (12-01 G5): Claude Code /btw 입구 (엔진 자체 곁 질문 = session.side). 이 대화를 보고 답함 · 도구 없음 · 메인 대화에 안 남음 · 메인이 일하는 중에도 바로
  *     원본 = 서버 conv.btw (GET/POST /api/convs/:id/btw) 하나 · 입력칸 = Composer lite (+ · workflow · 마이크) · 곁 질문이 없는 엔진(Codex) = 한 줄
  * 열림 상태·보기 방식 = 앱 하나 (localStorage)
@@ -49,7 +49,7 @@ const took = (a) => {
 };
 const Dot = ({ status }) => <span className={`csp-dot ${status}`} data-agent-dot={status} aria-label={ST_WORD[status] || ''} title={ST_WORD[status] || ''} />;
 
-function AgentsTab({ agents }) {
+function AgentsTab({ agents, onOpen, ME }) {
   const [sel, setSel] = useState(null);
   const cur = agents.find((a) => a.id === sel) || [...agents].reverse().find((a) => a.status === 'running') || agents[agents.length - 1] || null;
   const end = useRef();
@@ -75,7 +75,7 @@ function AgentsTab({ agents }) {
           {cur.prompt && <div className="csp-me">{cur.prompt}</div>}
           {(cur.messages || []).flatMap((m, i) => m.blocks.map((b, j) => {
             const k = `${i}:${j}`;
-            if (b.type === 'text') return <div key={k} className={m.role === 'user' ? 'csp-me' : 'csp-ai'}>{b.text}</div>;
+            if (b.type === 'text') return m.role === 'user' ? <div key={k} className="csp-me">{b.text}</div> : <div key={k} className="csp-ai cm-md"><AiText text={b.text} onOpen={onOpen} as={ME} /></div>;
             if (b.type === 'tool') return <div key={k} className="csp-tool" data-agent-tool><b>{toolWord(b.name)}</b><span className="aw-ellipsis" title={b.input}>{b.input}</span></div>;
             if (b.type === 'result') return b.text ? <div key={k} className={`csp-res ${b.isError ? 'err' : ''}`} title={b.text}>{b.text}</div> : null;
             return null;
@@ -133,30 +133,15 @@ export function ArtCard({ item, ME, onClick, ...rest }) {
   return <button className="csp-card" title={item.title} onClick={onClick} {...rest}><Thumb item={item} ME={ME} /><span className="csp-cn"><span className="aw-ellipsis">{item.title}</span><span className="csp-meta">{when(item.at)}</span></span></button>;
 }
 
-function ArtifactsTab({ convId, ME, agentId, agentName, messages, dashes, onOpenDash, flash }) {
+function ArtifactsTab({ convId, ME, agentId, agentName, messages, dashes, onOpen, onPanel }) {
   const [view, setView] = useArtView(VIEW_KEY);
-  const [open, setOpen] = useState(null); // 패널 안에서 보는 것 (key)
-  const theme = useAppTheme();
   const blocks = useMemo(() => messages.filter((m) => m.authorType === 'agent').flatMap((m) => splitArtifacts(m.text).map((p, i) => (p.art ? { key: `${m.id}:${i}`, title: p.art.title, html: p.art.html, at: m.createdAt } : null)).filter(Boolean)), [messages]);
   const fromDash = (x) => ({ key: x.id, title: x.title, kind: x.kind, dash: x, at: x.updatedAt });
   const here = [...dashes.filter((x) => x.convId === convId).map(fromDash), ...blocks];
   const rest = dashes.filter((x) => x.convId !== convId).map(fromDash);
-  const all = [...here, ...rest], cur = all.find((x) => x.key === open);
-  const pick = (x) => { if (x.kind === 'url') onOpenDash({ id: x.dash.id, projectId: agentId }); else setOpen(x.key); }; // 바깥 주소는 확인 뒤 띄우는 아티팩트 탭에서
-  if (cur) {
-    return (
-      <div className="csp-view" data-art-view={cur.key}>
-        <div className="csp-view-bar">
-          <button className="csp-ib" data-art-back aria-label="목록" title="목록" onClick={() => setOpen(null)}><IconBack size={15} /></button>
-          <b className="aw-ellipsis">{cur.title}</b><span className="csp-gap" />
-          {cur.dash && <button className="csp-btn" data-art-big title="아티팩트 탭에서 크게" onClick={() => onOpenDash({ id: cur.dash.id, projectId: agentId })}><IconExpand size={13} />크게</button>}
-        </div>
-        {cur.dash
-          ? <iframe className="csp-view-frame" title={cur.title} sandbox="allow-scripts" src={`/api/dashboards/${cur.dash.id}/raw?as=${encodeURIComponent(ME)}&theme=${theme}`} />
-          : <ArtifactBlock fill title={cur.title} html={cur.html} agentId={agentId} as={ME} onOpen={(k, id) => onOpenDash({ id, projectId: agentId })} onSaved={() => flash?.('아티팩트로 저장했어요')} />}
-      </div>
-    );
-  }
+  const all = [...here, ...rest];
+  // 여는 길 = 대화와 같은 손잡이 (12-02 T8): 답 안 블록 = 대화 옆 아티팩트 창(onPanel, 대화 카드와 같은 key) · 저장한 것 = 대화의 acora: 링크 [열기](onOpen)
+  const pick = (x) => (x.dash ? onOpen('artifact', x.dash.id, { agentId }) : onPanel({ key: x.key, title: x.title, html: x.html }));
   const group = (label, items, gid) => items.length > 0 && (
     <div className="csp-grp" data-art-group={gid}>
       <div className="csp-lbl">{label}</div>
@@ -196,7 +181,7 @@ function useBtw(convId, ME) {
   return st;
 }
 
-function BtwTab({ convId, conv, ME, btw, flash }) {
+function BtwTab({ convId, conv, ME, btw, flash, onOpen }) {
   const [mode, setMode] = useState('text'), [text, setText] = useState('');
   const end = useRef();
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [btw.list.length, btw.list.at(-1)?.status]);
@@ -211,7 +196,7 @@ function BtwTab({ convId, conv, ME, btw, flash }) {
         {btw.list.map((x) => (
           <React.Fragment key={x.id}>
             <div className="csp-me" data-btw-q={x.id}>{x.q}{x.parts?.length > 0 && <span className="csp-parts">{partsLabel(x.parts)}</span>}</div>
-            {x.status === 'done' ? <div className="csp-ai" data-btw-a={x.id}>{x.a}</div>
+            {x.status === 'done' ? <div className="csp-ai cm-md" data-btw-a={x.id}><AiText text={x.a} onOpen={onOpen} as={ME} /></div>
               : x.status === 'failed' ? <div className="csp-res err" data-btw-a={x.id} title={x.error}>{x.error}</div>
               : <div className="csp-tool live" data-btw-a={x.id}><Dot status="running" /></div>}
           </React.Fragment>
@@ -227,22 +212,22 @@ function BtwTab({ convId, conv, ME, btw, flash }) {
   );
 }
 
-export default function ChatSidePanel({ convId, conv, ME, agents, agentId, agentName, messages, onClose, onOpenDash, flash }) {
+export default function ChatSidePanel({ convId, conv, ME, agents, agentId, agentName, messages, onClose, onOpen, onPanel, flash }) {
   const [tab, setTab] = useState('agents');
   const dashes = useDashes(agentId, ME), btw = useBtw(convId, ME);
   const nArts = dashes.length + messages.filter((m) => m.authorType === 'agent').reduce((n, m) => n + splitArtifacts(m.text).filter((p) => p.art).length, 0);
   return (
     <aside className="csp" data-side-panel aria-label="패널">
       <div className="csp-pt" role="tablist">
-        <button className={`csp-tab ${tab === 'agents' ? 'on' : ''}`} role="tab" aria-selected={tab === 'agents'} data-side-tab="agents" onClick={() => setTab('agents')}>Sub Agent <span className="csp-n">{agents.length}</span></button>
-        <button className={`csp-tab ${tab === 'arts' ? 'on' : ''}`} role="tab" aria-selected={tab === 'arts'} data-side-tab="arts" onClick={() => setTab('arts')}>아티팩트 <span className="csp-n">{nArts}</span></button>
         <button className={`csp-tab ${tab === 'btw' ? 'on' : ''}`} role="tab" aria-selected={tab === 'btw'} data-side-tab="btw" title="곁 질문 (Claude Code /btw): 이 대화를 보고 답함 · 도구 없음 · 메인 대화에 안 남음" onClick={() => setTab('btw')}>btw{btw.side && <span className="csp-n">{btw.list.length}</span>}</button>
+        <button className={`csp-tab ${tab === 'arts' ? 'on' : ''}`} role="tab" aria-selected={tab === 'arts'} data-side-tab="arts" onClick={() => setTab('arts')}>아티팩트 <span className="csp-n">{nArts}</span></button>
+        <button className={`csp-tab ${tab === 'agents' ? 'on' : ''}`} role="tab" aria-selected={tab === 'agents'} data-side-tab="agents" onClick={() => setTab('agents')}>Sub Agent <span className="csp-n">{agents.length}</span></button>
         <span className="csp-gap" />
         <button className="csp-ib" data-side-close aria-label="닫기" title="닫기" onClick={onClose}><IconX size={14} /></button>
       </div>
-      {tab === 'agents' ? <AgentsTab agents={agents} />
-        : tab === 'btw' ? <BtwTab convId={convId} conv={conv} ME={ME} btw={btw} flash={flash} />
-        : <ArtifactsTab convId={convId} ME={ME} agentId={agentId} agentName={agentName} messages={messages} dashes={dashes} onOpenDash={onOpenDash} flash={flash} />}
+      {tab === 'agents' ? <AgentsTab agents={agents} onOpen={onOpen} ME={ME} />
+        : tab === 'btw' ? <BtwTab convId={convId} conv={conv} ME={ME} btw={btw} flash={flash} onOpen={onOpen} />
+        : <ArtifactsTab convId={convId} ME={ME} agentId={agentId} agentName={agentName} messages={messages} dashes={dashes} onOpen={onOpen} onPanel={onPanel} />}
     </aside>
   );
 }

@@ -26,6 +26,11 @@ export const IconBox = (p) => <I {...p}><rect x="4" y="4" width="16" height="16"
 export const IconMinus = (p) => <I {...p}><line x1="5" y1="12" x2="19" y2="12" /></I>;
 export const IconEye = (p) => <I {...p}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></I>;
 export const IconFit = (p) => <I {...p}><polyline points="4 9 4 4 9 4" /><polyline points="15 4 20 4 20 9" /><polyline points="20 15 20 20 15 20" /><polyline points="9 20 4 20 4 15" /></I>;
+export const IconFitView = (p) => <I {...p}><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" /><circle cx="12" cy="12" r="2.5" /></I>; // 맞춤 = 노드가 다 보이게 (12-02 T3b, 가운데 점 = 전체 화면 ↙↗와 구분)
+// 답변 형식 말풍선 (12-02 T7): 그냥 답변하기 · 짧게 답변하기 · 답변 생략하기
+export const IconAnswer = (p) => <I {...p}><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></I>;
+export const IconAnswerShort = (p) => <I {...p}><path d="M4 5h16v11H9l-5 4z" /><path d="M8 10.5h5" /></I>;
+export const IconAnswerNone = (p) => <I {...p}><path d="M4 5h16v11H9l-5 4z" strokeDasharray="3 3" /></I>;
 export const IconCopy = (p) => <I {...p}><rect x="9" y="9" width="11" height="11" rx="1" /><path d="M5 15V5a1 1 0 0 1 1-1h10" /></I>;
 export const IconTrash = (p) => <I {...p}><polyline points="4 7 20 7" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /></I>;
 // 노드 상세 칸: 받은 것(→|) · 내놓은 것(|→)

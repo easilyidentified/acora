@@ -39,7 +39,7 @@
 .csp-agh-m { white-space: nowrap; flex: none; }
 .csp-tr { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; font-size: 13px; line-height: 1.6; color: var(--text); }
 .csp-me { align-self: flex-end; max-width: 88%; background: var(--surface-2); border-radius: var(--r-card); padding: 8px 12px; white-space: pre-wrap; word-break: break-word; }
-.csp-ai { white-space: pre-wrap; word-break: break-word; }
+.csp-ai { word-break: break-word; } /* 글 = 대화와 같은 그리기 AiText + .cm-md (12-02 T5) */
 .csp-tool { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 10px; }
 .csp-tool b { font-weight: 500; color: var(--text); flex: none; }
 .csp-tool.live { border-style: dashed; width: fit-content; }
@@ -64,12 +64,6 @@
 .csp-thumb { position: relative; height: 96px; overflow: hidden; background: var(--surface); color: var(--faint); display: flex; align-items: center; justify-content: center; }
 .csp-thumb iframe { position: absolute; left: 0; top: 0; width: 400%; height: 400%; border: 0; transform: scale(.25); transform-origin: 0 0; pointer-events: none; background: #fff; }
 .csp-cn { display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-size: 12px; min-width: 0; }
-.csp-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.csp-view-bar { flex: none; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 8px; border-bottom: 1px solid var(--line); font-size: 13px; min-width: 0; }
-.csp-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
-.csp-btn:hover { background: var(--hover); }
-.csp-view-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
-.csp-view .cm-art.fill { flex: 1; min-height: 0; border-radius: 0; border: 0; }
 
 /* btw (12-01 G5): 위 = 질문·답 (Sub Agent 대화와 같은 말풍선) · 아래 = 입력칸 (Composer lite) */
 .csp-parts { display: block; margin-top: 4px; font-size: 11px; color: var(--faint); }

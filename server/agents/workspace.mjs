@@ -18,7 +18,7 @@ import { humanOnly } from '../uisecret.mjs';
 import { planStart, planOrder } from '../../shared/planOrder.mjs';
 import { callModel } from '../ai/llm.mjs';
 import { planWithResult } from '../../shared/wfpack.mjs';
-import { toolName } from '../../shared/terms.mjs';
+import { toolName, answerOf } from '../../shared/terms.mjs';
 import { checkParts, partsLabel, MSG_BODY_MAX, PART_BYTES_MAX } from '../../shared/parts.mjs';
 import { cleanPlan, checkPlan, whenText } from '../../shared/plan.mjs';
 import { checkAuto } from '../automations.mjs'; // 11-29 C7: 카드에서 고친 Automation 검사 (도구와 같은 검사)
@@ -150,7 +150,21 @@ export function planAdvance(plan, run, batch, choice = null, max = Infinity, loo
     run.done = run.done.filter((x) => !again.has(x.nodeId));
   }
   run.queue = [...(run.queue || []), ...nexts];
-  return planPick(plan, run, max);
+  const pick = planPick(plan, run, max);
+  planAgain(plan, run, [...pick, ...run.queue]);
+  return pick;
+}
+// '다시 돌 차례' run.again (12-02 T6): 끝난 노드 중 지금 차례(at·대기)에서 화살표로 다시 닿는 것 = 반복으로 다시 돌 노드
+//   갈래 '아님' → 보충 단계 → 앞 단계로 되돌아가는 고리: 보충이 도는 동안은 되돌아갈 앞 단계가 아직 run.done에 있음 (planAdvance가 고리가 돌아올 때 지움)
+//   → 진행 줄(Plan.jsx chipStates)이 그 사이 '끝남'이 아니라 '다시 돌 차례'로 보임. 판단 전 갈래 너머는 어느 길일지 몰라 따라가지 않음 (갈래 자신은 셈)
+export function planAgain(plan, run, from) {
+  const done = new Set(run.done.map((x) => x.nodeId)), kind = new Map(plan.nodes.map((n) => [n.id, n.kind])), seen = new Set(), st = [...from], again = [];
+  while (st.length) {
+    const x = st.pop(); if (seen.has(x)) continue; seen.add(x);
+    if (done.has(x)) again.push(x);
+    if (kind.get(x) === 'step') for (const e of plan.edges) if (e.from[0] === x) st.push(e.to[0]);
+  }
+  if (again.length) run.again = again; else delete run.again;
 }
 // 첫 묶음 (11-28 C1): 시작점의 다음 노드 전부 (여럿이면 planPick이 병렬 묶음). 시작점은 done에 넣지 않음 (첫 턴 = 계획 전체 지도)
 //   시작점 없는 옛 계획 = planStart 노드 하나. 반환 = run에 넣을 {at, group?, queue?}
@@ -174,11 +188,12 @@ export function parseChoice(text) {
   const first = String(text || '').split('\n').map((l) => l.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim()).find(Boolean) || '';
   return /^(맞음|yes)$/i.test(first) ? 'yes' : /^(아님|no)$/i.test(first) ? 'no' : null;
 }
-// 단계마다 보내는 글: "[계획 단계 n/N · 이름]" + 항목 줄 (라벨: 글)
+// 단계마다 보내는 글: "[계획 단계 n/N · 이름]" + 항목 줄 (라벨: 글) + 답변 형식 지시 한 줄 (12-02 T7, 노드 칸 answer · 말 = shared/terms.mjs ANSWER, 기본 = 줄 없음)
+//   병렬 묶음(groupText)·계획 지도(planBody)도 이 글을 씀 → 노드마다 자기 지시
 export function stepText(plan, node) {
-  const [n, N] = stepNo(plan, node);
+  const [n, N] = stepNo(plan, node), ans = answerOf(node).line;
   const lines = node.items.filter((i) => i.text.trim()).map((i) => `- ${i.type === 'blank' ? i.label || '메모' : ITEM_LABEL[i.type]}: ${i.text.trim()}`);
-  return [`[계획 단계 ${n}/${N}${node.name ? ` · ${node.name}` : ''}]`, ...lines].join('\n');
+  return [`[계획 단계 ${n}/${N}${node.name ? ` · ${node.name}` : ''}]`, ...lines, ...(ans ? [`- ${ans}`] : [])].join('\n');
 }
 // 계획 전체 지도 (11-24): 첫 턴에 세션에만 붙임 (저장되는 글·화면은 그대로). XML 태그 = Anthropic이 권하는 프롬프트 구조 표기
 //   노드 순서·번호 = planOrder (흐름 순서, 닿지 않는 노드는 뒤에). 라벨 뜻도 여기서 알려 줌

@@ -12,6 +12,7 @@ import './plan.css';
 export const canvasProps = (readOnly = false) => ({
   panOnScroll: true, zoomOnScroll: false, panActivationKeyCode: 'Space', zoomActivationKeyCode: 'Space',
   selectionOnDrag: !readOnly, panOnDrag: readOnly ? true : [1],
+  multiSelectionKeyCode: ['Shift', 'Meta', 'Control'], // 노드 여러 개 고르기 = Shift(+Ctrl·Cmd)+누르기 (12-02 T7 답변 형식을 고른 단계에만)
 });
 
 // Shift+휠 = 좌우 이동. React Flow는 deltaY만 옮겨 씀 → 브라우저가 deltaX로 바꿔 주는 경우까지 직접 처리

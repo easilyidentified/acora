@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { IconAlert, IconBranch, IconChevronL, IconChevron, IconClock, IconFlag, IconFlow, IconPlay, IconPlus, IconReturn, IconX } from './icons.jsx';
-import { PlanCtx, Field, ITEM_OPTS, ITEM_LABEL } from './planShared.jsx';
+import { PlanCtx, Field, ITEM_OPTS, ITEM_LABEL, AnsBubble } from './planShared.jsx';
 import { whenText } from '../../shared/plan.mjs';
 import * as ops from './planOps.js';
 import { optKey } from './planRows.js';
@@ -78,6 +78,7 @@ export default function ListView({ nodes, edges, rows: lr, choice, setChoice, ac
         <div className="pl-lh">
           <Field className="pl-lname" data-plan-name value={node.name || ''} maxLength={60} placeholder={br ? '갈래' : '단계'} title="이름" readOnly={ro} onValue={(name) => set({ name }, true)} onFocus={() => select(id)} />
           {head}
+          {!br && <AnsBubble id={id} node={node} ed={ed} />}
           {!ro ? <button type="button" className={`pl-lpause ${node.pause ? 'on' : ''}`} data-plan-pause aria-pressed={!!node.pause} title="여기서 확인 (이 단계 뒤 멈춤)" aria-label="여기서 확인" onClick={(e) => { e.stopPropagation(); set({ pause: !node.pause }); }}><IconFlag size={12} /></button>
             : node.pause ? <span className="pl-lpause on"><IconFlag size={12} /></span> : null}
         </div>

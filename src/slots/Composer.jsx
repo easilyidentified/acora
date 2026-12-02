@@ -13,7 +13,7 @@ import { useExit } from '../motion.js';
  *   [입력칸 ↵]
  *   + · workflow · 음성 ………… Mode ▾ · 모델 ▾ · 생각 깊이 ▾ · 사용량   (11-27 사용자 정정: workflow 아이콘은 가운데, Mode는 오른쪽)
  * - workflow 전환: 아래 줄 + 오른쪽. 누르면 workflow(단계 계획) 편집기, 같은 자리 아이콘이 키보드로 → 누르면 다시 글 (기본 = 글)
- *   켜면 위 상자(캔버스)가 넓어지고 아래 줄도 늘 상자 넓이 (모드별 넓이 규칙 없음, 12-01 G2)
+ *   켜면 위 상자(캔버스)만 넓어짐 (--cmp-plan-w) · 아래 줄은 두 모드 같은 넓이(--cmp-w) = 아이콘 자리 그대로 (12-02 T1, composer.css 한 곳)
  *   data-mode = 누르면 갈 쪽 ('plan'|'text') · data-mode-toggle aria-pressed = workflow 켜짐
  * - 펼침 목록(cmp-menu 전부): 열 때 위·아래 보이는 높이를 재서 넓은 쪽으로 (data-side=up|down), 최대 높이 = 그 높이, 넘치면 목록 안 스크롤
  * - +: 파일·사진 올리기(Ctrl+U, 붙여넣기·끌어 놓기도) → POST /api/convs/:id/files → 첨부 조각(파일·사진, 11-28 S3 shared/parts.mjs) · 명령·스킬(/) 목록 (Claude Code initialize의 commands)

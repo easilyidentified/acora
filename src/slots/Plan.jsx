@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ReactFlow, ReactFlowProvider, Background, Panel, Handle, Position, useNodesState, useEdgesState, useReactFlow, useNodesInitialized, useViewport } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { IconAlert, IconBranch, IconBulb, IconCheck, IconClock, IconEye, IconFit, IconPlay, IconDown, IconDownload, IconFlag, IconFlow, IconList, IconPlus, IconSend, IconSpark, IconStop, IconUp, IconX } from './icons.jsx';
+import { IconAlert, IconBranch, IconBulb, IconCheck, IconClock, IconEye, IconExpand, IconFitView, IconMinus, IconPlay, IconDown, IconDownload, IconReturn, IconFlag, IconFlow, IconList, IconPlus, IconSend, IconShrink, IconSpark, IconStop, IconUp, IconX } from './icons.jsx';
 import { StatusMark, CHIP_STATE } from '../status.jsx'; // 칩 색 = 상태 4종과 같게 (cur 작업 중 · pause 나를 기다림 · halt 실패 · done 끝남)
 import { api, q, copyText } from './awUtil.js';
 import { ME } from '../me.js';
@@ -15,7 +15,9 @@ import ListView from './ListView.jsx';
 import PlanMap from './PlanMap.jsx';
 import * as ops from './planOps.js';
 import { listRows, choiceFor } from './planRows.js';
-import { PlanCtx, Field, ITEM_OPTS, ITEM_LABEL, isTyping } from './planShared.jsx';
+import { PlanCtx, Field, ITEM_OPTS, ITEM_LABEL, isTyping, AnsBubble, ANS_ICON, ANS_KEYS } from './planShared.jsx';
+import { ANSWER } from '../../shared/terms.mjs';
+import { motionMs, motionEase } from '../motion.js';
 import './plan.css';
 import './planEdit.css';
 
@@ -68,6 +70,8 @@ export function dropPlanDrafts(match) {
 const restore = (dkey) => { if (drafts.has(dkey) || live.has(dkey)) return; const s = savedAll()[dkey]; if (s?.plan?.nodes?.length) try { drafts.set(dkey, toDraft(s.plan)); } catch { /* 깨진 초안은 버림 */ } };
 const Ctx = PlanCtx;
 
+// 깃발 = 여기서 확인 (보기 전용 자리). 글자 '확인' 없이 깃발 색만 (12-02 T7), 뜻은 툴팁
+const PauseMark = () => <span className="pl-pause on" data-plan-pause-mark title="여기서 확인 (이 단계 뒤 멈춤)" aria-label="여기서 확인"><IconFlag size={12} /></span>;
 function PlanNode({ id, data, selected }) {
   const ed = useContext(Ctx);
   const { node } = data;
@@ -82,8 +86,9 @@ function PlanNode({ id, data, selected }) {
         {off ? <span className="pl-num pl-off" title="시작점과 이어지지 않음" aria-label="시작점과 이어지지 않음">{br ? <IconBranch size={12} /> : <IconAlert size={12} />}</span>
           : <span className="pl-num" title={br ? '갈래' : '단계'}>{br && <IconBranch size={12} />}{ed.numOf(id)}</span>}
         <Field className="pl-name nodrag" data-plan-name value={node.name || ''} maxLength={60} placeholder={br ? '갈래' : '단계'} title="이름" readOnly={ro} onValue={(name) => set({ name }, true)} />
-        {node.pause && <span className="pl-chk">확인</span>}
-        {!ro && <button className={`pl-pause nodrag ${node.pause ? 'on' : ''}`} data-plan-pause aria-pressed={!!node.pause} title="여기서 확인 (이 단계 뒤 멈춤)" aria-label="여기서 확인" onClick={() => set({ pause: !node.pause })}><IconFlag size={12} /></button>}
+        {!br && <AnsBubble id={id} node={node} ed={ed} />}
+        {!ro ? <button className={`pl-pause nodrag ${node.pause ? 'on' : ''}`} data-plan-pause aria-pressed={!!node.pause} title="여기서 확인 (이 단계 뒤 멈춤)" aria-label="여기서 확인" onClick={() => set({ pause: !node.pause })}><IconFlag size={12} /></button>
+          : node.pause ? <PauseMark /> : null}
       </div>
       <div className="pl-items">
         {node.items.map((it, i) => (
@@ -115,7 +120,8 @@ function SimpleNode({ id, node, label, ed }) {
       <div className="pl-node-h">
         <span className="pl-num">{br ? <IconBranch size={12} /> : ed.numOf(id)}</span>
         <span className="pl-sname" data-plan-simple-label>{label || full.slice(0, 16) || (br ? '갈래' : '단계')}</span>
-        {node.pause && <span className="pl-chk">확인</span>}
+        {!br && <AnsBubble id={id} node={node} ed={ed} />}
+        {node.pause && <PauseMark />}
       </div>
       {br ? <>
         <Handle type="source" position={Position.Right} id="yes" style={{ top: '38%' }} /><span className="pl-port" style={{ top: '38%' }}>맞음</span>
@@ -180,7 +186,7 @@ const FIT = { maxZoom: 1, padding: '10%' }; // @xyflow 13: 숫자 padding = px (
 // card = 대화 속 (휠은 대화 스크롤, 열릴 때마다 전체 보기) · readOnly = 보기만 · height · onWhen(when) = 시작점 '언제'가 바뀔 때 · onPlan(plan) = 그림이 바뀔 때 (Automation 화면이 저장한 것과 견줌, A3) · onSend 없으면 보내기 버튼 없음
 // 11-29 Track I: 편집 동작은 전부 planOps.js (캔버스·목록 보기가 같이 씀) · 되돌리기 Ctrl+Z / 다시 Ctrl+Shift+Z (초안마다 기록 하나)
 //   보기 = 캔버스 | 목록 (오른쪽 위 버튼, 마지막 고른 보기를 기억) · 지도(오른쪽 아래) · 단축키 목록(왼쪽 아래 전구) · Space 누른 동안 = 화면 이동만
-// 선택자: [data-plan-simple] (간단히 보기 눈, aria-pressed) [data-plan-simple-node] [data-plan-simple-label] [data-plan-simple-err] · [data-plan-view=list|canvas] (누르면 그 보기로) [data-plan-keys] [data-plan-keys-pop] [data-plan-space] · 지도 PlanMap.jsx · 목록 ListView.jsx · 화살표 + PlanEdge.jsx
+// 선택자: [data-plan-simple] (간단히 보기 눈, aria-pressed) [data-plan-simple-node] [data-plan-simple-label] [data-plan-simple-err] · [data-plan-view=list|canvas] (누르면 그 보기로) [data-plan-keys] [data-plan-keys-pop] [data-plan-space] · 12-02: [data-plan-ans-btn] [data-plan-ans-menu] [data-plan-ans-h] [data-plan-ans-pick=''|short|none] 노드 말풍선 [data-plan-ans] · [data-plan-fit] (맞춤) · [data-plan-full] (aria-pressed) [data-plan-full-on] [data-plan-zoom] · 지도 PlanMap.jsx · 목록 ListView.jsx · 화살표 + PlanEdge.jsx
 const VIEW_KEY = 'acora.planView';
 const readView = () => { try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'canvas'; } catch { return 'canvas'; } };
 const hists = new Map(), choices = new Map(); // dkey → 되돌리기 기록 · 목록 보기 고름 (보기를 바꾸거나 닫았다 열어도 남음, 고친 적 없으면 내려갈 때 버림)
@@ -210,6 +216,31 @@ function CanvasMap({ nodes, edges, small, box }) {
   const bright = view ? new Set(nodes.filter((n) => { const s = ops.sizeOf(n); return n.position.x < view.x + view.w && n.position.x + s.w > view.x && n.position.y < view.y + view.h && n.position.y + s.h > view.y; }).map((n) => n.id)) : null;
   return <PlanMap nodes={nodes} edges={edges} bright={bright} view={view} small={small} onJump={(p) => rf.setCenter(p.x, p.y, { zoom: rf.getZoom() })} />;
 }
+const AnsIcon = ANS_ICON[''];
+// 답변 형식 메뉴 (12-02 T7, 시안): 머리 = 안 고름 '노드 기본 답변 형식' · 하나 '이름 · 답변 형식' · 여럿 'n개 단계 · 답변 형식'. 모두 같은 값이면 그 줄에 체크
+function AnsMenu({ ans, ids, nodes, numOf, onPick, menuRef }) {
+  const byId = new Map(nodes.map((n) => [n.id, n.data.node])), cur = new Set(ids.map((id) => byId.get(id)?.answer || '')), one = cur.size === 1 ? [...cur][0] : null;
+  const nm = (id) => byId.get(id)?.name || `단계 ${numOf(id) || ''}`.trim();
+  const head = !ans.ids ? '노드 기본 답변 형식' : `${ids.length === 1 ? nm(ids[0]) : `${ids.length}개 단계`} · 답변 형식`;
+  return (
+    <div className="pl-menu pl-ans-menu" role="menu" data-plan-ans-menu ref={menuRef} style={{ left: ans.x, top: ans.y, '--m-origin': 'top right' }}>
+      <div className="pl-menu-h aw-ellipsis" data-plan-ans-h>{head}</div>
+      {ANS_KEYS.map((k) => { const Ic = ANS_ICON[k]; return (
+        <button key={k || 'plain'} type="button" role="menuitemradio" aria-checked={one === k} data-plan-ans-pick={k} onClick={() => onPick(k)}><Ic size={14} />{ANSWER[k].name}{one === k && <span className="pl-ans-ck"><IconCheck size={12} /></span>}</button>); })}
+    </div>
+  );
+}
+// 전체 화면 확대 비율 (12-02 T3): [−] n% [+]
+function ZoomBox({ ro }) {
+  const rf = useReactFlow(), { zoom } = useViewport();
+  return (
+    <div className={`pl-zoom ${ro ? 'ro' : ''}`} data-plan-zoom-box>
+      <button type="button" className="pl-zb" title="작게" aria-label="작게" onClick={() => rf.zoomOut({ duration: 150 })}><IconMinus size={13} /></button>
+      <span data-plan-zoom>{Math.round(zoom * 100)}%</span>
+      <button type="button" className="pl-zb" title="크게" aria-label="크게" onClick={() => rf.zoomIn({ duration: 150 })}><IconPlus size={13} /></button>
+    </div>
+  );
+}
 const nearest = (nodes, p) => {
   let best = null, bd = Infinity;
   for (const n of nodes) { const s = ops.sizeOf(n), dx = Math.max(n.position.x - p.x, 0, p.x - n.position.x - s.w), dy = Math.max(n.position.y - p.y, 0, p.y - n.position.y - s.h), d = dx * dx + dy * dy; if (d < bd) { bd = d; best = n; } }
@@ -228,12 +259,14 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const [view, setView0] = useState(readView);
   const [choice, setChoice0] = useState(() => choices.get(dkey) || {});
   const [space, setSpace] = useState(false);
+  const [ans, setAns] = useState(null); // 답변 형식 메뉴 (12-02 T7) {ids: 단계 id 목록 | null(안 고름 = 모든 단계), el: 누른 버튼, x, y}
+  const [full, setFull] = useState(false); // 전체 화면 (12-02 T3): 이 편집기 요소 그대로 맨 위 층(popover)으로. 두 번째 편집기 없음 = 되돌리기·고른 노드·화면이 하나
   // 간단히 보기 (12-01 G6): 눈 = 앱 AI 요약(판마다 한 번, 서버 plan-simple.json) → 같은 그래프를 글만 짧게, 보기 전용. 캔버스 보기만 (목록 보기로 넘기면 원래로)
   const [simple, setSimple] = useState(null); // {nodeId: 짧은 글} | null
   const [simpling, setSimpling] = useState(false);
   const [simpleErr, setSimpleErr] = useState('');
   const ro = readOnly || !!simple || simpling; // 간단히 보기(만드는 중 포함) 동안은 고치기 없음 (요약이 그림과 어긋나지 않게)
-  const wrap = useRef(), vpRef = useRef(null), hover = useRef(false), dragSnap = useRef(null);
+  const wrap = useRef(), vpRef = useRef(null), hover = useRef(false), dragSnap = useRef(null), ansRef = useRef(null), fromRect = useRef(null);
   const latest = useRef({ nodes, edges }); latest.current = { nodes, edges }; live.set(dkey, latest.current);
   useEffect(() => () => {
     live.delete(dkey); if (hasWork(latest.current)) drafts.set(dkey, latest.current);
@@ -270,7 +303,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const undo = () => { const d = ops.undo(hist, latest.current); if (d) put(d); };
   const redo = () => { const d = ops.redo(hist, latest.current); if (d) put(d); };
   const setChoice = (c) => { choices.set(dkey, c); setChoice0(c); };
-  const setView = (v) => { if (view === 'canvas') vpRef.current = rf.getViewport(); try { localStorage.setItem(VIEW_KEY, v); } catch { /* 기억 못 해도 됨 */ } setMenu(null); cv.close(); setSimple(null); setView0(v); };
+  const setView = (v) => { if (view === 'canvas') vpRef.current = rf.getViewport(); try { localStorage.setItem(VIEW_KEY, v); } catch { /* 기억 못 해도 됨 */ } setMenu(null); cv.close(); setAns(null); setSimple(null); setView0(v); };
 
   const g = { nodes: nodes.map((n) => n.data.node), edges: edges.map((e) => ({ from: [e.source, e.sourceHandle || 'out'], to: [e.target, 'in'] })) };
   const nums = planOrder(g).num, reach = reachable(g);
@@ -286,7 +319,19 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const openAt = (cx, cy, edge = null) => {
     if (ro) return; const b = wrap.current.getBoundingClientRect(); setMenu({ x: Math.min(cx - b.left, b.width - 130), y: Math.min(cy - b.top, b.height - 90), at: rf.screenToFlowPosition({ x: cx, y: cy }), edge }); };
   // 번호 = 흐름 순서, 단계만 (갈래는 아이콘만, 서버 n/N과 같은 계산 shared/planOrder.mjs). 시작점에서 닿지 않는 노드 = 번호 없음 + 표시 (11-29)
-  const ctx = { update, readOnly: ro, simple, space, dragStart: () => dragStart(), dragEnd: () => dragEnd(), setBend: (id, b) => setBend(id, b), numOf: (id) => (reach.has(id) && nums[id]) || '', off: (id) => !reach.has(id), openInsert: (edge, cx, cy) => openAt(cx, cy, edge) };
+  // 답변 형식 (12-02 T7): 도구 줄 [답변 형식 ▾] = 고른 단계(Shift 여러 개) · 안 고르면 모든 단계 / 노드 머리 말풍선 = 그 노드. 바꾸기 = 되돌리기 한 번
+  const stepIds = () => latest.current.nodes.filter((n) => n.data.node.kind === 'step').map((n) => n.id);
+  const openAns = (ids, el) => {
+    if (ro || !wrap.current) return;
+    const b = wrap.current.getBoundingClientRect(), r = el.getBoundingClientRect();
+    setMenu(null); cv.close();
+    setAns((a) => (a?.el === el ? null : { ids, el, x: Math.max(8, Math.min(r.right - b.left - 220, b.width - 228)), y: r.bottom - b.top + 6 }));
+  };
+  const pickAns = (v) => {
+    const ids = ans.ids || stepIds(); setAns(null);
+    apply((d) => (ids.every((id) => (d.nodes.find((n) => n.id === id)?.data.node.answer || '') === v) ? d : ids.reduce((x, id) => ops.update(x, id, { answer: v || undefined }), d)));
+  };
+  const ctx = { update, openAns, readOnly: ro, simple, space, dragStart: () => dragStart(), dragEnd: () => dragEnd(), setBend: (id, b) => setBend(id, b), numOf: (id) => (reach.has(id) && nums[id]) || '', off: (id) => !reach.has(id), openInsert: (edge, cx, cy) => openAt(cx, cy, edge) };
   const when = nodes.find(isStart)?.data.node.when || null, whenKey = JSON.stringify(when);
   useEffect(() => { onWhen?.(when); }, [whenKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onPlan?.(toPlan({ nodes, edges })); }, [nodes, edges]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -301,6 +346,35 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
     const k = (e) => { if (e.key === 'Escape') setMenu(null); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [menu]);
+  useEffect(() => { // 답변 형식 메뉴: 바깥 누름·Esc = 닫기 (말풍선·도구 줄 버튼은 openAns가 열고 닫음)
+    if (!ans) return undefined;
+    const down = (e) => { if (!ansRef.current?.contains(e.target) && !e.target.closest?.('[data-plan-ans],[data-plan-ans-btn]')) setAns(null); };
+    const esc = (e) => { if (e.key === 'Escape') setAns(null); };
+    document.addEventListener('pointerdown', down, true); document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', esc, true); };
+  }, [ans]);
+  // 전체 화면 (12-02 T3): 같은 요소를 popover(manual)로 맨 위 층에 → 옆 패널 transform·overflow 틀과 무관하게 가득. 바탕 어둡게 = ::backdrop (plan.css)
+  //   열고 닫을 때 원래 자리 ↔ 큰 자리를 잇는 움직임 (움직임 토큰 --d-slow·--e-out, 움직임 줄이기 = 0이면 없음) · 열면 맞춤 · 닫기 = [작게]·Esc·바깥(바탕) 누름
+  const toggleFull = () => { const el = wrap.current; if (!el?.showPopover) return; fromRect.current = el.getBoundingClientRect(); setMenu(null); cv.close(); setAns(null); setFull((x) => !x); };
+  useLayoutEffect(() => {
+    const el = wrap.current, from = fromRect.current; if (!el || !from) return; // 처음 그릴 때는 없음
+    fromRect.current = null;
+    if (full) { el.setAttribute('popover', 'manual'); el.showPopover(); el.focus({ preventScroll: true }); } else { if (el.matches(':popover-open')) el.hidePopover(); el.removeAttribute('popover'); }
+    const to = el.getBoundingClientRect(), ms = motionMs('--d-slow');
+    if (ms && to.width && to.height) el.animate([{ transformOrigin: '0 0', transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: ms, easing: motionEase('--e-out') });
+    if (full && view === 'canvas') requestAnimationFrame(() => requestAnimationFrame(() => rf.fitView(FIT)));
+  }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!full) return undefined;
+    const esc = (e) => { if (e.key === 'Escape' && !menu && !ans && !cv.cm) { e.preventDefault(); e.stopPropagation(); toggleFull(); } };
+    const out = (e) => { // 바탕(=편집기 밖) 누름. 편집기 안 떠 있는 메뉴가 테두리 밖으로 나온 것은 안
+      const el = wrap.current; if (!el || (el.contains(e.target) && e.target !== el)) return;
+      const b = el.getBoundingClientRect(); if (e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom) return;
+      e.preventDefault(); e.stopPropagation(); toggleFull();
+    };
+    document.addEventListener('keydown', esc, true); document.addEventListener('pointerdown', out, true);
+    return () => { document.removeEventListener('keydown', esc, true); document.removeEventListener('pointerdown', out, true); };
+  }, [full, menu, ans, cv.cm]); // eslint-disable-line react-hooks/exhaustive-deps
   // Space 누른 동안 = 화면 이동만 (노드·화살표·잇는 점·+ 안 눌림, 손 모양). 글 칸에서는 그냥 띄어쓰기
   useEffect(() => {
     if (ro || view !== 'canvas') { setSpace(false); return undefined; }
@@ -400,12 +474,12 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
     setBusy(true);
     try { await onSend(plan()); persist(dkey, null); drafts.delete(dkey); live.delete(dkey); hists.delete(dkey); choices.delete(dkey); latest.current = { nodes: [], edges: [] }; } catch { /* 부르는 쪽이 알림 */ } finally { setBusy(false); }
   };
-  const mapOn = !card || (height || 0) >= 600; // 작은 대화 카드는 지도가 노드를 가림 → [크게]에서만
+  const mapOn = full || !card || (height || 0) >= 600; // 작은 대화 카드는 지도가 노드를 가림 → [크게]·전체 화면에서만
   const mapStyle = { right: onSend ? 48 : 8 }; // 보내기 버튼 옆
 
   return (
-    <div className={`pl-grid ${card ? 'pl-card-ed' : ''} ${ro ? 'ro' : ''} ${space ? 'pl-space' : ''} ${view === 'list' ? 'pl-listed' : ''}`} ref={wrap} {...(card ? { 'data-plan-card-ed': dkey } : { 'data-plan-editor': '' })} {...(space ? { 'data-plan-space': '' } : {})}
-      data-view={view} tabIndex={-1} onClick={onWrapClick} onKeyDownCapture={onKey} onPaste={onPaste} onPointerEnter={() => { hover.current = true; }} onPointerLeave={() => { hover.current = false; }} style={height ? { height } : undefined}>
+    <div className={`pl-grid ${card ? 'pl-card-ed' : ''} ${ro ? 'ro' : ''} ${space ? 'pl-space' : ''} ${view === 'list' ? 'pl-listed' : ''} ${full ? 'pl-full' : ''}`} ref={wrap} {...(card ? { 'data-plan-card-ed': dkey } : { 'data-plan-editor': '' })} {...(space ? { 'data-plan-space': '' } : {})} {...(full ? { 'data-plan-full-on': '', role: 'dialog', 'aria-label': 'workflow 전체 화면' } : {})}
+      data-view={view} tabIndex={-1} onClick={onWrapClick} onKeyDownCapture={onKey} onPaste={onPaste} onPointerEnter={() => { hover.current = true; }} onPointerLeave={() => { hover.current = false; }} style={height && !full ? { height } : undefined}>
       <Ctx.Provider value={ctx}>
         {view === 'canvas' ? <>
           <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesMove} onEdgesChange={onEdgesChange} onConnect={onConnect} onConnectEnd={onConnectEnd}
@@ -413,7 +487,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
             {...canvasProps(ro)} {...(card ? { panOnScroll: false, preventScrolling: false } : {})} {...(ro ? {} : cv.handlers)} nodesDraggable={!ro && !space} nodesConnectable={!ro && !space} elementsSelectable={!ro && !space}
             {...(space ? { panOnDrag: true, selectionOnDrag: false } : {})}
             onPaneContextMenu={(e) => { e.preventDefault(); cv.close(); openAt(e.clientX, e.clientY); }} zoomOnDoubleClick={false} connectionRadius={64}
-            onMoveStart={() => { setMenu(null); cv.close(); }} minZoom={0.4} maxZoom={1.5} defaultViewport={vpRef.current || { x: 24, y: 24, zoom: 1 }} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
+            onMoveStart={() => { setMenu(null); cv.close(); setAns(null); }} minZoom={0.4} maxZoom={1.5} defaultViewport={vpRef.current || { x: 24, y: 24, zoom: 1 }} deleteKeyCode={null} proOptions={{ hideAttribution: true }}
             {...(want && !vpRef.current ? { fitView: true, fitViewOptions: { ...FIT, ...(want === 'all' ? {} : { nodes: want.map((id) => ({ id })) }) } } : {})}>
             <Background gap={16} size={1} />
             {onSend && <Panel position="bottom-right">
@@ -422,6 +496,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
           </ReactFlow>
           {!ro && !nodes.some((n) => !isStart(n)) && <div className="pl-hint" data-plan-hint aria-hidden="true">더블 클릭으로 단계 추가</div>}
           {mapOn && <div className="pl-map-at" style={mapStyle}><CanvasMap nodes={nodes} edges={edges} box={wrap} /></div>}
+          {full && <ZoomBox ro={ro} />}
         </> : <>
           <ListView nodes={nodes} edges={edges} rows={lr} choice={choice} setChoice={setChoice} act={apply} select={(id) => selectIds([id])} />
           {mapOn && <div className="pl-map-at" style={mapStyle}><PlanMap vertical nodes={nodes} edges={edges} bright={lr.path} onJump={(p) => { const n = nearest(nodes, p); if (n) { setChoice(choiceFor(g, n.id, choice)); shownSel.current = n.id; selectIds([n.id]); } }} /></div>}
@@ -429,11 +504,15 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
         </>}
       </Ctx.Provider>
       <div className="pl-tools">
+        {!ro && <><button type="button" className={`pl-ib pl-ans-btn ${ans?.el.hasAttribute('data-plan-ans-btn') ? 'on' : ''}`} data-plan-ans-btn aria-haspopup="menu" title="답변 형식 (고른 단계 · 안 고르면 모든 단계)" aria-label="답변 형식"
+          onClick={(e) => { const sel = latest.current.nodes.filter((n) => n.selected && n.data.node.kind === 'step').map((n) => n.id); openAns(sel.length ? sel : null, e.currentTarget); }}><AnsIcon size={14} /><IconDown size={10} /></button>
+          <span className="pl-tsep" aria-hidden="true" /></>}
         {view === 'canvas' && <button type="button" className={`pl-ib ${simple ? 'on' : ''}`} data-plan-simple aria-pressed={!!simple} title="간단히 보기" aria-label="간단히 보기" disabled={!nodes.some((n) => !isStart(n))} onClick={toggleSimple}>
           {simpling ? <StatusMark st={{ s: 'working' }} tip="간단히 보기" /> : <IconEye size={14} />}</button>}
-        {view === 'canvas' && <button type="button" className="pl-ib" data-plan-fit title="전체 보기" aria-label="전체 보기" onClick={() => rf.fitView({ ...FIT, duration: 200 })}><IconFit size={14} /></button>}
+        {view === 'canvas' && <button type="button" className="pl-ib" data-plan-fit title="맞춤 (노드가 다 보이게)" aria-label="맞춤" onClick={() => rf.fitView({ ...FIT, duration: 200 })}><IconFitView size={14} /></button>}
         <button type="button" className="pl-ib" data-plan-view={view === 'canvas' ? 'list' : 'canvas'} title={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'} aria-label={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'}
           onClick={() => setView(view === 'canvas' ? 'list' : 'canvas')}>{view === 'canvas' ? <IconList size={14} /> : <IconFlow size={14} />}</button>
+        <button type="button" className={`pl-ib ${full ? 'on' : ''}`} data-plan-full aria-pressed={full} title={full ? '작게 (Esc)' : '전체 화면'} aria-label={full ? '작게' : '전체 화면'} onClick={toggleFull}>{full ? <IconShrink size={14} /> : <IconExpand size={14} />}</button>
       </div>
       {!ro && <KeysButton />}
       {simpleErr && <div className="pl-simple-err" data-plan-simple-err role="alert">{simpleErr}</div>}
@@ -443,6 +522,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
           <button role="menuitem" data-plan-add="branch" title="갈래" onClick={() => add('branch')}><IconBranch size={13} />갈래</button>
         </div>
       )}
+      {ans && <AnsMenu ans={ans} ids={ans.ids || stepIds()} nodes={nodes} numOf={ctx.numOf} onPick={pickAns} menuRef={ansRef} />}
       {cv.cm && <CanvasMenu at={cv.cm} items={menuItems({ ...cv.cm.t, nodes: cv.cm.t.nodes.filter((id) => !nodes.some((n) => n.id === id && isStart(n))) }, { dup, remove: removeT })} onClose={cv.close} />}
     </div>
   );
@@ -461,7 +541,7 @@ function toDraft(plan0) {
   let plan = withStart(plan0); if (!plan.nodes.every((n) => n.pos)) plan = layoutPlan(plan);
   const x0 = Math.min(0, ...plan.nodes.map((n) => n.pos.x)), y0 = Math.min(0, ...plan.nodes.map((n) => n.pos.y));
   const nodes = plan.nodes.map((n) => (n.kind === 'start' ? startRf(n, { x: n.pos.x - x0, y: n.pos.y - y0 }) : { id: n.id, type: 'plan', position: { x: n.pos.x - x0, y: n.pos.y - y0 },
-    data: { node: { id: n.id, kind: n.kind, ...(n.name ? { name: n.name } : {}), ...(n.pause ? { pause: true } : {}), items: (n.items || []).map((it) => ({ ...it })) } } }));
+    data: { node: { id: n.id, kind: n.kind, ...(n.name ? { name: n.name } : {}), ...(n.pause ? { pause: true } : {}), ...(n.answer ? { answer: n.answer } : {}), items: (n.items || []).map((it) => ({ ...it })) } } }));
   const edges = plan.edges.map((e) => ({ id: `e-${e.from[0]}.${e.from[1]}-${e.to[0]}`, source: e.from[0], sourceHandle: e.from[1], target: e.to[0], targetHandle: 'in', markerEnd: arrow, label: PORT_LABEL[e.from[1]],
     type: 'plan', data: e.bend ? { bend: { dx: e.bend.dx, dy: e.bend.dy } } : {} })); // Track D
   return { nodes, edges };
@@ -509,17 +589,19 @@ export function PlanEditor(props) {
   return <ReactFlowProvider key={`${dkey}#${rev}`}><Editor key={dkey} {...props} /></ReactFlowProvider>;
 }
 
-// 칩 상태: done 끝남 · cur 지금 · pause 여기서 확인 대기 · halt 멈춘 단계 · skip 안 감(흐림) · wait 아직
+// 칩 상태: done 끝남 · cur 지금 · pause 여기서 확인 대기 · halt 멈춘 단계 · again 다시 돌 차례 · skip 안 감(흐림) · wait 아직
+//   again (12-02 T6) = 서버 run.again (planAgain): 반복 고리가 돌아오기 전이라 아직 run.done에 있어도 '끝남'으로 안 보임. 그 갈래의 지난 판단으로 흐리게 하지도 않음 (다시 판단함)
 function chipStates(plan, run) {
   const done = new Set(run.done.map((x) => x.nodeId)), off = new Set(), live = run.status === 'running' || run.status === 'paused' || (run.status === 'stopped' && !!run.at); // 멈춘 자리가 남은 중단(재개 가능) = 남은 단계는 '아직' (11-29 H)
-  for (const x of run.done) if (x.choice) { const e = plan.edges.find((y) => y.from[0] === x.nodeId && y.from[1] !== x.choice); if (e && !done.has(e.to[0])) off.add(e.to[0]); }
+  const again = new Set(live ? run.again || [] : []);
+  for (const x of run.done) if (x.choice && !again.has(x.nodeId)) { const e = plan.edges.find((y) => y.from[0] === x.nodeId && y.from[1] !== x.choice); if (e && !done.has(e.to[0])) off.add(e.to[0]); }
   const at = new Set(run.group || [run.at]), pz = new Set(run.pausedGroup || [run.paused]); // 병렬 묶음 = 여러 칩이 같이 지금·확인 대기
-  return Object.fromEntries(plan.nodes.map((n) => [n.id, run.status === 'paused' && pz.has(n.id) ? 'pause' : done.has(n.id) ? 'done'
+  return Object.fromEntries(plan.nodes.map((n) => [n.id, run.status === 'paused' && pz.has(n.id) ? 'pause' : again.has(n.id) ? 'again' : done.has(n.id) ? 'done'
     : at.has(n.id) && run.status !== 'paused' ? (run.status === 'running' ? 'cur' : 'halt') : !live || off.has(n.id) ? 'skip' : 'wait']));
 }
 // AI가 세운 계획 (앱 도구 todo_set): todo 상태 → 칩
 const TODO_CHIP = { completed: 'done', in_progress: 'cur', pending: 'wait' };
-const ST_WORD = { done: '끝남', cur: '지금', wait: '아직', pause: '여기서 확인', halt: '멈춤', skip: '안 감' };
+const ST_WORD = { done: '끝남', cur: '지금', wait: '아직', pause: '여기서 확인', halt: '멈춤', skip: '안 감', again: '다시 돌 차례' };
 const byTime = (x, y) => String(x.createdAt || '').localeCompare(String(y.createdAt || ''));
 const planName = (plan) => (plan.by === 'claude' ? 'AI 할 일' : planOrder(plan).order.find((n) => n.kind !== 'start')?.name || 'workflow');
 const itemLabel = (it) => (it.type === 'blank' ? it.label || 'blank' : LABEL[it.type]);
@@ -710,7 +792,7 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
   const choice = pn && pv.r?.done.find((x) => x.nodeId === pn.id && x.choice)?.choice;
   const jump = () => { const t = target(pv.plan, pn); if (t) hit(t); setPop(null); };
 
-  const chipIn = (w, n) => <>{w.st[n.id] === 'done' ? <IconCheck size={11} /> : w.st[n.id] === 'pause' ? <IconFlag size={11} /> : w.st[n.id] === 'cur' ? <StatusMark st={{ s: 'working' }} /> : n.kind === 'branch' ? <IconBranch size={11} /> : null}{w.nums[n.id] || ''}{n.name ? <span className="aw-ellipsis">{n.name}</span> : null}</>;
+  const chipIn = (w, n) => <>{w.st[n.id] === 'done' ? <IconCheck size={11} /> : w.st[n.id] === 'pause' ? <IconFlag size={11} /> : w.st[n.id] === 'cur' ? <StatusMark st={{ s: 'working' }} /> : w.st[n.id] === 'again' ? <IconReturn size={11} /> : n.kind === 'branch' ? <IconBranch size={11} /> : null}{w.nums[n.id] || ''}{n.name ? <span className="aw-ellipsis">{n.name}</span> : null}</>;
   // par = 앞 칩과 같은 번호의 단계 (한 단계에서 여러 단계로 갈라진 병렬, 서브 agent로 동시에)
   const chip = (w, n, prev) => {
     const open = pop?.pid === w.plan.id && pop.id === n.id;

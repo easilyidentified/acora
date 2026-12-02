@@ -155,6 +155,20 @@ const bot9 = await pos9(), mark9b = await ev(`!!document.querySelector('${p9} [d
 r.스크롤_따라가기 = top9 === '프롬프트 1/2' && mark9 && bot9 === '프롬프트 2/2' && mark9b;
 if (!r.스크롤_따라가기) console.log({ top9, mark9, bot9, mark9b });
 
+// 10. (12-02 T6) 갈래 '아님 → 다시': 시작 → C → Q(갈래) · 아님 → E(보충) → C · 맞음 → F. 아님 직후 E가 도는 동안 서버 run.again = [C, Q] (planAgain, plan_engine G17)
+//     → C·Q 칩은 '끝남'(done)이 아니라 '다시 돌 차례'(again) · F는 흐리지 않음(아직) · 팝오버 글 '다시 돌 차례'
+const c10 = (await api('POST', '/api/convs', { as: ME })).conv, p10 = `[data-pane="conv:${c10.id}"]`, b10 = `${p10} [data-plan-bar]`;
+await fire('mmp:open-conv', { id: c10.id });
+await until(`document.querySelector('${p10}')?.style.display === 'flex'`); await sleep(500);
+const P10 = { id: 'PLAN-p10', by: 'user', createdAt: at(200), nodes: [{ id: 's', kind: 'start', items: [], pos: { x: -120, y: 0 } }, S('C', '팩트체크', '팩트체크', 0), { id: 'Q', kind: 'branch', name: '빈칸?', items: [{ type: 'query', text: '빈칸 있나' }], pos: { x: 300, y: 0 } }, S('E', '보충', '공백 보충', 600), S('F', '정리', '정리', 600)],
+  edges: [{ from: ['s', 'out'], to: ['C', 'in'] }, { from: ['C', 'out'], to: ['Q', 'in'] }, { from: ['Q', 'no'], to: ['E', 'in'] }, { from: ['E', 'out'], to: ['C', 'in'] }, { from: ['Q', 'yes'], to: ['F', 'in'] }] };
+await fire('acora:test-conv', { convId: c10.id, conv: { plans: [P10], barPlan: P10.id, run: { planId: P10.id, at: 'E', done: [{ nodeId: 'C' }, { nodeId: 'Q', choice: 'no' }], again: ['C', 'Q'], status: 'running' } } });
+const s10 = await until(`(() => { const b = document.querySelector('${b10}'); const st = (id) => b?.querySelector('[data-plan-chip="' + id + '"]')?.dataset.st; return b && st('C') && { C: st('C'), Q: st('Q'), E: st('E'), F: st('F') }; })()`);
+await click(`${b10} [data-plan-chip="C"]`);
+const w10 = await until(`document.querySelector('${b10} [data-plan-pop="C"] .pl-pop-st')?.textContent`, 2000);
+r.아님_다시_끝남아님 = s10?.C === 'again' && s10.Q === 'again' && s10.E === 'cur' && s10.F === 'wait' && w10 === '다시 돌 차례';
+if (!r.아님_다시_끝남아님) console.log({ s10, w10 });
+
 ws.close();
 console.log(r);
 const ok = Object.values(r).every(Boolean);

@@ -1,12 +1,14 @@
 // workflow 규격 시험 (11-28 C1, shared/plan.mjs · planOrder · workspace 실행 순서 함수). 서버·화면 없음
 // G1 옛 workflow → 시작점 붙임 · G2 시작점 규칙 · G3 갈래 출구 여러 화살표 그대로 · G4 말없이 안 바꿈(닿지 않음·잘못된 화살표 = 오류, 같은 화살표만 하나로)
 // G5 공식 꾸러미 8개 통과 · G6 첫 묶음(시작점 병렬·옛 계획) · G7 번호·지도에 시작점 · G8 언제 형식 · G9 화살표 꺾임 보존 · G10 배치 · G12 도구 입력 스키마 ↔ 검사 같은 판정
+// G16 답변 형식 칸 answer (12-02 T7) · G17 '다시 돌 차례' run.again (12-02 T6)
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkPlan, cleanPlan, cleanWhen, whenText, layoutPlan, nodeHeight, START_GAP, PLAN_SCHEMA, WHEN_SCHEMA } from '../shared/plan.mjs';
 import { planOrder, planStart } from '../shared/planOrder.mjs';
 import { checkPack, planWithResult } from '../shared/wfpack.mjs';
-import { planFirst, planMap, planPick, planNexts, planAdvance, LOOP_MAX, loopError, partsToAI } from '../server/agents/workspace.mjs';
+import { planFirst, planMap, planPick, planNexts, planAdvance, LOOP_MAX, loopError, partsToAI, stepText, groupText, judgeText } from '../server/agents/workspace.mjs';
+import { ANSWER } from '../shared/terms.mjs';
 
 const r = {};
 const log = (k, ok, extra = '') => { r[k] = !!ok; console.log(`${ok ? 'PASS' : 'FAIL'} ${k}${extra ? ' — ' + extra : ''}`); };
@@ -101,8 +103,11 @@ const S0 = { id: 's', kind: 'start' }, A = st('a'), plans = [
   [{ nodes: [S0, { ...A, items: Array.from({ length: 21 }, () => ({ type: 'query', text: 'x' })) }], edges: [E('s', 'out', 'a')] }, false],
   [{ nodes: [S0, { ...A, items: [{ type: 'query', text: 'x'.repeat(4001) }] }], edges: [E('s', 'out', 'a')] }, false],
   [{ name: 'x', flow: [] }, false],
+  [{ nodes: [S0, { ...A, answer: 'short' }], edges: [E('s', 'out', 'a')] }, true],
+  [{ nodes: [S0, { ...A, answer: 'long' }], edges: [E('s', 'out', 'a')] }, false],
+  [{ nodes: [S0, A, { ...br('b'), answer: 'none' }], edges: [E('s', 'out', 'a'), E('a', 'out', 'b')] }, false], // 갈래 answer: 스키마는 kind별로 못 봄 → 검사만
 ];
-const schemaOnlyMiss = new Set([7]); // 노드 kind에 따른 출구·닿음·시작점 하나는 검사(checkPlan)만 봄
+const schemaOnlyMiss = new Set([7, 13]); // 노드 kind에 따른 출구·닿음·시작점 하나는 검사(checkPlan)만 봄
 const pBad = plans.filter(([p, ok], i) => (!!checkPlan(p).plan) !== ok || (!schemaOnlyMiss.has(i) && vP(p) !== ok)).map(([p]) => JSON.stringify(p).slice(0, 60));
 log('G12 스키마 ↔ 검사 같은 판정', !wBad.length && !pBad.length, [...wBad, ...pBad].join(' | '));
 
@@ -135,6 +140,28 @@ log('G15 반복 상한 = LOOP_MAX번 뒤 멈춤 · 재개 뒤 다시 셈', stop1
 const r15b = { done: [], ...planFirst(p14) }; let k15b = [], turns15b = 0;
 while (k15b && turns15b++ < 200) { const at = r15b.at; k15b = planAdvance(p14, r15b, [{ id: at }], at === 'q' ? 'no' : null, Infinity, 3); if (k15b) r15b.at = k15b[0] || null; }
 log('G15b 반복 상한 인자 3 = 3번 뒤 멈춤 · 오류 글에 3', k15b === null && r15b.loops.q === 3 && r15b.error === '반복이 3번을 넘어 멈췄어요' && turns15b === 2 * 3 + 3, `${turns15b}턴 · ${JSON.stringify(r15b.loops)} · ${r15b.error}`);
+
+// G16 답변 형식 (12-02 T7): 노드 칸 answer = 기본(칸 없음) · short · none. 검사가 남김 · 단계 글(stepText)·병렬 묶음 글(groupText)·지도에 노드마다 지시 한 줄 (말 = shared/terms.mjs ANSWER) · 칸 없는 옛 계획 = 그대로 · 갈래 판단 글 그대로
+const p16 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a'), st('b', { answer: 'short' }), st('c', { answer: 'none' }), br('q'), st('d')], edges: [E('s', 'out', 'a'), E('a', 'out', 'b'), E('a', 'out', 'c'), E('b', 'out', 'q'), E('c', 'out', 'q'), E('q', 'yes', 'd')] });
+const N16 = (id) => p16.nodes.find((n) => n.id === id), old16 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a')], edges: [E('s', 'out', 'a')] });
+const g16 = groupText(p16, [N16('b'), N16('c')]), FILE = '작업 폴더에 파일로 남기고 경로만';
+const sb = stepText(p16, N16('b')), sc = stepText(p16, N16('c')), sa = stepText(p16, N16('a'));
+log('G16 답변 형식 칸 · 단계 글 지시 한 줄 · 기본 = 그대로', !('answer' in N16('a')) && N16('b').answer === 'short' && N16('c').answer === 'none'
+  && sa === '[계획 단계 1/3]\n- 쿼리: a' && stepText(old16, old16.nodes[1]) === '[계획 단계 1/1]\n- 쿼리: a'
+  && sb.endsWith(`\n- ${ANSWER.short.line}`) && sc.endsWith(`\n- ${ANSWER.none.line}`) && sb.includes(FILE) && sc.includes(FILE) && ANSWER.short.name === '짧게 답변하기' && ANSWER.none.name === '답변 생략하기' && ANSWER[''].name === '그냥 답변하기'
+  && g16.includes(sb) && g16.includes(sc) && g16.split('답변 형식:').length === 3 && !judgeText(N16('q')).includes('답변 형식') && planMap(p16).includes(ANSWER.short.line)
+  && /answer는 step만/.test(checkPlan({ nodes: [{ id: 's', kind: 'start' }, st('a', { answer: 'long' })], edges: [E('s', 'out', 'a')] }).error || ''), `${sb} | ${sc}`);
+
+// G17 '다시 돌 차례' (12-02 T6): 시작 → c → q(갈래) · 아님 → e(보충) → c (다시) · 맞음 → f. 아님 직후 e가 도는 동안 c·q는 아직 run.done에 있지만 run.again (진행 줄 '끝남' 아님)
+//   e가 끝나 c로 돌아오면 again 없음 (c = 지금) · 판단 중인 갈래 너머는 셈하지 않음 (a → q 아님 → a 꼴에서 q를 판단하는 동안 a는 again 아님)
+const p17 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('c'), br('q'), st('e'), st('f')], edges: [E('s', 'out', 'c'), E('c', 'out', 'q'), E('q', 'no', 'e'), E('e', 'out', 'c'), E('q', 'yes', 'f')] });
+const r17 = { done: [], ...planFirst(p17) }, adv17 = (choice) => { const k = planAdvance(p17, r17, [{ id: r17.at }], choice); r17.at = k[0] || null; };
+adv17(null); const atQ = { at: r17.at, again: r17.again };
+adv17('no'); const atE = { at: r17.at, done: r17.done.map((x) => x.nodeId).join(), again: (r17.again || []).slice().sort().join() };
+adv17(null); const backC = { at: r17.at, again: r17.again, done: r17.done.length };
+const r17b = { done: [], ...planFirst(p14) }; planAdvance(p14, r17b, [{ id: 'a' }]); r17b.at = 'q';
+log("G17 아님 → 보충 → 다시: 보충 도는 동안 앞 단계 = 다시 돌 차례 (끝남 아님)", atQ.at === 'q' && !atQ.again && atE.at === 'e' && atE.done === 'c,q' && atE.again === 'c,q' && backC.at === 'c' && !backC.again && backC.done === 0 && !r17b.again,
+  JSON.stringify({ atQ, atE, backC }));
 
 const n = Object.values(r).filter(Boolean).length, all = Object.keys(r).length;
 console.log(`\n${n}/${all} 통과`);

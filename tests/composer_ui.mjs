@@ -65,14 +65,15 @@ const k2b = await until(`!!document.querySelector('${C} textarea') && !document.
 r.K2_workflow_키보드 = !!k2a && !!k2b;
 if (!r.K2_workflow_키보드) console.log({ k2a, k2b, x0, d: await ev(`(() => { const t = document.querySelector('${C} [data-mode-toggle]'); return { ed: !!document.querySelector('${pane} [data-plan-editor]'), ta: !!document.querySelector('${C} textarea'), p: t.getAttribute('aria-pressed'), m: t.dataset.mode, l: t.getAttribute('aria-label'), x: t.getBoundingClientRect().left }; })()`) });
 
-// G2-5 아이콘 줄 넓이: 글·workflow 모드 모두 아래 줄 = 입력칸 상자 넓이 (모드별 넓이 규칙 없음, 12-01)
-const widths = () => ev(`(() => { const c = document.querySelector('${C}'); const w = (q) => Math.round(c.querySelector(q).getBoundingClientRect().width); return { box: w('.cmp-box'), bar: w('.cmp-bar') }; })()`);
-const wText = await widths();
+// T1 (12-02) 아래 줄 넓이 = 두 모드 같음(--cmp-w), workflow 상자만 넓어짐(--cmp-plan-w) → 아래 줄 아이콘 x 위치가 두 모드에서 같음
+const widths = (root) => ev(`(() => { const c = document.querySelector('${root}'); const b = (q) => c.querySelector(q).getBoundingClientRect(); return { box: Math.round(b('.cmp-box').width), boxH: Math.round(b('.cmp-box').height), bar: Math.round(b('.cmp-bar').width), xs: [...c.querySelectorAll('.cmp-bar > button')].map((x) => Math.round(x.getBoundingClientRect().left)) }; })()`);
+const wText = await widths(C);
 await click(`${C} [data-mode-toggle]`); await until(`!!document.querySelector('${pane} [data-plan-editor]')`); await sleep(300);
-const wPlan = await widths();
+const wPlan = await widths(C);
+await shot('composer_t1_workflow.png');
 await click(`${C} [data-mode-toggle]`); await until(`!!document.querySelector('${C} textarea')`);
-r.G2_아이콘줄_넓이 = Math.abs(wText.bar - wText.box) <= 1 && Math.abs(wPlan.bar - wPlan.box) <= 1;
-if (!r.G2_아이콘줄_넓이) console.log({ wText, wPlan });
+r.T1_아이콘_x_두모드_같음 = wText.xs.length >= 4 && wText.xs.join() === wPlan.xs.join() && wText.bar === wPlan.bar && wText.box === wText.bar && wPlan.box > wText.box;
+console.log('T1 재기', { wText, wPlan });
 
 // G2-6 펼침 목록 자리: 아래쪽 입력칸 = 위로 · 창이 낮으면 최대 높이 = 보이는 높이, 목록 안 스크롤
 const menuAt = (root, name) => until(`(() => { const m = document.querySelector('${root} [data-cmp-menu="${name}"]'), b = document.querySelector('${root} .cmp-bar').getBoundingClientRect(); if (!m || !m.dataset.side) return null; const x = m.getBoundingClientRect(); return { side: m.dataset.side, top: Math.round(x.top), bottom: Math.round(x.bottom), barTop: Math.round(b.top), barBottom: Math.round(b.bottom), ih: innerHeight, scroll: m.scrollHeight > m.clientHeight + 1, oy: getComputedStyle(m).overflowY }; })()`);
@@ -201,6 +202,15 @@ const f0 = await fold();
 await shot('start_1_fold.png');
 r.S1_새탭_시작화면 = s1?.h === '무엇을 맡길까요' && s1.ph === '무엇이든 맡기세요' && s1.btns === 'agent 만들기|Workflows 둘러보기' && s1.small === 0 && f0?.open === '0' && f0.bar === false && f0.send;
 if (!r.S1_새탭_시작화면) console.log({ SP, s1, f0 });
+// T2 (12-02) 첫 화면 workflow 상자 = 대화 안 workflow 상자 (같은 창 크기, 넓이는 Composer 규칙 하나 · 감싼 틀은 넓이를 정하지 않음)
+await ev(`document.querySelector('${SC} textarea').focus(), true`); await until(`document.querySelector('${SC}')?.dataset.cmpOpen === '1'`);
+await click(`${SC} [data-mode-toggle]`); await until(`!!document.querySelector('${SP} [data-plan-editor]')`); await sleep(300);
+const sPlan = await widths(SC);
+await shot('start_t2_workflow.png');
+await click(`${SC} [data-mode-toggle]`); await until(`!!document.querySelector('${SC} textarea')`);
+await ev(`document.querySelector('.aw-side .aw-newbtn').focus(), true`); await until(`document.querySelector('${SC}')?.dataset.cmpOpen === '0'`);
+r.T2_첫화면_workflow_넓이_같음 = sPlan.box === wPlan.box && sPlan.xs.length >= 3;
+console.log('T2 재기', { 대화안: { box: wPlan.box, boxH: wPlan.boxH }, 첫화면: { box: sPlan.box, boxH: sPlan.boxH } });
 // 누르면 펼침 → 글 쓰고 → 초점이 나가면(다른 곳으로 초점·바깥 누름) 접힘, 글은 그대로
 await setTa(`${SC} textarea`, '경쟁사 소식 정리해 줘');
 const f1 = await until(`(() => { const c = document.querySelector('${SC}'); return c?.dataset.cmpOpen === '1' && getComputedStyle(c.querySelector('.cmp-bar')).visibility !== 'hidden' && !!c.querySelector('[data-cmp-mode]') && !!c.querySelector('[data-cmp-model]') && !!c.querySelector('[data-mode-toggle]'); })()`);

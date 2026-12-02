@@ -1,5 +1,5 @@
 // workflow 그림(plan) 규격 하나 (11-28 S3): 서버(보낼 때·조각 검사)와 화면(첨부 칩·생성형 UI Workflow·캔버스 붙여넣기)이 같은 검사·배치를 씀
-// plan = {nodes:[{id, kind:'start'|'step'|'branch', name?, pause?, est?, when?, items:[{type, label?, text}], pos:{x,y}}], edges:[{from:[id,'out'|'yes'|'no'], to:[id,'in'], bend?}]}
+// plan = {nodes:[{id, kind:'start'|'step'|'branch', name?, pause?, answer?, est?, when?, items:[{type, label?, text}], pos:{x,y}}], edges:[{from:[id,'out'|'yes'|'no'], to:[id,'in'], bend?}]}
 // 11-28 C1 (빌드 계획 v2):
 // - 시작점(kind 'start') 하나. 단계 아님(번호·AI에게 보내는 단계 없음), 출구 out만, 들어오는 화살표 없음. when = 언제 (있으면 Automation)
 // - 모든 출구(start.out·step.out·branch.yes·branch.no)에 화살표 여러 개 = 병렬
@@ -10,6 +10,7 @@ import { planOrder, planStart } from './planOrder.mjs';
 export const ITEM_TYPES = ['query', 'ref', 'url', 'ban', 'blank'];
 export const KINDS = ['start', 'step', 'branch'];
 export const NODES_MAX = 40; // 시작점 빼고
+export const ANSWERS = ['short', 'none']; // 단계 답변 형식 (12-02 T7): 칸 없음 = 그냥 답변하기(기본). 이름·AI 지시는 shared/terms.mjs ANSWER
 export const EDGES_MAX = 120;
 const ITEMS_MAX = 20, TEXT_MAX = 4000, NAME_MAX = 60, LABEL_MAX = 30;
 const ID_SRC = '^[\\w-]{1,40}$', HHMM_SRC = '^([01]\\d|2[0-3]):[0-5]\\d$'; // 검사(정규식)와 도구 입력 스키마(pattern)가 같은 글을 씀
@@ -40,6 +41,7 @@ const NODE_SCHEMA = { type: 'object', properties: {
   kind: { enum: KINDS, description: 'start 시작점(꼭 하나, 단계 아님) · step 단계 · branch 갈래(출구 yes·no, 조건은 query)' },
   name: { type: 'string', maxLength: NAME_MAX },
   pause: { type: 'boolean', description: 'true = 그 단계 뒤 주인 확인 (멈춤)' },
+  answer: { enum: ANSWERS, description: 'step만: 답변 형식. short = 짧게 답변 · none = 답변 생략. 없으면 그냥 답변 (기본)' },
   items: { type: 'array', maxItems: ITEMS_MAX, items: ITEM_SCHEMA, description: 'step·branch의 항목 (start는 비움)' },
   when: { ...WHEN_SCHEMA, description: 'start만: 언제 (Automation)' },
 }, required: ['id', 'kind'] };
@@ -80,7 +82,8 @@ export function checkPlan(raw) {
       if (items.length > ITEMS_MAX) return bad(`노드 ${id}: 항목은 ${ITEMS_MAX}개까지`);
       if (items.some((i) => String(i?.text ?? '').length > TEXT_MAX)) return bad(`노드 ${id}: 항목 글은 ${TEXT_MAX}자까지`);
       const name = String(n.name || '').trim().slice(0, NAME_MAX);
-      x = { id, kind, ...(name ? { name } : {}), ...(n.pause ? { pause: true } : {}), ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}), // est = 예상 초 (Workflows 꾸러미, 진행 막대)
+      if (n.answer != null && n.answer !== '' && (kind !== 'step' || !ANSWERS.includes(n.answer))) return bad(`노드 ${id}: answer는 step만 ${ANSWERS.join('·')} (없으면 그냥 답변)`);
+      x = { id, kind, ...(name ? { name } : {}), ...(n.pause ? { pause: true } : {}), ...(n.answer ? { answer: n.answer } : {}), ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}), // est = 예상 초 (Workflows 꾸러미, 진행 막대)
         items: items.map((i) => {
           const type = ITEM_TYPES.includes(i?.type) ? i.type : 'query', label = type === 'blank' ? String(i?.label || '').trim().slice(0, LABEL_MAX) : '';
           return { type, ...(label ? { label } : {}), text: String(i?.text ?? '') };

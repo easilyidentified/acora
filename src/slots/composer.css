@@ -1,6 +1,6 @@
 /* 입력칸 (11-27 C단계, Composer.jsx). Claude Code 앱처럼: 한 줄 상자 + 아래 작은 줄. 모서리 8/12px (시안 v2) */
-.cmp { position: relative; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 4px; }
-.cmp.cmp-plan { max-width: 1100px; } /* workflow 편집은 넓게. 아래 줄 = 늘 입력칸 넓이 (모드별 넓이 규칙 없음, 12-01 G2) */
+.cmp { --cmp-w: 760px; --cmp-plan-w: 1100px; position: relative; max-width: var(--cmp-w); margin: 0 auto; display: flex; flex-direction: column; gap: 4px; } /* 넓이 값 둘 = 여기 한 곳 (12-02 T1): 아래 줄 = 두 모드 모두 --cmp-w, workflow 상자만 --cmp-plan-w */
+.cmp.cmp-plan { max-width: var(--cmp-plan-w); }
 .cmp .aw-composer.cmp-box { position: relative; max-width: none; margin: 0; flex-direction: row; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 6px; }
 .cmp .aw-composer.cmp-box.pl-on { align-items: stretch; }
 .cmp-wf:hover { background: var(--hover); color: var(--text); }
@@ -15,7 +15,7 @@
 .cmp-file button:hover { color: var(--text); background: var(--hover); }
 .cmp .aw-send, .cmp .aw-stopnow { flex: none; margin: 0; width: 32px; height: 32px; }
 .cmp-stop { width: 10px; height: 10px; border-radius: 2px; background: currentColor; display: block; }
-.cmp-bar { position: relative; display: flex; align-items: center; gap: 2px; padding: 0 2px; min-height: 32px; flex-wrap: wrap; }
+.cmp-bar { position: relative; display: flex; align-items: center; gap: 2px; padding: 0 2px; min-height: 32px; flex-wrap: wrap; width: 100%; max-width: var(--cmp-w); align-self: center; } /* workflow를 켜도 아이콘 자리 그대로 (12-02 T1) */
 .cmp-sp { flex: 1; }
 .cmp:focus { outline: none; }
 .cmp.cmp-shut .cmp-bar { visibility: hidden; } /* 접힘 (S1 시작 입력칸): 초점이 없으면 아래 줄 숨김. 자리는 남겨 둠 = 펼칠 때 입력칸이 움직이지 않고 그 아래에 나타남 (가운데 정렬 화면에서 위로 밀려 마우스를 다시 옮기던 문제, 12-01) */

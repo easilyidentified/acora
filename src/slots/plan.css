@@ -23,7 +23,26 @@
 .pl-pause { flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border-2); border-radius: 50%; background: transparent; color: var(--faint); cursor: pointer; }
 .pl-pause:hover { color: var(--text); background: var(--hover); }
 .pl-pause.on { color: var(--warn); border-color: rgba(253, 176, 34, .6); background: rgba(253, 176, 34, .1); }
-.pl-chk { flex: none; font-size: 11px; color: var(--warn); }
+/* 답변 형식 (12-02 T7): 노드 머리 말풍선 (깃발 왼쪽, 늘 보임 · 기본 = 흐리게) · 도구 줄 [답변 형식 ▾] + 세로선 · 메뉴 (.pl-menu 모양·움직임 그대로) */
+.pl-ans { flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--faint); opacity: .55; cursor: pointer; }
+.pl-ans:hover { opacity: 1; color: var(--text); background: var(--hover); }
+.pl-ans.set { opacity: 1; color: var(--text); background: var(--sel); }
+span.pl-ans { cursor: default; }
+span.pl-ans:hover { background: transparent; }
+span.pl-ans.set:hover { background: var(--sel); }
+.pl-grid .pl-ib.pl-ans-btn { width: auto; padding: 0 5px; display: inline-flex; align-items: center; gap: 1px; }
+.pl-tsep { width: 1px; height: 18px; align-self: center; background: var(--border-2); }
+.pl-ans-menu { min-width: 220px; z-index: 12; }
+.pl-menu-h { max-width: 240px; padding: 4px 10px; font-size: 11px; color: var(--faint); }
+.pl-ans-ck { margin-left: auto; display: inline-flex; color: var(--muted); }
+/* 전체 화면 (12-02 T3): 편집기 요소 그대로 맨 위 층(popover). 둘레 24px · 바탕 어둡게 · 확대 비율 [−] n% [+] (왼쪽 아래, 단축키 전구 옆) */
+.pl-grid.pl-full:popover-open { position: fixed; inset: 24px; width: auto; height: auto; max-width: none; max-height: none; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--canvas); color: var(--text); overflow: hidden; box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
+.pl-grid.pl-full::backdrop { background: var(--overlay, rgba(0, 0, 0, .5)); animation: m-fade-in var(--d-mid, 0s) var(--e-out, ease-out); }
+.pl-zoom { position: absolute; left: 44px; bottom: 8px; z-index: 7; display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow); }
+.pl-zoom.ro { left: 8px; }
+.pl-zoom span { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pl-zb { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
+.pl-zb:hover { background: var(--hover); color: var(--text); }
 .pl-grid { position: relative; }
 .pl-hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: 13px; pointer-events: none; }
 .pl-items { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
