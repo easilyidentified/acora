@@ -6,13 +6,14 @@
 // D4 갤러리 카드 우클릭 → 삭제 → 없어짐
 // D5 agent 화면 Automation 줄 우클릭 → 새 창에서 열기 → Automation 화면 ⋮ ([지금 실행] 오른쪽) → 삭제 → 탭 닫힘 · 줄 빠짐
 // D6 Automation 목록 화면 줄 우클릭 → 삭제 → 줄 빠짐
-// D7 파일 줄 우클릭 = [삭제]만 → 확인 글 → 없어짐 · 줄의 지우기 아이콘 = 같은 확인 창
+// D7 작업 폴더 줄 우클릭 = 칸의 일(보기·첨부·복사·잘라내기·붙여넣기·이름 바꾸기·새 폴더) · 바탕화면 다리(휴지통) 없으면 삭제 없음 · 있으면 [삭제] → "'이름' 파일 삭제" + '휴지통으로 옮겨요' → 다리로 · Delete 키 = 같은 확인 창 (12-02 F8)
 // D8 왼쪽 메뉴 줄 우클릭: 대화 = [다른 agent에 할당 ›][삭제] (새 창 열기 없음) · agent = [새 창에서 열기][삭제] → 새 탭 (12-02 B3a·B3b)
 // D9 대화 우클릭 → 다른 agent에 할당 › (agent 목록 · 할당 없음) → 서버 projectId 바뀜 (대화 머리 'agent 할당'과 같은 API)
 // D10 대화 머리 ⋮ = 같은 메뉴 → 삭제 → "'제목' 대화 삭제" + 한 줄 → 탭 닫힘 · 줄 빠짐 · 서버에서 없어짐
 // D11 agent 줄 우클릭 → 삭제 → 함께 지워지는 개수 줄 · 이름을 써야 [삭제] → 지움 → 줄·탭 빠짐 · 서버에서 없어짐
 // D12 agent 화면 ⋮ = [삭제] → 같은 확인 창 → 지움 → 탭 닫힘
 import fs from 'node:fs';
+import path from 'node:path';
 import { reduceMotionOn } from './reduce-motion.mjs';
 
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
@@ -48,7 +49,7 @@ await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같�
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`, r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
-// 준비: agent · 아티팩트 2 · Automation 2 (제안 → 적용) · 파일 2 · 대화 1
+// 준비: agent · 아티팩트 2 · Automation 2 (제안 → 적용) · 작업 폴더 파일 2 · 대화 1
 const ag = (await api('POST', '/api/agents', { as: ME, name: '지움' + Date.now().toString(36).slice(-5), role: '시험' })).agent;
 const page = (t) => `<!doctype html><html><body><h1>${t}</h1></body></html>`;
 const A1 = (await api('POST', `/api/projects/${ag.id}/dashboards`, { as: ME, kind: 'html', title: '월별 매출', html: page(1) })).dashboard;
@@ -61,7 +62,9 @@ for (const [title, at] of [['아침 브리핑', '07:00'], ['저녁 정리', '19:
 }
 const autos = async () => (await api('GET', `/api/automations?${Q}&agent=${ag.id}`)).automations || [];
 const [U1, U2] = (await autos()).sort((x, y) => x.title.localeCompare(y.title)); // 아침 · 저녁
-for (const f of ['회사 소개.md', '말투.md']) { const x = await api('POST', `/api/projects/${ag.id}/files`, { as: ME, name: f, base64: Buffer.from('글').toString('base64') }); if (!x.ok) console.log('파일 준비', x); }
+// 작업 폴더에 파일 두기 (사람이 탐색기로 넣은 것과 같음: 디스크에 바로)
+const putWork = async (agentId, name) => { const w = await api('GET', `/api/agents/${agentId}/work?${Q}`); if (!w.root?.abs) { console.log('작업 폴더 준비', w); return; } fs.writeFileSync(path.join(w.root.abs, name), '글'); };
+for (const f of ['회사 소개.md', '말투.md']) await putWork(ag.id, f);
 if (!A1 || !A2 || !U1 || !U2) { console.log('준비 실패', { A1, A2, U1, U2 }); process.exit(1); }
 const dashOnSrv = async (id) => (await api('GET', `/api/dashboards/${id}?${Q}&meta=1`)).status === 200;
 
@@ -163,23 +166,32 @@ const d6 = await until(`!document.querySelector('[data-del-ask]') && !document.q
 r.D6_Automation_목록_우클릭_삭제 = m6?.items.join('|') === '새 창에서 열기|삭제' && !!d6 && !(await autos()).length;
 if (!r.D6_Automation_목록_우클릭_삭제) console.log({ m6, d6 });
 
-// D7 파일 줄 우클릭 = 삭제만 → 없어짐 · 지우기 아이콘 = 같은 확인 창 (취소)
+// D7 작업 폴더 줄 우클릭 = 칸의 일 · 다리 없으면 삭제 없음 · 다리(가짜 trashWork) 있으면 삭제 → 확인 창 → 다리로 · Delete 키 = 같은 확인 창 (취소)
 await click(`.aw-side [data-project="${ag.id}"]`);
-const fb = `${pp} [data-box="files"]`;
-if (!(await until(`!!document.querySelector('${fb} [data-file="회사 소개.md"]')`, 5000))) console.log('파일 줄 없음', await tabOn(), await ev(`[...document.querySelectorAll('${fb} [data-file]')].map((e) => e.dataset.file).join()`));
-await rclick(`${fb} [data-file="회사 소개.md"]`);
+const fb = `${pp} [data-box="work"]`;
+const wrow = (n) => `${fb} [data-wf-row="${n}"]`;
+if (!(await until(`!!document.querySelector('${wrow('회사 소개.md')}')`, 5000))) console.log('작업 폴더 줄 없음', await tabOn(), await ev(`[...document.querySelectorAll('${fb} [data-wf-row]')].map((e) => e.dataset.wfRow).join()`));
+await rclick(wrow('회사 소개.md'));
 const m7 = await until(`!!document.querySelector('[data-item-menu="file"]')`, 3000) && await menuInfo();
+await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
+await until(`!document.querySelector('[data-item-menu]')`, 3000);
+await ev(`window.acoraDesktop = { trashWork: async (id, paths) => { window.__trash = [id, paths]; return { ok: true, n: paths.length }; } }; true`); // 바탕화면 휴지통 다리 흉내 (실제 휴지통은 desktop_smoke)
+await rclick(wrow('회사 소개.md'));
+const m7b = await until(`!!document.querySelector('[data-item-menu="file"] [data-item-del]')`, 3000) && await menuInfo();
 await click('[data-item-menu] [data-item-del]');
 const a7 = await until(`!!document.querySelector('[data-del-ask="file"]')`, 3000) && await askInfo();
 await click('[data-del-ask] [data-del-ok]');
-const d7 = await until(`!document.querySelector('[data-del-ask]') && !document.querySelector('${fb} [data-file="회사 소개.md"]') && document.querySelector('${fb} [data-files-count]')?.textContent.trim() === '1 / 50'`, 6000);
-await ev(`document.querySelector('${fb} [data-file="말투.md"] button[title="지우기"]').click(), true`);
+const d7 = await until(`!document.querySelector('[data-del-ask]') && JSON.stringify(window.__trash)`, 6000);
+await ev(`document.querySelector('${wrow('말투.md')}').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
+await until(`document.querySelector('${wrow('말투.md')}').getAttribute('aria-selected') === 'true'`, 3000);
+await ev(`document.querySelector('${fb} .wf-list').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })), true`);
 const a7b = await until(`!!document.querySelector('[data-del-ask="file"]')`, 3000) && await askInfo();
 await click('[data-del-ask] [data-del-cancel]');
-const files = ((await api('GET', `/api/projects/${ag.id}?${Q}`)).files || []).map((f) => f.name).join();
-r.D7_파일_우클릭_삭제_아이콘_같은창 = m7?.items.join('|') === '삭제' && a7?.title === "'회사 소개.md' 파일 삭제" && a7.line === '이 agent의 모든 대화에서 빠짐' && !!d7
-  && a7b?.title === "'말투.md' 파일 삭제" && files === '말투.md' && (await ev(`!document.querySelector('[data-del-ask]')`));
-if (!r.D7_파일_우클릭_삭제_아이콘_같은창) console.log({ m7, a7, d7, a7b, files });
+await ev(`delete window.acoraDesktop; true`);
+r.D7_작업폴더_우클릭_삭제_Delete키_같은창 = m7?.items.join('|') === '미리 보기Space|대화에 첨부|복사Ctrl+C|잘라내기Ctrl+X|붙여넣기Ctrl+V|이름 바꾸기F2|새 폴더' && m7b?.items?.at(-1) === '삭제' && m7b.red
+  && a7?.title === "'회사 소개.md' 파일 삭제" && a7.line === '휴지통으로 옮겨요' && d7 === JSON.stringify([ag.id, ['회사 소개.md']])
+  && a7b?.title === "'말투.md' 파일 삭제" && (await ev(`!document.querySelector('[data-del-ask]')`));
+if (!r.D7_작업폴더_우클릭_삭제_Delete키_같은창) console.log({ m7, m7b, a7, d7, a7b });
 
 // D8 왼쪽 메뉴 줄: 대화 = 할당·삭제 (새 창 없음) · agent = 새 창에서 열기·삭제 → 새 탭 (지금 탭 그대로)
 const before = await tabOn();
@@ -238,7 +250,7 @@ const partsOf = () => ev(`[...document.querySelectorAll('[data-del-parts] li')].
 const ag11 = (await api('POST', '/api/agents', { as: ME, name: '지울봇' + Date.now().toString(36).slice(-4), role: '' })).agent;
 const c11 = (await api('POST', '/api/convs', { as: ME, projectId: ag11.id })).conv;
 await api('POST', `/api/projects/${ag11.id}/dashboards`, { as: ME, kind: 'html', title: '지울 표', html: page(3) });
-await api('POST', `/api/projects/${ag11.id}/files`, { as: ME, name: '메모.md', base64: Buffer.from('글').toString('base64') });
+await putWork(ag11.id, '메모.md');
 await until(`!!document.querySelector('.aw-side [data-conv="${c11.id}"]')`, 5000);
 await click(`.aw-side [data-conv="${c11.id}"]`);
 await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${c11.id}'`, 4000);

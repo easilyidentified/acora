@@ -7,18 +7,21 @@ import { useExit } from '../motion.js';
 /**
  * 항목 메뉴 + 삭제 확인 창 (12-01 G3, 시안 9~11·13). 화면에 하나 (AgentWorkspace가 ItemMenuHost로 감쌈)
  * - 입구 둘이 같은 메뉴: 우클릭(useItemMenu()(item) = onContextMenu) · ⋮ 버튼(ItemMore, 보기 화면 머리 끝). 줄의 지우기 아이콘은 확인 창으로 바로 (useAskDelete)
- * - 항목 item = { kind, id, name, open?, assign?, remove, parts?, typeName? } — 종류마다 다른 것은 함수뿐. 이름·없어지는 것 글은 KINDS 한 곳
+ * - 항목 item = { kind, id, name, open?, acts?, assign?, remove, parts?, typeName? } — 종류마다 다른 것은 함수뿐. 이름·없어지는 것 글은 KINDS 한 곳
+ *   acts = [{ key, label, icon?, kbd?, off?, run } | null(구분선)] = 그 칸의 일 (작업 폴더 칸: 보기·열기·복사·붙여넣기·새 폴더…, 12-02 F8). 삭제는 늘 remove 하나 (확인 창)
  *   open 있음 = '새 창에서 열기'(새 탭, Ctrl+클릭과 같은 길) · remove 있음 = '삭제' → 확인 창 → remove() → onRemoved(item) (열린 탭 닫기)
  *   assign = {agents:[{id,name}], current, to(agentId|null)} = '다른 agent에 할당 ›' (agent 목록 · 할당 없음, 대화 머리 'agent 할당'과 같은 API, 12-02 B3a)
  *   parts() = 확인 창에 함께 지워지는 것 줄 · typeName = 이름을 써야 [삭제] (agent, 12-02 B3b)
  * - 확인 창: "'이름' 종류 삭제" · 없어지는 것 한 줄 (+ 줄 목록·이름 입력) · [취소] [삭제]. Esc·바깥 누름 = 취소. 되돌릴 수 없음
- * 선택자: [data-item-menu] [data-item-open] [data-item-assign] [data-assign-sub] [data-assign-pick=id|''] [data-item-del] [data-item-more] [data-del-ask=kind] [data-del-parts] [data-del-name] [data-del-cancel] [data-del-ok]
+ * 선택자: [data-item-menu] [data-item-open] [data-item-act=key] [data-item-assign] [data-assign-sub] [data-assign-pick=id|''] [data-item-del] [data-item-more] [data-del-ask=kind] [data-del-parts] [data-del-name] [data-del-cancel] [data-del-ok]
  */
-// 서버가 지우는 것 그대로 (server/agents/projects.mjs removeDash · server/automations.mjs remove · agent 자료 DELETE · workspace deleteConv · server.mjs agent 지우기)
+// 서버가 지우는 것 그대로 (server/agents/projects.mjs removeDash · server/automations.mjs remove · workspace deleteConv · server.mjs agent 지우기) · 작업 폴더 항목 = OS 휴지통 (바탕화면 다리 trashWork, 되살리기 가능)
 export const KINDS = {
   artifact: { label: '아티팩트', gone: '화면과 데이터가 지워짐. 패널 대화는 남음' },
   auto: { label: 'Automation', gone: 'workflow와 전용 대화가 지워져요' },
-  file: { label: '파일', gone: '이 agent의 모든 대화에서 빠짐' },
+  file: { label: '파일', gone: '휴지통으로 옮겨요' },
+  folder: { label: '폴더', gone: '안의 파일과 함께 휴지통으로 옮겨요' },
+  items: { label: '항목', gone: '휴지통으로 옮겨요' },
   conv: { label: '대화', gone: '메시지와 첨부가 지워져요. 이 대화에서 만든 아티팩트는 남아요' },
   agent: { label: 'agent', gone: '함께 지워져요' },
 };
@@ -43,9 +46,7 @@ export const agentItem = (a, ME, onOpen) => ({ kind: 'agent', id: a.id, name: a.
   parts: () => api('GET', `/api/agents/${encodeURIComponent(a.id)}/cascade?${q(ME)}`).then((x) => [
     x.convs && `대화 ${x.convs}개`, x.automations && [`Automation ${x.automations}개`, '(예약 실행 멈춤)'], x.artifacts && `아티팩트 ${x.artifacts}개`,
     `${x.files ? `파일 ${x.files}개 · ` : ''}지침 · 메모리`].filter(Boolean)) });
-// 파일은 탭이 없어 열기 없음 · 지운 뒤 칸을 다시 읽음 (자료는 알림 없음)
-export const fileItem = (agentId, name, ME, reload) => ({ kind: 'file', id: name, name,
-  remove: () => api('DELETE', `/api/projects/${encodeURIComponent(agentId)}/files/${encodeURIComponent(name)}?${q(ME)}`).then(reload) });
+// 작업 폴더 항목(파일·폴더·여러 개)은 WorkFolder.jsx가 만듦 (acts + remove = 휴지통)
 
 const Ctx = createContext(null);
 const W = 180; // 메뉴 너비 (시안)
@@ -61,7 +62,7 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
   const box = useRef(null), subBox = useRef(null), askBox = useRef(null);
   const [menuShown, menuLeaving] = useExit(menu, box); // 나가는 움직임 뒤 지움 (src/motion.js)
   const [askShown, askLeaving] = useExit(ask, askBox);
-  const show = (item, x, y) => { if (item.open || item.remove || item.assign) { setSub(false); setMenu({ item, x, y }); } };
+  const show = (item, x, y) => { if (item.open || item.remove || item.assign || item.acts?.length) { setSub(false); setMenu({ item, x, y }); } };
   if (showRef) showRef.current = show; // 호스트를 그리는 화면(왼쪽 메뉴)도 같은 메뉴를 씀: menuProps(showRef, item)
   // 메뉴: 바깥 누름·Esc·창 크기 바뀜·스크롤 = 닫힘
   useEffect(() => {
@@ -125,6 +126,9 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
       {it && (
         <div ref={box} className="aw-dd im-menu" role="menu" data-item-menu={it.kind} data-leaving={menuLeaving || undefined} style={{ left: menuShown.x, top: menuShown.y }} onContextMenu={(e) => e.preventDefault()}>
           {it.open && <button role="menuitem" data-item-open onClick={() => { setMenu(null); it.open(); }}><IconOpen size={16} /><span>새 창에서 열기</span></button>}
+          {it.acts?.map((a, i) => (a ? <button key={a.key} role="menuitem" data-item-act={a.key} disabled={a.off} onClick={() => { setMenu(null); a.run(); }}>{a.icon || <i className="im-noic" />}<span>{a.label}</span>{a.kbd && <kbd>{a.kbd}</kbd>}</button>
+            : <div key={`s${i}`} className="aw-dd-sep" role="separator" />))}
+          {it.acts?.length > 0 && it.remove && <div className="aw-dd-sep" role="separator" />}
           {asg?.length > 0 && <div className="im-subwrap" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
             <button role="menuitem" className={sub ? 'on' : ''} data-item-assign aria-haspopup="menu" aria-expanded={sub} onClick={() => setSub(!sub)}><IconAgent size={16} /><span>다른 agent에 할당</span><IconChevron size={14} /></button>
             {sub && <div ref={subBox} className="aw-dd im-menu im-sub" role="menu" data-assign-sub>

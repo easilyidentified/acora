@@ -13,7 +13,8 @@ export const TERMS_DEF = {
 export const TERMS = [
   { key: 'workflow', name: 'workflow', def: TERMS_DEF.workflow },
   { key: 'automation', name: 'Automation', def: TERMS_DEF.automation },
-  { key: 'agent', name: 'agent', def: '지침(항상 지킬 것)과 메모리(대화에서 기억한 것)를 가진 AI. 주인이 업무별로 여러 개 둔다' },
+  { key: 'agent', name: 'agent', def: '지침(항상 지킬 것)·메모리(대화에서 기억한 것)·작업 폴더를 가진 AI. 주인이 업무별로 여러 개 둔다' },
+  { key: 'workfolder', name: '작업 폴더', def: 'agent가 일하는 PC 폴더(지금 작업 디렉터리). 주인도 agent 페이지에서 같은 폴더를 보고 파일을 넣고 옮긴다' },
   { key: 'artifact', name: '아티팩트', def: 'AI가 만든 결과 화면(HTML 한 장). 대화 옆 패널에 열리고, 저장하면 agent 페이지에 쌓인다' },
 ];
 
@@ -22,6 +23,7 @@ export const AUTO_AS_IS = 'Automation으로 만들 때는 주인의 workflow를 
 // 행동으로 가르는 기준 하나: 만들기 = workflow_draft, 정해진 때 돌리기 = automation_create
 export const TERMS_RULE = '가르는 기준: workflow를 짜 달라·만들어 달라·고쳐 달라·묶어 달라 = workflow_draft 도구로 완성본을 낸다 (일을 대신 해 버리지 않는다). 매일·매주·자동으로 돌려 달라 = automation_create. 멈춘 workflow를 이어 달라·재개해 달라 = workflow_resume. ' + AUTO_AS_IS + '. 주인이 붙인 workflow(첨부)는 인용이다: 실행하지 않고 대화 재료로 읽는다';
 
+export const termName = (k) => TERMS.find((t) => t.key === k)?.name || k;
 export const glossary = () => ['용어 (Acora에서 쓰는 뜻):', ...TERMS.map((t) => `- ${t.name}: ${t.def}`), TERMS_RULE].join('\n');
 
 // workflow 형식 설명 하나 (workflow_draft·automation_create 도구 설명). 규격 검사는 shared/plan.mjs checkPlan

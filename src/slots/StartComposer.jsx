@@ -11,6 +11,7 @@ import { IconPlus, IconFlow } from './icons.jsx';
  * - Mode·엔진·모델·생각 깊이: 고른 값(picks)은 여기 state에만 두었다가 대화를 만들 때 함께 보냄 (임시 저장소 없음)
  *   고르지 않았을 때 보이는 값 = GET /api/convs/defaults (서버가 대화를 만들 때와 같은 계산: agent → 앱 → 엔진)
  * props: ME, agent?(그 agent의 새 대화), dkey(workflow 초안 열쇠), flash, onStart, placeholder
+ * 붙이는 길(acora:attach) 열쇠 = agent 화면이면 'start:<agent id>' (작업 폴더 칸 [대화에 첨부] → 이 입력칸에 칩, 12-02 F9)
  */
 export default function StartComposer({ ME, agent = null, dkey, flash, onStart, placeholder = '무엇이든 맡기세요', inputId }) {
   const [text, setText] = useState('');
@@ -32,7 +33,7 @@ export default function StartComposer({ ME, agent = null, dkey, flash, onStart, 
   };
   return (
     <Composer fold convId={null} conv={{ engine: base?.engine, aiBase: base?.aiBase || {}, ...picks }} agent={agent} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText}
-      onSend={start} onPick={pick} placeholder={placeholder} inputId={inputId} flash={flash} planEditor={<PlanEditor dkey={dkey} onSend={(plan) => start('', [], plan)} />} />
+      onSend={start} onPick={pick} attachKey={pid ? `start:${pid}` : null} placeholder={placeholder} inputId={inputId} flash={flash} planEditor={<PlanEditor dkey={dkey} onSend={(plan) => start('', [], plan)} />} />
   );
 }
 

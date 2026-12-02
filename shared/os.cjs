@@ -61,4 +61,30 @@ function killTree(child, { platform = process.platform, wait = false } = {}) {
   try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* 이미 끝남 */ } }
 }
 
-module.exports = { pathOf, dataDir, backupDir, binDirs, pathDirs, parseShellPath, mergePath, hydratePath, killTree };
+// 탐색기·Finder에서 복사한 파일·폴더 경로 (F6 clipboardFiles): OS 파일 목록 형식만 읽는 작은 명령 (글·그림 클립보드는 안 읽음). 출력 = 경로 JSON 배열
+//   win32 = Windows Forms Clipboard.GetFileDropList (CF_HDROP, 여러 개 다) · darwin = NSPasteboard에서 파일 URL만 (JXA) · 그 밖 = 없음(null)
+// (Electron 45 clipboard는 W3C 비동기 API만 남아 CF_HDROP·NSFilenamesPboardType을 직접 못 읽음)
+const CLIP_WIN = "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $l = @(); if ([Windows.Forms.Clipboard]::ContainsFileDropList()) { $l = @([Windows.Forms.Clipboard]::GetFileDropList()) }; ConvertTo-Json -InputObject @($l) -Compress";
+const CLIP_MAC = "ObjC.import('AppKit'); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($.NSArray.arrayWithObject($.NSURL), $.NSDictionary.dictionaryWithObjectForKey($.NSNumber.numberWithBool(true), $.NSPasteboardURLReadingFileURLsOnlyKey)); const o = []; if (u && !u.isNil()) for (let i = 0; i < u.count; i++) o.push(u.objectAtIndex(i).path.js); JSON.stringify(o)";
+function clipboardFilesCmd({ platform = process.platform } = {}) {
+  if (platform === 'win32') return ['powershell', ['-NoProfile', '-NonInteractive', '-STA', '-Command', CLIP_WIN]];
+  if (platform === 'darwin') return ['osascript', ['-l', 'JavaScript', '-e', CLIP_MAC]];
+  return null;
+}
+// 명령 출력 → 그 운영체제의 절대 경로만 (중복 제거, 최대 1000개). 읽을 수 없으면 []
+function parseClipboardFiles(out, { platform = process.platform } = {}) {
+  let a; try { a = JSON.parse(String(out || '').trim() || '[]'); } catch { return []; }
+  if (typeof a === 'string') a = [a];
+  if (!Array.isArray(a)) return [];
+  const P = pathOf(platform);
+  return [...new Set(a.filter((x) => typeof x === 'string' && x.length < 4096 && P.isAbsolute(x)))].slice(0, 1000);
+}
+function clipboardFiles({ platform = process.platform, timeout = 5000 } = {}) {
+  const cmd = clipboardFilesCmd({ platform });
+  if (!cmd) return Promise.resolve([]);
+  return new Promise((resolve) => {
+    execFile(cmd[0], cmd[1], { timeout, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, out) => resolve(err ? [] : parseClipboardFiles(out, { platform })));
+  });
+}
+
+module.exports = { pathOf, dataDir, backupDir, binDirs, pathDirs, parseShellPath, mergePath, hydratePath, killTree, clipboardFilesCmd, parseClipboardFiles, clipboardFiles };

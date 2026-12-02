@@ -1,5 +1,5 @@
 // 화면에 노출하는 최소 기능: 첫 실행 창(로컬 파일) = acora · 앱 본 화면(서버 주소) = acoraDesktop
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // 화면 능력 (운영체제별, 메인 프로세스 desktop/main.cjs DESK.caps가 정해 additionalArguments로 넘김): 창 버튼 자리 · 음성 입력
 let caps = { platform: '', insetLeft: 0, voice: false };
@@ -39,5 +39,12 @@ else if (/^https?:$/.test(location.protocol)) {
     copyText: (t) => ipcRenderer.invoke('acora:app:copy', typeof t === 'string' ? t : ''), // 11-29 G 복사: 클립보드 쓰기만 (읽기 없음). 권한 요청은 계속 모두 거절
     notify: (title, body, tag) => ipcRenderer.invoke('acora:app:notify', String(title || ''), String(body || ''), String(tag || '')), // P6 OS 알림 (나를 기다림·실패만)
     onNotifyClick: (cb) => { ipcRenderer.on('acora:app:notify-click', (_e, id) => cb(String(id || ''))); }, // 알림 누름 → 그 대화 열기
+    // F6 작업 폴더 다리: 화면은 agent id + 작업 폴더 안 상대 경로만 줌. 메인이 서버 resolve로 확인한 절대 경로만 씀 (확인 안 되면 아무것도 안 함)
+    pickFolder: () => ipcRenderer.invoke('acora:app:pickFolder'), // OS 폴더 고르기 창 → 경로 | null
+    revealWork: (agentId, p) => ipcRenderer.invoke('acora:app:revealWork', agentId, p), // 탐색기·Finder에서 보이기 ('' = 작업 폴더 자체 열기)
+    openWork: (agentId, p) => ipcRenderer.invoke('acora:app:openWork', agentId, p), // 기본 앱으로 열기
+    trashWork: (agentId, paths) => ipcRenderer.invoke('acora:app:trashWork', agentId, paths), // OS 휴지통 → {ok, n}
+    clipboardFiles: () => ipcRenderer.invoke('acora:app:clipboardFiles'), // 탐색기·Finder에서 복사한 파일·폴더 절대 경로만 (글·그림은 안 읽음)
+    pathOfDropped: (f) => { try { return webUtils.getPathForFile(f) || ''; } catch { return ''; } }, // 끌어다 놓은 OS 파일의 절대 경로 (File이 아니면 '')
   });
 }

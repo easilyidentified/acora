@@ -72,15 +72,10 @@ try {
   const big = await api('PUT', `/api/projects/${A.id}/memory`, { as: '@나', text: 'x'.repeat(50 * 1024 + 1) });
   log('P3 메모리', m0.text === '' && mw.status === 200 && fs.readFileSync(memFile, 'utf8').includes('고객사 3곳') && !!mw.body.updatedAt && big.status === 400, `파일 ${memFile} 큰 글 ${big.status}`);
 
-  // P4 자료 파일
-  const up = await api('POST', `/api/projects/${A.id}/files`, { as: '@나', name: '../../evil/보고서.txt', base64: Buffer.from('안녕').toString('base64') });
-  const fl = (await api('GET', `/api/projects/${A.id}/files?as=${me}`)).body;
-  const ctxFile = path.join(agentDirOf(DIR, A.id), 'files', '자료', '보고서.txt');
-  const del = await api('DELETE', `/api/projects/${A.id}/files/${encodeURIComponent('보고서.txt')}?as=${me}`);
-  const del2 = await api('DELETE', `/api/projects/${A.id}/files/${encodeURIComponent('보고서.txt')}?as=${me}`);
-  log('P4 자료', up.status === 201 && fl.length === 1 && fl[0].name === '보고서.txt' && fl[0].size === 6 && del.status === 200 && del2.status === 404 && !fs.existsSync(ctxFile),
-    `올림 ${up.status} 이름 ${fl[0]?.name} 삭제 ${del.status}/${del2.status}`);
-  await api('POST', `/api/projects/${A.id}/files`, { as: '@나', name: '자료.md', base64: Buffer.from('# 자료').toString('base64') }); // 다시 올려 둠 (멤버 403 확인용)
+  // P4 옛 자료 API 없어짐 (12-02 F11: agent 파일 = 작업 폴더, tests/work_api.mjs) · 상세에 files 칸 없음
+  const oldUp = await api('POST', `/api/projects/${A.id}/files`, { as: '@나', name: 'a.txt', base64: Buffer.from('x').toString('base64') }), oldList = await api('GET', `/api/projects/${A.id}/files?as=${me}`);
+  const det4 = (await api('GET', `/api/projects/${A.id}?as=${me}`)).body;
+  log('P4 옛 자료 API 없음', oldUp.status === 404 && oldList.status === 404 && det4.ok && !('files' in det4) && !fs.existsSync(path.join(agentDirOf(DIR, A.id), 'files', '자료')), `올림 ${oldUp.status} 목록 ${oldList.status} 키 ${Object.keys(det4).join(',')}`);
 
   // P5 대시보드 저장·버전·raw 헤더·조회수
   const h1 = '<!DOCTYPE html><html><body><h1>v1</h1></body></html>', h2 = h1.replace('v1', 'v2');
@@ -131,9 +126,7 @@ try {
     insGet: (await api('PUT', `/api/projects/${A.id}/instructions`, { as: '@동료', text: 'x' })).status,
     memGet: (await api('GET', `/api/projects/${A.id}/memory?as=${mate}`)).status,
     memPut: (await api('PUT', `/api/projects/${A.id}/memory`, { as: '@동료', text: 'x' })).status,
-    files: (await api('GET', `/api/projects/${A.id}/files?as=${mate}`)).status,
-    fileUp: (await api('POST', `/api/projects/${A.id}/files`, { as: '@동료', name: 'a.txt', base64: '' })).status,
-    fileDel: (await api('DELETE', `/api/projects/${A.id}/files/${encodeURIComponent('자료.md')}?as=${mate}`)).status,
+    work: (await api('GET', `/api/agents/${A.id}/work?as=${mate}`)).status, // 작업 폴더는 주인만 (공유 멤버도 못 봄)
     dashAdd: (await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@동료', kind: 'url', title: 'x', url: 'https://example.com' })).status,
     dashDel: (await api('DELETE', `/api/dashboards/${dash.id}?as=${mate}`)).status,
     agentPatch: (await api('PATCH', `/api/agents/${A.id}`, { as: '@동료', instructions: 'x' })).status,
@@ -168,18 +161,18 @@ try {
   log('P7b 남 역할·일정·지침·메모리 403', Object.values(nself).every((x) => x.status === 403 && x.body.error === 'NOT_SELF') && selfMem.status === 200 && !bDet.schedule && bDet.instructions === '사람이 바꿈'
     && longRole.body.agent?.role.length === 200, `${Object.entries(nself).map(([k, x]) => k + ' ' + x.status).join(' ')} 자기 메모리 ${selfMem.status} 역할 길이 ${longRole.body.agent?.role.length}`);
 
-  // P7g 남의 자료·메모리·상세 읽기 (X-Agent-Id ≠ 대상) → 403 NOT_SELF. 자기 것은 200, 대시보드 목록은 예외(200)
-  const XB = { 'X-Agent-Id': B.id }, fn = encodeURIComponent('자료.md');
+  // P7g 남의 메모리·상세 읽기 (X-Agent-Id ≠ 대상) → 403 NOT_SELF. 자기 것은 200, 대시보드 목록은 예외(200). 작업 폴더 API는 AI 도구 요청이면 자기 것도 403 (세션 안에서 폴더를 직접 봄)
+  const XB = { 'X-Agent-Id': B.id };
   const rd = {
-    list: await api('GET', `/api/projects/${A.id}/files?as=${me}`, null, XB),
-    file: await api('GET', `/api/projects/${A.id}/files/${fn}?as=${me}`, null, XB),
     detail: await api('GET', `/api/projects/${A.id}?as=${me}`, null, XB),
     mem: await api('GET', `/api/projects/${A.id}/memory?as=${me}`, null, XB),
+    work: await api('GET', `/api/agents/${A.id}/work?as=${me}`, null, XB),
+    ownWork: await api('GET', `/api/agents/${A.id}/work?as=${me}`, null, XA),
   };
-  const ownFile = await api('GET', `/api/projects/${A.id}/files/${fn}?as=${me}`, null, XA), ownList = await api('GET', `/api/projects/${A.id}/files?as=${me}`, null, XA);
+  const ownDet = await api('GET', `/api/projects/${A.id}?as=${me}`, null, XA), ownMem = await api('GET', `/api/projects/${A.id}/memory?as=${me}`, null, XA);
   const dashX = await api('GET', `/api/projects/${A.id}/dashboards?as=${me}`, null, XB);
-  log('P7g 남 자료·메모리 읽기 403', Object.values(rd).every((x) => x.status === 403) && ownFile.status === 200 && ownList.status === 200 && dashX.status === 200,
-    `${Object.entries(rd).map(([k, x]) => k + ' ' + x.status).join(' ')} 자기 ${ownFile.status}/${ownList.status} 대시보드 ${dashX.status}`);
+  log('P7g 남 메모리 읽기 403 · 작업 폴더 AI 403', Object.values(rd).every((x) => x.status === 403) && ownDet.status === 200 && ownMem.status === 200 && dashX.status === 200,
+    `${Object.entries(rd).map(([k, x]) => k + ' ' + x.status).join(' ')} 자기 ${ownDet.status}/${ownMem.status} 대시보드 ${dashX.status}`);
 
   // P7c 쓰기 요청 위조(CSRF): JSON 아닌 본문 415, Origin null·다른 사이트 403, 같은 주소 JSON은 통과, GET은 그대로 (SSE는 P8)
   const plain = async (p, body, headers = {}) => (await fetch(BASE + p, { method: 'POST', headers: { 'content-type': 'text/plain', ...headers }, body: JSON.stringify(body) })).status;
@@ -212,17 +205,8 @@ try {
   log('P7d 다른 Host 거부', [hSelf, hSelf2, hOther].every((h) => h.status === 403 && h.body.error === 'BAD_HOST'), `자기 ${hSelf.status}/${hSelf2.status} 남 ${hOther.status}`);
 
   // P7e 깨진 % 인코딩 → 400 INVALID_NAME (500 아님)
-  const badEnc = [await api('GET', `/api/projects/%E0%A4%A?as=${me}`), await api('DELETE', `/api/projects/${A.id}/files/%E0%A4%A?as=${me}`), await api('GET', `/api/dashboards/%E0%A4%A?as=${me}`)];
+  const badEnc = [await api('GET', `/api/projects/%E0%A4%A?as=${me}`), await api('GET', `/api/dashboards/%E0%A4%A?as=${me}`)];
   log('P7e 깨진 인코딩 400', badEnc.every((x) => x.status === 400 && x.body.error === 'INVALID_NAME'), badEnc.map((x) => `${x.status} ${x.body.error}`).join(' / '));
-
-  // P7f 윈도우 파일 이름: 예약 이름 400, 끝 점·공백 제거
-  const upName = (n) => api('POST', `/api/projects/${A.id}/files`, { as: '@나', name: n, base64: Buffer.from('x').toString('base64') });
-  const reserved = await Promise.all(['con', 'CON.txt', 'nul', 'aux.md', 'com1', 'lpt9.log', 'prn.', '. .'].map(upName));
-  const trail = await upName('끝점.txt. . ');
-  const okUp = await Promise.all(['console.txt', 'com.txt'].map(upName));
-  log('P7f 윈도우 파일 이름', reserved.every((x) => x.status === 400 && x.body.error === 'INVALID_NAME') && trail.status === 201 && trail.body.file?.name === '끝점.txt' && okUp.every((x) => x.status === 201),
-    `예약 ${reserved.map((x) => x.status).join(',')} 끝 점 → "${trail.body.file?.name}" 보통 이름 ${okUp.map((x) => x.status).join(',')}`);
-  for (const n of ['끝점.txt', 'console.txt', 'com.txt']) await api('DELETE', `/api/projects/${A.id}/files/${encodeURIComponent(n)}?as=${me}`);
 
   // P8 SSE: 대시보드 변경은 주인·멤버 창에만
   const before = wOut.events.length;
@@ -286,7 +270,7 @@ try {
 
   // P11 데이터 위치: 임시 폴더에만 생김 (실데이터 폴더 아님)
   log('P11 임시 폴더에 저장', (agentDirOf(DIR, A.id) || '').startsWith(path.join(DIR, 'home')) && fs.existsSync(path.join(DIR, 'state.json')) && !fs.existsSync(path.join(ROOT, 'data')), DIR); // 사용자 자산도 임시 폴더 (ACORA_HOME)
-  // P12 프로젝트 대화 실행 경로(페르소나에 메모리·자료 폴더, --add-dir)가 오류 없이 돎. claude 없음 → P3 리뷰: 띄우기 전에 "이 대화의 엔진(Claude Code)이 설치되어 있지 않아요" 한 줄 (전: 띄워 보고 "작업 중 종료")
+  // P12 프로젝트 대화 실행 경로(페르소나에 메모리, 작업 폴더 = cwd)가 오류 없이 돎. claude 없음 → P3 리뷰: 띄우기 전에 "이 대화의 엔진(Claude Code)이 설치되어 있지 않아요" 한 줄 (전: 띄워 보고 "작업 중 종료")
   const sent = await api('POST', `/api/convs/${conv.id}/messages`, { as: '@나', text: '안녕' });
   let rep = null;
   for (let i = 0; i < 20 && !rep; i++) { await sleep(300); rep = (await api('GET', `/api/convs/${conv.id}/messages?as=${me}`)).body.messages.find((m) => m.authorType === 'agent'); }

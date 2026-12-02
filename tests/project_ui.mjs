@@ -1,4 +1,4 @@
-// agent 탭(2×2: 대화 · Automation / 아티팩트 · 파일)·아티팩트 탭·공유 화면 시험 (CDP, headless Edge). 계약 docs/CONTRACT_project_dashboard_1121.md 4·5절
+// agent 탭(2×2: 대화 · Automation / 아티팩트 · 작업 폴더)·아티팩트 탭·공유 화면 시험 (CDP, headless Edge). 계약 docs/CONTRACT_project_dashboard_1121.md 4·5절
 // 실서버(4200)에 쓰지 말 것: 시험 서버 + 시험 창을 먼저 띄운 뒤 실행
 //   저장소: 임시 폴더에 사람 @나·@동료 (tests/run.mjs가 seedStore로 깜)
 //   빌드:   npx vite build
@@ -51,12 +51,12 @@ r.프로젝트탭 = !!(await until(`(() => { const p = document.querySelector('$
 await sleep(500);
 await shot('1_project_owner.png');
 
-// 1b. 칸 (12-01 G4): CSS grid 2×2 — 윗줄 대화 · Automation, 아랫줄 아티팩트 · 파일 (줄마다 머리 높이 같음). 머리 = 아이콘 + 한 단어. Automation API 없음(404) = 빈 칸
+// 1b. 칸 (12-01 G4 · 12-02 F7): CSS grid 2×2 — 윗줄 대화 · Automation, 아랫줄 아티팩트 · 작업 폴더 (줄마다 머리 높이 같음). 머리 = 아이콘 + 한 단어. Automation API 없음(404) = 빈 칸
 const boxes = () => ev(`[...document.querySelectorAll('${pane} .ag-grid > .ag-box')].map((b) => { const r = b.getBoundingClientRect(), c = b.querySelector('.ag-cap'); return { k: b.dataset.box, x: Math.round(r.left), y: Math.round(r.top), h: Math.round(r.height), capY: Math.round(c.getBoundingClientRect().top), cap: [...c.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() }; })`);
 const b0 = await boxes();
 const pageH0 = await ev(`document.querySelector('${pane} .pp-center').scrollHeight`);
 const [bc, ba, bd, bf] = b0;
-r.칸_배치 = b0.length === 4 && b0.map((b) => b.k).join() === 'conv,auto,artifact,files' && b0.map((b) => b.cap).join() === '대화,Automation,아티팩트,파일'
+r.칸_배치 = b0.length === 4 && b0.map((b) => b.k).join() === 'conv,auto,artifact,work' && b0.map((b) => b.cap).join() === '대화,Automation,아티팩트,작업 폴더'
   && bc.capY === ba.capY && bd.capY === bf.capY && bd.capY > bc.capY // 줄마다 머리 높이 같음
   && ba.x > bc.x && bd.x === bc.x && bf.x === ba.x && b0.every((b) => Math.abs(b.h - bc.h) <= 1) && bc.h >= 200
   && !!(await ev(`!!document.querySelector('${pane} [data-box="artifact"] .ag-cap .ag-adddash[title="주소로 추가"]') && !document.querySelector('${pane} [data-box="wf"], ${pane} [data-box="board"]') && !document.querySelector('${pane} [data-box="auto"] [data-auto]')`));

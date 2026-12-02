@@ -122,6 +122,19 @@ try {
   ok(!win.isMac && win.kbd('Ctrl+Shift+Z') === 'Ctrl+Shift+Z' && win.modLabel === 'Ctrl' && win.modKey({ ctrlKey: true }) && win.modKey({ metaKey: true }) && !win.modKey({ shiftKey: true }), 'M8a Windows: 글자 그대로 · Ctrl·Cmd 둘 다 조합 키 (전과 같음)');
   const mac = await keysAs('MacIntel');
   ok(mac.isMac && mac.kbd('Ctrl+Shift+Z') === '⌘⇧Z' && mac.kbd('Ctrl+→') === '⌘→' && mac.kbd('저장 (Ctrl+S)') === '저장 (⌘S)' && mac.modLabel === '⌘' && mac.modKey({ metaKey: true }), 'M8b Mac: ⌘ · ⇧ 글자, Cmd = 조합 키');
+
+  // ---------- M9 탐색기·Finder에서 복사한 파일 경로 (F6 clipboardFiles): 파일 목록 형식만 읽는 명령 · 출력 → 그 운영체제 절대 경로만 ----------
+  {
+    const cw = osx.clipboardFilesCmd({ platform: 'win32' }), cm = osx.clipboardFilesCmd({ platform: 'darwin' });
+    ok(cw[0] === 'powershell' && cw[1].includes('-STA') && /GetFileDropList/.test(cw[1].at(-1)) && !/GetText|GetImage|Get-Clipboard/.test(cw[1].at(-1))
+      && cm[0] === 'osascript' && /NSPasteboardURLReadingFileURLsOnlyKey/.test(cm[1].at(-1)) && !/NSPasteboardTypeString|NSImage/.test(cm[1].at(-1))
+      && osx.clipboardFilesCmd({ platform: 'linux' }) === null, 'M9a 클립보드 명령: Windows = 파일 목록(CF_HDROP)만 · Mac = 파일 URL만 · 그 밖 = 없음 (글·그림 안 읽음)');
+    const W = 'C:\\a\\b.txt', U = '\\\\srv\\share\\c';
+    ok(same(osx.parseClipboardFiles(JSON.stringify([W, 'rel', W, U]), { platform: 'win32' }), [W, U]) && same(osx.parseClipboardFiles(JSON.stringify(W), { platform: 'win32' }), [W])
+      && same(osx.parseClipboardFiles('["/Users/me/a b.txt","x"]', { platform: 'darwin' }), ['/Users/me/a b.txt']) && same(osx.parseClipboardFiles('oops'), []) && same(osx.parseClipboardFiles(''), []),
+      'M9b 출력 읽기: 절대 경로만 · 중복 제거 · 하나짜리(글) 출력도 배열 · 깨진 출력 = []');
+    ok(same(await osx.clipboardFiles({ platform: 'linux' }), []), 'M9c 명령 없는 운영체제 = []');
+  }
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 쓰는 중이면 둠 */ }
 }

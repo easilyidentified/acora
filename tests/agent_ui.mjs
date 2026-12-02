@@ -1,4 +1,4 @@
-// agent 화면 시험 (CDP, headless Edge): 왼쪽 New 메뉴 · 새 agent · 이름 바로 고치기 · 사진 올리기 · 파일 칸 · agent profile 창
+// agent 화면 시험 (CDP, headless Edge): 왼쪽 New 메뉴 · 새 agent · 이름 바로 고치기 · 사진 올리기 · 작업 폴더 칸 · agent profile 창
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/agent] node tests/agent_ui.mjs
 import fs from 'node:fs';
@@ -44,7 +44,6 @@ const png = (() => {
 })();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-agent-ui-files-'));
 const PNG = path.join(TMP, 'face.png'); fs.writeFileSync(PNG, png);
-const DOC = path.join(TMP, '자료메모.txt'); fs.writeFileSync(DOC, '분기 목표: 매출 20% 성장');
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
@@ -124,27 +123,16 @@ r.사진올리기 = setOk && !!pic;
 if (!r.사진올리기) console.log({ setOk, pic });
 
 // (옛 연결도 Automation 줄 목록·켜기 시험은 11-28 제거. 새 Automation 칸은 project_ui 9)
-// 4b. 파일 칸 (12-01 G4) = agent 자료: 'n / 50' · [+] 툴팁 · 올리기(숨은 파일 칸) · 끌어다 놓기 · 줄(종류·이름·크기) · 내려받기 · 지우기(삭제 확인 창)
-const fbox = `${pane} [data-box="files"]`;
-const fcnt = () => ev(`document.querySelector('${fbox} [data-files-count]')?.textContent.trim()`);
-const f0 = await until(`document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '0 / 50' && document.querySelector('${fbox} [data-files-add]')?.title`);
-await setFiles(`${fbox} input[type=file]`, [DOC]);
-const frow = await until(`(() => { const e = document.querySelector('${fbox} [data-file="자료메모.txt"]'); return e && { type: e.querySelector('.ag-ftype').textContent, size: e.querySelector('.aw-muted').textContent, link: e.querySelector('a[download]')?.href }; })()`, 10000);
-const dl = frow?.link ? await fetch(frow.link.replace(/^http:\/\/[^/]+/, BASE)).then((x) => x.text()).catch(() => '') : '';
-const f1 = await until(`document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '1 / 50'`);
-await ev(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['끌어 놓은 글'], '끌기.md', { type: 'text/markdown' })); const b = document.querySelector('${fbox}');
-  b.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); b.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); return true; })()`);
-const dropped = await until(`!!document.querySelector('${fbox} [data-file="끌기.md"]') && document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '2 / 50'`, 10000);
-const onSrv = ((await api('GET', `/api/projects/${aTab}?as=%40나`)).files || []).map((f) => f.name).sort().join();
-await shot('2b_agent_files.png');
-await ev(`document.querySelector('${fbox} [data-file="끌기.md"] button[title="지우기"]').click(), true`);
-await until(`document.querySelector('[data-del-ask="file"] h4')?.textContent === "'끌기.md' 파일 삭제"`); // 삭제 확인 창 하나 (12-01 G3, ItemMenu.jsx)
-await click('[data-del-ask="file"] [data-del-ok]');
-const gone = await until(`!document.querySelector('${fbox} [data-file="끌기.md"]') && document.querySelector('${fbox} [data-files-count]')?.textContent.trim() === '1 / 50'`);
-const onSrv2 = ((await api('GET', `/api/projects/${aTab}?as=%40나`)).files || []).map((f) => f.name).join();
-r.파일칸_올리기_끌기_지우기 = f0 === '파일 추가 (끌어다 놓아도 됨) · 이 agent의 모든 대화가 읽음' && frow?.type === 'TXT' && /KB$/.test(frow.size) && dl.includes('매출 20%') && !!f1
-  && !!dropped && onSrv === ['끌기.md', '자료메모.txt'].sort().join() && !!gone && onSrv2 === '자료메모.txt';
-if (!r.파일칸_올리기_끌기_지우기) console.log({ f0, frow, dl, f1, dropped, onSrv, gone, onSrv2, cnt: await fcnt() });
+// 4b. 작업 폴더 칸 (12-02 F7, 자세한 시험 = workfolder_ui): 머리 '작업 폴더' · 작업 폴더에 둔 파일이 줄로 보임 · 옛 자료 칸 없음
+const wbox = `${pane} [data-box="work"]`;
+const work = await api('GET', `/api/agents/${aTab}/work?as=%40나`);
+if (work.root?.abs) fs.writeFileSync(path.join(work.root.abs, '자료메모.txt'), '분기 목표: 매출 20% 성장');
+await ev(`window.dispatchEvent(new Event('focus')), true`); // 칸은 창 초점·AI 일 끝남에 다시 읽음
+const wrow = await until(`(() => { const b = document.querySelector('${wbox}'); const e = b?.querySelector('[data-wf-row="자료메모.txt"]'); return e && { title: [...b.querySelector('.ag-cap').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(), root: b.querySelector('[data-wf-root]')?.textContent.trim(), size: e.querySelector('.wf-dim')?.textContent }; })()`, 8000);
+await shot('2b_agent_work.png');
+r.작업폴더칸 = !!work.root && work.root.custom === false && wrow?.title === '작업 폴더' && wrow.root === work.root.name && /B$/.test(wrow.size)
+  && !(await ev(`!!document.querySelector('${pane} [data-box="files"], ${pane} [data-files-count]')`));
+if (!r.작업폴더칸) console.log({ work, wrow });
 
 await sleep(400);
 await shot('2_agent_page_owner.png');

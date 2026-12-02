@@ -1,6 +1,6 @@
 // Acora 바탕화면 앱: 서버(server.mjs)를 자식 프로세스로 띄우고 창을 엶. 창을 닫으면 트레이로 숨음(예약 Workflow 계속)
 // 준비된 AI 엔진(설치 + 로그인 또는 API 키)이 하나도 없으면 첫 실행 창(onboarding.html = 엔진 줄)을 먼저 보여 줌. 엔진별 동작은 desktop/engines/
-const { app, BrowserWindow, Tray, Menu, ipcMain, safeStorage, shell, nativeImage, session, net: enet, powerSaveBlocker, clipboard, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, safeStorage, shell, nativeImage, session, net: enet, powerSaveBlocker, clipboard, Notification, dialog } = require('electron');
 // 11-27 공개 전 점검 H: 설치본에서는 개발·시험용 환경변수를 맨 처음 한 곳에서 지움 (권한 모드 강제·가짜 claude·가짜 서버 주소 등이 설치본에서 먹히지 않게)
 // 남기는 것: ACORA_DATA_DIR(데이터 폴더) · ACORA_HOME(사용자 자산 폴더 덮어쓰기) · ACORA_PORT · ACORA_HIDDEN(시작 프로그램)
 const DEV_ENV = /^(ACORA_TEST_|ACORA_SUPABASE_|ACORA_COMMUNITY_|WORKFLOW_|WFCHAT_|AGENT_|FAKE_CLAUDE|LLM_)|^(DIST_DIR|ACORA_RELEASES_REPO|CLAUDE_BIN|CODEX_BIN|APP_AUTO_EXIT_MS|ACORA_UI_SECRET|ACORA_API_TOKEN|ACORA_DESKTOP|ACORA_ANTHROPIC_API_KEY|PORT|ELECTRON_RUN_AS_NODE)$/;
@@ -296,6 +296,52 @@ ipcMain.handle('acora:app:notify', (e, title, body, tag) => {
 });
 // G7 설정 [백업 폴더 열기]: 화면은 경로를 못 줌. 메인이 데이터 폴더 옆 backups(서버 server/backup.mjs와 같은 원본)를 만들어 탐색기·Finder로
 ipcMain.handle('acora:app:openBackups', async (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); const d = osx.backupDir({ dataDir: DATA }); fs.mkdirSync(d, { recursive: true }); return (await shell.openPath(d)) === ''; });
+// F6 작업 폴더 다리: 화면은 agent id + 작업 폴더 안 상대 경로만 줌. 메인은 그 경로를 믿지 않고 서버 GET /api/agents/:id/work/resolve(출입증 머리)가 확인한 절대 경로만 씀
+// 경로 검사 원본 = 서버 한 곳 (realpath 뒤 작업 폴더 안). 확인 안 되면(서버 오류·없는 파일·밖 경로) null → 아무것도 안 함
+const workId = (id) => typeof id === 'string' && /^[\w.-]{1,80}$/.test(id);
+const workPath = (p) => typeof p === 'string' && p.length <= 4096 && !p.includes('\0');
+async function resolveWork(agentId, p) {
+  if (!origin || !workId(agentId) || !workPath(p)) return null;
+  try {
+    const r = await fetch(`${origin}/api/agents/${encodeURIComponent(agentId)}/work/resolve?path=${encodeURIComponent(p)}`, { headers: { 'X-Acora-Token': API_TOKEN } });
+    if (!r.ok) return null;
+    const { abs } = await r.json();
+    return typeof abs === 'string' && path.isAbsolute(abs) && fs.existsSync(abs) ? abs : null;
+  } catch { return null; }
+}
+ipcMain.handle('acora:app:pickFolder', async (e) => {
+  if (!fromApp(e)) throw new Error('FORBIDDEN');
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+// 폴더에서 보기: '' = 작업 폴더 자체를 엶 · 그 밖 = 그 항목을 고른 채 탐색기·Finder
+ipcMain.handle('acora:app:revealWork', async (e, agentId, p) => {
+  if (!fromApp(e)) throw new Error('FORBIDDEN');
+  const abs = await resolveWork(agentId, p);
+  if (!abs) return false;
+  if (p === '') return (await shell.openPath(abs)) === '';
+  shell.showItemInFolder(abs); return true;
+});
+ipcMain.handle('acora:app:openWork', async (e, agentId, p) => {
+  if (!fromApp(e)) throw new Error('FORBIDDEN');
+  const abs = await resolveWork(agentId, p);
+  return abs ? (await shell.openPath(abs)) === '' : false;
+});
+// OS 휴지통 (되살리기 가능): 전부 확인된 뒤에만 시작 (하나라도 안 되면 아무것도 안 버림). 작업 폴더 자체는 절대 안 버림
+ipcMain.handle('acora:app:trashWork', async (e, agentId, paths) => {
+  if (!fromApp(e)) throw new Error('FORBIDDEN');
+  if (!workId(agentId) || !Array.isArray(paths) || !paths.length || paths.length > 1000 || !paths.every((p) => workPath(p) && p !== '')) return { ok: false, n: 0 };
+  const root = await resolveWork(agentId, '');
+  if (!root) return { ok: false, n: 0 };
+  const key = (x) => { const r = path.resolve(x); return process.platform === 'win32' || MAC ? r.toLowerCase() : r; };
+  const abs = [];
+  for (const p of paths) { const a = await resolveWork(agentId, p); if (!a || key(a) === key(root)) return { ok: false, n: 0 }; abs.push(a); }
+  let n = 0;
+  for (const a of abs) { try { await shell.trashItem(a); n++; } catch { return { ok: false, n }; } }
+  return { ok: true, n };
+});
+// 탐색기·Finder에서 복사한 파일·폴더 경로만 (OS 파일 목록 형식, shared/os.cjs). 글·그림 클립보드는 계속 못 읽음
+ipcMain.handle('acora:app:clipboardFiles', (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); return osx.clipboardFiles(); });
 ipcMain.handle('acora:app:openEngineSetup', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); setLastTheme(t); showOnboarding(true, getTheme()); return true; });
 
 // ---------- 시작·종료 ----------

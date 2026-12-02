@@ -10,6 +10,7 @@ import { toolWhat, warnOf, approvalWhat, appTool, appToolName } from '../engines
 import { genuiNote } from '../genui.mjs';
 import { appToolsPersona, AGENT_DATA_NOTE } from './apptools.mjs';
 import { projNote, PROJECT_PERSONA } from './projects.mjs';
+import { workRoot, workDir } from './workfolder.mjs';
 import { writeAtomic } from '../store/repo.mjs';
 import { safeGet } from '../netguard.mjs';
 import { badAgentName, agentNameTaken, freeAgentName } from './registry.mjs';
@@ -362,8 +363,6 @@ export function createWorkspace(ctx) {
 ${PROJECT_PERSONA}${projNote(store, a.id)}`
     : `너는 협업툴 Acora의 기본 비서 AI다. 주인과 1:1 대화를 한다. 질문이면 짧게 답하고, 일을 맡기면 도구를 써서 처리한다.
 너의 마지막 답 글이 그대로 대화에 올라가니 결론부터 짧게 쓴다. 마크다운 강조(**)는 쓰지 않는다.`) + (ph.cmdNote ? '\n' + ph.cmdNote : '');
-  const workDirOf = (a) => (a?.folder && fs.existsSync(a.folder) ? a.folder : a ? store.agentPaths(a.id).files : store.assistantDir()); // agent 폴더iles (기본 비서 = HOMEiles)
-  const workDir = (a) => { const dir = workDirOf(a); fs.mkdirSync(dir, { recursive: true }); return dir; };
 
   // 지침.md를 손으로 고쳤으면 새 세션부터 그 글 (P2: 세션을 열 때마다 파일에서 읽음). 다르면 도메인에도 맞춰 화면·저장이 같은 글을 봄
   async function freshInstructions(a) {
@@ -373,6 +372,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   }
 
   function spawnProc(conv, a) {
+    const cwd = workDir(store, a); // 작업 폴더 (workfolder.mjs 원본 하나). 지정 폴더가 없으면 여기서 409 WORK_FOLDER_MISSING — 기본 폴더로 바꾸지 않음
     const key = `${a ? a.id : 'default'}:${conv.id}`, eid = convEngine(conv), eng = getEngine(eid);
     const ph = phrasesOf(eng);
     const wf = !!conv.workflowId; // Workflow agent 노드 전용 대화: 읽기 전용 앱 도구만 (가져온 데이터 속 글이 쓰기 도구를 부르지 못하게. 저장은 Workflow 노드가 함)
@@ -380,10 +380,9 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     if (!wf) system += '\n' + genuiNote(uiPrefs()); // 생성형 UI 형식·시각화 정도 (docs/specs/generative-ui-v0.md)
     const addDirs = [];
     if (conv.dashboardId && a && !wf) { system += '\n' + dashNote(conv.dashboardId, ph); const df = dashFolder(conv.dashboardId); if (df) addDirs.push(df); } // 아티팩트 보기 화면의 AI 패널 대화 (위치를 모르면 폴더를 열지 않음)
-    if (a) { const { ctx: c } = store.agentPaths(a.id); fs.mkdirSync(c, { recursive: true }); addDirs.push(c); } // agent 자료 읽기 허용 (실행 뒤 올린 자료도 보이게 미리 만듦)
     const mode = modeFor(conv, a);
     const o = optsOf(conv, a);
-    const s = eng.start({ convId: conv.id, cwd: workDir(a), system, addDirs, mode, resume: sessOf(eid)[key] || null,
+    const s = eng.start({ convId: conv.id, cwd, system, addDirs, mode, resume: sessOf(eid)[key] || null,
       model: o.model || process.env.AGENT_MODEL, effort: o.effort, // 대화 → agent → 앱 기본값 (입력칸·agent 설정·설정 화면)
       appTools: tools?.(a || { id: 'assistant', name: 'AI', owner: conv.owner }, { readOnly: wf, convId: conv.id }) || null,
       caps: caps.forSession({ readOnly: wf, convId: conv.id, engine: eid }) }); // rules.json·mcp.json·스킬·훅 (세션마다 다시 읽음) → 번역기가 엔진 설정으로
@@ -412,7 +411,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       let eng; try { eng = getEngine(convEngine(conv)); } catch (e) { log(`대화 ${conv.id} 엔진 오류: ${e.message}`); await fail(`이 대화의 엔진(${conv.engine})을 알 수 없어요.`); return; }
       if (!eng.installed()) { await fail(`이 대화의 엔진(${eng.label})이 설치되어 있지 않아요.`); return; }
       if (!room()) { await fail('지금 일하는 AI가 많아 시작하지 못했어요. 잠시 뒤 다시 보내 주세요.'); return; }
-      p = spawnProc(conv, a);
+      try { p = spawnProc(conv, a); } catch (e) { if (!e.reason) throw e; await fail(e.reason); return; } // 작업 폴더 없음 등 한 줄 오류 (Agent·Bots·Automation 대화 모두 이 길)
       if (!p.resumed) { // 새 세션이면 앞 대화를 붙임
         const prev = (d.messages || []).filter((m) => m.channelId === 'conv:' + conv.id).slice(-9, -1);
         if (prev.length) text = '이 대화의 앞 내용:\n' + prev.map((m) => `- ${m.authorType === 'human' ? '주인' : 'AI'}: ${m.text}`).join('\n') + '\n\n' + text;
@@ -1193,7 +1192,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const buf = Buffer.from(String(b.data || ''), 'base64');
       if (!buf.length) throw err(400, 'EMPTY_FILE');
       if (buf.length > 10 * 1024 * 1024) throw err(413, 'FILE_TOO_LARGE');
-      const dir = path.join(workDir(a || null), 'attachments', c.id); fs.mkdirSync(dir, { recursive: true });
+      const dir = path.join(workDir(store, a || null), 'attachments', c.id); fs.mkdirSync(dir, { recursive: true });
       let file = path.join(dir, name), n = 1;
       while (fs.existsSync(file)) { const ext = path.extname(name); file = path.join(dir, `${path.basename(name, ext)} (${++n})${ext}`); }
       fs.writeFileSync(file, buf);
@@ -1340,7 +1339,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     planOn.delete(id); nextGen(id); // 도는 workflow 차례가 다음 단계를 보내지 않게
     dropConvs([id]);
     const a = c.projectId && (d.agents || []).find((x) => x.id === c.projectId);
-    let att = null; try { att = path.join(workDirOf(a || null), 'attachments', c.id); } catch { /* agent 폴더 없음 */ }
+    let att = null; try { const r = workRoot(store, a || null); if (!r.missing) att = path.join(r.abs, 'attachments', c.id); } catch { /* agent 폴더 없음 */ }
     if (att) fs.rmSync(att, { recursive: true, force: true });
     await mutate('CONVS_UPDATED', (dd) => { for (const [, drop] of CONV_REFS) drop(dd, id); return { id }; });
     gen.delete(id);

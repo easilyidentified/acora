@@ -3,6 +3,7 @@
 // E1 엔진 고르기: agent(agent.ai.engine) ← 앱 기본값(state.json ai.engine) ← 설치된 첫 엔진 · 등록 안 됨·설치 안 됨은 건너뜀 (claude도 시험에서는 설치 안 됨) · 아무것도 설치 안 됨 → claude
 // E10 대화에 고정된 엔진이 설치 안 됨 → 한 줄 오류 · 모르는 엔진 → 오류(다른 엔진으로 안 바꿈) · E11 workspace 뒤에 등록한 엔진도 세션 표(engines\<id>\sessions.json)를 처음 쓸 때 읽음
 // E2 start opts (system·mode·addDirs·resume·caps 묶음) · session_start → engines\fake\sessions.json
+// E14 작업 폴더 = 세션 cwd (workfolder.mjs workRoot 하나): 기본 비서 HOME\files · agent 기본 agents\<id>\files · 지정 폴더 그대로 · 자료 add-dir 없음 · 지정 폴더가 없으면 띄우지 않고 '작업 폴더를 찾을 수 없어요' (12-02 F1·F2)
 // E3 한 턴: 부분 답(CONV_DELTA) · 도구 → 단계·진행 한 줄 · 할 일 → AI 계획 bar · 끝 글·ms·cost
 // E4 승인 요청 → 대기 승인 기록(경고) → 엔진이 거둠(request_cancel) = 만료 · 질문 요청 → 질문 카드 · 시간 초과 → respond deny
 // E5 남의 턴 끝(foreign) = 따로 글, 지금 턴은 계속 · E6 멈춤 → interrupt → (중단됨)
@@ -75,7 +76,7 @@ const loadDomainStore = async () => structuredClone(D);
 let q = Promise.resolve(); // 쓰기는 차례대로 (진짜 저장소 store/repo.mjs와 같음)
 const mutateDomain = (fn) => { const run = q.then(async () => { const d = structuredClone(D); const result = await fn(d); d.version = (d.version || 0) + 1; D = d; return { domain: D, result: structuredClone(result) }; }); q = run.catch(() => {}); return run; };
 const sse = [];
-const store = { agentPaths: (id) => ({ files: path.join(tmp, 'agents', id, 'files'), ctx: path.join(tmp, 'agents', id, 'context') }), assistantDir: () => path.join(tmp, 'assistant'), artifactDir: () => null, readInstructions: () => null };
+const store = { agentPaths: (id) => ({ files: path.join(tmp, 'agents', id, 'files') }), assistantDir: () => path.join(tmp, 'assistant'), artifactDir: () => null, readInstructions: () => null };
 const forSession = []; const caps = { forSession: (o) => { forSession.push(o); return { rules: { allow: [], ask: [], deny: [] }, hooks: [], mcp: {}, skills: null }; }, useLive: () => {}, dropConv: () => {} };
 let appMode = 'claude';
 const ws = createWorkspace({ loadDomainStore, mutateDomain, broadcastSse: (e) => sse.push(e), sendSseTo: (_f, e) => sse.push(e), dataDir: tmp, store, registry: null, caps, permMode: () => appMode });
@@ -223,6 +224,18 @@ try {
   const inv13 = await bare.inventory({ fresh: true }), cat13 = await bare.catalog(), set13 = await bare.setEnabled('plugin', 'x@y', false).then(() => null, (e) => e);
   log('E13 Plugins 약속 없는 엔진: 빈 목록·빈 마켓·켜고 끄기 400 (규칙 한 곳 = register)', ['plugins', 'mcp', 'skills', 'connectors'].every((k) => Array.isArray(inv13[k]) && !inv13[k].length) && inv13.checkedAt === null && inv13.checking === false
     && cat13.items.length === 0 && cat13.refreshing === false && set13?.statusCode === 400 && set13.message === 'INVALID_TARGET' && has.inventory === own, JSON.stringify({ inv13, cat13, set13: set13?.message }));
+  // E14
+  const custom = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-work-')), gone = path.join(custom, '없어진 폴더');
+  D.agents.push({ id: 'AG-5', name: '지정', owner: '@나', folder: custom, ai: { engine: 'fake' } }, { id: 'AG-6', name: '없음', owner: '@나', folder: gone, ai: { engine: 'fake' } });
+  const n0 = starts.length, c14a = await ws.newConv('@나', 'AG-4'), c14b = await ws.newConv('@나', 'AG-5'), c14c = await ws.newConv('@나', 'AG-6');
+  await ws.appSay(c14a, '기본 폴더', '@나', { id: 'x', source: 'test' }); await poll(() => agentMsgs(c14a)[0]);
+  await ws.appSay(c14b, '지정 폴더', '@나', { id: 'x', source: 'test' }); await poll(() => agentMsgs(c14b)[0]);
+  const n1 = starts.length; await ws.appSay(c14c, '없는 폴더', '@나', { id: 'x', source: 'test' }); const m14 = await poll(() => agentMsgs(c14c)[0]);
+  const sA = starts.find((x) => x.convId === c14a.id), sB = starts.find((x) => x.convId === c14b.id);
+  log('E14 작업 폴더 = cwd: 기본 비서·agent 기본·지정 폴더 · 자료 add-dir 없음 · 없는 폴더 = 띄우지 않고 한 줄 오류', st.cwd === path.join(tmp, 'assistant') && sA?.cwd === path.join(tmp, 'agents', 'AG-4', 'files') && sB?.cwd === path.resolve(custom)
+    && starts.slice(n0).every((x) => !x.addDirs.length) && !/자료 폴더/.test(sA?.system || '') && /작업 폴더/.test(sA?.system || '') && n1 === n0 + 2 && starts.length === n1 && m14?.text === '작업 폴더를 찾을 수 없어요' && m14.failed === true,
+    JSON.stringify({ c1: st.cwd, a: sA?.cwd, b: sB?.cwd, dirs: starts.slice(n0).map((x) => x.addDirs), m14, n: [n0, n1, starts.length] }));
+  fs.rmSync(custom, { recursive: true, force: true });
 } finally {
   ws.quit();
   fs.rmSync(tmp, { recursive: true, force: true });

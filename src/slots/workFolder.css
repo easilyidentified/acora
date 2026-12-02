@@ -1,0 +1,118 @@
+/* 작업 폴더 칸 (WorkFolder.jsx) · 보기 창 (FileViewer.jsx) — 12-02 F7~F10, 시안 .mock-tmp/files.html. 색 = 테마 토큰, 움직임 = 움직임 토큰, 모서리 6/8/12 */
+.ag-work { position: relative; }
+.ag-work.over { outline: 1px dashed var(--accent-line); outline-offset: -1px; border-radius: var(--r-md); background: var(--surface); }
+/* 머리 = 다른 칸과 같은 .ag-cap (아이콘 + '작업 폴더') + 경로 + 버튼 */
+.ag-box > .ag-cap.wf-head { position: relative; gap: 4px; }
+.ag-box.big > .ag-cap.wf-head { padding-left: 4px; }
+.ag-cap.wf-head > .ag-act { margin-left: 0; }
+.wf-head > .ag-act:disabled { opacity: .35; background: transparent; cursor: default; }
+.wf-vsep { width: 1px; height: 18px; flex: none; margin: 0 2px; background: var(--border-2); }
+.wf-crumb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 1px; margin-left: 6px; overflow: hidden; font-weight: 400; }
+.wf-crumb > button { min-width: 0; max-width: 200px; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.wf-crumb > button:hover { background: var(--hover); color: var(--text); }
+.wf-crumb > button:last-child:not(.wf-dd) { color: var(--text); font-weight: 500; }
+.wf-crumb > .wf-root { flex: none; }
+.wf-crumb > .wf-root .ic { flex: none; color: var(--faint); }
+.wf-crumb > .wf-dd { flex: none; width: 20px; padding: 0; margin-left: -4px; justify-content: center; color: var(--faint); }
+.wf-sl { flex: none; color: var(--dim); font-size: 11px; }
+.wf-err { flex: none; padding: 0 12px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ▾ 창 (작업 폴더 바꾸기): 펼침 목록(.aw-dd) 그대로 */
+.aw-dd.wf-pop { top: 34px; left: 8px; width: 340px; z-index: 40; }
+.aw-dd.wf-pop button { align-items: center; }
+.aw-dd.wf-pop button:disabled { color: var(--faint); opacity: .6; pointer-events: none; }
+.wf-pop-cur { display: flex; gap: 10px; align-items: center; padding: 6px 8px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--border-2); }
+.wf-pop-cur .ic { flex: none; color: var(--faint); }
+.wf-pop-cur b { display: block; font-size: 13px; color: var(--text); }
+.wf-pop-cur code { display: block; margin-top: 2px; font: 11px var(--mono); color: var(--faint); word-break: break-all; }
+.wf-tag { margin-left: 6px; padding: 0 5px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); font-size: 10px; font-weight: 400; color: var(--faint); }
+
+/* 목록 (작은 칸 = 이름 · 크기 / 크게 = 이름 · 수정한 날 · 크기 · 종류) */
+.wf-body { flex: 1; min-height: 0; display: flex; }
+.wf-list { flex: 1; min-width: 0; overflow: auto; outline: 0; padding: 2px 0 6px; }
+.wf-row, .wf-lh { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: 8px; }
+.ag-work.big .wf-row, .ag-work.big .wf-lh { grid-template-columns: minmax(0, 1fr) 110px 72px 104px; }
+.wf-lh { position: sticky; top: 0; z-index: 1; height: 30px; padding: 0 16px 0 22px; margin-bottom: 2px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 11px; color: var(--faint); }
+.wf-row { height: 30px; margin: 0 4px; padding: 0 12px 0 6px; border-radius: var(--r-ctl); color: var(--text); font-size: 13px; user-select: none; cursor: default; }
+.wf-row:hover { background: var(--hover); }
+.wf-row.sel { background: var(--sel); }
+.wf-row.sel.join-up { border-top-left-radius: 0; border-top-right-radius: 0; }
+.wf-row.sel.join-down { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.wf-row.cut { opacity: .45; }
+.wf-row.dropin { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.wf-list:focus-visible { outline: none; } /* 초점 = 고른 줄 테두리로 (목록 전체 고리 대신) */
+.wf-list:focus-visible .wf-row.sel { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.wf-c1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wf-tw { flex: none; width: 16px; height: 16px; padding: 0; border: 0; background: transparent; color: var(--faint); display: inline-grid; place-items: center; border-radius: 4px; cursor: pointer; transition: rotate var(--d-mid) var(--e-out); }
+.wf-tw.open { rotate: 90deg; }
+span.wf-tw { cursor: default; }
+.wf-ic { flex: none; display: inline-grid; place-items: center; color: var(--faint); }
+.wf-ic.dir { color: var(--muted); }
+.wf-ic.dir .ic { fill: color-mix(in srgb, var(--muted) 22%, transparent); }
+.wf-dim { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-row.sel .wf-dim { color: var(--muted); }
+.wf-ren { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; outline: 0; }
+.wf-ren:focus { border-color: var(--dim); }
+.wf-foot { flex: none; height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border-top: 1px solid var(--line); font-size: 11px; color: var(--faint); }
+
+/* 크게 볼 때 오른쪽 요약 (파일 · 폴더 · 여러 개) */
+.wf-side { width: 300px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px 18px; overflow: auto; border-left: 1px solid var(--line); text-align: center; }
+.wf-side h3 { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.wf-side .aw-muted { margin-top: -4px; }
+.wf-side-empty { margin: auto; color: var(--faint); font-size: 13px; }
+.wf-big { width: 200px; height: 150px; flex: none; display: grid; place-items: center; border-radius: var(--r-card); color: var(--faint); overflow: hidden; }
+.wf-big.shot { background: var(--surface); box-shadow: var(--shadow); }
+.wf-big img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wf-mini { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.wf-mini span { width: 32px; height: 28px; display: grid; place-items: center; border-radius: var(--r-ctl); background: var(--surface); }
+.wf-stack { position: relative; width: 150px; height: 120px; flex: none; }
+.wf-stack > span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--border-2); box-shadow: var(--shadow); }
+.wf-meta { width: 100%; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 12px; text-align: left; }
+.wf-meta dt { color: var(--faint); }
+.wf-meta dd { margin: 0; text-align: right; color: var(--muted); overflow-wrap: anywhere; }
+.wf-acts { display: flex; gap: 8px; width: 100%; }
+.wf-acts .aw-btn { flex: 1; }
+
+/* 폴더 없음 (F10) */
+.wf-miss { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; color: var(--faint); }
+.wf-miss b { color: var(--text); font-weight: 600; }
+.wf-miss code { max-width: 90%; font: 11px var(--mono); word-break: break-all; }
+.wf-miss .wf-acts { width: auto; }
+.wf-miss .wf-acts .aw-btn { flex: none; }
+
+/* 보기 창 (FileViewer.jsx): 화면 전체 위 · 바탕 흐림 · 위 줄 = 이름·정보·버튼 · 가운데 = 종류마다 안 · ← → */
+.fv { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; outline: 0; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); animation: m-fade-in var(--d-mid) var(--e-out); }
+.fv[data-leaving] { animation: m-fade-out var(--d-fast) var(--e-in) forwards; }
+.fv-head { flex: none; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--line); }
+.fv-ic { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--r-md); background: var(--surface); }
+.fv-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fv-t b { font-size: 14px; color: var(--text); }
+.fv-t span { font-size: 12px; color: var(--faint); }
+.fv-head .ag-act { width: 32px; height: 32px; color: var(--muted); }
+.fv-body { flex: 1; min-height: 0; position: relative; display: flex; }
+.fv-stage { flex: 1; min-width: 0; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 28px 72px; }
+.fv-stage.center { align-items: center; }
+.fv-stage.fill { padding: 16px 72px; }
+.fv-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-ctl); box-shadow: var(--shadow); }
+.fv-pdf { width: 100%; height: 100%; border: 0; border-radius: var(--r-ctl); background: var(--surface); }
+.fv-media { max-width: 100%; max-height: 100%; border-radius: var(--r-md); }
+.fv-audio { margin: auto; width: min(520px, 100%); }
+.fv-md { width: min(760px, 100%); font-size: 14px; line-height: 1.75; color: var(--text); }
+.fv-pre { width: min(980px, 100%); margin: 0; padding: 16px 18px; border-radius: var(--r-md); background: var(--surface); color: var(--text); font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fv-sheetwrap { width: min(1100px, 100%); display: flex; flex-direction: column; border: 1px solid var(--border-2); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.fv-sheet { overflow: auto; }
+.fv-sheet table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--text); }
+.fv-sheet th, .fv-sheet td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; white-space: nowrap; }
+.fv-sheet th { position: sticky; top: 0; background: var(--surface-2); font-weight: 600; color: var(--muted); }
+.fv-tabs { flex: none; display: flex; gap: 2px; padding: 6px; border-top: 1px solid var(--border-2); background: var(--surface-2); }
+.fv-tabs button { padding: 4px 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.fv-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 600; }
+.fv-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 40px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface); color: var(--text); }
+.fv-card b { font-size: 14px; overflow-wrap: anywhere; text-align: center; }
+.fv-err { margin: auto; color: var(--err); font-size: 13px; }
+.fv-nav { position: absolute; top: 50%; translate: 0 -50%; width: 40px; height: 40px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow); cursor: pointer; transition: background var(--d-fast) var(--e-out), opacity var(--d-fast) var(--e-out); }
+.fv-nav:hover { background: var(--hover); }
+.fv-nav:disabled { opacity: 0; pointer-events: none; }
+.fv-nav.l { left: 16px; }
+.fv-nav.r { right: 16px; }
+.fv-foot { flex: none; height: 40px; display: flex; align-items: center; justify-content: center; gap: 4px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }

@@ -194,7 +194,7 @@ function MdImage({ src, alt, title }) {
   </>;
 }
 
-function AiText({ text, onOpen, as }) {
+export function AiText({ text, onOpen, as }) {
   const components = useMemo(() => ({
     a: ({ href, children }) => {
       if (/^acora:/i.test(href || '')) {

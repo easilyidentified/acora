@@ -130,7 +130,8 @@ try {
   await poll(async () => (await msgs(c1.id)).body.messages?.some((m) => /가짜 답/.test(m.text)));
   const XU = await makeAuto(c1.id, X.id, '저녁 정리');
   const art = (await api('POST', `/api/projects/${X.id}/dashboards`, { as: ME, kind: 'html', title: '통째 아티팩트', html: '<!doctype html><p>x</p>' })).body.dashboard;
-  await api('POST', `/api/projects/${X.id}/files`, { as: ME, name: '자료.md', base64: Buffer.from('글').toString('base64') });
+  const localDir = path.join(DIR, 'local'); fs.mkdirSync(localDir, { recursive: true }); fs.writeFileSync(path.join(localDir, '자료.md'), '글');
+  await api('POST', `/api/agents/${X.id}/work/ops`, { as: ME, op: 'copy', from: [{ local: path.join(localDir, '자료.md') }], to: '' }, H); // 기본 작업 폴더(agent 폴더 안 files)에 파일 하나 (12-02 F3)
   const cnt = (await api('GET', `/api/agents/${X.id}/cascade?${Q}`)).body, cntO = await api('GET', `/api/agents/${X.id}/cascade?as=${encodeURIComponent('@동료')}`);
   const bk0 = fs.readdirSync(BACKUPS).filter((n) => /^\d{4}-/.test(n)).length;
   const ids = [X.id, c1.id, c2.id, XU.id, XU.convId, art.id];
@@ -141,7 +142,7 @@ try {
   const x6hits = findIn(DIR, ids, [BACKUPS, path.join(HOME, '.deleted')]);
   const autosLeft = ((await api('GET', `/api/automations?${Q}`)).body.automations || []).filter((a) => a.agentId === X.id).length;
   log('X6 agent 지우기 = 개수대로 · 백업 · 딸린 것 · 폴더 .deleted', cnt.convs === 2 && cnt.automations === 1 && cnt.artifacts === 1 && cnt.files === 1 && cntO.status === 404 && x6.status === 200
-    && bk1 >= bk0 + 1 && bin.length === 1 && fs.existsSync(path.join(HOME, '.deleted', bin[0], 'files', '자료', '자료.md')) && !x6hits.length && !autosLeft && (await msgs(c1.id)).status === 404,
+    && bk1 >= bk0 + 1 && bin.length === 1 && fs.existsSync(path.join(HOME, '.deleted', bin[0], 'files', '자료.md')) && !x6hits.length && !autosLeft && (await msgs(c1.id)).status === 404,
     `${JSON.stringify(cnt)} ${cntO.status} ${x6.status} 백업 ${bk0}→${bk1} 보관 ${bin} 남음 ${JSON.stringify(x6hits)}`);
 } catch (e) {
   log('ERROR', false, e.stack);

@@ -6,28 +6,24 @@ import crypto from 'node:crypto';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
 import { withData } from '../../shared/artifactData.mjs';
 import { writeAtomic } from '../store/repo.mjs';
+import { termName } from '../../shared/terms.mjs';
 
-const MEM_MAX = 50 * 1024, FILE_MAX = 10 * 1024 * 1024, FILE_COUNT = 50, HTML_MAX = 2 * 1024 * 1024, INSTR_MAX = 8000, DATA_MAX = 5 * 1024 * 1024;
+const MEM_MAX = 50 * 1024, HTML_MAX = 2 * 1024 * 1024, INSTR_MAX = 8000, DATA_MAX = 5 * 1024 * 1024;
 const VIEW_GAP = 10 * 60 * 1000;
-// 자료 내려받기 Content-Type (없으면 application/octet-stream)
-const FILE_TYPES = { '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.json': 'application/json; charset=utf-8',
-  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
-  '.zip': 'application/zip', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xls': 'application/vnd.ms-excel',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
 
 // 내 PC·사내망·특수 주소 판정은 server/netguard.mjs 한 곳 (IPv4 대응 IPv6·CGNAT·fec0 등 포함). 기존 import 경로 유지용 재수출
 import { privateHost } from '../netguard.mjs';
 import { surfaceOf } from './workspace.mjs'; // 대화 목록 규칙 하나 (서로 읽음: 함수 선언만, 요청 때 씀)
 export { privateHost };
-// 메모리·자료는 agent.folder와 무관하게 항상 agent 폴더 안 (store.agentPaths: memory\MEMORY.md · files\자료, server/store/repo.mjs)
-// 실행 프롬프트에 붙일 메모리 앞 2000자 + 자료 폴더 안내
+// 메모리는 agent.folder와 무관하게 항상 agent 폴더 안 (store.agentPaths: memory\MEMORY.md, server/store/repo.mjs). 작업 폴더는 세션 cwd (workfolder.mjs workRoot)
+// 실행 프롬프트에 붙일 메모리 앞 2000자
 export const projNote = (store, id) => {
-  const { mem, ctx } = store.agentPaths(id);
+  const { mem } = store.agentPaths(id);
   let m = ''; try { m = fs.readFileSync(mem, 'utf8').trim().slice(0, 2000); } catch {}
-  return (m ? `\nagent 메모리(앞 2000자, 전체는 memory_read):\n${m}` : '') + (fs.existsSync(ctx) ? `\nagent 자료 폴더(읽을 수 있음): ${ctx}` : '');
+  return m ? `\nagent 메모리(앞 2000자, 전체는 memory_read):\n${m}` : '';
 };
 // 아티팩트(대화 속 artifact 블록·저장)·자동화(Workflow만) 규칙은 apptools.mjs APP_TOOLS_PERSONA에 (기본 비서와 같이 씀)
-export const PROJECT_PERSONA = `이 agent는 지침·메모리·자료·아티팩트를 갖고, Automation(자동화)도 이 agent에 속한다.
+export const PROJECT_PERSONA = `이 agent는 지침·메모리·${termName('workfolder')}·아티팩트를 갖고, Automation(자동화)도 이 agent에 속한다.
 대화에서 부탁받은 표·차트·화면은 대화 답 안에 artifact 블록으로 보여 준다. 아티팩트 저장은 주인이 저장해 달라고 분명히 말할 때만 한다. 기존 아티팩트를 고칠 때는 같은 id로 덮어써 저장한다. 자기 지침·메모리는 이 agent 안에서만 고친다.`;
 
 // 아티팩트 보기 화면 '메모': /raw?pick=1 일 때 문서 끝에 넣는 고르기 스크립트 (격리 iframe 안에서 돎. 부모 창과는 postMessage로만)
@@ -96,7 +92,7 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
   const cov = (a) => ({ coverV: a.coverV || null, cover: a.cover || null, coverY: a.coverY ?? 50 }); // 커버 (사진 버전 · 색 키 · 세로 위치)
   const projSum = (d, a, as) => ({ id: a.id, name: a.name, role: role(d, a, as), owner: a.owner, avatarV: a.avatarV || null, shared: a.shared || null, dashboardCount: dashesOf(d, a.id).length, updatedAt: projUpdated(d, a) });
 
-  // ---------- 메모리·자료 ----------
+  // ---------- 메모리 ----------
   const memRead = (id) => {
     const { mem } = projPaths(id);
     try { return { text: fs.readFileSync(mem, 'utf8'), updatedAt: fs.statSync(mem).mtime.toISOString() }; } catch { return { text: '', updatedAt: null }; }
@@ -107,12 +103,6 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     const { memDir, mem } = projPaths(id); fs.mkdirSync(memDir, { recursive: true }); fs.writeFileSync(mem, t);
     return memRead(id);
   };
-  const files = (id) => {
-    const { ctx } = projPaths(id);
-    try { return fs.readdirSync(ctx).map((name) => { const s = fs.statSync(path.join(ctx, name)); return s.isFile() ? { name, size: s.size, at: s.mtime.toISOString() } : null; }).filter(Boolean); } catch { return []; }
-  };
-  const safeName = (n) => { const s = path.basename(String(n || '').replace(/\\/g, '/')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 120).replace(/[. ]+$/, ''); // 윈도우: 끝 점·공백은 사라지고 예약 이름은 장치
-    if (!s || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s)) throw err(400, 'INVALID_NAME'); return s; };
   const dec = (s) => { try { return decodeURIComponent(s); } catch { throw err(400, 'INVALID_NAME'); } };
 
   // ---------- 대시보드 ----------
@@ -250,10 +240,10 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       return ok({ mine: ags.filter((a) => a.owner === as).map((a) => projSum(d, a, as)), shared: ags.filter((a) => role(d, a, as) === 'member').map((a) => projSum(d, a, as)) });
     }
 
-    const pm = p.match(/^\/api\/projects\/([^/]+)(?:\/(instructions|memory|files|share|dashboards)(?:\/([^/]+))?)?$/);
+    const pm = p.match(/^\/api\/projects\/([^/]+)(?:\/(instructions|memory|share|dashboards)(?:\/([^/]+))?)?$/);
     if (pm && pm[1] !== 'status') {
       const a = getProject(d, dec(pm[1])), r = role(d, a, as), sub = pm[2], id = a.id;
-      const self = req.headers?.['x-agent-id']; // agent 도구가 보낸 요청: 자기 agent만 (읽기도: 다른 agent의 지침·메모리·자료를 못 봄. 대시보드 목록만 예외)
+      const self = req.headers?.['x-agent-id']; // agent 도구가 보낸 요청: 자기 agent만 (읽기도: 다른 agent의 지침·메모리를 못 봄. 대시보드 목록만 예외)
       if (self && self !== id && !(sub === 'dashboards' && M === 'GET')) throw err(403, 'NOT_SELF');
       if (!sub && M === 'GET') {
         need(r, ['owner', 'member']);
@@ -262,7 +252,7 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
         const convs = (d.convs || []).filter((c) => c.projectId === id && c.owner === as && !c.workflowId && surfaceOf(c) === 'agent') /* 같은 화면 것만: Bots 대화(11-27)·Automation 전용 대화(12-01)는 agent 페이지에 안 보임 */.sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
           .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, working: !!workspace?.convWorking?.(c.id) }));
         return ok({ project: { id, name: a.name, avatarV: a.avatarV || null, ...cov(a), role: a.role || '', instructions: a.instructions || '', schedule: a.schedule || null, shared: a.shared || null, folder: a.folder || '', permMode: a.permMode || null, ai: a.ai || null },
-          convs, files: files(id), memory: memRead(id), dashboards, role: r });
+          convs, memory: memRead(id), dashboards, role: r });
       }
       if (sub === 'dashboards' && !pm[3] && M === 'GET') { need(r, ['owner', 'member']); sendJson(res, 200, dashesOf(d, id).map(dashSum)); return true; }
       need(r, ['owner']);
@@ -274,31 +264,6 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       }
       if (sub === 'memory' && M === 'GET') return ok(memRead(id));
       if (sub === 'memory' && M === 'PUT') return ok(memWrite(id, body.text));
-      if (sub === 'files' && !pm[3] && M === 'GET') { sendJson(res, 200, files(id)); return true; }
-      if (sub === 'files' && !pm[3] && M === 'POST') {
-        const name = safeName(body.name), buf = Buffer.from(String(body.base64 || ''), 'base64');
-        if (buf.length > FILE_MAX) throw err(400, 'FILE_TOO_LARGE');
-        const { ctx } = projPaths(id), list = files(id);
-        if (list.length >= FILE_COUNT && !list.some((f) => f.name === name)) throw err(409, 'TOO_MANY_FILES');
-        fs.mkdirSync(ctx, { recursive: true }); fs.writeFileSync(path.join(ctx, name), buf);
-        return ok({ file: files(id).find((f) => f.name === name) }, 201);
-      }
-      if (sub === 'files' && pm[3] && M === 'DELETE') {
-        const name = safeName(dec(pm[3])), f = path.join(projPaths(id).ctx, name);
-        if (!fs.existsSync(f)) throw err(404, 'FILE_NOT_FOUND');
-        fs.rmSync(f); return ok({});
-      }
-      if (sub === 'files' && pm[3] && M === 'GET') { // 자료 내려받기 (주인만). 이름 검사 + 자료 폴더 밖 경로 거부
-        const name = safeName(dec(pm[3])), ctx = path.resolve(projPaths(id).ctx), f = path.resolve(ctx, name);
-        if (!f.startsWith(ctx + path.sep)) throw err(400, 'INVALID_NAME');
-        let st; try { st = fs.statSync(f); } catch { st = null; }
-        if (!st?.isFile()) throw err(404, 'FILE_NOT_FOUND');
-        const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
-        res.writeHead(200, { 'Content-Type': FILE_TYPES[path.extname(name).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size,
-          'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`,
-          'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
-        fs.createReadStream(f).on('error', () => res.destroy()).pipe(res); return true;
-      }
       if (sub === 'share' && M === 'PUT') {
         const ms = [...new Set(Array.isArray(body.members) ? body.members : [])];
         if (ms.some((h) => typeof h !== 'string' || h === a.owner || !(d.people || []).some((x) => x.handle === h))) throw err(400, 'INVALID_MEMBER');
@@ -400,5 +365,5 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     if (x.kind !== 'html') throw new Error('웹 주소 아티팩트에는 데이터 칸이 없음');
     return x;
   }
-  return { route, tools, removeDash, files }; // removeDash·files = agent 지우기 (server.mjs B3b)
+  return { route, tools, removeDash }; // removeDash = agent 지우기 (server.mjs B3b)
 }

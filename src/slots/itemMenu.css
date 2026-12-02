@@ -28,3 +28,7 @@
 .im-name { display: block; box-sizing: border-box; width: 100%; height: 34px; margin: 0 0 16px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--border-2); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 .im-name:focus { outline: none; border-color: var(--accent, var(--border-2)); }
 .aw-btn.im-danger:disabled { opacity: .45; filter: none; }
+/* 칸의 일 (acts, 작업 폴더 칸 12-02 F8): 아이콘 자리 · 단축키 글자 오른쪽 · 꺼진 줄 흐림 */
+.aw-dd.im-menu .im-noic { width: 16px; flex: none; }
+.aw-dd.im-menu button kbd { margin-left: auto; padding-left: 16px; font: inherit; font-size: 11px; color: var(--faint); }
+.aw-dd.im-menu button:disabled { color: var(--faint); opacity: .6; pointer-events: none; }

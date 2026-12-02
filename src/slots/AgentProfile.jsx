@@ -11,7 +11,7 @@ import './agentProfile.css';
 import { useTabLine } from '../motion.js';
 
 /**
- * agent 프로필 창 (지침 · 메모리 · Mode·모델 · 공유). 자료는 agent 화면 '파일' 칸으로 옮김 (12-01 G4, AgentFiles.jsx)
+ * agent 프로필 창 (지침 · 메모리 · Mode·모델 · 공유). 자료 = agent 화면 '작업 폴더' 칸 (12-02 F7, WorkFolder.jsx)
  *
  * props
  *   agent       ProjectPage의 d.project 모양 { id, name, role?, instructions?, shared?: { members[] }, avatarUrl? }

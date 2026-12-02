@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, when, q, onSse } from './awUtil.js';
 import { IconPlus, IconChat, IconChart, IconOpen, IconFlow, IconPlay } from './icons.jsx';
 import AgentProfile from './AgentProfile.jsx';
-import AgentFiles from './AgentFiles.jsx';
+import WorkFolder from './WorkFolder.jsx';
+import { BigGrid } from './BigBox.jsx';
 import { useArtView, ArtViewToggle, ArtCard } from './ChatSidePanel.jsx';
 import StartComposer from './StartComposer.jsx';
 import { useItemMenu, artItem, autoItem, agentItem, ItemMore } from './ItemMenu.jsx';
@@ -30,12 +31,12 @@ const IconImage = ({ size = 14 }) => (
 
 /**
  * agent 페이지
- * 주인: 머리(아바타·이름·설명·agent profile) / 새 대화 = 시작 입력칸(StartComposer, S1: 새 탭과 같은 부품) / 칸 2×2: [대화 | Automation] / [아티팩트 | 파일] (12-01 G4)
+ * 주인: 머리(아바타·이름·설명·agent profile) / 새 대화 = 시작 입력칸(StartComposer, S1: 새 탭과 같은 부품) / 칸 2×2: [대화 | Automation] / [아티팩트 | 작업 폴더] (12-01 G4 · 12-02 F7)
  *   칸 높이는 화면에 맞춰 고정, 목록이 길면 칸 안에서 스크롤 (좁으면 1열, 칸마다 고정 높이). 칸은 테두리·배경 없이 여백 + 제목 + 가운데 얇은 구분선
  *   Automation 칸 = GET /api/automations?agent= (시작점에 '언제'가 걸린 workflow). 줄: 상태 점 · 이름 · 언제 · 켜기 스위치(PUT) · 지금 실행(POST run) · 줄 누르면 Automation 화면 (AutomationTab, A3)
  *   API가 없거나(404) 실패하면 빈 칸. 만들기는 대화로 (automation_create 제안 → [적용])
- *   파일 칸 = agent 자료 (AgentFiles.jsx, 옛 프로필 '자료' 탭)
- *   우클릭(아티팩트 줄·카드 · Automation 줄 · 파일 줄) = 항목 메뉴 (ItemMenu.jsx: 새 창에서 열기 · 삭제, 12-01 G3)
+ *   작업 폴더 칸 = AI가 일하는 폴더 그대로 (WorkFolder.jsx, 12-02 F7~F10). 2×2 틀 = BigGrid (칸 머리 [크게 보기] 공용, BigBox.jsx — 지금은 작업 폴더 칸만 켬)
+ *   우클릭(아티팩트 줄·카드 · Automation 줄 · 작업 폴더 줄) = 항목 메뉴 (ItemMenu.jsx: 새 창에서 열기 · 칸의 일 · 삭제, 12-01 G3)
  * 멤버: 아티팩트 칸만
  * 아티팩트 = 이 agent의 대시보드 데이터(API 이름은 dashboards 그대로). 목록/갤러리 = 채팅 옆 패널과 같은 부품(ChatSidePanel.jsx), 고른 보기 기억
  */
@@ -112,7 +113,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
           <div className="ag-more"><ItemMore item={agentItem(p, ME)} /></div>
         </div>
         <div className="pp-new"><StartComposer ME={ME} agent={p} dkey={`start:${id}`} flash={flash} onStart={onStart} /></div>
-        <div className="ag-grid">
+        <BigGrid className="ag-grid">
           <section className="ag-box ag-convs" data-box="conv">
             <div className="ag-cap"><IconChat size={14} />대화</div>
             <div className="ag-list pp-convs">
@@ -131,8 +132,8 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
             </div>
           </section>
           {artBox}
-          <AgentFiles id={id} as={ME} files={d.files} reload={load} />
-        </div>
+          <WorkFolder id={id} ME={ME} flash={flash} />
+        </BigGrid>
       </div>
       {prof && <AgentProfile agent={{ ...p, avatarUrl: avatarUrl(p) }} as={ME} onClose={() => setProf(false)} onChanged={load} />}
     </div>

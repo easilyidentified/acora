@@ -368,7 +368,7 @@ export function createRepo({ dataDir, home, recordHome = home, migrations = MIGR
 
   const agentPaths = (id) => {
     const dir = agentDir(id); if (!dir) throw Object.assign(new Error('AGENT_DIR_NOT_FOUND'), { statusCode: 404 });
-    return { dir, memDir: path.join(dir, 'memory'), mem: path.join(dir, 'memory', 'MEMORY.md'), files: path.join(dir, 'files'), ctx: path.join(dir, 'files', '자료') };
+    return { dir, memDir: path.join(dir, 'memory'), mem: path.join(dir, 'memory', 'MEMORY.md'), files: path.join(dir, 'files') };
   };
   // 지침.md 지금 글 (손으로 고친 것 포함, 없으면 null). 세션을 열 때마다 읽음 (workspace freshInstructions, P2)
   const readInstructions = (id) => { const dir = agentDir(id); return dir ? readText(path.join(dir, '지침.md')) : null; };

@@ -346,7 +346,7 @@ try {
   const loadDomainStore = async () => structuredClone(D);
   let q = Promise.resolve();
   const mutateDomain = (fn) => { const run = q.then(async () => { const d = structuredClone(D); const result = await fn(d); d.version = (d.version || 0) + 1; D = d; return { domain: D, result: structuredClone(result) }; }); q = run.catch(() => {}); return run; };
-  const sse = [], store = { agentPaths: (id) => ({ files: path.join(home, 'agents', id, 'files'), ctx: path.join(home, 'agents', id, 'context') }), assistantDir: () => path.join(home, 'files'), artifactDir: () => null, readInstructions: () => null };
+  const sse = [], store = { agentPaths: (id) => ({ files: path.join(home, 'agents', id, 'files') }), assistantDir: () => path.join(home, 'files'), artifactDir: () => null, readInstructions: () => null };
   let appMode = 'manual';
   ws = createWorkspace({ loadDomainStore, mutateDomain, broadcastSse: (e) => sse.push(e), sendSseTo: (_f, e) => sse.push(e), dataDir, store, registry: null, caps, permMode: () => appMode });
   ws.setTools((_agent, sc) => mcpServer([{ name: 'todo_set', description: 'd', inputSchema: { type: 'object' } }], async (_n, args) => { await ws.setTodos({ convId: sc.convId, todos: args.todos }); return '할 일 보임'; }));

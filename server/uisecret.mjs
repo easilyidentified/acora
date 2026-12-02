@@ -32,6 +32,13 @@ export function apiAllowed(req, url) {
   return same(req.headers['x-acora-token']) || same(cookieOf(req));
 }
 
+// 바탕화면 메인 프로세스만 (작업 폴더 resolve 등, 12-02 F6): 바탕화면 앱이면 출입증 머리 X-Acora-Token이 맞아야 함 (화면 쿠키로는 안 됨)
+// AI 도구 요청(X-Agent-Id·app-tools, 서버 안 도구도 출입증 머리를 실음)은 언제나 거절. 일반 서버 모드(출입증 없음)는 /api 전체가 열려 있어 도구 머리만 봄
+export function mainCaller(req) {
+  if (req.headers['x-origin-id'] === 'app-tools' || req.headers['x-agent-id'] || (TOKEN_DIGEST && !same(req.headers['x-acora-token'])))
+    throw Object.assign(new Error('MAIN_ONLY'), { statusCode: 403 });
+}
+
 export const UI_HEADER = 'x-acora-ui';
 // 앱 요청 표시 (앱 규격 4절): 호스트(src/apps/host.js)가 앱 대신 /api/app-rpc에 보낼 때만 붙임. 붙은 요청은 사람 전용 API에서 무조건 거절
 export const APP_HEADER = 'x-acora-app';

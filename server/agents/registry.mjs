@@ -2,6 +2,7 @@
 // API: GET /api/org, POST /api/agents, PATCH|DELETE /api/agents/:id (PATCH {as, name?, role?, folder?, instructions?, schedule?, visibility?, cover?, coverY?})
 // agent 지우기 (B3b): 딸린 Automation·대화·아티팩트를 함께 지움 (server.mjs beforeAgentDelete·afterAgentDelete, 종류마다 하나뿐인 지우기 함수). agent 폴더는 저장소가 HOME\.deleted로
 import { humanOnly } from '../uisecret.mjs';
+import { checkFolder } from './workfolder.mjs';
 import crypto from 'node:crypto';
 
 const MAX_PROCS = +(process.env.AGENT_MAX_PROCS || 4); // 대화 세션 합계
@@ -26,7 +27,7 @@ export function addAgent(d, { name, owner, role = '', folder = '', visibility = 
   (d.agents ||= []).push(a); return a;
 }
 
-export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, beforeDelete = null, onDelete = null }) { // beforeDelete(id): 주인 확인 뒤·지우기 전 (백업·딸린 것) · onDelete(id): agent를 지운 뒤 (예: 프로필 사진 avatars.drop)
+export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, store, beforeDelete = null, onDelete = null }) { // store = 저장소 (작업 폴더 검사 checkFolder: 데이터 폴더 안 거절) // beforeDelete(id): 주인 확인 뒤·지우기 전 (백업·딸린 것) · onDelete(id): agent를 지운 뒤 (예: 프로필 사진 avatars.drop)
   let ext = { count: () => 0, evictIdle: () => false, killAgent: async () => {}, agentBusy: () => false }; // 세션을 가진 모듈(Agent 작업공간)이 share()로 넣어 줌
   // 상한에 닿으면 놀고 있는 세션부터 끝내 자리를 만듦. 그래도 없으면 false
   const room = () => {
@@ -57,9 +58,10 @@ export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, be
       const b = await readJsonBody(req);
       const given = String(b.name || '').trim(); // 비우면 기본 이름 '새agent'(겹치면 새agent2, 3 …) → agent 페이지에서 이름 바꿈
       if (given && badAgentName(given)) throw err(400, 'INVALID_AGENT_NAME', NAME_BAD);
+      const folder = checkFolder(store, b.folder); // 작업 폴더 (''= 기본). 쓸 때와 같은 검사 (workfolder.mjs)
       const agent = await mutate('AGENTS_UPDATED', (d) => {
         const name = given || freeAgentName(d, '새agent');
-        return addAgent(d, { name, owner: who(d, b.as), role: b.role, folder: b.folder, visibility: b.visibility });
+        return addAgent(d, { name, owner: who(d, b.as), role: b.role, folder, visibility: b.visibility });
       });
       sendJson(res, 201, { ok: true, agent }); return true;
     }
@@ -68,13 +70,16 @@ export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, be
       const b = await readJsonBody(req); // DELETE도 {as} 본문 가능 (없으면 ?as=)
       const rename = typeof b.name === 'string' ? b.name.trim() : null; // 이름 바꾸기 (화면 agent 페이지). 대화·세션·Workflow는 id로 이어져 따로 고칠 것 없음
       if (rename !== null && badAgentName(rename)) throw err(400, 'INVALID_AGENT_NAME', NAME_BAD);
+      const folder = req.method === 'PATCH' && typeof b.folder === 'string' ? checkFolder(store, b.folder) : null; // 작업 폴더 바꾸기 (''= 기본 폴더로): 쓸 때와 같은 검사 (workfolder.mjs folderProblem)
       if (req.method === 'DELETE') humanOnly(req); // agent 지우기는 딸린 대화·Automation·아티팩트까지 지움 → 사람(Acora 화면)만 (대화 지우기와 같은 규칙)
       const self = req.headers['x-agent-id']; // agent 도구가 보낸 요청: 자기 것만 (역할·일정·지침 모두 페르소나·매일 실행에 들어감. 기본 비서 'assistant'는 어떤 프로젝트도 못 고침)
       if (self && self !== am[1]) throw err(403, 'NOT_SELF');
       // agent 폴더 이름이 바뀌거나 지워지면(.deleted로 옮김) 그 폴더를 작업 폴더로 쓰는 세션을 먼저 끝냄 (Windows는 쓰는 중인 폴더 이름을 못 바꿈). 일하는 중이면 이름 바꾸기는 거절
       const before = (await loadDomainStore()).agents?.find((a) => a.id === am[1] && a.owner === (b.as || url.searchParams.get('as')));
-      if (before && (req.method === 'DELETE' || (rename !== null && rename !== before.name))) {
-        if (req.method === 'PATCH' && ext.agentBusy?.(am[1])) throw err(409, 'AGENT_BUSY', '일하는 중에는 이름을 바꿀 수 없어요.');
+      const moving = folder !== null && folder !== (before?.folder || ''); // 작업 폴더가 바뀜 = 세션 cwd가 바뀜 → 이름 바꾸기와 같은 규칙 (사람만 · 일하는 중 거절 · 세션 끝냄)
+      if (moving) humanOnly(req);
+      if (before && (req.method === 'DELETE' || (rename !== null && rename !== before.name) || moving)) {
+        if (req.method === 'PATCH' && ext.agentBusy?.(am[1])) throw err(409, 'AGENT_BUSY', moving ? '일하는 중에는 작업 폴더를 바꿀 수 없어요.' : '일하는 중에는 이름을 바꿀 수 없어요.');
         if (req.method === 'DELETE') await beforeDelete?.(am[1]); // 실패(백업 등)면 지우지 않음
         await ext.killAgent?.(am[1]);
       }
@@ -85,7 +90,8 @@ export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, be
         if (d.agents[i].owner !== as) throw err(403, 'NOT_OWNER');
         if (req.method === 'DELETE') return d.agents.splice(i, 1)[0]; // 옛 연결도 Automation·보드(11-28 제거)는 막지 않음: 저장소에 남아도 화면이 없어 지울 수 없으니
         if (rename !== null && rename !== d.agents[i].name) { if (agentNameTaken(d, rename)) throw err(409, 'AGENT_NAME_TAKEN', NAME_TAKEN); d.agents[i].name = rename; }
-        for (const k of ['role', 'folder', 'instructions']) if (typeof b[k] === 'string') d.agents[i][k] = k === 'role' ? b[k].slice(0, 200) : k === 'instructions' ? b[k].slice(0, 8000) : b[k];
+        for (const k of ['role', 'instructions']) if (typeof b[k] === 'string') d.agents[i][k] = k === 'role' ? b[k].slice(0, 200) : b[k].slice(0, 8000);
+        if (folder !== null) d.agents[i].folder = folder;
         if (b.schedule === null) delete d.agents[i].schedule;
         else if (b.schedule && /^\d{2}:\d{2}$/.test(b.schedule.daily)) d.agents[i].schedule = { daily: b.schedule.daily, prompt: String(b.schedule.prompt || '').slice(0, 2000) };
         if (b.cover === '' || b.cover === null) delete d.agents[i].cover; // 커버 색 (화면 ProjectPage COVERS 키). 사진(coverV)이 있으면 사진이 먼저
@@ -94,7 +100,7 @@ export function createRegistry({ loadDomainStore, mutateDomain, broadcastSse, be
         if (b.visibility) d.agents[i].visibility = b.visibility === 'private' ? 'private' : 'public';
         return d.agents[i];
       });
-      if (req.method === 'DELETE' || typeof b.folder === 'string') ext.killAgent?.(agent.id); // 폴더가 바뀌면 세션도 새로
+      if (req.method === 'DELETE') ext.killAgent?.(agent.id); // 작업 폴더가 바뀌면 세션은 위에서 끝냄 (바꾸기 전)
       if (req.method === 'DELETE') try { await onDelete?.(agent.id); } catch (e) { console.error('[registry] onDelete', e.message); }
       sendJson(res, 200, { ok: true, agent }); return true;
     }

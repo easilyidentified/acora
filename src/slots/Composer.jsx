@@ -20,6 +20,7 @@ import { useExit } from '../motion.js';
  * - Ctrl+V: 복사한 조각(workflow 카드 [복사]·캔버스 Ctrl+C의 partToClip 글)이면 글 대신 칩으로 (A1)
  * - 첨부 = 조각 목록. 보내면 onSend(글, 조각들). 붙이는 길 하나 = window 'acora:attach' {convId, part?, text?}: 조각은 칩으로, 글은 입력 글로 (붙여넣기 대상 '입력칸', 구조 2 · A2)
  *   그 대화 입력칸이 아직 안 떠 있으면(막 연 대화) 들고 있다가 뜰 때 넘김 (attachWait). 보내지는 않음
+ *   대화 전 입력칸(시작 입력칸)은 attachKey가 받는 열쇠 (agent 화면 = 'start:<agent id>': 작업 폴더 칸 [대화에 첨부], 12-02 F9)
  * - 음성: 바탕화면 앱에서만 (Windows 음성 입력 Win+H, desktop/main.cjs voiceType)
  * - Mode(대화) · 엔진 · 모델 · 생각 깊이: 이 대화만 (PUT /api/convs/:id/mode · /opts). 고르지 않으면 agent → 앱 기본값(conv.aiBase) → 엔진 자체 설정
  *   엔진은 모델 메뉴 위쪽, 설치된 엔진이 둘 이상이고 첫 말을 보내기 전에만 (보낸 뒤 고정)
@@ -51,7 +52,7 @@ if (typeof window !== 'undefined') window.addEventListener('acora:attach', (e) =
 const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); });
 const resetIn = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return ''; const h = Math.floor(ms / 3600000); return h >= 24 ? `${Math.floor(h / 24)}일 뒤 초기화` : h ? `${h}시간 뒤 초기화` : `${Math.ceil(ms / 60000)}분 뒤 초기화`; };
 
-export default function Composer({ convId, conv, agent, started = false, ME, mode, setMode, text, setText, onSend, onStop, working, placeholder, planEditor, flash, inputId, inputProps = {}, sendProps = {}, onChanged, fold = false, onPick, lite = false }) {
+export default function Composer({ convId, conv, agent, started = false, ME, mode, setMode, text, setText, onSend, onStop, working, placeholder, planEditor, flash, inputId, inputProps = {}, sendProps = {}, onChanged, fold = false, onPick, lite = false, attachKey = null }) {
   const eng = conv?.engine || 'claude' /* 엔진이 안 적힌 옛 대화 = claude */, E = useEngines(eng), info = E.info[eng] || null, appMode = useAppMode();
   const [menu, setMenu] = useState(null); // 'plus'|'mode'|'model'|'effort'|'usage'
   const [shownMenu, menuLeaving, menuBox] = useExit(menu); // 닫힐 때 나가는 움직임 뒤 지움 (src/motion.js)
@@ -74,16 +75,17 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
     document.addEventListener('mousedown', down); return () => document.removeEventListener('mousedown', down);
   }, [fold, open]);
   const addPart = (p) => setFiles((l) => [...l, { ...p, key: `${Date.now()}-${l.length}` }]);
+  const slot = convId || attachKey; // 붙이는 길의 받는 열쇠
   useEffect(() => { // 붙여넣기 대상 '입력칸' (S3·S4·A2): 이 대화로 온 조각 = 칩, 글 = 입력 글. 뜨기 전에 온 몫도 받음
-    if (!convId || lite) return undefined;
+    if (!slot || lite) return undefined;
     const take = (d) => { const k = KINDS[d.part?.type], p = k && k(d.part); if (p) addPart(p); if (typeof d.text === 'string' && d.text) setText(d.text); };
-    const on = (e) => { const d = e.detail || {}; if (d.convId === convId) take(d); };
-    attachLive.set(convId, (attachLive.get(convId) || 0) + 1);
-    for (const d of attachWait.get(convId) || []) take(d);
-    attachWait.delete(convId);
+    const on = (e) => { const d = e.detail || {}; if (d.convId === slot) take(d); };
+    attachLive.set(slot, (attachLive.get(slot) || 0) + 1);
+    for (const d of attachWait.get(slot) || []) take(d);
+    attachWait.delete(slot);
     window.addEventListener('acora:attach', on);
-    return () => { window.removeEventListener('acora:attach', on); attachLive.set(convId, attachLive.get(convId) - 1); };
-  }, [convId, lite]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { window.removeEventListener('acora:attach', on); attachLive.set(slot, attachLive.get(slot) - 1); };
+  }, [slot, lite]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mode: 대화 > agent > 앱 기본값 > ('claude' = 엔진 기본이면) 그 엔진의 기본 모드
   const agentMode = agent?.permMode || null;

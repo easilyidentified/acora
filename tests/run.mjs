@@ -43,6 +43,7 @@ API.push('backup_api'); // 앱 데이터 백업 (12-01 G7): data(캐시 제외)+
 API.push('caps_api'); // 플러그인·지침·도구 = Acora 주인 (P2): --settings·--mcp-config·스킬 인자 · ask_user·todo_set = 같은 카드·bar · 훅 끝점 · 지침.md 다시 읽기 · 모드 = rules.json
 API.push('plan_simple_api'); // 간단히 보기 (12-01 G6): 노드마다 몇 단어 · 같은 판 = AI 안 부름 · 글 바뀜 = 새로 · 동시 1회 · 실패 저장 안 함 · 사람만 (가짜 claude)
 API.push('conv_delete_api'); // 지우기 (12-02 B3a·E1·B3b): 대화 지우기 주인·사람만 · 지운 id가 데이터 폴더 어디에도 없음 · Automation 전용 대화 409 · Automation 지우기 = 전용 대화도 · 할당 바꾸기 · agent 지우기 개수·백업·딸린 것·.deleted (가짜 claude)
+API.push('work_api'); // 작업 폴더 (12-02 F1~F5): 목록·점 파일 숨김·파일 Range·밖 경로 거절(정션)·ops 복사본·내 PC 복사 사람만·resolve 메인만·폴더 바꾸기 검사·폴더 없음 한 줄 오류(Agent·Bots·Automation)·일하는 중 409 (가짜 claude)
 const UI = ['project_ui', 'agent_ui', 'chat_html_ui']; // 아래에서 띄운 서버 1개 + Edge 1개를 함께 씀
 UI.push('widget_ui'); // 채팅 위젯 (D, 2차)
 UI.push('artifact_view_ui'); // 아티팩트 보기 화면 (F, 2차)
@@ -74,9 +75,10 @@ UI.push('btw_ui'); // btw 탭 (12-01 G5): 세 번째 탭 · 입력칸 + · workf
 UI.push('backup_ui'); // 설정 '백업' 줄 (12-01 G7): 마지막 시각·툴팁·[지금 백업] · 브라우저 = 폴더 열기 없음 · 바탕화면 다리 있으면 폴더 열기
 UI.push('automations_page_ui'); // Automation 화면 목록 (12-01 C): agent별 묶음·소속 없음 · 줄(언제·상태·지금 실행·스위치) · 전용 대화 목록에 없음 · 줄 → 탭 → 맨 위 ←
 UI.push('plan_simple_ui'); // 간단히 보기 (12-01 G6): 눈 → 같은 노드·화살표, 글만 짧게 · 보기 전용 · 다시 누르면 원래 · 목록 보기로 넘기면 원래 · 도는 고리 · 실패 한 줄
-UI.push('item_menu_ui'); // 항목 메뉴·삭제 확인 창 (12-01 G3): 우클릭(아티팩트 줄·카드·Automation 줄·목록·파일·왼쪽 메뉴) · 보기 ⋮ · 확인 창 Esc·바깥·취소·삭제 · 탭 닫힘
+UI.push('item_menu_ui'); // 항목 메뉴·삭제 확인 창 (12-01 G3): 우클릭(아티팩트 줄·카드·Automation 줄·목록·작업 폴더 줄·왼쪽 메뉴) · 보기 ⋮ · 확인 창 Esc·바깥·취소·삭제 · 탭 닫힘
 UI.push('settings_ui'); // 설정 창 (v3 S1~S5): 창 열고 닫기·범주 7개·줄 '이름 | 값'·앱 AI 줄 없음·정보·슬라이더 → 토큰·테마 시스템(OS 따라)·원하는 색·대비 오류 한 줄·옛 저장값 별칭
 UI.push('motion_ui'); // 화면 움직임 (12-02 M1~M3): 줄이기 = 토큰 0 · --m 곱하기 · 닫힌 메뉴는 움직임 뒤 지움 · 도는 단계 빛
+UI.push('workfolder_ui'); // 작업 폴더 칸 (12-02 F7~F10): 펼치기·여러 개 고르기·Ctrl+C/V 복사본·끌어 옮기기·보기 창 종류별(md·그림·csv 표·PDF·카드)·← →·첨부·크게 보기(2×2 공용)·▾ 창·폴더 바꾸기(PATCH)·시스템 폴더 한 줄·폴더 없음
 process.env.CODEX_BIN ||= path.join(os.tmpdir(), 'acora-no-codex.exe'); // 시험은 진짜 codex를 부르지 않음 (가짜 엔진 시험은 fakeEngineEnv가 다시 정함)
 const UI_SECRET = 'ui-test-' + Math.random().toString(36).slice(2); // 화면 비밀값 (바탕화면 앱 흉내). 화면 시험은 localStorage 'acora.uiSecret'로 씀
 const args = process.argv.slice(2);

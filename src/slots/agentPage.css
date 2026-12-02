@@ -1,4 +1,4 @@
-/* agent 페이지 (ProjectPage.jsx) — 프로필형 머리 + 입력칸 + 2x2 칸 [대화 | Automation] / [아티팩트 | 파일] */
+/* agent 페이지 (ProjectPage.jsx) — 프로필형 머리 + 입력칸 + 2x2 칸 [대화 | Automation] / [아티팩트 | 작업 폴더] */
 .pp-center.ag { display: flex; flex-direction: column; padding: 28px 32px; }
 .pp-center.ag > * { width: 100%; max-width: 1200px; flex: none; }
 
@@ -25,16 +25,28 @@ button.ag-av:hover { border-color: var(--dim); }
 
 /* 2x2: 칸 높이 = 남은 화면을 반씩 (목록 길이와 무관), 넘치면 칸 안 스크롤
    칸은 테두리·배경 없음 → 여백 + 제목 + 가운데 십자 구분선(가로·세로 1px, 칸 사이 간격 한가운데) */
-.pp-center.ag > .ag-grid { position: relative; flex: 1 0 0; min-height: 480px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); grid-template-areas: 'conv auto' 'art files'; gap: 32px 48px; margin-top: 24px; }
-.pp-center.ag > .ag-grid > .ag-convs { grid-area: conv; } /* 12-01 G4: 윗줄 = 대화 · Automation, 아랫줄 = 아티팩트 · 파일 (줄마다 머리 높이 같음) */
+.pp-center.ag > .ag-grid { position: relative; flex: 1 0 0; min-height: 480px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); grid-template-areas: 'conv auto' 'art work'; gap: 32px 48px; margin-top: 24px; }
+.pp-center.ag > .ag-grid > .ag-convs { grid-area: conv; } /* 12-01 G4: 윗줄 = 대화 · Automation, 아랫줄 = 아티팩트 · 작업 폴더 (줄마다 머리 높이 같음) */
 .pp-center.ag > .ag-grid > .ag-autos { grid-area: auto; }
 .pp-center.ag > .ag-grid > .ag-dashsec { grid-area: art; }
-.pp-center.ag > .ag-grid > .ag-files { grid-area: files; }
+.pp-center.ag > .ag-grid > .ag-work { grid-area: work; }
 .pp-center.ag > .ag-grid::before { content: ''; position: absolute; background: var(--line); pointer-events: none; top: 0; bottom: 0; left: 50%; width: 1px; } /* 세로선만 (사용자 11-22) */
 @media (max-width: 900px) {
-  .pp-center.ag > .ag-grid { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'conv' 'auto' 'art' 'files'; grid-auto-rows: 320px; gap: 24px; }
+  .pp-center.ag > .ag-grid { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'conv' 'auto' 'art' 'work'; grid-auto-rows: 320px; gap: 24px; }
   .pp-center.ag > .ag-grid::before { display: none; }
+  .pp-center.ag > .ag-grid[data-big] { flex: 1 0 0; min-height: 480px; grid-auto-rows: auto; }
 }
+/* 크게 보기 (12-02 F7, BigBox.jsx): 고른 칸(data-big-on)만 2×2 전체, 나머지 숨김 · 움직임 = View Transitions (틀에 잠깐 .vt), 시간·곡선 = 움직임 토큰 */
+.pp-center.ag > .ag-grid[data-big] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: 'big'; }
+.pp-center.ag > .ag-grid[data-big]::before { display: none; }
+.pp-center.ag > .ag-grid[data-big] > .ag-box:not([data-big-on]) { display: none; }
+.pp-center.ag > .ag-grid[data-big] > .ag-box[data-big-on] { grid-area: big; }
+.ag-grid.vt > [data-box="conv"] { view-transition-name: ag-box-conv; }
+.ag-grid.vt > [data-box="auto"] { view-transition-name: ag-box-auto; }
+.ag-grid.vt > [data-box="artifact"] { view-transition-name: ag-box-artifact; }
+.ag-grid.vt > [data-box="work"] { view-transition-name: ag-box-work; }
+::view-transition-group(*) { animation-duration: var(--d-slow); animation-timing-function: var(--e-out); }
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--d-slow); }
 .ag-box { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: 0; background: transparent; }
 .ag-box > .ag-cap { flex: none; height: 36px; margin: 0; padding: 0 0 0 12px; color: var(--text); font-weight: 600; }
 .ag-box > .ag-cap > .ic { color: var(--faint); }
@@ -96,17 +108,6 @@ button.ag-av:hover { border-color: var(--dim); }
 /* 아티팩트 칸 갤러리 (카드 = 채팅 옆 패널 csp-card) */
 .ag-box .csp-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); padding: 0 6px 6px; }
 
-/* 파일 칸 (AgentFiles.jsx): 머리 개수 · 줄 = 종류 · 이름 · 크기 · 내려받기 · 지우기 · 끌어다 놓기 */
-.ag-cnt { font-size: 12px; font-weight: 400; color: var(--faint); }
-.ag-files.over { outline: 1px dashed var(--accent-line); outline-offset: -1px; border-radius: var(--r-md); background: var(--surface); }
-.ag-files-err { flex: none; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-frow { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; padding: 2px 4px 2px 12px; border-radius: var(--r-md); color: var(--text); font-size: 13px; }
-.ag-frow:hover { background: var(--hover); }
-.ag-frow > .aw-ellipsis { flex: 1; }
-.ag-frow .aw-muted { flex: none; font-size: 12px; }
-.ag-ftype { flex: none; min-width: 36px; height: 20px; padding: 0 4px; display: grid; place-items: center; border: 1px solid var(--border-2); border-radius: var(--r-ctl); font-size: 10px; font-weight: 600; color: var(--muted); }
-.ag-frow .ag-act { width: 24px; height: 24px; opacity: 0; }
-.ag-frow:hover .ag-act, .ag-frow .ag-act:focus-visible { opacity: 1; }
 /* agent ⋮ = 머리 오른쪽 위 (12-02 B3b: 삭제) */
 .ag-head { position: relative; }
 .ag-head .ag-more { position: absolute; top: 0; right: 0; z-index: 1; }

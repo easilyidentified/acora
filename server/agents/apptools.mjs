@@ -125,8 +125,9 @@ export function normArgs(name, a0) {
 
 // ctx: { loadDomainStore, port: () => number, projects(메모리·대시보드 함수, projects.mjs) }
 // automations = server/automations.mjs (만들기·목록·고치기). 없으면 Automation 도구는 오류
+// workAbs(agent|null) = 작업 폴더 절대 경로 (workfolder.mjs workRoot, image_fetch path 허용 폴더)
 // ask({convId, questions}) → 답 {질문: 글} | null (workspace.askUser, 질문 카드) · todos({convId, todos}) (workspace.setTodos, 할 일 bar)
-export function createAppTools({ loadDomainStore, port, projects, media = null, ui = () => ({ viz: 'normal', photos: true }), home = '', propose = null, show = null, automations = null, resume = null, ask = null, todos = null }) {
+export function createAppTools({ loadDomainStore, port, projects, media = null, ui = () => ({ viz: 'normal', photos: true }), home = '', workAbs = () => null, propose = null, show = null, automations = null, resume = null, ask = null, todos = null }) {
   const api = async (method, p, body, agentId) => {
     const r = await fetch(`http://127.0.0.1:${port()}${p}`, { method, headers: { 'Content-Type': 'application/json', ...internalHeaders(), 'X-Origin-Id': 'app-tools', ...(agentId ? { 'X-Agent-Id': agentId } : {}) }, body: body && JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -231,7 +232,7 @@ ${x.html}`; }
         const page = typeof a.page === 'string' ? a.page : undefined;
         let id;
         if (typeof a.url === 'string' && a.url) id = await media.fetchUrl(a.url, { page, convId: sc.convId });
-        else if (typeof a.path === 'string' && a.path) id = media.fromFile(a.path, [home, os.tmpdir(), agent.folder], { page, convId: sc.convId });
+        else if (typeof a.path === 'string' && a.path) id = media.fromFile(a.path, [home, os.tmpdir(), workAbs(agent.id === 'assistant' ? null : agent)], { page, convId: sc.convId });
         else throw new Error('url 또는 path 필요');
         sc.shots.push(now);
         return `media:${id} (답에 ![설명](media:${id}) 또는 \`\`\`ui의 photo·url 칸에 쓴다)`;

@@ -10,6 +10,7 @@ import { createWorkspace, pruneApprovals } from './server/agents/workspace.mjs';
 import { createAppTools } from './server/agents/apptools.mjs';
 import { createAutomations } from './server/automations.mjs';
 import { createProjects } from './server/agents/projects.mjs';
+import { createWorkFolder, workRoot } from './server/agents/workfolder.mjs';
 import { createWfHelper } from './server/wfhelper.mjs';
 import { createPlanSimplify } from './server/plansimple.mjs';
 import { createWfCommunity } from './server/wfcommunity.mjs';
@@ -32,6 +33,7 @@ let registry = null; // 사람·프로젝트(agent) 등록, 프로세스 상한
 let workspace = null; // Agent 작업공간 (대화)
 let automations = null; // Automation = 시작점에 '언제'가 걸린 workflow (server/automations.mjs, 11-28 C3)
 let projects = null; // 프로젝트 페이지·대시보드·공유
+let workFolder = null; // agent 작업 폴더 API (server/agents/workfolder.mjs, 12-02)
 let avatars = null; // agent 프로필 사진 (server/agents/avatars.mjs)
 let wfCatalog = null; // Workflows 목록 (server/wfcatalog.mjs)
 let wfHelper = null; // Workflow 도우미 (server/wfhelper.mjs)
@@ -202,7 +204,8 @@ function agentParts(d, id) {
   const automations = (d.automations || []).filter((a) => a.agentId === id), own = new Set(automations.map((a) => a.convId));
   return { automations, convs: (d.convs || []).filter((c) => c.projectId === id && !own.has(c.id)), artifacts: (d.dashboards || []).filter((x) => x.projectId === id) };
 }
-const agentFiles = (id) => { try { return projects.files(id).length; } catch { return 0; } };
+// 같이 지워지는 파일 = 기본 작업 폴더(agent 폴더 안 files) 맨 위 항목 수. 지정 폴더(내 PC 폴더)는 지우지 않으니 0
+const agentFiles = (a) => { try { const r = workRoot(repo, a); return r.custom ? 0 : fsSync.readdirSync(r.abs).filter((n) => !n.startsWith('.')).length; } catch { return 0; } };
 // 지우기 직전 (주인 확인은 registry): 자동 백업 한 번 → Automation → 대화. 백업이 안 되면 지우지 않음
 async function beforeAgentDelete(id) {
   try { await backup.run(); } catch (e) { throw Object.assign(new Error('BACKUP_FAILED'), { statusCode: 500, reason: e.message }); }
@@ -218,7 +221,7 @@ async function afterAgentDelete(id) {
 
 export function createAppServer() {
   avatars ||= createAvatars({ loadDomainStore, mutateDomain, broadcastSse, dataDir: DATA_DIR });
-  registry ||= createRegistry({ loadDomainStore, mutateDomain, broadcastSse, beforeDelete: beforeAgentDelete, onDelete: afterAgentDelete });
+  registry ||= createRegistry({ loadDomainStore, mutateDomain, broadcastSse, store: repo, beforeDelete: beforeAgentDelete, onDelete: afterAgentDelete });
   caps ||= createCapabilities({ dataDir: DATA_DIR, home: HOME });
   setupEngines({ dataDir: DATA_DIR, port: () => PORT, caps }); // 엔진 연결층 (server/engines/): 번역기에 훅 끝점 주소·출입증·모델 목록 캐시 위치
   setDefaultAiSource(async () => (await loadDomainStore()).ai); // 공통 AI = 앱 기본 엔진을 따름 (state.json ai, PUT /api/settings/ai)
@@ -227,6 +230,7 @@ export function createAppServer() {
   backup ||= createBackup({ dataDir: DATA_DIR, home: HOME, dir: backupDir() });
   workspace ||= createWorkspace({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, dataDir: DATA_DIR, store: repo, registry, caps, permMode: () => settings.permissionMode(), uiPrefs: () => settings.ui(), media, onDropConvs: (ids) => media.dropConvs(ids) });
   automations ||= createAutomations({ loadDomainStore, mutateDomain, broadcastSse, workspace }); // 정해진 때 전용 대화에 workflow를 보냄 (채팅과 같은 실행기)
+  workFolder ||= createWorkFolder({ loadDomainStore, store: repo });
   projects ||= createProjects({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, store: repo, workspace });
   wfCatalog ||= createWfCatalog({ loadDomainStore, mutateDomain, sendSseTo, dataDir: DATA_DIR }); workspace.setWfPacks(wfCatalog.find); // Workflows 목록·바로 써보기 (11-27)
   wfHelper ||= createWfHelper({ dataDir: DATA_DIR, loadDomainStore, packs: wfCatalog.all, commPacks: () => wfCommunity.items() }); // Workflow 도우미 (11-27 I)
@@ -234,7 +238,7 @@ export function createAppServer() {
   wfCommunity ||= createWfCommunity({ dataDir: DATA_DIR, loadDomainStore }); // Community (11-27 J, 읽기 전용 목록 + 내려받기)
   apps ||= createApps({ loadDomainStore, dataDir: DATA_DIR, workspace });
   plugins ||= createPlugins({ dataDir: DATA_DIR, caps, engines });
-  if (!registry.toolsSet) { workspace.setTools(createAppTools({ loadDomainStore, port: () => PORT, projects: projects.tools, media, ui: () => settings.ui(), home: HOME, propose: (x) => workspace.propose(x), show: (x) => workspace.showParts(x), automations, resume: (convId, as) => workspace.resumePlan(convId, as), ask: (x) => workspace.askUser(x), todos: (x) => workspace.setTodos(x) })); registry.toolsSet = true; }
+  if (!registry.toolsSet) { workspace.setTools(createAppTools({ loadDomainStore, port: () => PORT, projects: projects.tools, media, ui: () => settings.ui(), home: HOME, workAbs: (a) => workRoot(repo, a).abs, propose: (x) => workspace.propose(x), show: (x) => workspace.showParts(x), automations, resume: (convId, as) => workspace.resumePlan(convId, as), ask: (x) => workspace.askUser(x), todos: (x) => workspace.setTodos(x) })); registry.toolsSet = true; }
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
@@ -294,13 +298,14 @@ export function createAppServer() {
       if (await media.route(req, res, url, { sendJson })) return; // 생성형 UI 사진 GET /api/media/<id>
       if (await automations.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 512 * 1024), sendJson })) return; // Automation 목록·켜기·언제·지금 실행·지우기 (바꾸기는 사람만)
       if (await workspace.route(req, res, url, { readJsonBody: (r, max) => readJsonBody(r, max || 2 * 1024 * 1024), sendJson })) return; // 대화 승인·대화 읽기 권한
-      if (await projects.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 15 * 1024 * 1024), sendJson })) return; // 자료 파일(base64, 10MB) 때문에 본문 상한 15MB
+      if (await projects.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 15 * 1024 * 1024), sendJson })) return; // 아티팩트 HTML 2MB·데이터 칸 5MB (JSON 글로 늘어남)
+      if (await workFolder.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 512 * 1024), sendJson })) return; // 작업 폴더 목록·파일·ops·resolve (12-02 F3, 바이트는 올리지 않음: 내 PC 파일은 경로로 복사)
       const acm = req.method === 'GET' && url.pathname.match(/^\/api\/agents\/([^/]+)\/cascade$/); // agent 지우기 확인 창 개수 (주인만): {convs, automations, artifacts, files}
       if (acm) {
         const d = await loadDomainStore(), a = (d.agents || []).find((x) => x.id === acm[1]);
         if (!a || a.owner !== url.searchParams.get('as')) { sendJson(res, 404, { ok: false, error: 'AGENT_NOT_FOUND' }); return; }
         const x = agentParts(d, a.id);
-        sendJson(res, 200, { ok: true, convs: x.convs.length, automations: x.automations.length, artifacts: x.artifacts.length, files: agentFiles(a.id) }); return;
+        sendJson(res, 200, { ok: true, convs: x.convs.length, automations: x.automations.length, artifacts: x.artifacts.length, files: agentFiles(a) }); return;
       }
       if (await registry.route(req, res, url, { readJsonBody, sendJson })) return;
 

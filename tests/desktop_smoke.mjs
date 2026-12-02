@@ -244,7 +244,37 @@ try {
     await until(() => m.ev(`document.readyState === 'complete'`));
     ok((await m.ev(`typeof window.acora`)) === 'undefined', '앱 화면에는 preload 기능 없음');
     const desk = await m.ev(`JSON.stringify({ keys: Object.keys(window.acoraDesktop || {}).sort(), wco: navigator.windowControlsOverlay?.visible })`);
-    ok(desk === JSON.stringify({ keys: ['copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openBackups', 'openEngineSetup', 'setTheme', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 10개만(설정 2 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름 + 백업 폴더 열기) + 창 틀 없음(창 버튼 오버레이)', desk);
+    ok(desk === JSON.stringify({ keys: ['clipboardFiles', 'copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openBackups', 'openEngineSetup', 'openWork', 'pathOfDropped', 'pickFolder', 'revealWork', 'setTheme', 'trashWork', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 16개만(설정 2 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름 + 백업 폴더 열기 + 작업 폴더 다리 6) + 창 틀 없음(창 버튼 오버레이)', desk);
+    // F6 작업 폴더 다리: 메인은 서버 resolve가 확인한 경로만 씀 → 확인 안 되는 경로(밖·절대·없는 agent·잘못된 모양)는 아무것도 안 하고 거절. 폴더 창은 열지 않음(있음만)
+    const victim = path.join(TMP, 'victim.txt'); fs.writeFileSync(victim, 'keep');
+    const wf = await m.ev(`(async () => { const D = window.acoraDesktop, org = await fetch('/api/org?as=%40%EB%82%98').then((r) => r.json()).catch(() => ({})), id = org.agents?.[0]?.id || 'AG-none';
+      const bad = [['../victim.txt'], [${JSON.stringify(victim)}], ['..\\\\..\\\\victim.txt'], [''], []];
+      const trash = []; for (const ids of [id, 'AG-none']) for (const p of bad) trash.push(await D.trashWork(ids, p));
+      trash.push(await D.trashWork(123, 'x'), await D.trashWork(id, [42]));
+      const opens = [await D.openWork(id, '../victim.txt'), await D.openWork(id, ${JSON.stringify(victim)}), await D.revealWork(id, '../victim.txt'), await D.revealWork('../x', ''), await D.openWork({}, 1)];
+      const clip = await D.clipboardFiles();
+      return JSON.stringify({ real: id !== 'AG-none', trash: trash.every((r) => r && r.ok === false && r.n === 0), opens: opens.every((x) => x === false), clip: Array.isArray(clip) && clip.every((x) => typeof x === 'string'), pick: typeof D.pickFolder, drop: D.pathOfDropped('x') }); })()`);
+    const wfo = JSON.parse(wf || '{}');
+    ok(wfo.trash && wfo.opens && fs.existsSync(victim) && fs.readFileSync(victim, 'utf8') === 'keep', '작업 폴더 다리: 확인 안 되는 경로 → 휴지통·열기·폴더에서 보기 모두 거절, 파일 그대로', wf);
+    ok(wfo.clip && wfo.pick === 'function' && wfo.drop === '', '작업 폴더 다리: clipboardFiles = 경로 배열 · pickFolder 있음 · pathOfDropped(File 아님) = 빈 글', wf);
+    // F6·F9 작업 폴더 다리 (진짜 서버 확인 길): 작업 폴더 안 파일 → 휴지통 다리 = 실제 OS 휴지통 (ok · n 1 · 파일 없어짐, 칸 밖 파일은 그대로)
+    //   PDF 보기 = Electron에 든 Chromium PDF 보기가 앱 창 iframe 안에서 뜸 (webPreferences 바꿈 없이, 12-02 W3 결정: pdf.js 안 씀) → CDP 목록에 PDF 보기 확장 틀
+    const wa = JSON.parse((await m.ev(`(async () => { const h = await window.acoraDesktop.uiHeaders(); const a = await fetch('/api/agents', { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify({ as: '@나', name: '휴지통봇', role: '' }) }).then((r) => r.json());
+      const w = await fetch('/api/agents/' + a.agent.id + '/work?as=%40%EB%82%98').then((r) => r.json()); return JSON.stringify({ id: a.agent.id, abs: w.root && w.root.abs }); })()`)) || '{}');
+    if (wa.abs) {
+      fs.writeFileSync(path.join(wa.abs, 'trash-me.txt'), 'bye');
+      const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+      const st = 'BT /F1 24 Tf 40 100 Td (Hello PDF) Tj ET'; objs[3] = `<< /Length ${st.length} >>\nstream\n${st}\nendstream`;
+      let pdf = '%PDF-1.4\n'; const offs = []; objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+      const xref = pdf.length; pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+      fs.writeFileSync(path.join(wa.abs, '안내.pdf'), pdf);
+    }
+    const tr = await m.ev(`window.acoraDesktop.trashWork(${JSON.stringify(wa.id || 'AG-none')}, ['trash-me.txt']).then(JSON.stringify)`);
+    ok(!!wa.abs && tr === JSON.stringify({ ok: true, n: 1 }) && !fs.existsSync(path.join(wa.abs, 'trash-me.txt')) && fs.existsSync(victim), '작업 폴더 다리: 작업 폴더 안 파일 → 서버 확인 → OS 휴지통 (칸 밖 파일 그대로)', `${tr} ${JSON.stringify(wa)}`);
+    await m.ev(`(() => { const f = document.createElement('iframe'); f.id = 'pdf-probe'; f.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;border:0;z-index:9999'; f.src = '/api/agents/${encodeURIComponent(wa.id || 'AG-none')}/work/file?as=%40%EB%82%98&path=' + encodeURIComponent('안내.pdf'); document.body.appendChild(f); return true; })()`);
+    const pdfFrame = await until(async () => (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((t) => t.url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')), 10000);
+    await m.ev(`document.getElementById('pdf-probe')?.remove(), true`);
+    ok(!!pdfFrame, 'PDF 보기: 작업 폴더 PDF가 앱 창 iframe 안 Chromium PDF 보기로 뜸 (보기 창 FileViewer와 같은 길)', JSON.stringify(pdfFrame || null));
     const plat = await m.ev(`JSON.stringify({ inset: document.documentElement.style.getPropertyValue('--aw-inset-left'), cls: document.documentElement.classList.contains('platform-win32'), pad: getComputedStyle(document.querySelector('[data-side-head]')).paddingLeft })`);
     ok(plat === JSON.stringify({ inset: '0px', cls: true, pad: '6px' }), '앱 화면: 운영체제 능력(preload caps) = Windows 창 버튼 자리 0 · 맨 위 줄 왼쪽 여백 그대로 (M)', plat);
     // 명령 승인 경계: 화면만 화면 비밀값(preload)으로 승인됨, 밖에서 Origin만 흉내 낸 요청은 거절. 비밀값은 화면 HTML에 없음

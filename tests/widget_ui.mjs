@@ -4,6 +4,7 @@
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/widget] node tests/widget_ui.mjs
 // 시험 고리: localStorage 'acora.test' === '1' + window 'acora:test-msg' {convId, msg} (AgentWorkspace ConvPane)
 import fs from 'node:fs';
+import path from 'node:path';
 import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE) || /:4310\b/.test(BASE)) throw new Error('실서버(4200)·앱(4310)에는 실행하지 않음');
@@ -32,8 +33,10 @@ const ME = '@나';
 const AG = (await api('POST', '/api/agents', { as: ME, name: '위젯' + Date.now().toString(36).slice(-4), role: '', visibility: 'public' })).agent;
 const conv = (await api('POST', '/api/convs', { as: ME, projectId: AG.id })).conv;
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-const up = await api('POST', `/api/projects/${AG.id}/files`, { as: ME, name: 'dot.png', base64: PNG });
-r.준비 = !!AG && !!conv && up.status === 201;
+// 옛 자료 그림 = 작업 폴더 '자료' 폴더에 그대로 있는 파일 (12-02 F11: 옛 자료 API 없앰, 옛 글의 링크는 작업 폴더 파일 API로 읽음)
+const up = await api('GET', `/api/agents/${AG.id}/work?as=${encodeURIComponent(ME)}`);
+if (up.root?.abs) { fs.mkdirSync(path.join(up.root.abs, '자료'), { recursive: true }); fs.writeFileSync(path.join(up.root.abs, '자료', 'dot.png'), Buffer.from(PNG, 'base64')); }
+r.준비 = !!AG && !!conv && !!up.root?.abs;
 if (!r.준비) { console.log({ AG, conv, up }); process.exit(1); }
 
 const fence = (o) => ['```widget', typeof o === 'string' ? o : JSON.stringify(o, null, 1), '```'].join('\n');
@@ -69,9 +72,9 @@ r.표 = await ev(`document.querySelectorAll('${table} thead th').length === 3 &&
 r.표숫자 = await ev(`(() => { const td = document.querySelector('${table} tbody tr td.n'); return !!td && td.textContent === '1,200'; })()`);
 // 3. 옛 workflow 위젯(연결도 Automation, 11-28 제거): 모르는 종류 → 코드 + 한 줄 오류 (그림·열기 없음)
 r.옛연결도_오류 = await ev(`(() => { const e = document.querySelector('${m1} [data-widget-error]'); return !!e && e.querySelector('.cm-art-err').textContent.includes('모르는 위젯 종류: workflow') && !document.querySelector('${m1} [data-wf-node], ${m1} [data-wg-openwf]'); })()`);
-// 4. image: 앱 안 파일은 그림
+// 4. image: 앱 안 파일은 그림 (옛 자료 링크 → 작업 폴더 '자료' 폴더 파일)
 const img = `${m1} .cm-wg[data-widget="image"]`;
-r.이미지 = !!(await until(`(() => { const i = document.querySelector('${img} img'); return !!i && i.complete && i.naturalWidth === 1 && i.getAttribute('src').startsWith('/api/projects/'); })()`));
+r.이미지 = !!(await until(`(() => { const i = document.querySelector('${img} img'); return !!i && i.complete && i.naturalWidth === 1 && i.getAttribute('src').startsWith('/api/agents/${AG.id}/work/file?'); })()`));
 await shot('1_widgets.png');
 // 5. 바깥 주소 이미지: 그리지 않고 이름만, 요청도 없음
 const ext = `${m2} .cm-wg[data-widget="image"]`;

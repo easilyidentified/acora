@@ -48,13 +48,17 @@ export function parseWidget(raw) {
   return checkWidget(w);
 }
 
-// 이미지: 앱 안 파일만 (같은 출처의 agent 자료·Workflow 결과 파일). 그 밖은 null → 그리지 않고 이름만
+// 이미지: 앱 안 파일만 (같은 출처의 옛 agent 자료 링크 = 작업 폴더 '자료' 폴더 · Workflow 결과 파일). 그 밖은 null → 그리지 않고 이름만
 const APP_FILE = /^\/api\/(projects|workflows)\/[\w.-]{1,80}\/files\/[^/?#\\]+(\?[^#\\]*)?$/;
 export function appImageSrc(src, as) {
   const s = String(src || '').trim();
   if (!APP_FILE.test(s) || /(^|\/)\.\.(\/|$)|%2e%2e|%2f|%5c/i.test(s)) return null;
   const u = new URL(s, 'http://x');
   u.search = ''; if (as) u.searchParams.set('as', as); // 자료 내려받기는 보는 사람(as)으로만 — AI가 넣은 쿼리는 버림
+  const old = u.pathname.match(/^\/api\/projects\/([\w.-]+)\/files\/([^/]+)$/);
+  if (old) { // 옛 agent 자료 링크 (12-02 F11 전 글): 자료 파일은 작업 폴더 '자료' 폴더에 그대로 있음 → 작업 폴더 파일 API로 (서버가 작업 폴더 안인지 확인)
+    u.pathname = `/api/agents/${old[1]}/work/file`; try { u.searchParams.set('path', `자료/${decodeURIComponent(old[2])}`); } catch { return null; }
+  }
   return u.pathname + u.search;
 }
 export const fileName = (src) => { const t = String(src || '').split(/[?#]/)[0].split(/[/\\]/).filter(Boolean).pop() || String(src || ''); try { return decodeURIComponent(t).slice(0, 80); } catch { return t.slice(0, 80); } };
