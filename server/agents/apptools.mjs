@@ -4,7 +4,7 @@
 import { mcpServer } from '../engines/mcp.mjs';
 import { PHRASES } from '../engines/engine.mjs';
 import { createArtifactCheck } from '../artifactcheck.mjs';
-import { glossary, toolName, TERMS_DEF, PLAN_GUIDE, AUTO_AS_IS } from '../../shared/terms.mjs';
+import { glossary, toolName, termName, TERMS_DEF, PLAN_GUIDE, AUTO_AS_IS } from '../../shared/terms.mjs';
 import { checkPlan, whenText, WHEN_GUIDE, PLAN_SCHEMA, WHEN_SCHEMA } from '../../shared/plan.mjs';
 import { checkAuto, whenOf } from '../automations.mjs';
 import { planOrder } from '../../shared/planOrder.mjs';
@@ -63,7 +63,7 @@ export const appToolsPersona = (ph = PHRASES) => `${glossary()}
 \`\`\`artifact title="제목"
 <!DOCTYPE html>...
 \`\`\`
-- 아티팩트로 저장(artifact_save)은 두 경우에만 한다: 주인이 저장해 달라고 할 때, 그리고 쌓는 도구형(아래)을 만들 때. 쌓는 도구형은 데이터 칸이 저장한 아티팩트에서만 동작하므로 처음부터 저장하고 답에 링크를 넣는다 (기본 비서는 저장할 수 없으니 agent를 만들어 거기서 하자고 안내). 그 밖의 화면은 저장하지 않고 artifact 블록으로 보여 준다. 어느 경우든 가짜·예시 데이터를 넣지 않는다. 기존 아티팩트를 고칠 때는 artifact_read로 지금 내용을 먼저 읽고(사람이 고친 부분 유지) 같은 id로 덮어써 저장. 저장하면 답에 [제목](acora:artifact/<agent id>/<아티팩트 id>) 링크를 넣는다.
+- ${termName('artifact_save')}(artifact_save)은 두 경우에만 한다: 주인이 저장해 달라고 할 때, 그리고 쌓는 도구형(아래)을 만들 때. 쌓는 도구형은 데이터 칸이 저장한 아티팩트에서만 동작하므로 처음부터 저장하고 답에 링크를 넣는다 (기본 비서는 저장할 수 없으니 agent를 만들어 거기서 하자고 안내). 그 밖의 화면은 저장하지 않고 artifact 블록으로 보여 준다. 어느 경우든 가짜·예시 데이터를 넣지 않는다. 기존 아티팩트를 고칠 때는 artifact_read로 지금 내용을 먼저 읽고(사람이 고친 부분 유지) 같은 id로 덮어써 저장. 저장하면 답에 [제목](acora:artifact/<agent id>/<아티팩트 id>) 링크를 넣는다.
 - 쌓는 도구형 아티팩트(기록·목록·할 일처럼 사람이 화면에서 더하고 고치는 것)는 데이터 칸 Acora.data를 쓰고 화면은 data에서 그린다: get()·add(row)·update(id, patch)·remove(id) (모두 Promise, 행마다 _id) · onChange(fn) (바뀌면 행 목록 전체). 데이터가 필요 없는 아티팩트는 쓰지 않는다. 저장된 데이터는 artifact_data_read·artifact_data_write로 다룬다.`;
 
 const S = (props, req = []) => ({ type: 'object', properties: props, required: req });

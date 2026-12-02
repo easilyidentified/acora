@@ -67,13 +67,13 @@ export function splitMcp(lines, plugins = []) {
   return { connectors, mcp };
 }
 
-// dataDir() = 마지막 연결 상태를 남길 곳 (없으면 남기지 않음)
-export function createClaudeInventory({ dataDir = () => null } = {}) {
+// dataDir() = 마지막 연결 상태를 남길 곳 (없으면 남기지 않음) · engineOpts() = 앱 켜기 칸 값 (조회 프로세스도 세션과 같은 인자, 12-02 R9)
+export function createClaudeInventory({ dataDir = () => null, engineOpts = async () => ({}) } = {}) {
   const fileOf = (n) => () => (dataDir() ? path.join(dataDir(), 'engines', 'claude', n) : null);
   const mcpStatus = lastResult({ file: fileOf('mcp-status.json'), ttl: MCP_TTL, tag: '[claude] mcp_status', valid: (j) => Array.isArray(j.servers),
-    fetch: async (prev) => ({ servers: keepKnown(prev?.servers, await probeMcpStatus()) }) });
+    fetch: async (prev) => { const opts = await engineOpts(); return { opts: JSON.stringify(opts || {}), servers: keepKnown(prev?.servers, await probeMcpStatus({ engineOpts: opts })) }; } }); // opts = 이 결과를 얻은 켜기 칸 (바뀌면 낡은 결과 = 다시 조회, R9 Chrome 스위치 직후 목록이 어긋나지 않게)
   // 대화 세션이 알려 준 mcp_status (engine.mjs noteMcpStatus) → 같은 파일
-  const noteMcpStatus = (servers) => { mcpStatus.put((prev) => ({ servers: keepKnown(prev?.servers, servers) })); };
+  const noteMcpStatus = (servers) => { mcpStatus.put((prev) => ({ ...(prev?.opts !== undefined ? { opts: prev.opts } : {}), servers: keepKnown(prev?.servers, servers) })); }; // 대화 세션이 알려 준 것도 같은 켜기 칸 기준 결과로 남김
   async function plugins() {
     const j = lastJson(await cli(['plugin', 'list', '--json']));
     if (!Array.isArray(j)) throw fail(502, 'ENGINE_FAILED', '플러그인 목록을 읽지 못했어요');
@@ -84,7 +84,8 @@ export function createClaudeInventory({ dataDir = () => null } = {}) {
     const cfg = configDir(), synced = new Map();
     for (const acct of subdirs(path.join(cfg, 'skills', 'synced'))) for (const s of readSkills(path.join(cfg, 'skills', 'synced', acct))) synced.set(s.name, { ...s, origin: 'synced' }); // 계정이 여럿이면 같은 이름은 한 번
     const personal = readSkills(path.join(cfg, 'skills')).map((s) => ({ ...s, origin: 'personal' }));
-    const st = mcpStatus({ fresh });
+    const cur = mcpStatus(), optsNow = JSON.stringify((await engineOpts()) || {});
+    const st = mcpStatus({ fresh: fresh || (cur.at && cur.opts !== undefined && cur.opts !== optsNow) || (cur.at && cur.opts === undefined && optsNow !== '{}') });
     const { connectors, mcp } = splitMcp(st.servers || [], ps);
     // 플러그인이 준 MCP 가운데 연결 상태를 아직 모르는 것 (확인 전 · 꺼진 플러그인)
     for (const p of ps) for (const s of p.mcp) if (!mcp.some((m) => m.origin === `plugin:${p.id}` && m.name === s.name)) mcp.push({ ...s, status: 'unknown', origin: `plugin:${p.id}` });

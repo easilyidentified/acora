@@ -3,6 +3,7 @@
 // 화면은 preload(contextBridge)로만 받아 승인 요청 머리 X-Acora-UI에 실음. GET 응답·로그·index.html에는 절대 넣지 않음
 // 일반 서버 모드(npm start)에서 값이 없으면 승인 자체를 거절 ('바탕화면 앱에서만 승인할 수 있어요.')
 import crypto from 'node:crypto';
+import rawpath from '../shared/rawpath.cjs'; // 기본 앱에서 보기 주소 모양 하나 (메인 다리와 같이 씀)
 
 const SECRET = process.env.ACORA_UI_SECRET || '';
 delete process.env.ACORA_UI_SECRET;
@@ -20,14 +21,14 @@ export const internalHeaders = () => (TOKEN ? { 'X-Acora-Token': TOKEN } : {});
 const same = (v) => typeof v === 'string' && !!v && crypto.timingSafeEqual(crypto.createHash('sha256').update(v).digest(), TOKEN_DIGEST);
 const cookieOf = (req) => { const m = String(req.headers.cookie || '').match(/(?:^|;\s*)acora_t=([^;]*)/); return m ? m[1] : ''; };
 const STATIC = /^\/api\/(apps\/(?!_\/)[^/]+|blocks\/[^/]+)\/[^/]+\/(?!adapter(\/|$)).+$/;
-// 기본 앱(브라우저)에서 아티팩트 보기: 쿠키가 없으니 메인 프로세스가 주소에 k = HMAC(출입증, 경로)를 붙여 엶 (그 아티팩트·이번 실행만)
+// 기본 앱(브라우저)에서 아티팩트 보기: 쿠키가 없으니 메인 프로세스가 주소에 k = HMAC(출입증, 경로)를 붙여 엶 (그 아티팩트·이번 실행만). 저장본·대화 메시지 속 아티팩트 둘 다 (shared/rawpath.cjs)
 export const rawKey = (token, pathname) => crypto.createHmac('sha256', token).update(pathname).digest('hex');
 export function apiAllowed(req, url) {
   if (!TOKEN_DIGEST) return true; // 일반 서버 모드(npm start·시험)
   const get = req.method === 'GET' || req.method === 'HEAD', pathname = url.pathname;
   if (get && STATIC.test(pathname)) return true;
   const k = url.searchParams.get('k');
-  if (get && k && /^\/api\/dashboards\/[\w.-]{1,80}\/raw$/.test(pathname) && k.length === 64
+  if (get && k && rawpath.RAW_PATH.test(pathname) && k.length === 64
     && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(rawKey(TOKEN, pathname)))) return true;
   return same(req.headers['x-acora-token']) || same(cookieOf(req));
 }

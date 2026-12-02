@@ -4,7 +4,7 @@
 // 번역기(adapter) = {
 //   id, label
 //   start(opts) → 세션 (아래). opts = {
-//     convId, cwd, system(시스템 지시 전체 글), model?, effort?, mode(Acora 권한 모드: MODES 또는 'claude' = 엔진 자체 기본 따름),
+//     convId, cwd, system(시스템 지시 전체 글), model?, effort?, engineOpts?(이 엔진 켜기 칸 값 {key: true}, 위 options), mode(Acora 권한 모드: MODES 또는 'claude' = 엔진 자체 기본 따름),
 //     resume(이 엔진이 전에 준 세션 상태 state, 없으면 null = 새 세션), addDirs[](읽기 허용 폴더), appTools(앱 도구 MCP 처리기 msg→답, 없으면 null),
 //     caps(규칙·MCP·스킬·훅 = server/capabilities.mjs forSession() 묶음, 엔진 중립. 번역기가 1겹 = 엔진 자체 설정으로 번역)
 //   }
@@ -25,6 +25,8 @@
 //     server = 엔진이 쓰는 서버 이름 그대로 (= mcp_status 이벤트의 name). 엔진의 MCP 상태에서 온 줄에만 · tools = [{name, description}] 그 서버의 도구 (엔진이 알려 준 것만)
 //     status = 'ok'|'auth'(로그인 필요)|'failed'|'unconfigured'|'pending'|'unknown'. 연결 상태·도구는 느려서 엔진마다 '마지막 결과 파일' 하나 (12-02 C3): checkedAt(ISO|null) · checking(지금 새로 확인 중, fresh = 바로 다시)
 //   noteMcpStatus?(servers)  대화 세션의 mcp_status를 그 '마지막 결과 파일'에 덮어씀 (아래 noteMcpStatus(id, servers)가 부름)
+//   options?  [{ key, label }]  엔진 켜기 칸 (12-02 R9, 엔진에 있는 기능만. 예 Claude chrome = Claude in Chrome). 값 = 앱 설정 state.json engineOpts[id] → start(opts.engineOpts)
+//             번역기가 엔진 인자로 바꿈. 같은 엔진을 띄우는 다른 프로세스(MCP 상태 조회 등)도 같은 인자 만들기를 씀
 //   setEnabled?(kind, id, on) → Promise  켜고 끄기를 엔진 자체 설정에 적음 (엔진 명령. kind 'plugin'). 계정 소유는 거절 (ACCOUNT_OWNED)
 //   catalog?({ fresh }) → Promise<{ items, at, refreshing }>  이 엔진의 마켓에서 추가할 수 있는 플러그인 (Plugins '둘러보기'). 마지막으로 받은 것을 바로 주고 낡았으면 뒤에서 새로
 //     items:[{ id('이름@마켓'), name, description, market, official(엔진 공식 마켓), installs(순서용), version, rev(새 판 비교: 버전 또는 커밋), source(GitHub 주소 글 | null = Acora에 못 넣음), link }]
@@ -57,7 +59,7 @@
 //                                 suggestion = 엔진의 '다시 묻지 않음' 제안 {label(화면 한 줄), opaque(엔진 것, Acora는 열지 않음)} | null
 //   request_cancel {requestId}    엔진이 앞 요청을 거둠
 //   turn_end {ok, error, ms, cost, foreign}   턴 끝. foreign = 보낸 턴이 아닌 것(백그라운드 작업 알림 등)의 끝
-//   usage {costUsd?, usage?, limits?}         사용량 (한도 %·초기화 시각). workspace는 아직 안 씀 → 엔진별 사용량 표시(4-4, P4·P5)에서 씀. 턴 비용은 turn_end.cost로 글에 저장
+//   usage {costUsd?, usage?, limits?}         사용량. limits = 한 칸 {window:'session'|'weekly', percent, resetsAt(ISO), status?, type?(엔진 낱말)} 또는 둘 {session?, weekly?: {percent, resetsAt}} → workspace가 noteUsage로 '마지막 사용량'에 (12-02 R2). 턴 비용은 turn_end.cost로 글에 저장
 //   error {message}               엔진 쪽 오류 한 줄 (예: 실행 파일을 못 띄움). workspace는 서버 로그에
 //   mcp_status {servers:[{name, status, tools:[{name, description}]}]}  엔진이 알려 준 MCP 서버별 도구 (12-01 A). 턴이 끝날 때 번역기가 엔진에 물음 (모델 호출 없음)
 //                                 name = 엔진의 서버 이름 그대로 (inventory 줄의 server) · status = inventory와 같은 낱말. 못 받으면 안 냄 (화면 오류 없음). 그런 통로가 없는 엔진도 안 냄
@@ -71,6 +73,35 @@ export const EVENTS = ['session_start', 'turn_start', 'message_start', 'text', '
 
 // 대화 세션이 알려 준 MCP 상태 (mcp_status) → 그 엔진의 '마지막 결과 파일' (번역기 noteMcpStatus = inventory와 같은 파일, 12-02 C3). Plugins 커넥터 줄 상태·도구 칸이 읽음
 export const noteMcpStatus = (id, servers) => { reg.get(id)?.noteMcpStatus(Array.isArray(servers) ? servers : []); };
+
+// 엔진별 '마지막 사용량' 하나 (12-02 R2): {session?, weekly?: {percent, resetsAt}, at(ISO = 마지막으로 값을 받은 때)}
+//   쓰는 곳 둘: 번역기 info의 사용량 조회 (Claude get_usage) · 대화 세션 usage 이벤트의 limits (Claude rate_limit_event). 읽는 곳 = info 응답 usage (입력칸 사용량 창)
+//   바뀌면 onUsage 구독자에게 (server.mjs → SSE ENGINE_USAGE {engine, usage} → 화면이 그 자리 갱신)
+const usageLast = new Map(), usageSubs = new Set();
+const lim = (x) => (x && typeof x.percent === 'number' && Number.isFinite(x.percent) ? { percent: x.percent, resetsAt: typeof x.resetsAt === 'string' ? x.resetsAt : null } : null);
+export const lastUsage = (id) => usageLast.get(id) || null;
+export const onUsage = (fn) => { usageSubs.add(fn); return () => usageSubs.delete(fn); };
+// patch = {session?, weekly?} (조회 결과 전체) 또는 limits {window, percent, resetsAt} (한 칸)
+export function noteUsage(id, patch) {
+  if (!reg.has(id) || !patch || typeof patch !== 'object') return;
+  const add = patch.window ? { [patch.window]: lim(patch) } : { session: lim(patch.session), weekly: lim(patch.weekly) };
+  const keep = Object.fromEntries(Object.entries(add).filter(([k, v]) => (k === 'session' || k === 'weekly') && v));
+  if (!Object.keys(keep).length) return;
+  const v = { ...usageLast.get(id), ...keep, at: new Date().toISOString() };
+  usageLast.set(id, v);
+  for (const fn of usageSubs) { try { fn(id, v); } catch { /* 구독자 오류는 무시 */ } }
+}
+// 엔진 켜기 칸 값 검사 (12-02 R9): {<등록된 엔진 id>: {<그 엔진 options의 key>: bool}} → 고친 값 | null (모르는 엔진·칸·값 = 거절)
+export function cleanEngineOpts(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const [id, o] of Object.entries(v)) {
+    const keys = (reg.get(id)?.options || []).map((x) => x.key);
+    if (!keys.length || !o || typeof o !== 'object' || Array.isArray(o)) return null;
+    for (const [k, b] of Object.entries(o)) { if (!keys.includes(k) || typeof b !== 'boolean') return null; (out[id] ||= {})[k] = b; }
+  }
+  return out;
+}
 
 // Acora 권한 모드 (11-26, Claude 앱과 같은 4개). 'claude' = 엔진 자체 기본 설정을 따름 (모드를 넘기지 않음). 그 밖의 값 = manual
 //   값 이름 'claude'는 저장된 설정과 맞추려고 그대로 둠 (뜻 = '엔진 기본'). P4 고르는 화면 때 이름 바꾸기 (옮기기 장치와 함께)

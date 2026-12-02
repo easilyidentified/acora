@@ -56,6 +56,12 @@ export function capsArgs(c, { appTools, port }) {
   return { args, env: s.hooks ? { [HOOK_ENV]: c.hookToken } : {}, skillsRoot: sk, mcpNames: Object.keys(servers) };
 }
 
+// ---------- 켜기 칸 (12-02 R9, 번역기 options) ----------
+// 앱 설정 engineOpts.claude → claude 인자. 대화 세션(buildArgv)과 MCP 상태 조회(session.mjs probeArgv)가 이것 하나로 만듦 (세션·커넥터 목록이 같은 것을 봄)
+//   chrome = Claude in Chrome (--chrome: stream-json 세션에도 claude-in-chrome 커넥터가 붙음, 12-02 진짜 claude 확인. 브라우저 조작 승인은 기존 도구 승인 길 + 확장 프로그램의 사이트 허락)
+export const CLAUDE_OPTIONS = [{ key: 'chrome', label: 'Claude in Chrome' }];
+export const optionArgs = (eo) => (eo?.chrome === true ? ['--chrome'] : []);
+
 // ---------- 세션 실행 인자 ----------
 // 기본 + 권한 모드 + 호출자 인자 (허용·묻기·금지 규칙은 모두 --settings 안)
 // --replay-user-messages (11-25): Claude가 처리를 시작한 사람 글을 uuid째 다시 보냄 → 어느 결과(result)가 내 글의 답인지 맞춤 (session.mjs turn_start)
@@ -71,6 +77,7 @@ export function buildArgv(o, { sid, resumed, port }) {
   for (const d of o.addDirs || []) args.push('--add-dir', d);
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
+  args.push(...optionArgs(o.engineOpts));
   args.push(resumed ? '--resume' : '--session-id', sid);
   return { argv: sessionArgv(args, o.mode), env: c.env, skillsRoot: c.skillsRoot, mcpNames: c.mcpNames };
 }

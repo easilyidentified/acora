@@ -13,6 +13,8 @@
 // C3 세션 (가짜 claude): 승인 요청 → respond(공통 답) → 답 · 앱 도구 mcp · setMode('claude') = false · 이어 가기 state(바뀔 때만 session_start)
 // C5 닫힌 쪽: caps 없이 start = 오류 · 못 띄우면 error 이벤트 + exit
 // C4 models(): initialize models[] → {id,label,desc,efforts} + 캐시 파일 · claude를 못 띄우면 캐시 · capabilities·status
+// C7 켜기 칸 (12-02 R9): engineOpts.chrome → --chrome (켜면만, 끄면 없음 = 골든 그대로) · MCP 상태 조회도 같은 인자 만들기(optionArgs) · inventory 조회 = 설정 값 · 검사(모르는 엔진·칸·값 거절)
+// C8 마지막 사용량 (12-02 R2): 엔진마다 하나 {session, weekly, at} · 한도 알림 한 칸·조회 결과 둘 다 같은 값에 · info = 바로 그 값 (fresh = 뒤에서 새로, 기다리지 않음) → 오면 onUsage
 // C6 MCP 상태 조회 (12-02 C3): control-only 세션(훅 끔·세션 id 없음) → mcp_status = 상태+도구 · pending은 기다렸다가(상한 지나면 그대로) · inventory = '마지막 결과 파일'에 도구까지 · 대화 세션 mcp_status도 같은 파일 (Acora가 넣은 서버 뺌)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,8 +27,8 @@ process.env.ACORA_TEST_CLAUDE_ARGS = JSON.stringify([path.join(ROOT, 'tests', 'f
 delete process.env.AGENT_PERMISSION_MODE;
 const { createCapabilities, rulePath } = await import('../server/capabilities.mjs');
 const { buildArgv, REPLACED_BUILTINS, claudeMcp } = await import('../server/engines/claude/args.mjs');
-const { translate, claudeDecision, probeMcpStatus } = await import('../server/engines/claude/session.mjs');
-const { getEngine, noteMcpStatus } = await import('../server/engines/index.mjs');
+const { translate, claudeDecision, probeMcpStatus, probeArgv } = await import('../server/engines/claude/session.mjs');
+const { getEngine, noteMcpStatus, noteUsage, lastUsage, onUsage, cleanEngineOpts } = await import('../server/engines/index.mjs');
 const { mcpServer } = await import('../server/engines/mcp.mjs');
 
 const r = [];
@@ -100,7 +102,7 @@ log('C2 이벤트 번역: init·남의 턴 끝(foreign)·내 턴 시작·부분 
   && ev('turn_start').id === 'U1' && ev('text', 0).delta === '부분' && ev('text', 1).text === '글 하나' && ev('tool_use', 0).name === 'TodoWrite' && ev('tool_use', 1).name === 'Bash' && ev('tool_use', 1).background === true && ev('tool_use', 0).background === false
   && ev('permission_request', 0).tool === 'AskUserQuestion' && ev('permission_request', 1).tool === 'Bash' && ev('permission_request', 1).suggestion.label === '이런 요청' && same(ev('permission_request', 1).suggestion.opaque, [{ type: 'addRules' }]) && ev('permission_request', 2).suggestion === null
   && same(ev('tool_result'), { id: 'b', isError: true }) && !st.inputs.has('p1') && st.inputs.has('p2')
-  && replies[0]?.[0] === 'm1' && replies[0][1].mcp_response.result.content[0].text === '도구 답' && ev('request_cancel').requestId === 'p1' && ev('usage', 1).limits.percent === 81
+  && replies[0]?.[0] === 'm1' && replies[0][1].mcp_response.result.content[0].text === '도구 답' && ev('request_cancel').requestId === 'p1' && ev('usage', 1).limits.percent === 81 && ev('usage', 1).limits.window === 'session' && ev('usage', 1).limits.resetsAt === new Date(123000).toISOString()
   && same(ev('turn_end', 1), { ok: false, error: 'error_during_execution', ms: 9, cost: 0.2, foreign: false }) && st.started === true, JSON.stringify(names) + ' ' + JSON.stringify(evs.slice(-2)));
 
 // ---------- C2c MCP 상태 ----------
@@ -261,6 +263,44 @@ log('C4 models() = initialize models[] (id·label·desc·efforts) + 캐시 · �
     && i1.connectors.find((c) => c.name === 'Gmail')?.tools.length === 11 && i1.mcp.find((m) => m.name === 'chrome')?.tools.length === 2
     && disk2.servers.length === 1 && disk2.servers[0].tools[0].name === 'only_one' && disk2.servers[0].url === 'https://gmailmcp.googleapis.com/mcp/v1' && i2.connectors.length === 1 && i2.connectors[0].tools[0].name === 'only_one',
     JSON.stringify({ i0: [i0.checking, i0.checkedAt], i1: i1 && [i1.checking, i1.checkedAt, i1.connectors.map((c) => [c.name, c.tools?.length])], disk2 }).slice(0, 900));
+}
+
+// ---------- C7 켜기 칸 (Claude in Chrome) ----------
+{
+  const on2 = buildArgv({ system: 's', mode: 'manual', engineOpts: { chrome: true }, caps: caps.forSession({ convId: 'X' }) }, { sid: 'S', resumed: false, port: 4399 });
+  const off = buildArgv({ system: 's', mode: 'manual', engineOpts: { chrome: false }, caps: caps.forSession({ convId: 'X' }) }, { sid: 'S', resumed: false, port: 4399 });
+  const goldOff = Object.values(res1).every((x) => !x.argv.includes('--chrome'));
+  const pOn = probeArgv({ chrome: true }), pOff = probeArgv({});
+  const LOG = process.env.FAKE_CLAUDE_LOG + '.cli', lastCli = () => fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
+  await probeMcpStatus({ engineOpts: { chrome: true } }); const probeOn = lastCli();
+  await probeMcpStatus(); const probeOffArgv = lastCli();
+  claude.setup({ engineOpts: async (id) => (id === 'claude' ? { chrome: true } : {}) });
+  fs.rmSync(path.join(dataDir, 'engines', 'claude', 'mcp-status.json'), { force: true });
+  await claude.inventory({ fresh: true });
+  let inv = null; for (let t = 0; t < 10000 && !(inv && !inv.checking); t += 200) { await sleep(200); inv = await claude.inventory(); }
+  const invArgv = fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((a) => a.includes('stream-json')).at(-1);
+  claude.setup({ engineOpts: async () => ({}) });
+  const chk = [cleanEngineOpts({ claude: { chrome: true } }), cleanEngineOpts({ claude: { chrome: 'yes' } }), cleanEngineOpts({ claude: { nope: true } }), cleanEngineOpts({ zzz: { chrome: true } }), cleanEngineOpts({ codex: { chrome: true } })];
+  log('C7 켜기 칸: chrome 켬 = --chrome 한 줄 (세션 인자 · 조회 인자 같은 만들기) · 끔 = 없음 (골든 그대로) · inventory 조회 = 설정 값 · 검사',
+    on2.argv.filter((x) => x === '--chrome').length === 1 && !off.argv.includes('--chrome') && goldOff && pOn.includes('--chrome') && !pOff.includes('--chrome')
+    && probeOn.includes('--chrome') && !probeOffArgv.includes('--chrome') && !!invArgv?.includes('--chrome') && same(claude.options.map((o) => o.key), ['chrome'])
+    && same(chk[0], { claude: { chrome: true } }) && chk.slice(1).every((x) => x === null), JSON.stringify({ on: on2.argv.slice(-4), probeOn, invArgv, chk }));
+}
+
+// ---------- C8 마지막 사용량 ----------
+{
+  const seen = []; const off = onUsage((id, u) => seen.push([id, u]));
+  const before = lastUsage('claude'); // C4에서 조회한 값 (가짜 get_usage = 5시간 13 · 주 57)
+  noteUsage('claude', { window: 'session', percent: 81, resetsAt: '2026-12-02T10:00:00.000Z', status: 'allowed' }); // 대화 중 한도 알림 한 칸
+  const mid = lastUsage('claude');
+  noteUsage('claude', { window: 'weekly', percent: 'x' }); noteUsage('nope', { window: 'session', percent: 1 }); // 이상한 값·모르는 엔진 = 무시
+  const t0 = Date.now(), got = await claude.info(true), dt = Date.now() - t0; // 바로 (뒤에서 새로 물음)
+  for (let t = 0; t < 8000 && lastUsage('claude').session.percent !== 13; t += 100) await sleep(100);
+  const after = lastUsage('claude'); off();
+  log('C8 마지막 사용량: 조회 결과 = 그 값 (at 포함) · 한도 알림 한 칸 = 같은 값에 그 칸만 · 이상한 값 무시 · info(fresh) = 기다리지 않고 지금 값 → 새 값이 오면 onUsage',
+    before?.session?.percent === 13 && before.weekly.percent === 57 && !!before.at && mid.session.percent === 81 && mid.weekly.percent === 57 && mid.session.resetsAt === '2026-12-02T10:00:00.000Z'
+    && got.usage.session.percent === 81 && dt < 500 && after.session.percent === 13 && seen.length === 2 && seen[0][1].session.percent === 81 && seen[1][1].session.percent === 13 && !lastUsage('nope'),
+    JSON.stringify({ before, mid, got: got.usage, dt, after, seen: seen.length }));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

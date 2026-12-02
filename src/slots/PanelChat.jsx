@@ -3,6 +3,7 @@ import { api, q, when, onSse } from './awUtil.js';
 import { IconChevron, IconClock, IconPlus, IconX } from './icons.jsx';
 import { StatusMark } from '../status.jsx';
 import ChatMessage, { stepText } from './ChatMessage.jsx';
+import { termName } from '../../shared/terms.mjs';
 import { PlanEditor, PlanBar, PlanMsg, PlanPauseCard, usePlanTestConv, loadPlanDraft, pastePlanDraft, PLAN_ERR } from './Plan.jsx';
 import Composer from './Composer.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
@@ -11,6 +12,7 @@ import ProposalCard from './ProposalCard.jsx';
 import './artifactView.css';
 import './panelChat.css';
 import { useRise } from '../motion.js';
+import { useStickToBottom } from './useStickToBottom.js';
 
 /**
  * 오른쪽 패널 대화 (Workflow 편집기·아티팩트 보기 공용). 계약: docs/specs/batch-night-1.md [가]
@@ -75,7 +77,8 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
   const [partial, setPartial] = useState('');
   const [list, setList] = useState(null); // 히스토리 목록 (열림이면 배열)
   const [allOpen, setAllOpen] = useState(false); // '모든 채팅 보기' 펼침
-  const end = useRef();
+  const [scrollBox, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
+  useEffect(() => { toBottom(); }, [convId, toBottom]); // 다른 대화로 바꿈 = 맨 아래부터
   const msgsBox = useRef(null);
   useRise(msgsBox, !!data.conv); // 새 메시지만 올라옴 (src/motion.js)
   const seq = useRef(0);
@@ -125,7 +128,6 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
     }
     if (m.type === 'DOMAIN_MUTATED' && /^APPROVAL_/.test(m.mutation)) load();
   }), [convId, load]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [data.messages.length, testMsgs.length, data.working, data.steps.length, data.queue.length, partial]);
   useEffect(() => {
     if (!list) return undefined;
     const down = (e) => { if (!histRef.current?.contains(e.target)) setList(null); };
@@ -140,6 +142,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
   const mine = (c) => (c.origin ? c.origin.kind === origin.kind && c.origin.id === origin.id : origin.kind === 'dash' && c.dashboardId === origin.id);
   // 보내기: 새 대화면 그 agent 대화를 만든 뒤 보냄. ctx는 서버가 세션에만 붙임
   const post = async (t, parts = []) => {
+    toBottom();
     let id = convId;
     if (!id) { id = (await api('POST', '/api/convs', { as: ME, projectId: agentId || null, ...(origin ? { origin } : {}) })).conv.id; pick(id); }
     await api('POST', `/api/convs/${id}/messages`, { as: ME, text: t, ...(parts.length ? { parts } : {}), ...(ctx ? { ctx } : {}), ...(via ? { via } : {}) });
@@ -147,6 +150,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
   };
   // 계획 보내기: 새 대화면 만든 뒤 POST /api/convs/:id/plan
   const sendPlan = async (plan) => {
+    toBottom();
     try {
       let id = convId;
       if (!id) { id = (await api('POST', '/api/convs', { as: ME, projectId: agentId || null, ...(origin ? { origin } : {}) })).conv.id; pick(id); }
@@ -223,18 +227,17 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
       {banner && <div className="pc-banner">{banner}</div>}
       <PlanBar conv={convId ? data.conv : null} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} messages={convId ? [...data.messages, ...testMsgs] : []}
         onImport={convId ? (plan) => { loadPlanDraft(`pc:${storeKey}:${convId}`, plan); setMode('plan'); } : undefined} />
-      <div className="aw-msgs-scroll">
+      <div className="aw-msgs-scroll" ref={scrollBox}>
         <div className="aw-msgs av-msgs" ref={msgsBox}>
           {withAnswered(shown, data.approvals).map((x) => (x.q ? <QuestionCard key={x.q.id} a={x.q} as={ME} flash={flash} onDone={load} />
             : x.m.planStep || x.m.planJudge ? <PlanMsg key={x.m.id} msg={x.m} />
             : x.m.proposal ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><ProposalCard msg={x.m} ME={ME} onDone={load} /></div>
-            : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash('아티팩트로 저장했어요')} />))}
+            : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} acts convId={convId} />))}
           {pending.map((a) => (a.questions?.length ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
           {data.working && <LiveLine data={data} />}
           {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
           <PlanPauseCard conv={convId ? data.conv : null} onContinue={() => planAct('continue')} onRetry={(note) => planAct('retry', { note })} />
           {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
-          <div ref={end} />
         </div>
       </div>
       <div className="av-composer">

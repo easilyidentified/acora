@@ -1,12 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import './chatMessage.css';
-import { api } from './awUtil.js';
+import { api, copyText, ago, fullTime } from './awUtil.js';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
-import { IconBox, IconChart, IconChat, IconCheck, IconChevron, IconCode, IconDots, IconDownload, IconGrid, IconOpen, IconX } from './icons.jsx';
-import ConvPicker, { attachTo, popStyle } from './ConvPicker.jsx';
+import { IconBox, IconChart, IconCheck, IconChevron, IconCopy, IconGrid, IconOpen, IconSpeaker, IconX } from './icons.jsx';
+import { ArtTools, openOut } from './ArtTools.jsx';
+import { termName } from '../../shared/terms.mjs';
 import { toolWord } from './ApprovalCard.jsx';
 import { useUiPrefs } from '../genui/prefs.js';
 import { useZoom } from '../genui/Zoom.jsx';
@@ -18,49 +18,22 @@ import { withData } from '../../shared/artifactData.mjs';
 import { PartList } from './PartCard.jsx';
 import WorkflowCard from './WorkflowCard.jsx';
 import { legacyAttachments } from '../../shared/parts.mjs';
+import { splitArtifacts } from '../../shared/artblocks.mjs';
 
 /**
  * 채팅 글 하나 (계약: docs/specs/batch-e-u-html.md)
  * - 사람 글 = 글자 그대로 / AI 글 = 마크다운 (HTML은 글자로만 보임, dangerouslySetInnerHTML 없음)
- * - ```artifact title="..."``` 블록 = 격리 iframe (sandbox="allow-scripts"만, srcdoc + CSP: 인터넷 끊김, 앱 /lib/만) + 저장·새 창·코드
+ * - ```artifact title="..."``` 블록 = 격리 iframe (sandbox="allow-scripts"만, srcdoc + CSP: 인터넷 끊김, 앱 /lib/만) + 도구 줄 [agent에 저장] | 크게 보기 · 기본 앱에서 보기 (12-02 R6, 코드 보기·blob 새 창 없앰)
  * - ```widget``` 블록 = JSON {type, title?, data} → 앱 부품(src/widgets: chart·table·image·ui) + 코드. 틀리면 코드 + 한 줄 오류
  * - 링크 acora:artifact/<agentId>/<dashId> = '열기' 카드 → onOpen(kind, id, extra). 옛 acora:automation·wf·board 링크(11-28 제거)는 글자만
  * - msg.steps(AI가 한 단계, 글 배열) = 답 위 접힌 줄 "단계 N개" → 누르면 목록 (0개면 줄 없음)
- * - more = 글 아래 ⋯ 메뉴 [다른 대화로] (A2): 고른 agent·대화의 입력칸에 이 글을 인용 조각으로 놓음 (조각이 붙은 글이면 그 조각도). 보내지는 않음
+ * - acts = 글 아래 줄 (v4 R4): 복사 · 소리 내어 읽기(AI 답만) · 시간. 대화 화면(ConvPane·PanelChat)만 줌 (Workflows 예시 등은 없음). 옛 ⋯ 메뉴는 archive/msg-more/
  * - live = 흘려보내는 중인 부분 답 (아티팩트는 다 올 때까지 iframe 대신 이름 줄만)
  */
 const MAX_H = 640, MIN_H = 80;
 
-// 글 → [{ md }, { art: { title, html } }, { wg: JSON 글 }] (다른 코드 펜스 안의 ```artifact·```widget 은 건드리지 않음)
-export function splitArtifacts(text) {
-  const out = [], lines = String(text || '').split('\n');
-  let md = [], fence = null, art = null;
-  const flush = () => { if (md.length) { out.push({ md: md.join('\n') }); md = []; } };
-  const close = (a) => (a.ui ? { ui: a.body.join('\n') } : a.widget ? { wg: a.body.join('\n') } : { art: { title: a.title, html: a.body.join('\n'), ...(a.display ? { display: a.display } : {}) } });
-  for (const line of lines) {
-    if (art) {
-      if (new RegExp(`^ {0,3}${art.mark[0] === '`' ? '`' : '~'}{${art.mark.length},}\\s*$`).test(line)) { out.push(close(art)); art = null; }
-      else art.body.push(line);
-      continue;
-    }
-    const m = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-    if (fence) { md.push(line); if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2].trim()) fence = null; continue; }
-    if (m && /^widget$/i.test(m[2].trim())) { flush(); art = { mark: m[1], widget: true, body: [] }; continue; }
-    if (m && /^ui$/i.test(m[2].trim())) { flush(); art = { mark: m[1], ui: true, body: [] }; continue; } // 생성형 UI (docs/specs/generative-ui-v0.md)
-    if (m && /^artifact\b/i.test(m[2].trim())) {
-      flush();
-      const t = m[2].match(/title\s*=\s*(?:"([^"]*)"|'([^']*)')/);
-      const dp = m[2].match(/display\s*=\s*["']?(panel|inline)/i); // 자리 표시 (규격 5절): panel = 오른쪽 패널, inline = 대화 안
-      art = { mark: m[1], title: (t?.[1] ?? t?.[2] ?? '').trim() || '아티팩트', body: [], ...(dp ? { display: dp[1].toLowerCase() } : {}) };
-      continue;
-    }
-    if (m) fence = m[1];
-    md.push(line);
-  }
-  if (art) out.push(close(art)); // 닫히지 않은 블록도 그림
-  flush();
-  return out;
-}
+// 글 → 조각 나누기 = shared/artblocks.mjs 하나 (서버 메시지 속 아티팩트 raw 길과 같은 번호)
+export { splitArtifacts };
 
 // 아티팩트 HTML 앞머리에 base(앱 주소, /lib/ 상대 주소용) + CSP + 높이 알림 스크립트를 끼움
 const RESIZE = `<script>(function(){var l=-1;function s(){var d=document.documentElement,b=document.body,h=Math.ceil(Math.max(d.scrollHeight,b?b.scrollHeight:0));if(h!==l){l=h;parent.postMessage({acoraArtifact:1,h:h},'*');}}`
@@ -74,19 +47,6 @@ export function buildSrcdoc(html, origin = window.location.origin) {
     if (m) return s.slice(0, m.index + m[0].length) + head + s.slice(m.index + m[0].length);
   }
   return `<!DOCTYPE html><html><head><meta charset="utf-8">${head}</head><body>${s}</body></html>`;
-}
-
-// 새 창: 스크립트 없는 감싸개 페이지(blob) 안에 같은 격리 iframe. 앱 창(Electron)처럼 새 창이 막히면 null
-function openWindow(title, srcdoc) {
-  const csp = artifactCsp(window.location.origin);
-  const page = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escAttr(title)}</title><style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}</style></head>`
-    + `<body><iframe sandbox="allow-scripts" csp="${escAttr(csp)}" title="${escAttr(title)}" srcdoc="${escAttr(srcdoc)}"></iframe></body></html>`;
-  const url = URL.createObjectURL(new Blob([page], { type: 'text/html' }));
-  let w = null;
-  try { w = window.open(url, '_blank'); } catch { w = null; }
-  if (w) { try { w.opener = null; } catch { /* 무시 */ } }
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  return !!w;
 }
 
 // 11-25: 큰 아티팩트(HTML 5000자 넘음)는 대화 안에 카드만, 누르면 오른쪽 패널 (claude.ai처럼). 패널 = ArtifactBlock fill
@@ -104,16 +64,21 @@ function ArtifactCard({ title, active, onClick }) {
 
 // 대화 속 아티팩트 블록의 격리 iframe 문서 (앱 테마를 <html data-theme>로 넘김, 바뀌면 다시). 채팅 옆 패널 갤러리 미리보기도 같은 것 (12-01 E)
 export const useArtSrcdoc = (html) => { const theme = useAppTheme(); return useMemo(() => buildSrcdoc(withData(themeHtml(html, theme), null)), [html, theme]); };
-export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill = false, onClose }) {
-  const srcdoc = useArtSrcdoc(html); // 저장·코드 보기는 원본 html 그대로
+// 대화 메시지 속 아티팩트 raw 주소 (서버 GET /api/convs/:id/messages/:mid/art/:i/raw, 저장본 /raw와 같은 응답). src = {convId, msgId, i}
+export const artRaw = (src, as, more = '') => `/api/convs/${encodeURIComponent(src.convId)}/messages/${encodeURIComponent(src.msgId)}/art/${src.i}/raw?as=${encodeURIComponent(as)}${more}`;
+// 도구 줄 (12-02 R6): [agent에 저장](글만) | 아이콘 = ArtTools (저장본 탭과 같은 부품): 크게 보기 · 기본 앱에서 보기(src 있을 때) · 메모·AI 패널(대화 옆 창이 줄 때) · 닫기
+// src 있는 창(fill) = iframe이 raw 길(?pick=1, 메모 고르기 스크립트) · 그 밖 = srcdoc. frameRef = 메모 고르기(usePick)용
+export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill = false, onClose, src = null, frameRef, memo, fix, picking = false }) {
+  const theme = useAppTheme();
+  const srcdoc = useArtSrcdoc(html); // 저장은 원본 html 그대로
   const csp = useMemo(() => artifactCsp(window.location.origin), []);
-  const frame = useRef();
+  const own = useRef(); const frame = frameRef || own;
   const [h, setH] = useState(200);
-  const [code, setCode] = useState(false);
   const [big, setBig] = useState(false);
   const [saved, setSaved] = useState(null); // 저장된 아티팩트 id
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
+  const raw = fill && src ? artRaw(src, as, `&theme=${theme}&pick=1`) : null;
   useEffect(() => {
     const on = (e) => {
       if (!frame.current || e.source !== frame.current.contentWindow || !e.data || e.data.acoraArtifact !== 1) return;
@@ -121,7 +86,7 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
     };
     window.addEventListener('message', on);
     return () => window.removeEventListener('message', on);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!big) return undefined;
     const k = (e) => { if (e.key === 'Escape') setBig(false); };
@@ -137,7 +102,8 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
     } catch (e) { setErr(`저장하지 못했어요 (${e.message})`); }
     setSaving(false);
   };
-  const popout = () => { if (!openWindow(title, srcdoc)) setBig(true); };
+  const out = src ? () => openOut(`${window.location.origin}${artRaw(src, as, `&theme=${theme}`)}`, (t) => setErr(t)) : null;
+  const saveName = termName('artifact_save');
   return (
     <div className={`cm-art ${fill ? 'fill' : ''}`} data-artifact {...(fill ? { 'data-art-panel': '' } : {})}>
       <div className="cm-art-bar">
@@ -150,21 +116,21 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
           </span>
         ) : (
           <button className="cm-tb" data-art-save disabled={!agentId || saving} onClick={save}
-            title={agentId ? '이 agent의 아티팩트로 저장' : 'agent 대화에서만 저장할 수 있어요'}><IconDownload size={13} />{saving ? '저장 중' : '아티팩트로 저장'}</button>
+            title={agentId ? 'agent 페이지 아티팩트 칸에 남김' : 'agent 대화에서만 저장할 수 있어요'}>{saving ? '저장 중' : saveName}</button>
         )}
-        <button className="cm-tb" data-art-popout title="새 창으로 크게 보기" onClick={popout}><IconOpen size={13} />새 창</button>
-        <button className={`cm-tb ${code ? 'on' : ''}`} data-art-code aria-pressed={code} title="HTML 코드 보기" onClick={() => setCode((c) => !c)}><IconCode size={13} />코드</button>
-        {onClose && <button className="cm-tb" data-art-close aria-label="패널 닫기" title="패널 닫기" onClick={onClose}><IconX size={13} /></button>}
+        <span className="cm-tsep" aria-hidden="true" />
+        <ArtTools big={() => setBig(true)} out={out} memo={memo} fix={fix} close={onClose} />
       </div>
       {err && <div className="cm-art-err">{err}</div>}
-      {code
-        ? <pre className="cm-art-code"><code>{html}</code></pre>
-        : <iframe ref={frame} className="cm-art-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} style={fill ? undefined : { height: h }} />}
+      <div className={`cm-art-view ${picking ? 'picking' : ''}`}>
+        {raw ? <iframe ref={frame} key={raw} className="cm-art-frame" title={title} sandbox="allow-scripts" src={raw} />
+          : <iframe ref={frame} className="cm-art-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} style={fill ? undefined : { height: h }} />}
+      </div>
       {big && (
-        <div className="cm-big" role="dialog" aria-label={title} onClick={(e) => { if (e.target === e.currentTarget) setBig(false); }}>
+        <div className="cm-big" role="dialog" aria-label={title} data-art-bigview onClick={(e) => { if (e.target === e.currentTarget) setBig(false); }}>
           <div className="cm-big-box">
             <div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{title}</b>
-              <button className="cm-tb" aria-label="닫기" title="닫기 (Esc)" onClick={() => setBig(false)}><IconX size={13} /></button></div>
+              <button className="aw-btn db-ib" aria-label="닫기" title="닫기 (Esc)" onClick={() => setBig(false)}><IconX size={15} /></button></div>
             <iframe className="cm-big-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} />
           </div>
         </div>
@@ -244,39 +210,53 @@ function AgentParts({ parts, msgId }) {
   return <>{parts.map((p, i) => (p.type === 'workflow' ? <WorkflowCard key={i} title={p.title} plan={p.plan} dkey={`card:${msgId}:${i}`} /> : <PartList key={i} parts={[p]} />))}</>;
 }
 
-// 글 아래 ⋯ (A2). 선택자: [data-msg-more] [data-msg-forward]
-function MsgMore({ msg, human, as, convId, flash }) {
-  const [st, setSt] = useState(null); // null | 'menu' | 'pick'
-  const btn = useRef(), menu = useRef();
-  useEffect(() => {
-    if (st !== 'menu') return undefined;
-    const down = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setSt(null); };
-    const key = (e) => { if (e.key === 'Escape') setSt(null); };
-    document.addEventListener('mousedown', down); document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
-  }, [st]);
-  const items = () => {
-    const { text, parts } = human && !msg.parts?.length ? legacyAttachments(msg.text) : { text: msg.text, parts: msg.parts || [] };
-    const t = String(text || '').trim();
-    return [...(t ? [{ part: { type: 'quote', text: t, source: msg.author || (human ? '나' : 'AI') } }] : []), ...parts.map((part) => ({ part }))];
-  };
-  const pick = (target) => { setSt(null); attachTo(as, target, items()).catch((e) => flash?.(`넘기지 못했어요 (${e.message})`)); };
+// 글 아래 줄 (v4 R4): AI 답 = 복사 · 소리 내어 읽기 · 시간 / 내 말 = 복사 · 시간. 마우스를 올리면 보임, 마지막 AI 답은 늘 보임 (chatMessage.css)
+//   옛 ⋯ 메뉴(MsgMore [다른 대화로])는 12-02 사용자 결정으로 뺌 → archive/msg-more/
+//   선택자: [data-msg-acts] [data-msg-copy] [data-msg-say][aria-pressed] [data-msg-time]
+// 소리 내어 읽기 = OS 음성(speechSynthesis), 한국어 목소리가 있으면 그것. 한 번에 하나: 다른 글을 누르면 앞 글은 멈춤, 같은 글을 다시 누르면 멈춤
+const canSpeak = () => typeof window !== 'undefined' && !!window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function';
+const tts = { id: null, subs: new Set() };
+const ttsSet = (id) => { tts.id = id; for (const f of tts.subs) f(); };
+const ttsSub = (f) => { tts.subs.add(f); return () => tts.subs.delete(f); };
+function say(id, text) {
+  const s = window.speechSynthesis; s.cancel();
+  if (tts.id === id || !text) { ttsSet(null); return; }
+  const u = new window.SpeechSynthesisUtterance(text); u.lang = 'ko-KR';
+  const ko = s.getVoices().find((v) => /^ko/i.test(v.lang)); if (ko) u.voice = ko;
+  u.onend = u.onerror = () => { if (tts.id === id) ttsSet(null); };
+  ttsSet(id); s.speak(u);
+}
+// 지금 시각 (분마다 하나의 시계를 같이 봄) → '방금'이 'n분 전'으로 바뀜
+const clock = { now: Date.now(), subs: new Set(), t: 0 };
+const clockSub = (f) => {
+  clock.subs.add(f);
+  if (!clock.t) clock.t = setInterval(() => { clock.now = Date.now(); for (const g of clock.subs) g(); }, 30000);
+  return () => { clock.subs.delete(f); if (!clock.subs.size) { clearInterval(clock.t); clock.t = 0; } };
+};
+function MsgActs({ msg, human, readable }) { // readable = 읽을 마크다운 글이 있음 (위젯·아티팩트만 있는 답이면 읽기 없음, 읽는 글과 같은 기준)
+  const box = useRef();
+  const [copied, setCopied] = useState(false);
+  const speaking = useSyncExternalStore(ttsSub, () => tts.id === msg.id);
+  useSyncExternalStore(clockSub, () => clock.now); // 시계가 가면 다시 그림 (시각은 그릴 때 지금으로)
+  useEffect(() => { if (!copied) return undefined; const t = setTimeout(() => setCopied(false), 1500); return () => clearTimeout(t); }, [copied]);
+  const copy = () => copyText(String(msg.text || '')).then(() => setCopied(true), () => {});
+  // 읽을 글 = 화면에 보이는 마크다운 글만 (아티팩트·위젯·코드 블록 원문은 안 읽음)
+  const read = () => say(msg.id, [...(box.current?.closest('[data-msg]')?.querySelectorAll('.cm-md') || [])].map((e) => e.innerText).join('\n').trim());
+  const at = msg.createdAt;
   return (
-    <div className={`cm-more ${st ? 'on' : ''}`}>
-      <button ref={btn} type="button" className="cm-more-b" data-msg-more aria-label="더 보기" title="더 보기" aria-haspopup="menu" aria-expanded={!!st} onClick={() => setSt(st ? null : 'menu')}><IconDots size={15} /></button>
-      {st === 'menu' && createPortal(<div ref={menu} className="cm-more-menu" role="menu" style={popStyle(btn.current, 180, 48)}>
-        <button type="button" role="menuitem" data-msg-forward onClick={() => setSt('pick')}><IconChat size={15} /><span>다른 대화로</span></button>
-      </div>, document.body)}
-      {st === 'pick' && <ConvPicker ME={as} anchor={btn.current} exclude={convId} onPick={pick} onClose={() => setSt(null)} />}
+    <div className="cm-act" ref={box} data-msg-acts>
+      <button type="button" className="cm-act-b" data-msg-copy title={copied ? '복사함' : '복사'} aria-label="복사" onClick={copy}>{copied ? <IconCheck size={15} /> : <IconCopy size={15} />}</button>
+      {!human && readable && canSpeak() && <button type="button" className={`cm-act-b ${speaking ? 'on' : ''}`} data-msg-say aria-pressed={speaking} title={speaking ? '읽기 멈춤' : '소리 내어 읽기'} aria-label="소리 내어 읽기" onClick={read}><IconSpeaker size={15} /></button>}
+      {at && <time className="cm-act-t" data-msg-time dateTime={at} title={fullTime(at)}>{ago(at)}</time>}
     </div>
   );
 }
 
-function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel, panelKey, more = false, convId, flash }) {
+function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel, panelKey, acts = false, convId }) {
   const human = msg.authorType === 'human';
   const parts = useMemo(() => (human ? [] : splitArtifacts(msg.text)), [human, msg.text]);
   return (
-    <div className={`aw-msg ${human ? 'me' : ''}`} data-msg={msg.id} {...(live ? { 'data-partial': '' } : {})}>
+    <div className={`aw-msg ${human ? 'me' : acts && !live ? 'cm-ai' : ''}`} data-msg={msg.id} {...(live ? { 'data-partial': '' } : {})}>
       {msg.steps?.length > 0 && <Steps steps={msg.steps} />}
       {human && msg.viaApp && <div className="cm-via" data-via-app={msg.viaApp} title={`${msg.viaApp} 앱에서 보냄`}><IconBox size={12} /><span>{msg.viaApp}</span></div>}
       {!human && msg.parts?.length > 0 && <AgentParts parts={msg.parts} msgId={msg.id} />}
@@ -289,17 +269,17 @@ function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel,
         : p.art
         ? (live ? <div key={i} className="cm-art"><div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{p.art.title}</b></div></div>
           : onPanel && artInPanel(p.art) ? <ArtifactCard key={i} title={p.art.title} active={panelKey === `${msg.id}:${i}`} onClick={() => onPanel({ key: `${msg.id}:${i}`, ...p.art })} />
-          : <ArtifactBlock key={i} {...p.art} agentId={agentId} as={as} onOpen={onOpen} onSaved={onSaved} />)
+          : <ArtifactBlock key={i} {...p.art} agentId={agentId} as={as} onOpen={onOpen} onSaved={onSaved} src={convId ? { convId, msgId: msg.id, i } : null} />)
         : p.md.trim() ? <div key={i} className="aw-bubble cm-md"><AiText text={p.md} onOpen={onOpen} as={as} /></div> : null))}
-      {more && !live && (String(msg.text || '').trim() || msg.parts?.length > 0) && <MsgMore msg={msg} human={human} as={as} convId={convId} flash={flash} />}
+      {acts && !live && String(msg.text || '').trim() && <MsgActs msg={msg} human={human} readable={parts.some((p) => p.md?.trim())} />}
     </div>
   );
 }
 // 메시지 줄은 그 메시지 자료가 바뀔 때만 다시 그림 (긴 대화에서 타자·흘려보내기·상태 줄이 지난 메시지의 마크다운을 다시 그리지 않게).
-// 보장은 이 파일 한 곳에서: 자료 칸만 비교하고, 손잡이(onOpen·onSaved·onPanel·flash)는 늘 같은 함수로 바꿔 넘김(안에서 부른 쪽의 최신 손잡이를 부름)
+// 보장은 이 파일 한 곳에서: 자료 칸만 비교하고, 손잡이(onOpen·onSaved·onPanel)는 늘 같은 함수로 바꿔 넘김(안에서 부른 쪽의 최신 손잡이를 부름)
 //   → 부르는 쪽이 손잡이를 어떻게 만들든(useCallback 없어도) 같게 동작
-const HANDLERS = ['onOpen', 'onSaved', 'onPanel', 'flash'];
-const DATA = ['msg', 'agentId', 'as', 'live', 'panelKey', 'more', 'convId'];
+const HANDLERS = ['onOpen', 'onSaved', 'onPanel'];
+const DATA = ['msg', 'agentId', 'as', 'live', 'panelKey', 'acts', 'convId'];
 const sameRow = (a, b) => DATA.every((k) => a[k] === b[k]) && HANDLERS.every((k) => !a[k] === !b[k]);
 const Row = React.memo(ChatMessage, sameRow);
 export default function ChatMessageRow(props) {

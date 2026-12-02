@@ -1,5 +1,5 @@
-// 채팅 HTML 아티팩트 화면 시험 (CDP, headless Edge): ```artifact 블록 = 격리 iframe (allow-same-origin 없음, CSP: 인터넷 끊김 + /lib/만) · 높이 자동 · 코드 보기
-// · '아티팩트로 저장' → 저장됨 + 열기 탭 · acora: 링크 = 열기 카드 → 탭 · 블록 밖 HTML은 글자로만
+// 채팅 HTML 아티팩트 화면 시험 (CDP, headless Edge): ```artifact 블록 = 격리 iframe (allow-same-origin 없음, CSP: 인터넷 끊김 + /lib/만) · 높이 자동 · 도구 줄([agent에 저장] | 크게 보기·기본 앱에서 보기, 코드 보기 없음 12-02 R6)
+// · 'agent에 저장' → 저장됨 + 열기 탭 · acora: 링크 = 열기 카드 → 탭 · 블록 밖 HTML은 글자로만
 // 실서버(4200)에 쓰지 말 것. 시험 서버(agent 가짜) + 시험 창을 먼저 띄운 뒤 실행 (dist 서빙: 쓰기 API가 같은 출처여야 함)
 //   서버: PORT=4315 ACORA_DATA_DIR=<임시 폴더> DIST_DIR=<임시 dist> CLAUDE_BIN=<없는 경로> LLM_PREWARM=0 APP_AUTO_EXIT_MS=0 WORKFLOW_AGENT_MOCK=1 node server.mjs
 //   창:   msedge --headless=new --remote-debugging-port=9338 --user-data-dir=<임시> --window-size=1500,950 about:blank
@@ -77,11 +77,13 @@ r.앱API막힘 = probe?.app === 'blocked';
 // 3. 높이 자동 (내용 420px → 칸도 그만큼, 상한 640)
 r.높이 = !!(await until(`(() => { const h = document.querySelector('${msg} .cm-art-frame').getBoundingClientRect().height; return h >= 410 && h <= 640; })()`));
 await shot('1_artifact.png');
-// 4. 코드 보기 토글
-await click(`${msg} [data-art-code]`);
-r.코드보기 = !!(await until(`(document.querySelector('${msg} .cm-art-code')?.textContent || '').includes('chart.umd.js') && !document.querySelector('${msg} .cm-art-frame')`));
-await click(`${msg} [data-art-code]`);
-r.코드닫기 = !!(await until(`!!document.querySelector('${msg} .cm-art-frame')`));
+// 4. 도구 줄 (12-02 R6): [agent에 저장](글만) | 크게 보기 · 기본 앱에서 보기 (아이콘만) · 코드 보기·blob 새 창 없음 · 크게 보기 = 앱 안 팝업 (Esc 닫힘)
+r.도구줄 = await ev(`(() => { const b = document.querySelector('${msg} .cm-art-bar'), s = b.querySelector('[data-art-save]'); return s.textContent === 'agent에 저장' && !s.querySelector('svg') && !b.querySelector('[data-art-code]') && !b.querySelector('[data-art-popout]')
+  && !!b.querySelector('[data-art-big] svg') && !!b.querySelector('[data-open-out] svg') && !b.querySelector('[data-memo-toggle]') && !b.querySelector('[data-art-big]').textContent.trim(); })()`);
+await click(`${msg} [data-art-big]`);
+r.크게보기 = !!(await until(`!!document.querySelector('[data-art-bigview] iframe')`));
+await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
+r.크게닫기 = !!(await until(`!document.querySelector('[data-art-bigview]')`));
 // 5. 블록 밖 HTML은 글자로만
 r.HTML글자 = await ev(`!document.querySelector('#rawb') && !document.querySelector('#rawimg') && document.querySelector('${msg} .cm-md').textContent.includes('<b id="rawb">')`);
 r.위험링크없음 = await ev(`![...document.querySelectorAll('${msg} a')].some((a) => /^javascript:/i.test(a.getAttribute('href') || ''))`);
@@ -93,7 +95,7 @@ await cclick(`${msg} .cm-link[data-acora="artifact:${DB.id}"]`);
 if (!r.카드) console.log('카드', DB?.id, await ev(`[...document.querySelectorAll('${msg} .cm-md')].map((e) => e.innerHTML).join(' | ').slice(-900)`));
 r.아티팩트링크탭 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'dash:${DB.id}'`));
 await click(`.aw-tab[data-tab="conv:${conv.id}"]`); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
-// 7. 아티팩트로 저장 → 저장됨 표시 + 서버 목록에 생김 + 열기 → 아티팩트 탭
+// 7. agent에 저장 → 저장됨 표시 + 서버 목록에 생김 + 열기 → 아티팩트 탭
 await click(`${msg} [data-art-save]`);
 r.저장됨 = !!(await until(`!!document.querySelector('${msg} [data-art-saved]')`));
 const list = await (await fetch(`${BASE}/api/projects/${AG.id}/dashboards?as=${meQ}`)).json(); // 배열 응답 (api()는 객체로 펼쳐 버림)
@@ -161,6 +163,47 @@ const big3 = await until(`!!document.querySelector('${pane} .aw-artpanel [data-a
 await click(`${pane} .aw-artpanel [data-art-close]`);
 r.큰아티팩트_패널 = !!big1 && !big1.inlineFrame && big1.on && big1.title === '큰 리포트' && big1.frame && big1.w >= 420 && !!big2 && !!big3;
 if (!r.큰아티팩트_패널) console.log({ big1, big2, big3 });
+// 12. (v4 R4) 메시지 아래 줄: AI 답 = 복사·소리 내어 읽기·시간 / 내 말 = 복사·시간 · 시간 짧게 + 툴팁 날짜·시각 · 마지막 AI 답만 늘 보임 · ⋯ 메뉴·다시 답하기 없음
+const yday = new Date(Date.now() - 86400000); yday.setHours(12, 0, 0, 0);
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MH1', authorType: 'human', author: ME, text: '어제 보낸 말', createdAt: yday.toISOString() } })} })); true`);
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MA1', authorType: 'agent', author: 'AI', text: '첫 답이에요', createdAt: new Date(Date.now() - 5 * 60000).toISOString() } })} })); true`);
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MA2', authorType: 'agent', author: 'AI', text: '**마지막** 답이에요', createdAt: new Date().toISOString() } })} })); true`);
+const A = (id) => `${pane} [data-msg="${id}"] > [data-msg-acts]`;
+const kinds = (s) => `[...document.querySelector('${s}').children].map((e) => e.dataset.msgCopy !== undefined ? 'copy' : e.dataset.msgSay !== undefined ? 'say' : e.dataset.msgTime !== undefined ? 'time' : '?').join(',')`;
+const a12 = await until(`(() => { const q = (s) => document.querySelector(s), op = (s) => +getComputedStyle(q(s)).opacity;
+  if (!q('${A('MA2')}') || !q('${A('MH1')}')) return null; const ais = document.querySelectorAll('${pane} .aw-msgs > .cm-ai'); // 글 순서 = 시각 순 (시각 없는 시험 글은 뒤)
+  return { ai: ${kinds(A('MA2'))}, me: ${kinds(A('MH1'))},
+    t2: q('${A('MA2')} [data-msg-time]').textContent, t1: q('${A('MA1')} [data-msg-time]').textContent, th: q('${A('MH1')} [data-msg-time]').textContent,
+    tip: q('${A('MH1')} [data-msg-time]').title, copyTip: q('${A('MA2')} [data-msg-copy]').title, sayTip: q('${A('MA2')} [data-msg-say]').title,
+    lastOp: +getComputedStyle([...ais].pop().querySelector(':scope > [data-msg-acts]')).opacity, prevOp: Math.max(...[...ais].slice(0, -1).map((m) => +getComputedStyle(m.querySelector(':scope > [data-msg-acts]')).opacity)), meOp: op('${A('MH1')}') }; })()`);
+r.아래줄_구성 = a12?.ai === 'copy,say,time' && a12.me === 'copy,time' && a12.copyTip === '복사' && a12.sayTip === '소리 내어 읽기';
+r.아래줄_시간 = a12?.t2 === '방금' && a12.t1 === '5분 전' && a12.th === '어제' && /\d{4}년 \d+월 \d+일/.test(a12.tip) && /(오전|오후) 12:00/.test(a12.tip);
+r.아래줄_마지막답만_늘보임 = a12?.lastOp === 1 && a12.prevOp === 0 && a12.meOp === 0;
+if (!r.아래줄_구성 || !r.아래줄_시간 || !r.아래줄_마지막답만_늘보임) console.log({ a12 });
+// 마우스를 올리면 보임
+const ma1 = await ev(`(() => { const e = document.querySelector('${pane} [data-msg="MA1"]'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.left + 20, y: b.top + b.height / 2 }; })()`);
+await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ma1.x, y: ma1.y, button: 'none' });
+r.아래줄_올리면_보임 = !!(await until(`+getComputedStyle(document.querySelector('${A('MA1')}')).opacity === 1`, 2000));
+await shot('6_acts.png');
+await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5, button: 'none' });
+// 복사 = 글 원문 (앱 공용 복사 길) · 잠깐 체크
+await call('Browser.grantPermissions', { origin: new URL(BASE).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+await call('Page.bringToFront');
+await click(`${A('MA2')} [data-msg-copy]`);
+const cp = await until(`document.querySelector('${A('MA2')} [data-msg-copy]').title === '복사함' && navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)`, 3000);
+r.아래줄_복사 = cp === '**마지막** 답이에요';
+if (!r.아래줄_복사) console.log({ cp });
+// 소리 내어 읽기: OS 음성 (시험은 speak만 가로채 소리 없이) · 보이는 글만 읽음 · 다시 누르면 멈춤
+await ev(`window.__said = []; window.__cancel = 0; speechSynthesis.speak = (u) => { window.__said.push({ text: u.text, lang: u.lang }); }; speechSynthesis.cancel = () => { window.__cancel++; }; true`);
+await click(`${A('MA2')} [data-msg-say]`);
+const s1 = await until(`document.querySelector('${A('MA2')} [data-msg-say]').getAttribute('aria-pressed') === 'true' && JSON.stringify(window.__said)`, 2000);
+await click(`${A('MA2')} [data-msg-say]`);
+const s2 = await until(`document.querySelector('${A('MA2')} [data-msg-say]').getAttribute('aria-pressed') === 'false' && window.__said.length === 1 && window.__cancel >= 2`, 2000);
+r.아래줄_소리내어_읽기 = s1 === JSON.stringify([{ text: '마지막 답이에요', lang: 'ko-KR' }]) && !!s2;
+if (!r.아래줄_소리내어_읽기) console.log({ s1, s2 });
+// ⋯ 메뉴(다른 대화로) 없음 · 다시 답하기 없음 (엔진에 없음)
+r.아래줄_더보기_다시답하기_없음 = await ev(`!document.querySelector('${pane} [data-msg-more], [data-msg-forward]') && ![...document.querySelectorAll('${pane} button')].some((b) => /다시 답|다시 생성|재생성/.test(b.title + b.textContent))`);
+
 // 10. 왼쪽 패널 순서: agent 목록 → 최근 대화 (Pinned 없음)
 r.왼쪽순서 = !!(await until(`(() => { const caps = [...document.querySelectorAll('.aw-side .aw-nav > section .aw-cap')].map((e) => e.textContent.trim());
   return caps.join() === 'agent,최근 대화' && !document.querySelector('.aw-side .aw-pinned'); })()`));

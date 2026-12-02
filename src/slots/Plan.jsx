@@ -661,8 +661,21 @@ function PlanClock({ plan, run }) {
   const est = plan.nodes.reduce((a, n) => a + (done.has(n.id) ? 0 : n.est || 0), 0), took = Math.max(0, (Date.now() - Date.parse(run?.startedAt || plan.createdAt)) / 1000);
   return <span className={`pl-clock ${est && took > est * 1.5 ? 'over' : ''}`} data-plan-clock title={est ? `경과 / 예상 ${Math.round(est / 60) || 1}분` : '경과'}>{mmss(took)}{est > 0 && <i>{` / ${mmss(est)}`}</i>}</span>;
 }
+// 접기 (v4 R7): 맨 왼쪽 아이콘 → 한 줄 요약 '제목 · n/N · 지금 단계 이름'. 접힘은 이 PC 기억 (모든 대화 같이)
+const FOLD_KEY = 'acora.planBar.folded';
+const readFold = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
+const ACTIVE = new Set(['cur', 'pause', 'halt']); // 지금 단계 (again = 다시 돌 차례라 지금 아님)
+function foldSummary(v) {
+  if (!v.plan) return { title: v.title, rest: '' };
+  const nodes = v.lanes.flatMap((l) => l.nodes), num = (n) => v.nums[n.id] || 0;
+  const now = nodes.find((n) => ACTIVE.has(v.st[n.id])), total = Math.max(0, ...nodes.map(num));
+  const at = now ? num(now) : Math.max(0, ...nodes.filter((n) => v.st[n.id] === 'done').map(num));
+  return { title: v.title, rest: [`${at}/${total}`, now?.name || ''].filter(Boolean).join(' · ') };
+}
 export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messages = [], onImport }) {
   const [all, setAll] = useState(null);
+  const [fold, setFold0] = useState(readFold);
+  const setFold = (f) => { try { localStorage.setItem(FOLD_KEY, f ? '1' : '0'); } catch { /* 기억 못 해도 됨 */ } setFold0(f); setPop(null); setList(false); };
   const [cur, setCur] = useState(null); // 고른 줄 {key, lane} (null = 기본)
   const [pop, setPop] = useState(null); // {pid, id, x, pin}
   const [list, setList] = useState(false);
@@ -728,7 +741,7 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
-  }, [shown, convId]);
+  }, [shown, convId, fold]);
   // 11-25 대화 스크롤 따라가기: 화면 가운데보다 위에 머리가 있는 마지막 프롬프트 = bar의 지금 프롬프트. 맨 아래면 기본(가장 최근·도는 계획)
   const sync = useRef({ entries: [], key: null });
   sync.current = { entries, key: rows[rowIdx]?.key ?? null };
@@ -818,8 +831,25 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
   };
   const r = v.r, resumable = !!(r && r.status === 'stopped' && r.at && onResume), side = r && ((r.error && r.status === 'stopped') || r.status === 'running' || r.status === 'paused' || resumable);
   const glow = !!live && entries[idx]?.key !== live; // 도는 workflow가 다른 프롬프트에 있음
+  const foldBtn = (
+    <button className="pl-nb pl-fold" data-plan-fold aria-expanded={!fold} title={fold ? '진행 줄 펼치기' : '진행 줄 접기'} aria-label={fold ? '진행 줄 펼치기' : '진행 줄 접기'} onClick={() => setFold(!fold)}>
+      {fold ? <IconDown size={12} /> : <IconUp size={12} />}
+    </button>
+  );
+  if (fold) {
+    const sm = foldSummary(v);
+    return (
+      <div className="pl-bar folded" ref={ref} data-plan-bar data-folded data-plan={v.plan?.id || ''} data-status={v.plan ? v.status : ''} data-kind={v.plan ? 'plan' : 'text'}>
+        {foldBtn}
+        <span className="pl-sum aw-ellipsis" data-plan-sum title={[sm.title, sm.rest].filter(Boolean).join(' · ')}>
+          {v.plan && v.status === 'running' && <StatusMark st={{ s: 'working' }} />}<b>{sm.title}</b>{sm.rest && <span>{` · ${sm.rest}`}</span>}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="pl-bar" ref={ref} data-plan-bar data-by={v.claude ? 'claude' : 'user'} data-plan={v.plan?.id || ''} data-status={v.plan ? v.status : ''} data-kind={v.plan ? 'plan' : 'text'}>
+      {foldBtn}
       <span className="pl-nav">
         <button className="pl-nb" data-plan-prev title="앞 프롬프트" aria-label="앞 프롬프트" disabled={idx === 0} onClick={() => go(idx - 1)}><IconUp size={12} /></button>
         <button className={`pl-pos ${list ? 'on' : ''} ${glow ? 'glow' : ''}`} data-plan-pos {...(glow ? { 'data-plan-glow': '' } : {})} aria-expanded={list} title={glow ? '프롬프트 목록 · 도는 workflow 있음' : '프롬프트 목록'} onClick={() => { setPop(null); setList((x) => !x); }}>{`프롬프트 ${idx + 1}/${entries.length}`}</button>

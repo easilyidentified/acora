@@ -99,30 +99,17 @@ const s8 = await until(`document.querySelectorAll('${b8} [data-plan-node], ${b8}
 await click(`${b8} [data-wf-import]`);
 r.P8_조각_workflow_가져오기 = !!s8 && !!(await until(`document.querySelectorAll('${ed} [data-plan-node]').length === 8`));
 
-// P9 (A2) 글 ⋯ [다른 대화로] → 'agent → 대화' 고르기 → 그 agent [새 대화] = 새 대화가 열리고 입력칸에 인용 칩 (보내지 않음)
+// P9 붙이는 길 (A2 'acora:attach'): 다른 agent의 대화를 열고 인용 조각을 놓으면 그 입력칸에 칩 (보내지 않음). 옛 글 ⋯ [다른 대화로]는 v4 R4에서 뺌 → archive/tests/parts_ui_p9_msg_more.mjs
 const ag9 = (await api('POST', '/api/agents', { as: ME, name: '인용시험', role: '', visibility: 'public' })).agent;
-const old9 = (await api('POST', '/api/convs', { as: ME, projectId: ag9.id })).conv;
-await fire('acora:test-msg', { convId: conv.id, msg: { id: 'QT1', authorType: 'agent', author: '날씨봇', text: '오늘 부산은 맑고 낮 최고 18도' } });
-await until(`!!document.querySelector('${pane} [data-msg="QT1"] [data-msg-more]')`);
-const noLive = await ev(`!document.querySelector('${pane} [data-partial] [data-msg-more]')`);
-await click(`${pane} [data-msg="QT1"] [data-msg-more]`);
-await until(`!!document.querySelector('[data-msg-forward]')`);
-const menu9 = await ev(`[...document.querySelectorAll('.cm-more-menu button')].map((b) => b.textContent).join('|')`);
-await click('[data-msg-forward]');
-const rows9 = await until(`(() => { const p = document.querySelector('[data-conv-picker]'); const a = p && [...p.querySelectorAll('[data-pick-agent]')].map((b) => b.dataset.pickAgent + ':' + b.textContent); return a && a.length >= 2 && a.join('|'); })()`);
-await click(`[data-conv-picker] [data-pick-agent="${ag9.id}"]`);
-const sub9 = await until(`(() => { const p = document.querySelector('[data-conv-picker]'); return p?.querySelector('[data-pick-new]') && { n: !!p.querySelector('[data-pick-new]'), old: !!p.querySelector('[data-pick-conv="${old9.id}"]'), here: !!p.querySelector('[data-pick-conv="${conv.id}"]') }; })()`);
-await shot('parts_9_picker.png');
-const n9 = ((await api('GET', `/api/convs?as=${encodeURIComponent(ME)}`)).convs || []).filter((c) => c.projectId === ag9.id).length;
-await click('[data-conv-picker] [data-pick-new]');
-const new9 = await (async () => { for (let i = 0; i < 40; i++) { const c = ((await api('GET', `/api/convs?as=${encodeURIComponent(ME)}`)).convs || []).find((x) => x.projectId === ag9.id && x.id !== old9.id); if (c) return c; await sleep(200); } return null; })();
+const new9 = (await api('POST', '/api/convs', { as: ME, projectId: ag9.id })).conv;
+await fire('acora:show-agent', {}); await fire('mmp:open-conv', { id: new9.id });
+await fire('acora:attach', { convId: new9.id, part: { type: 'quote', text: '오늘 부산은 맑고 낮 최고 18도', source: '날씨봇' } });
 const C9 = `[data-pane="conv:${new9?.id}"] [data-composer]`;
-const chip9 = new9 && await until(`(() => { const on = document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${new9.id}', c = document.querySelector('${C9} [data-cmp-attach] [data-part="quote"]'); return on && c && { text: c.textContent, n: document.querySelectorAll('${C9} [data-part]').length, picker: !!document.querySelector('[data-conv-picker]') }; })()`);
+const chip9 = await until(`(() => { const on = document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${new9.id}', c = document.querySelector('${C9} [data-cmp-attach] [data-part="quote"]'); return on && c && { text: c.textContent, n: document.querySelectorAll('${C9} [data-part]').length }; })()`);
 await shot('parts_9_quote.png');
-const msgs9 = new9 ? (await api('GET', `/api/convs/${new9.id}/messages?as=${encodeURIComponent(ME)}`)).messages || [] : null;
-r.P9_다른대화로_인용칩 = noLive && menu9 === '다른 대화로' && String(rows9).startsWith('default:기본 비서') && String(rows9).includes(`${ag9.id}:인용시험`) && sub9?.old && !sub9.here && n9 === 1 && !!new9
-  && /오늘 부산은 맑고/.test(chip9?.text || '') && /날씨봇/.test(chip9.text) && chip9.n === 1 && !chip9.picker && msgs9?.length === 0;
-if (!r.P9_다른대화로_인용칩) console.log({ noLive, menu9, rows9, sub9, n9, new9: new9?.id, chip9, msgs9: msgs9?.length });
+const msgs9 = (await api('GET', `/api/convs/${new9.id}/messages?as=${encodeURIComponent(ME)}`)).messages || [];
+r.P9_붙이는길_인용칩 = /오늘 부산은 맑고/.test(chip9?.text || '') && /날씨봇/.test(chip9.text) && chip9.n === 1 && msgs9.length === 0;
+if (!r.P9_붙이는길_인용칩) console.log({ chip9, msgs9: msgs9.length });
 // P10 붙이는 길 하나에 글도: 'acora:attach' {convId, part, text} → 칩 + 입력 글 (Ask가 쓸 길) · 이미 있는 대화로 넘기기 · 보내면 인용 조각 + 글
 await fire('acora:attach', { convId: new9?.id, part: { type: 'quote', text: '둘째 인용', source: '플러그인' }, text: '이거 설명해 줘' });
 const t10 = await until(`document.querySelector('${C9} textarea')?.value === '이거 설명해 줘' && document.querySelectorAll('${C9} [data-part="quote"]').length === 2`);

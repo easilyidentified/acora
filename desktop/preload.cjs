@@ -32,7 +32,7 @@ else if (/^https?:$/.test(location.protocol)) {
     setTheme: (t) => ipcRenderer.invoke('acora:app:setTheme', t === 'light' ? 'light' : 'dark'),
     openEngineSetup: (t) => ipcRenderer.invoke('acora:app:openEngineSetup', t === 'light' ? 'light' : 'dark'), // 엔진 줄 창 (트레이 '엔진 연결 설정'과 같은 창)
     engines, // 설정 'AI 엔진' 줄 (상태에는 위치·키가 없음)
-    openArtifact: (url) => ipcRenderer.invoke('acora:app:openArtifact', String(url || '')), // 아티팩트를 기본 브라우저로 (메인이 이 서버의 /api/dashboards/<id>/raw 주소만 엶)
+    openArtifact: (url) => ipcRenderer.invoke('acora:app:openArtifact', String(url || '')), // 아티팩트를 기본 브라우저로 (메인이 이 서버의 아티팩트 raw 주소만 엶, shared/rawpath.cjs)
     openBackups: () => ipcRenderer.invoke('acora:app:openBackups'), // G7 설정 [백업 폴더 열기]: 인자 없음, 메인이 정한 백업 폴더(shared/os.cjs backupDir)만 엶
     uiHeaders: () => ipcRenderer.invoke('acora:app:uiHeaders'), // 명령 단계 승인 머리 {X-Acora-UI} (아티팩트 iframe에는 preload가 없음)
     ...(caps.voice ? { voiceType: () => ipcRenderer.invoke('acora:app:voiceType') } : {}), // 11-27 입력칸 마이크: Windows 음성 입력(Win+H) 열기 (Electron은 브라우저 음성 인식이 안 됨). 없으면 화면이 마이크 버튼을 안 그림 (Composer)

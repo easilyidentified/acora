@@ -1,6 +1,7 @@
 // 대화 조각 시험 (11-28 S2, shared/parts.mjs · docs/specs/workflow-quote-v0.md 구조 1). 진짜 claude 없음: 가짜 claude 'ECHO:' = 세션에 들어간 글 전체를 되돌림
 // K1 글 + 파일·사진·workflow 조각 → 저장은 조각 그대로(글에 섞이지 않음) · K2 세션에는 펼친 글(<attachments> · <workflow> · plan-json)
 // K3 글 없이 조각만 → 제목 = 조각 이름 · K4 거절(모르는 종류·너무 많음·빈 workflow·글도 조각도 없음) · K5 긴 인용(64KB 넘음)도 통과 · K6 조각 없는 옛 글 그대로 · K7 사진 올리기 = 미리보기 번호
+// K9 아티팩트 고치기 인용 조각 + 답 replyTo (12-02 R5)
 // 사용: node tests/parts_api.mjs   (PORT=4315 기본)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -10,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PARTS_MAX } from '../shared/parts.mjs';
+import { artifactBlock, splitArtifacts } from '../shared/artblocks.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http://127.0.0.1:${PORT}`;
@@ -83,6 +85,14 @@ try {
   const reply8 = await poll(async () => (await msgs(c8.id)).find((m) => m.authorType === 'agent' && /앱 도구 결과/.test(m.text || '')));
   const conv8 = (await api('GET', `/api/convs/${c8.id}/messages?${Q}`)).body.conv;
   log('K8 workflow_draft → workflow 조각 글', wm?.parts[0].title === '시장 조사' && wm.parts[0].plan.nodes.length === 3 && wm.text === '' && /실행되지 않았다/.test(reply8?.text || '') && !conv8?.run, (reply8?.text || '').slice(0, 80).replace(/\n/g, '/'));
+
+  // K9 (12-02 R5) 아티팩트 고치기 = 이 대화에 아티팩트 인용 조각 · 답 글에 replyTo = 보낸 사람 글 id (창이 제목이 아니라 이 id로 새 판을 찾음) · 인용 속 블록은 같은 나누기로 다시 읽힘
+  const html9 = '<!DOCTYPE html><html><body><h1>판 1</h1>\n```\n코드 줄\n```\n</body></html>';
+  const q9 = { type: 'quote', text: artifactBlock({ title: '결과지', html: html9 }), source: '아티팩트: 결과지' };
+  const p9 = await api('POST', `/api/convs/${c.id}/messages`, { as: ME, text: '판정 칸 크게 ECHO:', parts: [q9] });
+  const m9 = p9.body.message, a9 = await answerTo(c.id, m9?.id), back9 = splitArtifacts(m9?.parts?.[0]?.text || '').find((x) => x.art)?.art;
+  log('K9 아티팩트 인용 → 답 replyTo = 보낸 글 id · 인용 블록 그대로 다시 읽힘 (본문 속 ``` 줄 포함)', p9.status === 201 && a9?.replyTo === m9.id && back9?.title === '결과지' && back9.html === html9 && (a9?.text || '').includes('<quote source="아티팩트: 결과지">'),
+    `${p9.status} ${a9?.replyTo} ${m9?.id} ${back9?.title}`);
 } catch (e) { console.log('중단', e?.stack || e); results.push(false); }
 finally {
   osx.killTree(srv, { wait: true });

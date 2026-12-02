@@ -67,7 +67,7 @@ await type(ta, '');
 // workflow 모드에서도 전환 버튼이 같은 자리(아래 줄)에 키보드로
 await click(`${pn} [data-mode="plan"]`); await until(`!!document.querySelector('${pn} [data-plan-editor]')`);
 const pm = await ev(`(() => { const w = document.querySelector('${pn} [data-composer]'), m = w.querySelector('.cmp-bar [data-mode-toggle]'); return { ok: !!m && m.dataset.mode === 'text' && m.getAttribute('aria-pressed') === 'true', barW: w.querySelector('.cmp-bar').getBoundingClientRect().width, boxW: w.querySelector('.cmp-box').getBoundingClientRect().width }; })()`);
-r.단계모드_전환_아래줄 = pm.ok && Math.abs(pm.barW - pm.boxW) <= 2; // 아래 줄 = 입력칸 상자 넓이 (두 모드 같은 규칙, 12-01 G2)
+r.단계모드_전환_아래줄 = pm.ok && Math.abs(pm.barW - comp.barW) <= 2; // 아래 줄 넓이 = 두 모드 같음 (12-02 T1: workflow 상자만 넓어짐)
 if (!r.단계모드_전환_아래줄) console.log({ pm, barW: comp.barW });
 await click(`${pn} [data-mode="text"]`);
 

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnCodex, killTree, connect, handshake } from './bin.mjs';
 import { limitsOf } from './session.mjs';
+import { noteUsage, lastUsage } from '../engine.mjs';
 
 const TTL_STATIC = 10 * 60 * 1000, TTL_USAGE = 60 * 1000;
 export const FAST_FALLBACK = 'gpt-5.5'; // 목록을 못 받았을 때 공통 AI 기본 모델 (refs/codex models-manager/models.json에 있는 이름)
@@ -30,14 +31,16 @@ const cleanModels = (ms) => ms.slice(0, 40).map((m) => ({ value: String(m.model 
   efforts: (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : []).map((e) => String(e?.reasoningEffort || '')).filter(Boolean) })).filter((m) => m.value);
 
 export function createCodexInfo({ dataDir = () => null } = {}) {
-  let stat = null, statAt = 0, usage = null, usageAt = 0, busy = null;
+  let stat = null, statAt = 0, usageAt = 0, busy = null; // 사용량 = 엔진별 '마지막 사용량' 하나 (engine.mjs lastUsage, 12-02 R2: 있으면 바로 주고 뒤에서 새로)
   const cacheFile = () => (dataDir() ? path.join(dataDir(), 'engines', 'codex', 'models.json') : null);
   const saveModels = (models) => { const f = cacheFile(); if (!f || !models.length) return; try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ at: new Date().toISOString(), models })); } catch { /* 남기기 실패는 무시 */ } };
   const cachedModels = () => { const f = cacheFile(); try { return f ? JSON.parse(fs.readFileSync(f, 'utf8')).models.filter((m) => m && typeof m.value === 'string' && m.value && Array.isArray(m.efforts)) : []; } catch { return []; } };
   async function get(fresh) {
     const t = Date.now(), needStatic = !stat || t - statAt > TTL_STATIC, needUsage = fresh || !usageAt || t - usageAt > TTL_USAGE;
-    if (!needStatic && !needUsage) return { ...stat, usage };
-    busy ||= (async () => {
+    const out = () => ({ ...(stat || { models: [], commands: [], plan: '', defaults: {} }), usage: lastUsage('codex') });
+    if (!needStatic && !needUsage) return out();
+    const job = busy || (busy = (async () => {
+      usageAt = Date.now(); // 실패해도 60초 안에는 다시 묻지 않음
       try {
         await probe(async (rpc) => {
           if (needStatic) {
@@ -48,12 +51,13 @@ export function createCodexInfo({ dataDir = () => null } = {}) {
             statAt = Date.now(); saveModels(stat.models);
           }
           const rl = await soft(rpc.request('account/rateLimits/read', {})); // API 키 로그인이면 한도 없음 → null
-          usage = limitsOf(rl?.rateLimits); usageAt = Date.now();
+          const u = limitsOf(rl?.rateLimits); if (u) noteUsage('codex', u);
         });
       } finally { busy = null; }
-    })();
-    await busy;
-    return { ...(stat || { models: [], commands: [], plan: '', defaults: {} }), usage };
+    })());
+    if (stat && !needStatic) { job.catch(() => {}); return out(); } // 사용량만 = 뒤에서
+    await job;
+    return out();
   }
   // 공통 약속 models(): [{id, label, desc, efforts}] · 못 받으면 마지막으로 받은 목록
   async function models() {

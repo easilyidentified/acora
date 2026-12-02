@@ -11,7 +11,8 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { createEngines, anyReady } = require('./engines/index.cjs');
-const osx = require('../shared/os.cjs'); // 운영체제 차이 원본 (데이터 폴더 · 로그인 셸 PATH · 프로세스 트리 끝내기)
+const osx = require('../shared/os.cjs');
+const { RAW_PATH } = require('../shared/rawpath.cjs'); // 아티팩트 raw 주소 모양 하나 (서버 열쇠 검사와 같이 씀) // 운영체제 차이 원본 (데이터 폴더 · 로그인 셸 PATH · 프로세스 트리 끝내기)
 
 const ROOT = path.resolve(__dirname, '..');
 const DATA = osx.dataDir(); // Windows %APPDATA%\Acora\data · Mac ~/Library/Application Support/Acora/data (ACORA_DATA_DIR가 있으면 그것, server/store/paths.mjs와 같은 원본)
@@ -269,14 +270,16 @@ const VOICE_PS = "Add-Type -Namespace A -Name K -MemberDefinition '[DllImport(\"
 ipcMain.handle('acora:app:voiceType', (e) => { if (!fromApp(e) || !DESK.caps.voice) return false; win.focus(); execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', VOICE_PS], { windowsHide: true }, () => {}); return true; });
 ipcMain.handle('acora:app:copy', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); if (typeof t !== 'string' || t.length > 1_000_000) return false; clipboard.writeText(t); return true; }); // 11-29 G 복사 (글만, 1MB까지, 쓰기만)
 ipcMain.handle('acora:app:uiHeaders', (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); return { 'X-Acora-UI': UI_SECRET }; }); // 승인 요청 머리 (앱 본 화면 맨 위 틀만)
-// 아티팩트 '기본 앱에서 보기': 이 서버(127.0.0.1·localhost + 지금 포트)의 /api/dashboards/<id>/raw 주소만 기본 브라우저로
+// 아티팩트 '기본 앱에서 보기': 이 서버(127.0.0.1·localhost + 지금 포트)의 아티팩트 raw 주소만 기본 브라우저로 (저장본 · 대화 메시지 속, shared/rawpath.cjs)
 ipcMain.handle('acora:app:openArtifact', (e, url) => {
   if (!fromApp(e)) throw new Error('FORBIDDEN');
   let u; try { u = new URL(String(url)); } catch { throw new Error('BAD_URL'); }
   const port = origin ? new URL(origin).port : '';
   if (u.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(u.hostname) || !port || u.port !== port || u.username || u.password || u.hash
-    || !/^\/api\/dashboards\/[\w.-]{1,80}\/raw$/.test(u.pathname)) throw new Error('BAD_URL');
+    || !RAW_PATH.test(u.pathname)) throw new Error('BAD_URL');
   u.searchParams.set('k', crypto.createHmac('sha256', API_TOKEN).update(u.pathname).digest('hex')); // API 출입증 대신 이 아티팩트만 열리는 열쇠 (server/uisecret.mjs rawKey)
+  // 시험 전용(ACORA_TEST_OPEN_LOG, 설치본 아님): 바깥 브라우저를 띄우지 않고 연 주소를 파일에 한 줄씩 (desktop_smoke)
+  if (process.env.ACORA_TEST_OPEN_LOG && !app.isPackaged) { fs.appendFileSync(process.env.ACORA_TEST_OPEN_LOG, u.href + '\n'); return true; }
   return shell.openExternal(u.href).then(() => true);
 });
 // P6 OS 알림 (나를 기다림·실패만, 화면 src/status.jsx가 고름): 글만 받음. 누르면 창을 앞으로 + 그 대화 id를 화면에 돌려줌

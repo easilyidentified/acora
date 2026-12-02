@@ -1,6 +1,7 @@
 // 아티팩트 보기 화면 시험 (CDP, headless Edge). 계약 docs/specs/batch-next-2.md '아티팩트 보기 화면'
 // 왼쪽 아티팩트(격리 iframe) + 오른쪽 AI 패널(이 아티팩트 전용 대화, 대화 목록에선 숨김, 말풍선 아이콘) · 패널 접기 · 덮어써 저장 → 왼쪽 다시 읽음(버전 기록·화면 없음)
 // · 메모(iframe 안 아무 요소 클릭 → 메모 → 패널 대화로) · 기본 앱에서 보기 · 옛 '새 창으로'·'고쳐 달라'·내보내기 없음 · 멤버는 패널·메모 없음
+// · 11 (12-02 R5·R6) 저장 안 한 아티팩트 대화 옆 창: 도구 줄 아이콘(코드·⋮ 없음) · 메시지 속 raw 길 · 크게 보기 팝업 · 기본 앱에서 보기 · 메모 → 이 대화로 인용 · 고칠 점 → 인용 첨부 → 그 글의 답 아티팩트로 창 바뀜(제목 달라도)
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버(가짜 claude) + 시험 창을 씀 (dist 서빙)
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/artifact_view] node tests/artifact_view_ui.mjs
 // 시험 고리: localStorage 'acora.test' === '1' → window 'acora:test-msg' {convId, msg} 로 패널에 AI 글 넣기 (진짜 claude 없음)
@@ -213,6 +214,77 @@ const del = await api('DELETE', `/api/dashboards/${HD.id}?as=${meQ}`);
 const after = await api('GET', `/api/convs/${convId}/messages?as=${meQ}`);
 r.지워도_대화남음 = del.status === 200 && after.status === 200 && !after.conv?.dashboardId;
 r.지우면_데이터삭제 = !dfile || !fs.existsSync(dfile);
+
+// 11. (12-02 R5·R6) 저장 안 한 아티팩트 = 대화 옆 창. AI 답 글은 시험 고리 POST /api/convs/:id/messages/_test (서버에 저장 = raw 길로 읽힘)
+//   도구 줄 [agent에 저장](글만) | 크게 보기 · 기본 앱에서 보기 · 메모 · AI 패널 · 닫기 (아이콘만, 코드·⋮ 없음, 저장본 탭과 같은 아이콘) · iframe = 메시지 속 아티팩트 raw 길(?pick=1)
+//   크게 보기 = 앱 안 팝업 · 기본 앱에서 보기 = 같은 raw 길(고르기 없음) · 메모 = iframe 안 요소 고름 → "이 부분(…): 메모" + 아티팩트 인용 → 이 대화로
+//   AI 패널 = 창 아래 '고칠 점' → 이 대화로 인용 첨부 → 그 글의 답(replyTo)에 있는 아티팩트로 창이 바뀜 (제목이 달라도, 같은 제목의 다른 글로는 안 바뀜) · 앞 판은 대화에 남음
+await go(`${BASE}/?mode=agent`);
+const C2 = (await api('POST', '/api/convs', { as: ME, projectId: AG.id })).conv;
+const page2 = (t) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;font:16px sans-serif;background:#fff;color:#111"><h1 id="ttl" style="margin:0;padding:24px;font-size:28px;line-height:34px">${t}</h1><div id="box" style="margin:0 24px;width:240px;height:80px;background:#ddd"></div></body></html>`;
+const artMsg = (title, html, extra = {}) => api('POST', `/api/convs/${C2.id}/messages/_test`, { as: ME, text: ['결과예요', '', `\`\`\`artifact title="${title}" display="panel"`, html, '```'].join('\n'), ...extra });
+const A1 = (await artMsg('결과지', page2('결과지 1판'))).message;
+await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: ${JSON.stringify(C2.id)} } })); true`);
+const cp = `[data-pane="conv:${C2.id}"]`, W = `${cp} .aw-artpanel [data-art-panel]`;
+await until(`!!document.querySelector('${cp} [data-msg="${A1.id}"] [data-art-card]')`);
+await click(`${cp} [data-msg="${A1.id}"] [data-art-card]`);
+r.U_창열림 = !!(await until(`!!document.querySelector('${W} iframe')`));
+const bar = await ev(`(() => { const b = document.querySelector('${W} .cm-art-bar'), s = b.querySelector('[data-art-save]');
+  const icons = [...b.querySelectorAll('button')].filter((x) => x !== s).map((x) => Object.keys(x.dataset).join(',') + ':' + (x.textContent.trim() ? 'T' : '') + (x.querySelector('svg') ? 'I' : ''));
+  return { save: s.textContent, saveIcon: !!s.querySelector('svg'), sep: !!b.querySelector('.cm-tsep'), icons, more: !!b.querySelector('[data-item-more], [aria-haspopup="menu"]'), code: !!b.querySelector('[data-art-code]'),
+    chat: b.querySelector('[data-panel-toggle] svg path')?.getAttribute('d'), src: b.parentElement.querySelector('iframe').getAttribute('src') || '' }; })()`);
+r.U_도구줄 = !!bar && bar.save === 'agent에 저장' && !bar.saveIcon && bar.sep && !bar.more && !bar.code
+  && bar.icons.join('|') === 'artBig:I|openOut:I|memoToggle:I|panelToggle:I|artClose:I' && bar.chat === 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z';
+r.U_raw길 = !!bar && bar.src.startsWith(`/api/convs/${C2.id}/messages/${A1.id}/art/1/raw?`) && bar.src.includes('pick=1');
+if (!r.U_도구줄 || !r.U_raw길) console.log('창 도구 줄', bar);
+// 크게 보기 = 앱 안 팝업 (Esc 닫힘)
+await click(`${W} [data-art-big]`);
+r.U_크게보기 = !!(await until(`!!document.querySelector('[data-art-bigview] iframe')`));
+await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
+r.U_크게닫기 = !!(await until(`!document.querySelector('[data-art-bigview]')`));
+// 기본 앱에서 보기 = 같은 raw 길 (브라우저 = 새 탭, 고르기 스크립트 없음)
+await ev(`window.__opened = null; window.__open0 = window.open; window.open = (u) => { window.__opened = u; return null; }; true`);
+await click(`${W} [data-open-out]`);
+const op2 = await until(`window.__opened`);
+await ev(`window.open = window.__open0; true`);
+const op2Res = op2 ? await fetch(op2) : null, op2Text = op2Res ? await op2Res.text() : '';
+r.U_기본앱보기 = !!op2 && new URL(op2).pathname === `/api/convs/${C2.id}/messages/${A1.id}/art/1/raw` && !op2.includes('pick=1') && op2Res.status === 200
+  && /sandbox allow-scripts/.test(op2Res.headers.get('content-security-policy') || '') && op2Text.includes('결과지 1판') && !op2Text.includes('acoraPick');
+// 메모: 그 iframe 안 요소 고름 → 메모 → 이 대화에 "이 부분(…): 메모" + 아티팩트 인용
+await sleep(800);
+await click(`${W} [data-memo-toggle]`);
+r.U_메모켜짐 = !!(await until(`document.querySelector('${W} [data-memo-toggle]').getAttribute('aria-pressed') === 'true' && !!document.querySelector('${W} .cm-art-view.picking')`));
+const fr2 = await ev(`(() => { const b = document.querySelector('${W} iframe').getBoundingClientRect(); return { x: b.left, y: b.top }; })()`);
+const clickAt2 = async (dx, dy) => { const x = Math.round(fr2.x + dx), y = Math.round(fr2.y + dy);
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+  await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); };
+await clickAt2(80, 40); // h1#ttl
+r.U_메모요소고름 = !!(await until(`(document.querySelector('${cp} [data-memo-target]')?.textContent || '').includes('결과지 1판')`));
+await shot('3_unsaved_memo.png');
+await type(`${cp} [data-memo-input]`, '판정 칸을 크게');
+await click(`${cp} [data-memo-send]`);
+const humanBy = async (pred) => { for (let t = 0; t < 6000; t += 250) { const m = ((await api('GET', `/api/convs/${C2.id}/messages?as=${meQ}`)).messages || []).find((x) => x.authorType === 'human' && pred(x)); if (m) return m; await sleep(250); } return null; };
+const memo2 = await humanBy((m) => m.text.startsWith('이 부분('));
+r.U_메모_대화로 = !!memo2 && memo2.text.includes('"결과지 1판"') && memo2.text.endsWith('): 판정 칸을 크게') && memo2.parts?.[0]?.type === 'quote' && memo2.parts[0].source === '아티팩트: 결과지' && memo2.parts[0].text.includes('<h1 id="ttl"')
+  && !!(await until(`!document.querySelector('${cp} [data-memo-box]') && document.querySelector('${W} [data-memo-toggle]').getAttribute('aria-pressed') === 'false'`));
+if (!r.U_메모_대화로) console.log('메모 글', memo2);
+// AI 패널 = 고칠 점 입력칸 → 이 대화에 인용 첨부
+await click(`${W} [data-panel-toggle]`);
+r.U_고칠점칸 = !!(await until(`(() => { const f = document.querySelector('${cp} [data-art-fix] textarea'); return !!f && f.placeholder === '고칠 점' && document.querySelector('${W} [data-panel-toggle]').getAttribute('aria-pressed') === 'true'; })()`));
+await shot('4_unsaved_fix.png');
+await type(`${cp} [data-art-fix] textarea`, '사례 2를 먼저');
+await click(`${cp} [data-art-fix] .aw-send`);
+const fix2 = await humanBy((m) => m.text === '사례 2를 먼저');
+r.U_고칠점_인용첨부 = !!fix2 && fix2.parts?.length === 1 && fix2.parts[0].type === 'quote' && fix2.parts[0].text.includes('결과지 1판') && !!(await until(`!document.querySelector('${cp} [data-art-fix]')`));
+// 같은 제목의 다른 글(답 아님, 작은 블록) → 창 그대로 · 그 글의 답(replyTo, 제목 다름, 작은 블록이어도) → 창이 바뀜 · 앞 판은 대화에 남음
+await api('POST', `/api/convs/${C2.id}/messages/_test`, { as: ME, text: ['딴 이야기', '', '```artifact title="결과지"', '<p>딴 것</p>', '```'].join('\n') });
+await sleep(1500);
+r.U_같은제목_안바뀜 = await ev(`(document.querySelector('${W} iframe')?.getAttribute('src') || '').includes('/messages/${A1.id}/')`);
+const R2 = (await api('POST', `/api/convs/${C2.id}/messages/_test`, { as: ME, replyTo: fix2?.id, text: ['고쳤어요', '', '```artifact title="권리분석 결과지 새 판"', page2('결과지 2판'), '```'].join('\n') })).message;
+r.U_답으로_창바뀜 = !!R2 && !!(await until(`(() => { const p = document.querySelector('${W}'); return !!p && p.querySelector('.cm-art-title')?.textContent === '권리분석 결과지 새 판' && (p.querySelector('iframe')?.getAttribute('src') || '').includes('/messages/${R2.id}/art/1/raw'); })()`))
+  && (await ev(`!!document.querySelector('${cp} [data-msg="${A1.id}"] [data-art-card]') && document.querySelectorAll('${cp} .aw-artpanel').length === 1`));
+await shot('5_unsaved_new.png');
 
 ws.close();
 console.log(r);

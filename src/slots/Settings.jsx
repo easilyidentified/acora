@@ -162,6 +162,25 @@ function EngineRows() {
   if (!bridge) return null;
   return <div data-engine-settings ref={box} />;
 }
+// 엔진 켜기 칸 (12-02 R9): 설치된 엔진의 options마다 스위치 하나 (지금 = Claude 'Claude in Chrome'). 값 = 앱 AI 설정 engineOpts (PUT /api/settings/ai)
+//   바꾸면 쉬는 대화 세션은 새로 뜸 (다음 말부터 엔진 인자, 서버 optsKey). 엔진에 없는 기능은 줄 없음
+const OPT_TIP = { chrome: 'AI가 Chrome 확장 프로그램으로 브라우저를 다룸 · 다음 말부터' };
+function EngineOptRows({ c }) {
+  const { engines, ai } = useEngines();
+  const [err, setErr] = useState('');
+  const list = (engines || []).filter((e) => e.installed).flatMap((e) => (e.options || []).map((o) => ({ e, o })));
+  if (!list.length) return null;
+  const save = (id, key, v) => { setErr(''); api('PUT', '/api/settings/ai', { as: c.ME, engineOpts: { [id]: { [key]: v } } }).then(setAiLocal).catch((x) => setErr(ERR_LINE(x))); };
+  return <>
+    {list.map(({ e, o }) => (
+      <div key={`${e.id}-${o.key}`} className="st-row" data-set-row={`opt-${e.id}-${o.key}`}>
+        <div className="st-k" title={OPT_TIP[o.key] || e.label}>{o.label}</div>
+        <div className="st-v"><Switch on={!!ai?.engineOpts?.[e.id]?.[o.key]} hook={`engine-opt-${e.id}-${o.key}`} onChange={(v) => save(e.id, o.key, v)} /></div>
+      </div>
+    ))}
+    {err && <div className="aw-error st-err" data-engine-opt-err>{err}</div>}
+  </>;
+}
 // 앱 기본 Mode. 사람만 바꿈 (서버 humanOnly). 도는 세션도 바로 바뀜 (서버 applyModes)
 function ModeRow({ c }) {
   const [err, setErr] = useState('');
@@ -264,6 +283,7 @@ const ROWS = [
   { cat: 'look', grp: '답', id: 'viz', label: '시각화', tip: 'AI 답에 표·카드·그림을 쓰는 정도 · 다음 말부터', C: VizRow },
   { cat: 'look', grp: '답', id: 'photos', label: '사진 받기', tip: '끄면 사진을 받거나 보여 주지 않음', C: PhotosRow },
   { cat: 'ai', id: 'engines', C: EngineRows },
+  { cat: 'ai', id: 'engine-opts', C: EngineOptRows },
   { cat: 'ai', grp: '기본값', id: 'mode', label: '기본 Mode', tip: 'agent·대화에서 따로 고르지 않았을 때', C: ModeRow },
   { cat: 'ai', grp: '기본값', id: 'model', label: '기본 모델', tip: 'agent·대화에서 따로 고르지 않았을 때 · 제목·요약·Workflows 도우미도 이 엔진', C: ModelRow },
   { cat: 'wf', id: 'loop', label: '반복 상한', tip: '같은 단계로 되돌아가는 반복이 이 횟수를 넘으면 멈춤', C: LoopRow },

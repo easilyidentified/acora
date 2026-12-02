@@ -79,6 +79,7 @@ UI.push('item_menu_ui'); // 항목 메뉴·삭제 확인 창 (12-01 G3): 우클�
 UI.push('settings_ui'); // 설정 창 (v3 S1~S5): 창 열고 닫기·범주 7개·줄 '이름 | 값'·앱 AI 줄 없음·정보·슬라이더 → 토큰·테마 시스템(OS 따라)·원하는 색·대비 오류 한 줄·옛 저장값 별칭
 UI.push('motion_ui'); // 화면 움직임 (12-02 M1~M3): 줄이기 = 토큰 0 · --m 곱하기 · 닫힌 메뉴는 움직임 뒤 지움 · 도는 단계 빛
 UI.push('workfolder_ui'); // 작업 폴더 칸 (12-02 F7~F10): 펼치기·여러 개 고르기·Ctrl+C/V 복사본·끌어 옮기기·보기 창 종류별(md·그림·csv 표·PDF·카드)·← →·첨부·크게 보기(2×2 공용)·▾ 창·폴더 바꾸기(PATCH)·시스템 폴더 한 줄·폴더 없음
+UI.push('chat_scroll_ui'); // 대화 스크롤 따라가기 (v4 R1): 처음 맨 아래 · 맨 아래면 흘려보내는 답 따라감 · 위로 올리면 안 끌려감 · 맨 아래로 내리면 다시 · 보내면 맨 아래 (useStickToBottom 하나)
 process.env.CODEX_BIN ||= path.join(os.tmpdir(), 'acora-no-codex.exe'); // 시험은 진짜 codex를 부르지 않음 (가짜 엔진 시험은 fakeEngineEnv가 다시 정함)
 const UI_SECRET = 'ui-test-' + Math.random().toString(36).slice(2); // 화면 비밀값 (바탕화면 앱 흉내). 화면 시험은 localStorage 'acora.uiSecret'로 씀
 const args = process.argv.slice(2);

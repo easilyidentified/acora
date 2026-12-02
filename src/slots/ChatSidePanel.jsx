@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './chatSidePanel.css';
-import { api, onSse } from './awUtil.js';
+import { api, onSse, ago, fullTime } from './awUtil.js';
 import { AiText, splitArtifacts, useArtSrcdoc } from './ChatMessage.jsx';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
 import { toolWord } from './ApprovalCard.jsx';
@@ -8,6 +8,7 @@ import { useAppTheme } from '../widgets/theme.js';
 import { IconChart, IconGlobe, IconGrid, IconList, IconX } from './icons.jsx';
 import Composer from './Composer.jsx';
 import { PlanEditor } from './Plan.jsx';
+import { useStickToBottom } from './useStickToBottom.js';
 import { partsLabel } from '../../shared/parts.mjs';
 
 /**
@@ -52,8 +53,8 @@ const Dot = ({ status }) => <span className={`csp-dot ${status}`} data-agent-dot
 function AgentsTab({ agents, onOpen, ME }) {
   const [sel, setSel] = useState(null);
   const cur = agents.find((a) => a.id === sel) || [...agents].reverse().find((a) => a.status === 'running') || agents[agents.length - 1] || null;
-  const end = useRef();
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [cur?.id, cur?.messages?.length]);
+  const [scrollBox, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
+  useEffect(() => { toBottom(); }, [cur?.id, toBottom]); // 다른 Sub Agent = 맨 아래부터
   if (!agents.length) return <div className="csp-empty" data-agents-empty>Sub Agent 없음</div>;
   return (
     <>
@@ -71,7 +72,7 @@ function AgentsTab({ agents, onOpen, ME }) {
           <span className="csp-agh-k">대화</span><b className="aw-ellipsis">{cur.description}</b><span className="csp-gap" />
           <span className="csp-agh-m">{[cur.type, ST_WORD[cur.status]].filter(Boolean).join(' · ')}</span>
         </div>
-        <div className="csp-tr" data-agent-transcript aria-label={`${cur.description} 대화`}>
+        <div className="csp-tr" ref={scrollBox} data-agent-transcript aria-label={`${cur.description} 대화`}>
           {cur.prompt && <div className="csp-me">{cur.prompt}</div>}
           {(cur.messages || []).flatMap((m, i) => m.blocks.map((b, j) => {
             const k = `${i}:${j}`;
@@ -81,7 +82,6 @@ function AgentsTab({ agents, onOpen, ME }) {
             return null;
           }))}
           {cur.status === 'running' && <div className="csp-tool live"><Dot status="running" /></div>}
-          <div ref={end} />
         </div>
       </>}
     </>
@@ -108,12 +108,6 @@ function Thumb({ item, ME }) {
   );
 }
 
-const when = (iso) => {
-  if (!iso) return '';
-  const d = new Date(iso), m = Math.round((Date.now() - d.getTime()) / 60000);
-  return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 60 * 24 && d.getDate() === new Date().getDate() ? `${Math.floor(m / 60)}시간 전` : `${d.getMonth() + 1}/${d.getDate()}`;
-};
-
 // 아티팩트 목록/갤러리 공통 부품 (채팅 옆 패널 · agent 화면 아티팩트 칸). 고른 보기 = 자리마다 localStorage 키 하나
 export function useArtView(key) {
   const [view, setViewS] = useState(() => (readLs(key, 'list') === 'gallery' ? 'gallery' : 'list'));
@@ -130,7 +124,7 @@ export function ArtViewToggle({ view, setView }) {
 }
 // 갤러리 카드 하나 = 버튼 하나. item = { key, title, kind?, dash?, html?, at }. 나머지 속성(data-*)은 그대로 붙음
 export function ArtCard({ item, ME, onClick, ...rest }) {
-  return <button className="csp-card" title={item.title} onClick={onClick} {...rest}><Thumb item={item} ME={ME} /><span className="csp-cn"><span className="aw-ellipsis">{item.title}</span><span className="csp-meta">{when(item.at)}</span></span></button>;
+  return <button className="csp-card" title={item.title} onClick={onClick} {...rest}><Thumb item={item} ME={ME} /><span className="csp-cn"><span className="aw-ellipsis">{item.title}</span><span className="csp-meta" title={fullTime(item.at)}>{ago(item.at)}</span></span></button>;
 }
 
 function ArtifactsTab({ convId, ME, agentId, agentName, messages, dashes, onOpen, onPanel }) {
@@ -147,7 +141,7 @@ function ArtifactsTab({ convId, ME, agentId, agentName, messages, dashes, onOpen
       <div className="csp-lbl">{label}</div>
       {view === 'gallery'
         ? <div className="csp-grid">{items.map((x) => <ArtCard key={x.key} item={x} ME={ME} data-art-item={x.key} onClick={() => pick(x)} />)}</div>
-        : items.map((x) => <button key={x.key} className="csp-ar" data-art-item={x.key} title={x.title} onClick={() => pick(x)}><span className="csp-ic">{x.kind === 'url' ? <IconGlobe size={14} /> : <IconChart size={14} />}</span><span className="aw-ellipsis">{x.title}</span><span className="csp-meta">{when(x.at)}</span></button>)}
+        : items.map((x) => <button key={x.key} className="csp-ar" data-art-item={x.key} title={x.title} onClick={() => pick(x)}><span className="csp-ic">{x.kind === 'url' ? <IconGlobe size={14} /> : <IconChart size={14} />}</span><span className="aw-ellipsis">{x.title}</span><span className="csp-meta" title={fullTime(x.at)}>{ago(x.at)}</span></button>)}
     </div>
   );
   return (
@@ -183,16 +177,16 @@ function useBtw(convId, ME) {
 
 function BtwTab({ convId, conv, ME, btw, flash, onOpen }) {
   const [mode, setMode] = useState('text'), [text, setText] = useState('');
-  const end = useRef();
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [btw.list.length, btw.list.at(-1)?.status]);
+  const [scrollBox, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
   if (!btw.side) return <div className="csp-empty" data-btw-none title="Claude Code /btw">이 엔진은 btw 없음</div>;
   const ask = async (t, parts = []) => {
+    toBottom();
     try { await api('POST', `/api/convs/${convId}/btw`, { as: ME, text: t, ...(parts.length ? { parts } : {}) }); setText(''); setMode('text'); }
     catch (e) { flash?.(`보내지 못했어요 (${e.reason || e.message})`); throw e; }
   };
   return (
     <>
-      <div className="csp-tr" data-btw-list aria-label="btw">
+      <div className="csp-tr" ref={scrollBox} data-btw-list aria-label="btw">
         {btw.list.map((x) => (
           <React.Fragment key={x.id}>
             <div className="csp-me" data-btw-q={x.id}>{x.q}{x.parts?.length > 0 && <span className="csp-parts">{partsLabel(x.parts)}</span>}</div>
@@ -201,7 +195,6 @@ function BtwTab({ convId, conv, ME, btw, flash, onOpen }) {
               : <div className="csp-tool live" data-btw-a={x.id}><Dot status="running" /></div>}
           </React.Fragment>
         ))}
-        <div ref={end} />
       </div>
       <div className="csp-cmp">
         <Composer lite convId={convId} conv={conv} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText} placeholder="btw" flash={flash}

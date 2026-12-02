@@ -1,4 +1,5 @@
 // 아티팩트 재료 시험 (Claude 안 씀): /lib/ 내장 재료 CORS·형식 · artifact_guide 앱 도구(대화·Workflow 읽기 전용) · themeHtml (옛 L5 연결도 Automation 저장 단계는 11-28 제거)
+// L5 대화 메시지 속 아티팩트 raw 길 (12-02 R6): GET /api/convs/:id/messages/:mid/art/:i/raw = 저장본 /raw와 같은 응답 (CSP·?pick=1 고르기 스크립트·?theme) · 주인만 · 아티팩트 아닌 조각·없는 번호·사람 글·다른 대화 글 = 404 · 주소 모양 하나 (shared/rawpath.cjs)
 // 사용: node tests/artifact_lib_api.mjs   (PORT=4315 기본, 정적 파일은 public/ 을 그대로 씀 → vite build 없이)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -15,7 +16,12 @@ const PORT = +(process.env.PORT || process.env.TEST_PORT || 4315), BASE = `http:
 if (PORT === 4200 || PORT === 4310) throw new Error('실서버 포트 금지');
 const DIR = process.env.TEST_DIR || path.join(os.tmpdir(), 'acora-artifact-lib-test');
 fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }] }));
+const CV = 'CONV-art-1', CO = 'CONV-art-2', t0 = new Date().toISOString(), ART_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><h1 id="v">판정</h1></body></html>';
+await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }, { handle: '@남', name: '남' }],
+  convs: [{ id: CV, title: '결과', projectId: null, owner: '@나', engine: 'claude', createdAt: t0, updatedAt: t0 }, { id: CO, title: '남의 것', projectId: null, owner: '@남', engine: 'claude', createdAt: t0, updatedAt: t0 }],
+  messages: [{ id: 'MSG-h1', channelId: 'conv:' + CV, author: '@나', authorType: 'human', text: ['```artifact title="사람"', '<p>x</p>', '```'].join('\n'), createdAt: t0 },
+    { id: 'MSG-a1', channelId: 'conv:' + CV, author: 'AI', authorType: 'agent', text: ['결과입니다', '', '```artifact title="결과지"', ART_HTML, '```', '끝'].join('\n'), createdAt: t0 },
+    { id: 'MSG-o1', channelId: 'conv:' + CO, author: 'AI', authorType: 'agent', text: ['```artifact title="남"', '<p>남</p>', '```'].join('\n'), createdAt: t0 }] }));
 const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,6 +64,21 @@ try {
     && heads.filter((h) => h.f.endsWith('.woff2')).every((h) => h.t === 'font/woff2') && /javascript/.test(heads[0].t) && !apiR.headers.get('access-control-allow-origin')
     && cssText.includes(':root[data-theme=light]'), `글꼴 ${fonts.length} 문제 ${bad.map((h) => `${h.f}:${h.s}/${h.c}`).join(' ') || '-'}`);
 
+  // L5 대화 메시지 속 아티팩트 raw 길
+  const raw = (cv, mid, i, q = '') => fetch(`${BASE}/api/convs/${cv}/messages/${mid}/art/${i}/raw?as=${encodeURIComponent('@나')}${q}`);
+  const a = await raw(CV, 'MSG-a1', 1), aText = await a.text(), csp = a.headers.get('content-security-policy') || '';
+  const pk = await (await raw(CV, 'MSG-a1', 1, '&pick=1&theme=light')).text();
+  const other = await fetch(`${BASE}/api/convs/${CV}/messages/MSG-a1/art/1/raw?as=${encodeURIComponent('@남')}`);
+  const nf = await Promise.all([raw(CV, 'MSG-a1', 0), raw(CV, 'MSG-a1', 9), raw(CV, 'MSG-h1', 0), raw(CV, 'MSG-o1', 0), raw(CO, 'MSG-o1', 0)]);
+  const nfJ = await Promise.all(nf.map((x) => x.json().catch(() => ({}))));
+  const { RAW_PATH } = (await import('../shared/rawpath.cjs')).default;
+  const shapes = ['/api/dashboards/DB-1/raw', `/api/convs/${CV}/messages/MSG-a1/art/1/raw`].every((x) => RAW_PATH.test(x))
+    && !['/api/convs/x/messages/y/art/z/raw', '/api/convs/x/messages/y/raw', '/api/convs/x/messages/y/art/1/raw/x', '/api/dashboards/../raw/x', '/api/convs/x/messages/y/art/1234/raw'].some((x) => RAW_PATH.test(x));
+  log('L5 메시지 속 아티팩트 raw: 같은 CSP·sandbox · 원본 그대로(고르기 없음) · pick=1 = 고르기 스크립트(</html> 앞)·theme · 주인만(403) · 아티팩트 아닌 조각·없는 번호·사람 글·다른 대화 = 404 · 주소 모양 하나',
+    a.status === 200 && /text\/html/.test(a.headers.get('content-type') || '') && /sandbox allow-scripts/.test(csp) && /connect-src 'none'/.test(csp) && aText.includes('<h1 id="v">판정</h1>') && !aText.includes('acoraPick')
+    && pk.includes('acoraPickReady') && pk.lastIndexOf('acoraPickReady') < pk.toLowerCase().lastIndexOf('</html>') && /data-theme="light"/.test(pk)
+    && other.status === 403 && nf.every((x) => x.status === 404 || x.status === 403) && nfJ.slice(0, 4).every((j) => j.error === 'ARTIFACT_NOT_FOUND') && nf[4].status === 403 && shapes,
+    `${a.status} ${csp.slice(0, 60)} | ${other.status} | ${nf.map((x) => x.status).join(',')} ${nfJ.map((j) => j.error).join(',')} | 모양 ${shapes}`);
 } finally {
   osx.killTree(srv, { wait: true });
   if (results.includes(false) && srvLog) console.log('[srv]', srvLog.slice(-1500));

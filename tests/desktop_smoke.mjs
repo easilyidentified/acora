@@ -33,6 +33,7 @@ const ok = (cond, name, extra = '') => { total++; if (cond) pass++; console.log(
 
 // 임시 집: 진짜 claude를 못 찾게 PATH·USERPROFILE·APPDATA를 바꿈
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-desktop-'));
+const OPEN_LOG = path.join(TMP, 'opened.txt'); // 아티팩트 '기본 앱에서 보기'가 연 주소 (시험 = 바깥 브라우저를 띄우지 않음, desktop/main.cjs ACORA_TEST_OPEN_LOG)
 const HOME = path.join(TMP, 'home'); fs.mkdirSync(path.join(HOME, 'AppData', 'Roaming'), { recursive: true }); fs.mkdirSync(path.join(HOME, 'AppData', 'Local'), { recursive: true });
 const DATA = path.join(TMP, 'data');
 const fk = makeFakes(path.join(TMP, 'fakes')); // 가짜 claude.cmd · codex.cmd + 상태 파일
@@ -62,7 +63,7 @@ function envFor(claudeBin, extra = {}) {
     PATH: `${process.env.SystemRoot}\\System32;${process.env.SystemRoot};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0`,
     USERPROFILE: HOME, APPDATA: path.join(HOME, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(HOME, 'AppData', 'Local'),
     ACORA_DATA_DIR: DATA, ACORA_HOME: path.join(DATA, 'home'), ACORA_PORT: String(PORT), CLAUDE_BIN: claudeBin, CODEX_BIN: NONE, ...fk.env,
-    LLM_PREWARM: '0', WORKFLOW_AGENT_MOCK: '1', ...extra };
+    LLM_PREWARM: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_OPEN_LOG: OPEN_LOG, ...extra };
 }
 // 본 앱 실행은 1500MB 초과일 때만. 두 번째 실행·종료 명령(창 없이 바로 끝남)은 900MB 이상이면 허용
 function launch(env, args = [`--remote-debugging-port=${CDP}`]) {
@@ -257,6 +258,19 @@ try {
     const wfo = JSON.parse(wf || '{}');
     ok(wfo.trash && wfo.opens && fs.existsSync(victim) && fs.readFileSync(victim, 'utf8') === 'keep', '작업 폴더 다리: 확인 안 되는 경로 → 휴지통·열기·폴더에서 보기 모두 거절, 파일 그대로', wf);
     ok(wfo.clip && wfo.pick === 'function' && wfo.drop === '', '작업 폴더 다리: clipboardFiles = 경로 배열 · pickFolder 있음 · pathOfDropped(File 아님) = 빈 글', wf);
+    // R6 (12-02) 아티팩트 '기본 앱에서 보기' 다리: 저장본 raw · 대화 메시지 속 아티팩트 raw 두 모양만 (shared/rawpath.cjs 하나) → 열쇠 k를 붙여 엶 (시험 = 바깥 브라우저 대신 ACORA_TEST_OPEN_LOG)
+    //   그 밖의 주소(다른 모양·다른 포트·https)는 거절 · 열쇠 k가 붙은 새 모양 주소는 출입증 없이 통과(대화 없음 = 404, 401 아님) · k 없으면 401
+    const oa = await m.ev(`(async () => { const D = window.acoraDesktop, o = location.origin, out = {};
+      const one = async (u) => { try { return await D.openArtifact(u); } catch (e) { return String(e.message || e).includes('BAD_URL') ? 'BAD' : 'ERR ' + e.message; } };
+      out.ok = [await one(o + '/api/dashboards/DB-x/raw?as=%40%EB%82%98'), await one(o + '/api/convs/CONV-x/messages/MSG-x/art/1/raw?as=%40%EB%82%98&theme=dark')];
+      out.bad = [await one(o + '/api/convs/CONV-x/messages/MSG-x/raw'), await one(o + '/api/convs/CONV-x/messages/MSG-x/art/z/raw'), await one(o + '/api/convs/CONV-x/messages/MSG-x/art/1/raw/x'),
+        await one(o + '/api/dashboards/DB-x/data'), await one('http://127.0.0.1:1/api/dashboards/DB-x/raw'), await one(o.replace('http:', 'https:') + '/api/dashboards/DB-x/raw')];
+      return JSON.stringify(out); })()`);
+    const oao = JSON.parse(oa || '{}'), opened = fs.existsSync(OPEN_LOG) ? fs.readFileSync(OPEN_LOG, 'utf8').trim().split('\n') : [];
+    const msgUrl = opened.find((u) => u.includes('/art/1/raw')) || '';
+    const withK = msgUrl ? (await fetch(msgUrl)).status : 0, noK = msgUrl ? (await fetch(msgUrl.replace(/([?&])k=[0-9a-f]{64}/, '$1'))).status : 0;
+    ok(JSON.stringify(oao.ok) === '[true,true]' && oao.bad?.every((x) => x === 'BAD') && opened.length === 2 && opened.every((u) => /[?&]k=[0-9a-f]{64}(&|$)/.test(u)) && withK === 404 && noK === 401,
+      '기본 앱에서 보기 다리: 저장본·메시지 속 아티팩트 raw만 엶 (열쇠 k) · 그 밖 주소 거절 · 새 모양도 열쇠로 통과(404) · 열쇠 없으면 401', JSON.stringify({ oao, opened, withK, noK }));
     // F6·F9 작업 폴더 다리 (진짜 서버 확인 길): 작업 폴더 안 파일 → 휴지통 다리 = 실제 OS 휴지통 (ok · n 1 · 파일 없어짐, 칸 밖 파일은 그대로)
     //   PDF 보기 = Electron에 든 Chromium PDF 보기가 앱 창 iframe 안에서 뜸 (webPreferences 바꿈 없이, 12-02 W3 결정: pdf.js 안 씀) → CDP 목록에 PDF 보기 확장 틀
     const wa = JSON.parse((await m.ev(`(async () => { const h = await window.acoraDesktop.uiHeaders(); const a = await fetch('/api/agents', { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify({ as: '@나', name: '휴지통봇', role: '' }) }).then((r) => r.json());

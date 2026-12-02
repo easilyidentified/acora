@@ -5,6 +5,7 @@
 // W4 테마 '시스템': OS 밝음 → 밝게 · OS 어두움으로 바뀌면 다시 어둡게 (저장값 system 그대로) · 강조색 대비도 다시 계산(밝은 바탕에서 안 보이는 색 = 적용 안 함 + 오류 한 줄)
 // W5 원하는 색: 상자 → 코드 입력 → 토큰·저장 · Esc = 상자만 닫힘 · 최근에 들어감 · 바탕과 대비 모자란 색 = 적용 안 함 + 오류 한 줄
 // W6 옛 저장값: blue·l·tight·round → 별칭 표로 azure·1.12·0.8·14 (토큰·설정 화면)
+// W7 (12-02 R9) AI 엔진 Claude in Chrome 스위치 = Claude 엔진이 있을 때만 · 켜기·끄기 = 앱 AI 설정 engineOpts · 모르는 칸 400
 //   실행: node tests/run.mjs settings_ui
 import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
@@ -134,6 +135,27 @@ if (!r.W6_옛값) console.log({ w6, w6b });
 await ev(`localStorage.removeItem('acora.themePrefs'); localStorage.removeItem('acora.theme'); true`);
 await go(`${BASE}/?mode=agent`);
 await open('ai'); await sleep(500); await shot('settings_4_ai.png');
+
+// W7 (12-02 R9) 'AI 엔진' Claude in Chrome 스위치: Claude 엔진이 있을 때만 (설치 안 됨·Codex만 = 줄 없음) · 켜면 앱 AI 설정 engineOpts에 저장 · 끄면 지움 · 모르는 칸 = 400
+const engs = (list) => ev(`window.dispatchEvent(new CustomEvent('acora:test-engines', { detail: ${JSON.stringify(list)} })), true`);
+const CL = { id: 'claude', label: 'Claude Code', models: [], options: [{ key: 'chrome', label: 'Claude in Chrome' }] }, CX = { id: 'codex', label: 'Codex', installed: true, models: [], options: [] };
+const chromeRow = () => ev(`(() => { const r = document.querySelector('[data-set-pane="ai"] [data-set-row="opt-claude-chrome"]'); return r ? { k: r.querySelector('.st-k').textContent, tip: !!r.querySelector('.st-k').title, on: r.querySelector('[data-engine-opt-claude-chrome]').checked } : null; })()`);
+const getOpts = async () => (await (await fetch(`${BASE}/api/settings/ai`)).json()).engineOpts || {};
+await engs([{ ...CL, installed: false }, CX]); await sleep(300);
+const w7none = await chromeRow();
+await engs([CX]); await sleep(300);
+const w7codex = await chromeRow();
+await engs([{ ...CL, installed: true }, CX]);
+const w7a = await until(`!!document.querySelector('[data-engine-opt-claude-chrome]')`) && await chromeRow();
+await click('[data-engine-opt-claude-chrome]');
+let w7on = null; for (let t = 0; t < 4000 && !w7on?.claude?.chrome; t += 200) { w7on = await getOpts(); await sleep(200); }
+const w7b = await until(`document.querySelector('[data-engine-opt-claude-chrome]')?.checked === true`);
+await shot('settings_5_chrome.png');
+await click('[data-engine-opt-claude-chrome]');
+let w7off = null; for (let t = 0; t < 4000; t += 200) { w7off = await getOpts(); if (!w7off.claude) break; await sleep(200); }
+const bad7 = await (await fetch(`${BASE}/api/settings/ai`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Origin: BASE, 'X-Acora-UI': process.env.UI_SECRET || '' }, body: JSON.stringify({ as: '@나', engineOpts: { claude: { nope: true } } }) })).json().catch(() => ({}));
+r.W7_ClaudeInChrome_스위치 = w7none === null && w7codex === null && w7a?.k === 'Claude in Chrome' && w7a.tip && w7a.on === false && w7on?.claude?.chrome === true && !!w7b && !w7off?.claude && bad7.error === 'INVALID_ENGINE_OPTS';
+if (!r.W7_ClaudeInChrome_스위치) console.log({ w7none, w7codex, w7a, w7on, w7b, w7off, bad7 });
 const ok = Object.values(r).filter(Boolean).length, total = Object.keys(r).length;
 console.log(r);
 console.log(`\n${ok}/${total} 통과`);

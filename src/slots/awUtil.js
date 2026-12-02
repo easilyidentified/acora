@@ -13,6 +13,17 @@ export const when = (ts) => {
   const d = new Date(ts), p = (n) => String(n).padStart(2, '0'), t = `${p(d.getHours())}:${p(d.getMinutes())}`;
   return d.toDateString() === new Date().toDateString() ? t : `${d.getMonth() + 1}/${d.getDate()} ${t}`;
 };
+// 짧은 시각 (v4 R4 메시지 아래 줄 · 옆 패널 목록): 방금 · n분 전 · n시간 전(오늘) · 어제 · M월 D일 (다른 해 = YYYY. M. D.) · 툴팁 = fullTime
+export const ago = (ts, now = Date.now()) => {
+  const d = new Date(ts); if (!ts || Number.isNaN(d.getTime())) return '';
+  const m = Math.floor((now - d.getTime()) / 60000), today = new Date(now), y = new Date(now - 86400000);
+  if (m < 1) return '방금';
+  if (m < 60) return `${m}분 전`;
+  if (d.toDateString() === today.toDateString()) return `${Math.floor(m / 60)}시간 전`;
+  if (d.toDateString() === y.toDateString()) return '어제';
+  return d.getFullYear() === today.getFullYear() ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
+};
+export const fullTime = (ts) => { const d = new Date(ts); return !ts || Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
 export const q = (ME) => `as=${encodeURIComponent(ME)}`;
 // SSE 알림 구독 (window 'mmp:sse')
 export const onSse = (fn) => { const h = (ev) => fn(ev.detail || {}); window.addEventListener('mmp:sse', h); return () => window.removeEventListener('mmp:sse', h); };

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../slots/awUtil.js';
 import { IconBookmark, IconClock, IconPlay, IconSend, IconSpark, IconX } from '../slots/icons.jsx';
 import { timeText, timeTip } from '../../shared/wfpack.mjs';
+import { useStickToBottom } from '../slots/useStickToBottom.js';
 
 /**
  * Workflow 도우미 (11-27 I단계): 검색칸 옆 AI 아이콘 → 작은 대화창. 기록은 사람마다 하나로 이어짐 (server/wfhelper.mjs)
@@ -15,13 +16,13 @@ export default function WfHelper({ ME, scope = 'local', items, saved = [], onOpe
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const box = useRef(null), inp = useRef(null);
+  const inp = useRef(null);
+  const [box, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
   useEffect(() => { api('GET', `/api/wf-helper?${q}`).then((d) => setMsgs(d.messages || [])).catch((e) => { setMsgs([]); setErr(`기록을 불러오지 못했어요 (${e.reason || e.message})`); }); }, [q]);
   useEffect(() => { inp.current?.focus(); }, []);
-  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [msgs, busy]);
   const send = async () => {
     const t = text.trim(); if (!t || busy) return;
-    setBusy(true); setErr(''); setText('');
+    setBusy(true); setErr(''); setText(''); toBottom();
     setMsgs((m) => [...(m || []), { id: `tmp-${Date.now()}`, role: 'user', text: t }]);
     try { const d = await api('POST', '/api/wf-helper', { as: ME, text: t, scope }); setMsgs((m) => [...m, d.message]); }
     catch (e) { setErr(e.message); api('GET', `/api/wf-helper?${q}`).then((d) => setMsgs(d.messages || [])).catch(() => {}); }

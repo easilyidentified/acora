@@ -16,6 +16,8 @@ export const TERMS = [
   { key: 'agent', name: 'agent', def: '지침(항상 지킬 것)·메모리(대화에서 기억한 것)·작업 폴더를 가진 AI. 주인이 업무별로 여러 개 둔다' },
   { key: 'workfolder', name: '작업 폴더', def: 'agent가 일하는 PC 폴더(지금 작업 디렉터리). 주인도 agent 페이지에서 같은 폴더를 보고 파일을 넣고 옮긴다' },
   { key: 'artifact', name: '아티팩트', def: 'AI가 만든 결과 화면(HTML 한 장). 대화 옆 패널에 열리고, 저장하면 agent 페이지에 쌓인다' },
+  // 화면 버튼 이름도 이 name 그대로 (12-02 R6: 옛 '아티팩트로 저장' → 'agent에 저장', src/slots/ChatMessage.jsx)
+  { key: 'artifact_save', name: 'agent에 저장', def: '대화 답 속 아티팩트를 그 agent 페이지의 아티팩트 칸에 남기는 것(artifact_save 도구). 남긴 아티팩트는 탭에서 열어 보고 고친다' },
 ];
 
 // Automation = 주인의 workflow 그대로 (11-29 주인 결정: 무인 실행용 특별 규칙 없음 — 확인 멈춤도 남김, 빈칸만 채움)

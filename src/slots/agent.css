@@ -248,8 +248,7 @@
 .pp-center { flex: 1; min-width: 0; overflow: auto; padding: 40px 36px; }
 .pp-center > * { max-width: 720px; margin-left: auto; margin-right: auto; }
 .pp-center h2 { margin-top: 0; margin-bottom: 4px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
-.pp-new { margin-top: 22px; margin-bottom: 6px; } /* agent 페이지 새 대화 = 시작 입력칸 (S1) */
-.pp-new .cmp { max-width: none; }
+.pp-new { margin-top: 22px; margin-bottom: 6px; } /* agent 페이지 새 대화 = 시작 입력칸 (S1). 넓이는 Composer 규칙 하나 (composer.css --cmp-w·--cmp-plan-w, 12-02 R8: 페이지 열이 정하지 않음) */
 .pp-sec { font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 28px; margin-bottom: 8px; }
 .pp-convs, .pp-dash { display: flex; flex-direction: column; gap: 1px; }
 .pp-conv, .pp-dashrow, .pp-link { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 10px 12px; border-radius: var(--r-md); text-align: left; min-width: 0; color: var(--muted); font-size: 13px; width: 100%; }

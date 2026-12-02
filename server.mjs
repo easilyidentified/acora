@@ -23,7 +23,7 @@ import { createMedia } from './server/media.mjs';
 import { createApps } from './server/apps.mjs';
 import { createPlugins } from './server/plugins.mjs';
 import { createCapabilities } from './server/capabilities.mjs';
-import { setupEngines, enginesRoute, engines } from './server/engines/index.mjs';
+import { setupEngines, enginesRoute, engines, onUsage } from './server/engines/index.mjs';
 import { setDefaultAiSource } from './server/ai/llm.mjs';
 import { APP_HEADER, apiAllowed } from './server/uisecret.mjs';
 import { DATA_DIR, HOME, HOME_RECORD, backupDir } from './server/store/paths.mjs';
@@ -35,6 +35,7 @@ let automations = null; // Automation = 시작점에 '언제'가 걸린 workflow
 let projects = null; // 프로젝트 페이지·대시보드·공유
 let workFolder = null; // agent 작업 폴더 API (server/agents/workfolder.mjs, 12-02)
 let avatars = null; // agent 프로필 사진 (server/agents/avatars.mjs)
+let usageSse = null; // 엔진 '마지막 사용량' → SSE 구독 (한 번만)
 let wfCatalog = null; // Workflows 목록 (server/wfcatalog.mjs)
 let wfHelper = null; // Workflow 도우미 (server/wfhelper.mjs)
 let planSimplify = null; // 간단히 보기 노드 요약 (server/plansimple.mjs)
@@ -223,7 +224,8 @@ export function createAppServer() {
   avatars ||= createAvatars({ loadDomainStore, mutateDomain, broadcastSse, dataDir: DATA_DIR });
   registry ||= createRegistry({ loadDomainStore, mutateDomain, broadcastSse, store: repo, beforeDelete: beforeAgentDelete, onDelete: afterAgentDelete });
   caps ||= createCapabilities({ dataDir: DATA_DIR, home: HOME });
-  setupEngines({ dataDir: DATA_DIR, port: () => PORT, caps }); // 엔진 연결층 (server/engines/): 번역기에 훅 끝점 주소·출입증·모델 목록 캐시 위치
+  setupEngines({ dataDir: DATA_DIR, port: () => PORT, caps, engineOpts: async (id) => (await loadDomainStore()).engineOpts?.[id] || {} }); // 엔진 연결층 (server/engines/): 번역기에 훅 끝점 주소·출입증·모델 목록 캐시 위치 · 켜기 칸 값(12-02 R9, 세션 밖 엔진 프로세스도 같은 인자)
+  usageSse ||= onUsage((engine, usage) => broadcastSse({ type: 'ENGINE_USAGE', engine, usage })); // 엔진별 '마지막 사용량'이 바뀜 → 입력칸 사용량 창이 그 자리 갱신 (12-02 R2)
   setDefaultAiSource(async () => (await loadDomainStore()).ai); // 공통 AI = 앱 기본 엔진을 따름 (state.json ai, PUT /api/settings/ai)
   settings ||= createSettings({ dataDir: DATA_DIR, caps, loadDomainStore, broadcastSse, onChange: (m) => workspace?.permChanged(m), onUiChange: () => workspace?.uiChanged() }); // 권한 모드·생성형 UI 설정을 바꾸면 쉬는 대화 세션을 끝냄 (다음 말부터 새 모드·지시)
   media ||= createMedia({ dataDir: DATA_DIR });

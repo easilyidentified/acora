@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, testMode } from './awUtil.js';
+import { api, testMode, when } from './awUtil.js';
 import { modKey, kbd } from './keys.js';
 import { IconSend, IconPlus, IconFlow, IconKeyboard, IconMic, IconClip, IconSlash, IconCheck, IconDown } from './icons.jsx';
 import { PartList } from './PartCard.jsx';
@@ -108,8 +108,8 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   const curEffort = conv?.effort || baseEffort;
   const engs = (E.engines || []).filter((e) => e.installed), canEngine = !started && engs.length > 1;
   const putOpts = (body) => { setMenu(null); if (!convId) { onPick?.(body); return; } putJson(`/api/convs/${convId}/opts`, body).then(() => onChanged?.()).catch((e) => flash?.(`바꾸지 못했어요 (${e.reason || e.message})`)); };
-  // 사용량 (이번 주 기준 원)
-  const weekly = info?.usage?.weekly?.percent, session = info?.usage?.session?.percent;
+  // 사용량 (이번 주 기준 원) = 서버의 '마지막 사용량' 하나 (12-02 R2): 누르면 가진 값을 바로 그리고 뒤에서 새로 물음 → SSE ENGINE_USAGE로 그 자리 갱신. 언제 값인지 = 툴팁
+  const weekly = info?.usage?.weekly?.percent, session = info?.usage?.session?.percent, usageAt = info?.usage?.at ? `${when(info.usage.at)} 기준` : '';
   // 명령·스킬: 입력이 '/이름'(띄어쓰기 전)일 때
   const slashQ = !lite && mode === 'text' && /^\/[^\s]*$/.test(text) ? text.slice(1).toLowerCase() : null;
   const cmds = slashQ === null ? [] : (info?.commands || []).filter((c) => c.name.toLowerCase().includes(slashQ)).slice(0, 8);
@@ -194,7 +194,7 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
           {MODE_NAME[curMode] || 'Mode'}{override && <span className="cmp-dot" title="이 대화만 다른 Mode" />}<IconDown size={12} /></button>}
         {pickable && curModel && <button className="cmp-ib cmp-txt" data-cmp-model aria-haspopup="menu" aria-expanded={menu === 'model'} title={curModel.desc || '모델'} onClick={() => toggleMenu('model')}>{curModel.value === 'default' ? (curModel.desc.split('·')[0].trim() || curModel.name) : curModel.name}</button>}
         {pickable && efforts.length > 0 && <button className="cmp-ib cmp-txt" data-cmp-effort aria-haspopup="menu" aria-expanded={menu === 'effort'} title="생각 깊이" onClick={() => toggleMenu('effort')}>{EFFORT_NAME[curEffort] || '생각 깊이'}</button>}
-        {!lite && typeof weekly === 'number' && <button className="cmp-ib" data-cmp-usage aria-label={`사용량 이번 주 ${weekly}%`} title={`이번 주 ${weekly}%${typeof session === 'number' ? ` · 5시간 ${session}%` : ''}`} onClick={() => toggleMenu('usage')}>
+        {!lite && typeof weekly === 'number' && <button className="cmp-ib" data-cmp-usage aria-label={`사용량 이번 주 ${weekly}%`} title={[`이번 주 ${weekly}%`, typeof session === 'number' && `5시간 ${session}%`, usageAt].filter(Boolean).join(' · ')} onClick={() => toggleMenu('usage')}>
           <span className="cmp-ring" style={{ '--p': `${Math.min(100, Math.max(0, weekly))}%` }} aria-hidden="true" /></button>}
 
         {shownMenu === 'plus' && (
@@ -246,7 +246,7 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
           </div>
         )}
         {shownMenu === 'usage' && (
-          <div className="cmp-menu cmp-up cmp-usage" data-cmp-menu="usage" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 0, width: 260 }}>
+          <div className="cmp-menu cmp-up cmp-usage" data-cmp-menu="usage" title={usageAt} ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 0, width: 260 }}>
             {[['5시간', info?.usage?.session], ['이번 주', info?.usage?.weekly]].filter(([, u]) => u).map(([l, u]) => (
               <div key={l} className="cmp-ub"><div className="cmp-ul"><span>{l}</span><b>{u.percent}%</b></div><div className="cmp-ubar"><i style={{ width: `${Math.min(100, u.percent)}%` }} /></div><small>{resetIn(u.resetsAt)}</small></div>
             ))}

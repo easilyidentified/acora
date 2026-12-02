@@ -102,6 +102,20 @@ await click(`${chart} [data-wg-code]`);
 r.코드닫기 = !!(await until(`!!document.querySelector('${chart} canvas[data-drawn="1"]')`, 10000));
 // 8. '보드에 올리기' 없음 (보드 제거, 11-28)
 r.보드버튼없음 = await ev(`!document.querySelector('${pane} [data-wg-board], ${pane} [data-wg-added]')`);
+// 9. (v4 R3) 도구 줄 자리 = 늘 위젯 칸 안: 카드 = 위 머리 · 생성형 UI(bare) = 칸 안 아래 → 앞 메시지와 겹치지 않음 (마우스를 올려 보일 때도)
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MW5', authorType: 'human', author: '나', text: '앞 메시지' } } })); true`);
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MW6', authorType: 'agent', author: 'AI', text: ${JSON.stringify(['```ui', JSON.stringify({ bundle: 'metrics', items: [{ label: '게시물', value: '412' }] }), '```'].join('\n'))}, steps: [] } } })); true`);
+const m6 = `${pane} [data-msg="MW6"]`;
+await until(`!!document.querySelector('${m6} .cm-wg.bare [data-wg-code]')`);
+const w6 = await ev(`(() => { const e = document.querySelector('${m6}'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.left + 40, y: b.top + 10 }; })()`);
+await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: w6.x, y: w6.y, button: 'none' });
+const bar9 = await until(`(() => { const box = document.querySelector('${m6} .cm-wg.bare'), bar = box.querySelector(':scope > [data-wg-bar]'), prev = document.querySelector('${pane} [data-msg="MW5"]');
+  if (+getComputedStyle(bar).opacity !== 1) return null; const r = (e) => e.getBoundingClientRect(), b = r(bar), x = r(box), p = r(prev);
+  return { last: box.lastElementChild === bar, inside: b.top >= x.top - 0.5 && b.bottom <= x.bottom + 0.5, belowPrev: b.top >= p.bottom, belowBody: b.top >= r(box.firstElementChild).bottom - 0.5 }; })()`, 3000);
+const card9 = await ev(`(() => { const box = document.querySelector('${chart}'), bar = box.querySelector(':scope > [data-wg-bar]'); return box.firstElementChild === bar && bar.getBoundingClientRect().top >= box.getBoundingClientRect().top; })()`);
+await shot('3_bar_place.png');
+r.도구줄_칸안 = !!bar9 && bar9.last && bar9.inside && bar9.belowPrev && bar9.belowBody && card9;
+if (!r.도구줄_칸안) console.log({ bar9, card9 });
 
 console.log(r);
 const bad = Object.entries(r).filter(([, v]) => v !== true);

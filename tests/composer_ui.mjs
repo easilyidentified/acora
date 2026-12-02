@@ -6,6 +6,7 @@
 // A1 입력칸 Ctrl+V = 복사한 조각이면 칩
 // G2 (12-01) 아래 줄 = 두 모드 모두 입력칸 상자 넓이 · 펼침 목록 = 위·아래 넓은 쪽(agent 화면 = 아래로) · 창이 낮으면 최대 높이 + 목록 안 스크롤
 // K8 (P4) 엔진 이름 · 첫 말 뒤 엔진 고정(메뉴에 엔진 없음) · 새 대화는 엔진 고르기 · 설정 화면 기본 모델 → 대화 기본(aiBase) · agent 설정 모델
+// R2 (12-02) 사용량 창 = 서버 마지막 값 바로 · 언제 값인지 툴팁 · SSE ENGINE_USAGE 그 자리 갱신 · R8 agent 화면 시작 입력칸 넓이 = 대화 안과 같음 (글·workflow)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,7 +39,7 @@ await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.removeItem('acora.app.last.${ME}'); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
 await go(`${BASE}/?mode=agent`);
 const INFO = { ok: true, models: [{ value: 'default', name: 'Default (recommended)', desc: 'Opus 5.5 · 일상 작업', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { value: 'sonnet', name: 'Sonnet 5.5', desc: '빠름', efforts: ['low', 'medium', 'high'] }],
-  commands: [{ name: '리뷰분석', desc: '리뷰를 분석한다' }, { name: '표채우기', desc: '표를 채운다' }], usage: { session: { percent: 13, resetsAt: new Date(Date.now() + 3 * 3600e3).toISOString() }, weekly: { percent: 57, resetsAt: new Date(Date.now() + 2 * 86400e3).toISOString() } },
+  commands: [{ name: '리뷰분석', desc: '리뷰를 분석한다' }, { name: '표채우기', desc: '표를 채운다' }], usage: { session: { percent: 13, resetsAt: new Date(Date.now() + 3 * 3600e3).toISOString() }, weekly: { percent: 57, resetsAt: new Date(Date.now() + 2 * 86400e3).toISOString() }, at: new Date(Date.now() - 5 * 60e3).toISOString() },
   plan: 'Claude Max', defaults: { mode: 'auto', model: 'claude-opus-5-5', effort: 'high' } };
 await fire('mmp:open-conv', { id: conv.id });
 const pane = `[data-pane="conv:${conv.id}"]`, C = `${pane} [data-composer]`;
@@ -117,12 +118,21 @@ r.K4_모델_생각깊이 = k4m && effs === 'Low,Medium,High' && k4e && !!(await 
 if (!r.K4_모델_생각깊이) console.log({ k4m, effs, k4e });
 
 // K5 사용량: 원 → 5시간·이번 주 막대
+// R2 (12-02) 서버 '마지막 사용량' 하나: 누르면 가진 값을 바로 그림 · 언제 값인지 = 툴팁(작은 설명 글 없음) · SSE ENGINE_USAGE가 오면 열린 창 그대로 그 자리 갱신
+const k5t0 = Date.now();
 await click(`${C} [data-cmp-usage]`);
-const k5 = await until(`(() => { const m = document.querySelector('${C} [data-cmp-menu="usage"]'); return m && [...m.querySelectorAll('.cmp-ul')].map((x) => x.textContent).join('|'); })()`);
+const k5 = await until(`(() => { const m = document.querySelector('${C} [data-cmp-menu="usage"]'); return m && [...m.querySelectorAll('.cmp-ul')].map((x) => x.textContent).join('|'); })()`), k5dt = Date.now() - k5t0;
 await shot('composer_5_usage.png');
 r.K5_사용량 = k5 === '5시간13%|이번 주57%';
 if (!r.K5_사용량) console.log({ k5 });
+const k5tip = await ev(`({ b: document.querySelector('${C} [data-cmp-usage]').title, m: document.querySelector('${C} [data-cmp-menu="usage"]').title, small: document.querySelector('${C} [data-cmp-menu="usage"]').textContent.includes('기준') })`);
+await fire('mmp:sse', { type: 'ENGINE_USAGE', engine: 'claude', usage: { session: { percent: 21, resetsAt: new Date(Date.now() + 3600e3).toISOString() }, weekly: { percent: 60, resetsAt: new Date(Date.now() + 86400e3).toISOString() }, at: new Date().toISOString() } });
+const k5b = await until(`(() => { const m = document.querySelector('${C} [data-cmp-menu="usage"]'); const t = m && [...m.querySelectorAll('.cmp-ul')].map((x) => x.textContent).join('|'); return t === '5시간21%|이번 주60%' && t; })()`);
+r.R2_사용량_바로_툴팁_그자리갱신 = k5dt < 1500 && / · \d{1,2}:\d{2} 기준$/.test(k5tip?.b || '') && / 기준$/.test(k5tip?.m || '') && !k5tip.small && !!k5b
+  && /이번 주 60%/.test(await ev(`document.querySelector('${C} [data-cmp-usage]').getAttribute('aria-label')`));
+if (!r.R2_사용량_바로_툴팁_그자리갱신) console.log({ k5dt, k5tip, k5b });
 await click(`${C} [data-cmp-usage]`);
+await fire('acora:test-engine-info', INFO); // 뒤 시험은 처음 값으로
 
 // K6 / 명령: '/' 입력 → 목록 → Enter로 '/리뷰분석 '
 await ev(`(() => { const t = document.querySelector('${C} textarea'); t.focus(); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, '/리'); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
@@ -246,6 +256,15 @@ const a0 = await until(`(() => { const c = document.querySelector('${AP}'); retu
 await setTa(`${AP} textarea`, '부산도 같이 브리핑해 줘');
 const a1 = await until(`document.querySelector('${AP}')?.dataset.cmpOpen === '1' && !!document.querySelector('${AP} [data-cmp-mode]')`);
 await shot('start_3_agent.png');
+// R8 (12-02) agent 화면 시작 입력칸도 넓이 = Composer 규칙 하나: 글 = 대화 안 글 넓이 · workflow 켜면 대화 안 workflow 넓이 (페이지 열이 정하지 않음)
+const aText = await widths(AP);
+await click(`${AP} [data-mode-toggle]`); await until(`!!document.querySelector('[data-pane="project:${ag.id}"] [data-plan-editor]')`); await sleep(300);
+const aPlan = await widths(AP);
+await shot('start_r8_agent_workflow.png');
+await click(`${AP} [data-mode-toggle]`); await until(`!!document.querySelector('${AP} textarea')`);
+await ev(`document.querySelector('${AP} textarea').focus(), true`); await until(`document.querySelector('${AP}')?.dataset.cmpOpen === '1'`);
+r.R8_agent화면_넓이_같음 = aText.box === wText.box && aPlan.box === wPlan.box && aPlan.box > aText.box;
+if (!r.R8_agent화면_넓이_같음) console.log('R8 재기', { aText, aPlan, wText, wPlan });
 await click(`${AP} [data-cmp-mode]`);
 const g6c = await menuAt(AP, 'mode');
 await shot('composer_g2_menu_down.png');

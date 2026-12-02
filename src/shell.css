@@ -116,8 +116,8 @@
 /* 목록 줄 (useExitList): 빠진 줄은 흐려진 뒤 지움 */
 .aw-row[data-leaving] { animation: m-fade-out var(--d-mid) var(--e-in) forwards; }
 /* 펼침 목록 (항목 메뉴·Mode·모델·생각 깊이·+·New·앱 전환·캔버스 메뉴…): 기준점 = 버튼 쪽 모서리 (--m-origin, 위로 열리면 아래) */
-:is(.aw-dd, .cmp-menu, .pl-menu, .cm-more-menu, .pc-menu) { transform-origin: var(--m-origin, top left); animation: m-pop-in var(--d-mid) var(--e-spring), m-fade-in var(--d-fast) var(--e-out); }
-:is(.aw-dd, .cmp-menu, .pl-menu, .cm-more-menu, .pc-menu)[data-leaving] { animation: m-pop-out var(--d-fast) var(--e-in) forwards; }
+:is(.aw-dd, .cmp-menu, .pl-menu, .pc-menu) { transform-origin: var(--m-origin, top left); animation: m-pop-in var(--d-mid) var(--e-spring), m-fade-in var(--d-fast) var(--e-out); }
+:is(.aw-dd, .cmp-menu, .pl-menu, .pc-menu)[data-leaving] { animation: m-pop-out var(--d-fast) var(--e-in) forwards; }
 /* 확인 창: 바탕 어두워짐 + 창 98% → 100% */
 :is(.bi-back, .ap-back) { animation: m-fade-in var(--d-mid) var(--e-out); }
 :is(.bi-back, .ap-back) > [role="dialog"] { animation: m-dlg-in var(--d-mid) var(--e-out); }

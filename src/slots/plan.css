@@ -193,3 +193,11 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-card-ed { min-height: 200px; border-color: var(--border); }
 .pl-grid.ro .react-flow__handle { opacity: .5; cursor: default; }
 .pl-grid.ro .pl-text, .pl-grid.ro .pl-name, .pl-grid.ro .pl-label { cursor: default; }
+
+/* 진행 줄 접기 (v4 R7, PlanBar): 맨 왼쪽 아이콘 · 접힘 = 한 줄 요약 '제목 · n/N · 지금 단계 이름' */
+.pl-fold { flex: none; margin: 7px -4px 0 -8px; }
+.pl-bar.folded { align-items: center; height: 36px; }
+.pl-bar.folded .pl-fold { margin-top: 0; }
+.pl-sum { flex: 1; min-width: 0; color: var(--muted); }
+.pl-sum b { color: var(--text); font-weight: 500; }
+.pl-sum > :first-child:not(b) { margin-right: 6px; vertical-align: -1px; }

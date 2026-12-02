@@ -8,7 +8,9 @@ import SettingsWindow, { MODE_OPTS } from './Settings.jsx'; // 설정 = 앱 위�
 import ProjectPage from './ProjectPage.jsx';
 import DashboardTab from './DashboardTab.jsx';
 import AutomationTab from './AutomationTab.jsx';
-import ChatMessage, { ArtifactBlock, splitArtifacts, artInPanel } from './ChatMessage.jsx';
+import ChatMessage, { splitArtifacts, artInPanel } from './ChatMessage.jsx';
+import ArtWindow from './ArtWindow.jsx'; // 대화 옆 아티팩트 창 (12-02 R5·R6)
+import { termName } from '../../shared/terms.mjs';
 import { PlanEditor, PlanBar, PlanMsg, PlanPauseCard, usePlanTestConv, loadPlanDraft, pastePlanDraft, PLAN_ERR } from './Plan.jsx';
 import Composer, { uploadPart } from './Composer.jsx';
 import { StartScreen } from './StartComposer.jsx';
@@ -24,6 +26,7 @@ import QuestionCard, { withAnswered } from './QuestionCard.jsx';
 import { LiveLine, QueuedMsg, splitQueued } from './PanelChat.jsx';
 import ChatSidePanel, { useSidePanelOpen, useConvAgents } from './ChatSidePanel.jsx'; // 채팅 옆 패널 (12-01 E)
 import { IconPanelR } from './icons.jsx';
+import { useStickToBottom } from './useStickToBottom.js';
 import { IconPlus, IconX, IconChat, IconAgent, IconChevron, IconShield, IconPlug, IconCompass, IconClock } from './icons.jsx';
 import { convState, autoState, seenOf, loadSeen, useSeen, markConvSeen, winFocused, convVisible, visibleConvs, notifyChanges, openConv, StatusMark } from '../status.jsx';
 
@@ -507,7 +510,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
   const [mode, setMode] = useState('text'); // 입력칸: 글 | 단계(계획 그리드)
   const [testMsgs, setTestMsgs] = useState([]);
   const [partial, setPartial] = useState(''); // 흘려보내는 중인 답 글
-  const end = useRef();
+  const [scrollBox, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
   const msgsBox = useRef(null);
   useRise(msgsBox, !!data.conv); // 새 메시지·새 줄만 6px 아래에서 올라옴 (src/motion.js)
   useEffect(() => {
@@ -540,9 +543,10 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
     window.addEventListener('mmp:sse', onSse);
     return () => window.removeEventListener('mmp:sse', onSse);
   }, [convId, load]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [data.messages.length, testMsgs.length, data.working, data.steps.length, data.queue.length, partial]);
   // 11-25 오른쪽 아티팩트 패널: 큰 아티팩트는 대화 안 카드 → 누르면 여기. 대화를 연 뒤 새로 온 큰 아티팩트는 저절로 열림 (claude.ai처럼)
+  // 12-02 R5: 창의 [AI 패널]·[메모]로 보낸 글(fixFor = 그 글 id)의 답(replyTo)에 아티팩트가 있으면 창이 그것으로 바뀜 (제목으로 짝짓지 않음). 앞 판은 대화에 남음
   const [panel, setPanel] = useState(null); // {key, title, html}
+  const fixFor = useRef(null);
   const [side, setSide] = useSidePanelOpen(); // 채팅 옆 패널 (12-01 E): 열림 = 앱 하나 · 하위 agent 원본 = 서버 conv.agents
   const subAgents = useConvAgents(bare ? null : convId, ME);
   const seen = useRef(null); // 처음 불러온 글 id
@@ -552,16 +556,26 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
     if (seen.current === null) { seen.current = new Set(all.map((m) => m.id)); return; }
     for (const m of all) {
       if (seen.current.has(m.id)) continue; seen.current.add(m.id);
-      if (m.authorType === 'agent') splitArtifacts(m.text).forEach((p, i) => { if (p.art && artInPanel(p.art)) setPanel({ key: `${m.id}:${i}`, ...p.art }); });
+      if (m.authorType !== 'agent') continue;
+      const arts = splitArtifacts(m.text).map((p, i) => p.art && { key: `${m.id}:${i}`, ...p.art }).filter(Boolean);
+      const reply = !!fixFor.current && m.replyTo === fixFor.current;
+      for (const a of reply ? arts.slice(-1) : arts.filter(artInPanel)) setPanel(a); // 고치기의 답 = 크기와 무관하게 마지막 아티팩트
+      if (reply && arts.length) fixFor.current = null;
     }
   }, [data.messages, testMsgs, data.conv]);
 
+  // 이 대화에 글 보내기 하나 (입력칸 · 아티팩트 창 고치기): 보낸 사람 글을 돌려줌
+  const post = async (t, parts = []) => {
+    const r = await api('POST', `/api/convs/${convId}/messages`, { as: ME, text: t, ...(parts.length ? { parts } : {}), ...(via ? { via } : {}) });
+    setData((d) => ({ ...d, working: true })); load(); return r.message;
+  };
   const send = async (body, parts = []) => { // 입력칸(Composer): 글 + 첨부 조각 (11-28 S3 shared/parts.mjs)
     const t = String(body || '').trim(); if (!t && !parts.length) return;
-    const typed = text; setText('');
-    try { await api('POST', `/api/convs/${convId}/messages`, { as: ME, text: t, ...(parts.length ? { parts } : {}), ...(via ? { via } : {}) }); setData((d) => ({ ...d, working: true })); load(); }
+    const typed = text; setText(''); toBottom();
+    try { await post(t, parts); }
     catch (err) { flash(`보내지 못했어요 (${err.message})`); setText(typed); }
   };
+  const fix = async (t, parts) => { const m = await post(String(t || '').trim(), parts); fixFor.current = m?.id || null; };
   // H2 생성형 UI 양식 버튼 (src/genui/UiBlock acora-ui-action): 주인이 이 값으로 보낸 글로 대화에 남기고 agent에게 (AI는 누를 수 없음 — 사람 클릭만)
   const wrapRef = useRef(null);
   useEffect(() => {
@@ -570,11 +584,11 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
       const d = e.detail || {}; d.handled = true;
       const lines = Object.entries(d.context || {}).map(([k, v]) => `- ${k}: ${Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? '예' : '아니오') : String(v ?? '')}`);
       const t = ['[양식 보냄]', ...lines].join('\n').slice(0, 4000);
-      api('POST', `/api/convs/${convId}/messages`, { as: ME, text: t, ...(via ? { via } : {}) }).then(() => { setData((x) => ({ ...x, working: true })); load(); }).catch((err) => flash(`보내지 못했어요 (${err.message})`));
+      toBottom(); api('POST', `/api/convs/${convId}/messages`, { as: ME, text: t, ...(via ? { via } : {}) }).then(() => { setData((x) => ({ ...x, working: true })); load(); }).catch((err) => flash(`보내지 못했어요 (${err.message})`));
     };
     el.addEventListener('acora-ui-action', on);
     return () => el.removeEventListener('acora-ui-action', on);
-  }, [convId, ME, load, flash, via]);
+  }, [convId, ME, load, flash, via, toBottom]);
   // workflow 부품 [가져오기] (S3, genui catalog WorkflowBlock): 이 대화 캔버스에 붙여넣기 (비었으면 그대로, 있으면 덧붙임). 실행은 사람이 보내기
   useEffect(() => {
     const el = wrapRef.current; if (!el || !convId) return undefined;
@@ -592,6 +606,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
   }, [convId]);
   const stop = () => api('POST', `/api/convs/${convId}/stop`, { as: ME, ...(data.turn ? { turn: data.turn } : {}) }).then(() => flash('멈췄어요')).catch((e) => flash(`멈추지 못했어요 (${e.message})`));
   const sendPlan = async (plan, fromMsg) => { // fromMsg = 바로 써보기 카드 글 id (11-27)
+    toBottom();
     try { await api('POST', `/api/convs/${convId}/plan`, { as: ME, plan, ...(fromMsg ? { fromMsg } : {}) }); setMode('text'); load(); }
     catch (err) { flash(err.reason || PLAN_ERR[err.message] || `보내지 못했어요 (${err.message})`); throw err; }
   };
@@ -651,19 +666,18 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
         </div>}
         <PlanBar conv={data.conv} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
           onImport={(plan) => { loadPlanDraft(`conv:${convId}`, plan); setMode('plan'); }} />
-        <div className="aw-msgs-scroll">
+        <div className="aw-msgs-scroll" ref={scrollBox}>
           <div className="aw-msgs" ref={msgsBox}>
             {withAnswered(shown, data.approvals).map((x) => (x.q ? <QuestionCard key={x.q.id} a={x.q} as={ME} flash={flash} onDone={load} />
               : x.m.planStep || x.m.planJudge ? <PlanMsg key={x.m.id} msg={x.m} />
               : x.m.proposal ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><ProposalCard msg={x.m} ME={ME} onDone={load} /></div>
               : x.m.wfStart ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><WfStart msg={x.m} conv={data.conv} onStart={sendPlan} onEdit={(plan) => { loadPlanDraft(`conv:${convId}`, plan); setMode('plan'); }} /></div>
-              : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash('아티팩트로 저장했어요')} onPanel={setPanel} panelKey={panel?.key} more convId={convId} flash={flash} />))}
+              : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} onPanel={setPanel} panelKey={panel?.key} acts convId={convId} />))}
             {pending.map((a) => (a.questions?.length ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
             {data.working && <LiveLine data={data} />}
             {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
             <PlanPauseCard conv={data.conv} onContinue={() => planAct('continue')} onRetry={(note) => planAct('retry', { note })} />
             {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
-            <div ref={end} />
           </div>
         </div>
         <div className="aw-composer-wrap">
@@ -672,7 +686,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
             planEditor={<PlanEditor dkey={`conv:${convId}`} onSend={sendPlan} />} />
         </div>
       </div>
-      {panel && <div className="aw-artpanel"><ArtifactBlock key={panel.key} fill title={panel.title} html={panel.html} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash('아티팩트로 저장했어요')} onClose={() => setPanel(null)} /></div>}
+      {panel && <ArtWindow key={panel.key} panel={panel} convId={convId} conv={data.conv} agentId={agentId} ME={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} onClose={() => setPanel(null)} onFix={fix} flash={flash} />}
       {!bare && side && data.conv && <ChatSidePanel convId={convId} conv={data.conv} ME={ME} agents={subAgents} agentId={agentId} agentName={proj?.name || ''} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
         onClose={() => setSide(false)} onOpen={onOpen} onPanel={setPanel} flash={flash} />}
     </div>

@@ -2,11 +2,13 @@
 // 얻는 법: claude를 대화 없이 잠깐 띄워 control_request initialize · get_settings · get_usage 를 묻고 끝냄 (모델 호출 없음, 사용량 안 듦)
 // info(fresh) = GET /api/engines/claude/info[?fresh=1] (server/engines/index.mjs) → {ok, models:[{value,name,desc,efforts}], commands:[{name,desc}], usage:{session,weekly}|null, plan, defaults:{mode, model, effort}}  (입력칸 아래 줄, 11-27)
 //   defaults = 내 Claude Code 설정의 값 (Mode·모델·생각 깊이를 Acora에서 따로 고르지 않았을 때 실제로 쓰이는 것)
-//   캐시: 모델·명령 10분, 사용량 60초 (fresh=1이면 사용량만 새로). 실패하면 {ok:false, error}
+//   캐시: 모델·명령 10분. 사용량 = 엔진별 '마지막 사용량' 하나 (engine.mjs lastUsage, 대화 중 rate_limit_event도 같은 값에 씀, 12-02 R2)
+//     → 있는 값을 바로 주고, 60초가 지났거나 fresh면 뒤에서 새로 물음 (기다리지 않음. 오면 noteUsage → SSE ENGINE_USAGE). 모델·명령이 없을 때(처음)만 기다림. 실패하면 {ok:false, error}
 // models() (공통 약속): initialize 응답 models[] (p0 6절). 받은 목록은 DATA\engines\claude\models.json에 남겨, 다음에 claude를 못 띄우면 그 목록 (없으면 [])
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnClaude, onLines } from './bin.mjs';
+import { noteUsage, lastUsage } from '../engine.mjs';
 
 const TTL_STATIC = 10 * 60 * 1000, TTL_USAGE = 60 * 1000;
 
@@ -36,14 +38,16 @@ const cleanUsage = (u) => (u?.rate_limits_available && u.rate_limits ? { session
 
 // dataDir = 받은 모델 목록을 남길 곳 (없으면 남기지 않음)
 export function createClaudeInfo({ dataDir = () => null } = {}) {
-  let stat = null, statAt = 0, usage = null, usageAt = 0, busy = null;
+  let stat = null, statAt = 0, usageAt = 0, busy = null;
   const cacheFile = () => (dataDir() ? path.join(dataDir(), 'engines', 'claude', 'models.json') : null);
   const saveModels = (models) => { const f = cacheFile(); if (!f || !models.length) return; try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ at: new Date().toISOString(), models })); } catch { /* 남기기 실패는 무시 */ } };
   const cachedModels = () => { const f = cacheFile(); try { return f ? JSON.parse(fs.readFileSync(f, 'utf8')).models.filter((m) => m && typeof m.value === 'string' && m.value && Array.isArray(m.efforts)) : []; } catch { return []; } };
   async function get(fresh) {
     const now = Date.now(), needStatic = !stat || now - statAt > TTL_STATIC, needUsage = fresh || !usageAt || now - usageAt > TTL_USAGE;
-    if (!needStatic && !needUsage) return { ...stat, usage };
-    busy ||= (async () => {
+    const out = () => ({ ...(stat || { models: [], commands: [], plan: '', defaults: {} }), usage: lastUsage('claude') });
+    if (!needStatic && !needUsage) return out();
+    const job = busy || (busy = (async () => {
+      usageAt = Date.now(); // 실패해도 60초 안에는 다시 묻지 않음
       try {
         const r = await probe([...(needStatic ? ['initialize', 'get_settings'] : []), 'get_usage']);
         if (r.initialize) {
@@ -52,11 +56,12 @@ export function createClaudeInfo({ dataDir = () => null } = {}) {
             defaults: { mode: mode === 'default' ? 'manual' : mode, model: String(ap.model || ''), effort: String(ap.effort || r.get_settings?.effective?.effortLevel || '') } };
           statAt = Date.now(); saveModels(stat.models);
         }
-        if (r.get_usage) { usage = cleanUsage(r.get_usage); usageAt = Date.now(); }
+        if (r.get_usage) { const u = cleanUsage(r.get_usage); if (u) noteUsage('claude', u); }
       } finally { busy = null; }
-    })();
-    await busy;
-    return { ...(stat || { models: [], commands: [], plan: '', defaults: {} }), usage };
+    })());
+    if (stat && !needStatic) { job.catch(() => {}); return out(); } // 사용량만 = 뒤에서
+    await job;
+    return out();
   }
   // 공통 약속 models(): [{id, label, desc, efforts}] · 못 받으면 마지막으로 받은 목록
   async function models() {

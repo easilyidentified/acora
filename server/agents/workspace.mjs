@@ -5,11 +5,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { getEngine, convEngine, pickEngine, engines, DEFAULT_ENGINE, MODES, EVENTS, isEffort, MODEL_RE, aiOpts, isEngine, PHRASES, phrasesOf, noteMcpStatus } from '../engines/index.mjs';
+import { getEngine, convEngine, pickEngine, engines, DEFAULT_ENGINE, MODES, EVENTS, isEffort, MODEL_RE, aiOpts, isEngine, PHRASES, phrasesOf, noteMcpStatus, noteUsage, cleanEngineOpts } from '../engines/index.mjs';
 import { toolWhat, warnOf, approvalWhat, appTool, appToolName } from '../engines/tools.mjs';
 import { genuiNote } from '../genui.mjs';
 import { appToolsPersona, AGENT_DATA_NOTE } from './apptools.mjs';
-import { projNote, PROJECT_PERSONA } from './projects.mjs';
+import { projNote, PROJECT_PERSONA, sendRaw } from './projects.mjs';
+import { splitArtifacts } from '../../shared/artblocks.mjs';
 import { workRoot, workDir } from './workfolder.mjs';
 import { writeAtomic } from '../store/repo.mjs';
 import { safeGet } from '../netguard.mjs';
@@ -242,9 +243,11 @@ export function createWorkspace(ctx) {
   // Bots 화면(채팅)에서 보낸 대화(conv.surface 'bots') = 더 자율: 자동 모드 (사용자가 '하나씩 승인'을 골랐으면 그대로)
   // 11-26 Mode 3단: 대화(conv.permMode) > agent(agent.permMode) > 앱 기본값. 화면·앱 종류에 따른 예외 없음 (사용자가 고름)
   // 모델·생각 깊이 = 대화 → agent 기본값(agent.ai) → 앱 기본값(state.json ai) → 엔진 기본 (engine.mjs aiOpts, P4). appDef = 마지막으로 읽은 앱 기본값
-  let appDef = null;
+  // 엔진 켜기 칸 (12-02 R9, 앱 전체 하나 = state.json engineOpts {<엔진 id>: {<칸>: true}}, 번역기 options): engOpts = 마지막으로 읽은 값. 바뀌면 세션 새로 (optsKey)
+  let appDef = null, engOpts = null;
   const optsOf = (conv, a) => aiOpts(conv?.engine || DEFAULT_ENGINE, conv, a?.ai, appDef);
-  const optsKey = (conv, a) => JSON.stringify(optsOf(conv, a)); // 바로 못 바꾸는 쪽(기본값으로 돌아감)은 쉬면 다시 띄움 (arm)
+  const engOptsOf = (conv) => engOpts?.[conv?.engine || DEFAULT_ENGINE] || {};
+  const optsKey = (conv, a) => JSON.stringify([optsOf(conv, a), engOptsOf(conv)]); // 바로 못 바꾸는 쪽(기본값으로 돌아감)은 쉬면 다시 띄움 (arm)
   const modeFor = (conv, a) => (MODES.includes(conv?.permMode) && conv.permMode) || (MODES.includes(a?.permMode) && a.permMode) || permMode();
   // 같은 agent·같은 대화, 보이는 화면만 다름: Bots에서 보낸 차례에만 붙는 말투·행동 (저장되는 글·지침·기억은 그대로)
   const BOTS_NOTE = '\n\n[이 화면에서의 말투·행동] 봇 화면(채팅)이다. 답은 결과와 다음 할 일만 1~3문장, 꼭 필요할 때만 짧은 목록. 중간에 확인을 묻지 말고 끝까지 스스로 진행한다. 정보가 모자라면 합리적인 가정으로 진행하고 그 가정을 한 줄로 밝힌다. 되돌릴 수 없는 일(보내기·게시·결제·삭제)만 먼저 묻는다.';
@@ -397,7 +400,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     if (conv.dashboardId && a && !wf) { system += '\n' + dashNote(conv.dashboardId, ph); const df = dashFolder(conv.dashboardId); if (df) addDirs.push(df); } // 아티팩트 보기 화면의 AI 패널 대화 (위치를 모르면 폴더를 열지 않음)
     const mode = modeFor(conv, a);
     const o = optsOf(conv, a);
-    const s = eng.start({ convId: conv.id, cwd, system, addDirs, mode, resume: sessOf(eid)[key] || null,
+    const s = eng.start({ convId: conv.id, cwd, system, addDirs, mode, resume: sessOf(eid)[key] || null, engineOpts: engOptsOf(conv),
       model: o.model || process.env.AGENT_MODEL, effort: o.effort, // 대화 → agent → 앱 기본값 (입력칸·agent 설정·설정 화면)
       appTools: tools?.(a || { id: 'assistant', name: 'AI', owner: conv.owner }, { readOnly: wf, convId: conv.id }) || null,
       caps: caps.forSession({ readOnly: wf, convId: conv.id, engine: eid }) }); // rules.json·mcp.json·스킬·훅 (세션마다 다시 읽음) → 번역기가 엔진 설정으로
@@ -411,7 +414,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   // done({ ok, text, error }): 이 턴의 결과 (Workflow agent 노드용). 대화 단위가 아니라 턴 단위로 받음
   // alive(): 계획 단계만 — 세션 준비를 기다린 뒤 이 세대가 아니면 넣지 않고 false (planStep이 카드를 지움)
   async function run(convId, text, done, qid, plan = false, judge = false, alive = null) {
-    const d = await loadDomainStore(); appDef = d.ai || null;
+    const d = await loadDomainStore(); appDef = d.ai || null; engOpts = d.engineOpts || null;
     if (alive && !alive()) return false;
     const conv = d.convs.find((x) => x.id === convId); if (!conv) return;
     const a = conv.projectId && (d.agents || []).find((x) => x.id === conv.projectId);
@@ -465,7 +468,8 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     } else if (n === 'text') {
       if (v.delta !== undefined) { if (p.partial.length < 200000) { p.partial += v.delta; deltaSoon(p); } }
       else if (v.text) p.texts.push(v.text);
-    } else if (n === 'mcp_status') noteMcpStatus(p.engine, v.servers); // 엔진이 알려 준 MCP 상태·도구 → 그 엔진의 '마지막 결과 파일' (Plugins 커넥터 줄, 12-02 C3)
+    } else if (n === 'mcp_status') noteMcpStatus(p.engine, v.servers);
+    else if (n === 'usage' && v.limits) noteUsage(p.engine, v.limits); // 대화 중 한도 알림 → 그 엔진의 '마지막 사용량' 하나 (입력칸 사용량 창, 12-02 R2) // 엔진이 알려 준 MCP 상태·도구 → 그 엔진의 '마지막 결과 파일' (Plugins 커넥터 줄, 12-02 C3)
     else if (/^agent_(start|update|end|message)$/.test(n)) await agentEvent(p, n, v); // 하위 agent (채팅 옆 패널 Sub Agent, 12-01 E)
     else if (n === 'todo') setTodos({ convId: p.convId, todos: v.todos }).catch(log); // 엔진 내장 할 일 목록 (앱 도구 todo_set과 같은 길. Claude는 내장을 끄고 todo_set만)
     else if (n === 'tool_use') {
@@ -493,6 +497,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       turn?.done?.(stopped ? { ok: false, error: '중단됨' } : !v.ok ? { ok: false, error: fail } : text ? { ok: true, text } : { ok: false, error: '답이 비었음' });
       await addMessage(p.conv, { author: p.agent ? p.agent.name : 'AI', authorType: 'agent', agentId: p.agent?.id,
         text: (stopped ? `(중단됨) ${text}`.trim() : text || (v.ok ? '(답 없음)' : fail)).replace(/\*\*(.+?)\*\*/g, '$1'),
+        ...(turn?.qid ? { replyTo: turn.qid } : {}), // 이 답이 어느 사람 글의 답인지 (12-02 R5: 아티팩트 고치기의 새 판을 보낸 글 id로 이음, 제목으로 짝짓지 않음)
         ...(steps.length ? { steps } : {}), ...(stopped ? { stopped: true } : !v.ok ? { failed: true } : {}), ...(turn?.judge ? { planJudge: { planId: turn.judge.planId, nodeId: turn.plan, name: turn.judge.name, choice } } : {}), ms: v.ms, cost: v.cost }).catch(log);
       if (turn?.plan) await planAfter(p.convId, turn, stopped || !v.ok, choice).catch((e) => { log(e); return planEnd(p.convId, 'stopped'); }).catch(log);
       pump(p);
@@ -533,7 +538,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   const btwSet = (convId, id, patch) => mutateDomain((d) => { const x = (findConv(d, convId)?.btw || []).find((y) => y.id === id); if (x) Object.assign(x, patch); return !!x; });
   const btwAsk = (x) => [x.q, partsToAI(x.parts)].filter(Boolean).join('\n\n');
   async function btw(c, q, parts) {
-    const d = await loadDomainStore(); appDef = d.ai || null;
+    const d = await loadDomainStore(); appDef = d.ai || null; engOpts = d.engineOpts || null;
     const eng = engOf(c); if (!eng?.capabilities?.().side) throw err(400, 'NOT_SUPPORTED');
     const a = c.projectId && (d.agents || []).find((x) => x.id === c.projectId);
     let p = procs.get(`${a ? a.id : 'default'}:${c.id}`);
@@ -1067,6 +1072,13 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       for (const [n, v] of Array.isArray(b.events) ? b.events : []) if (/^agent_(start|update|end|message)$/.test(n)) await agentEvent({ convId: c.id, conv: c }, n, v || {});
       sendJson(res, 200, { ok: true }); return true;
     }
+    // 시험 전용 (ACORA_TEST_HOOKS=1): 진짜 엔진 없이 AI 답 글 넣기 POST /api/convs/:id/messages/_test {as, text, replyTo?} → 턴 끝 답과 같은 저장 (화면 시험: 대화 옆 아티팩트 창 raw 길·고치기 답 잇기, 12-02 R5·R6)
+    const tmm = p.match(/^\/api\/convs\/([^/]+)\/messages\/_test$/);
+    if (tmm && M === 'POST' && process.env.ACORA_TEST_HOOKS === '1') {
+      const b = await readJsonBody(req, MSG_BODY_MAX), c = ownConv(await loadDomainStore(), tmm[1], b.as);
+      const m = await addMessage(c, { author: 'AI', authorType: 'agent', text: String(b.text || ''), ...(typeof b.replyTo === 'string' ? { replyTo: b.replyTo } : {}) });
+      sendJson(res, 201, { ok: true, message: m }); return true;
+    }
     const vm = p.match(/^\/api\/convs\/([^/]+)\/(messages|stop)$/);
     if (vm && vm[2] === 'stop' && M === 'POST') {
       const b = await readJsonBody(req), c = ownConv(await loadDomainStore(), vm[1], b.as);
@@ -1074,6 +1086,16 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       // turn(지금 답의 글 id, 화면이 보냄)이 지금 것과 다르면 멈추지 않음 (두 번 눌러 다음 말까지 멈추지 않게)
       const same = !b.turn || (q?.cur && q.cur.qid === b.turn);
       sendJson(res, 200, { ok: true, stopped: q && same && stopConv(q, true) ? 1 : 0 }); return true;
+    }
+    // 대화 메시지 속 아티팩트 raw (12-02 R6, 주인만): GET /api/convs/:id/messages/:mid/art/:i/raw?as=&theme=&pick=1 → 저장본 /raw와 같은 응답 (projects.mjs sendRaw: CSP·고르기 스크립트·테마)
+    //   i = 답 글 조각 번호 (shared/artblocks.mjs splitArtifacts, 화면 패널 key와 같음) · 그 조각이 아티팩트가 아니거나 없으면 404 ARTIFACT_NOT_FOUND · 데이터 칸 없음 (저장 안 됨)
+    const amr = p.match(/^\/api\/convs\/([^/]+)\/messages\/([^/]+)\/art\/(\d{1,3})\/raw$/);
+    if (amr && M === 'GET') {
+      const d = await loadDomainStore(), c = ownConv(d, amr[1], url.searchParams.get('as') || '');
+      const m = (d.messages || []).find((x) => x.id === amr[2] && x.channelId === 'conv:' + c.id && x.authorType === 'agent');
+      const art = m && splitArtifacts(m.text)[+amr[3]]?.art;
+      if (!art) throw err(404, 'ARTIFACT_NOT_FOUND');
+      return sendRaw(req, res, url, art.html, null);
     }
     // 대기 중인 말 취소 (주인만): 대기열에서 빼고 저장된 사람 글도 지움. 이미 시작했거나 없으면 404 QUEUE_NOT_FOUND
     const qm = p.match(/^\/api\/convs\/([^/]+)\/queue\/([^/]+)$/);
@@ -1174,14 +1196,21 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       for (const q of [...procs.values()]) if (q.agent?.id === a.id) { q.agent = { ...q.agent, ai: a.ai }; arm(q); }
       sendJson(res, 200, { ok: true, ai: a.ai || null }); return true;
     }
-    if (p === '/api/settings/ai' && M === 'GET') { const d = await loadDomainStore(); sendJson(res, 200, { ok: true, ai: d.ai || null }); return true; }
+    //   engineOpts (12-02 R9) = 엔진 켜기 칸 {<엔진 id>: {<칸>: bool}} (번역기 options에 있는 칸만, 예 claude chrome = Claude in Chrome). PUT {as, engineOpts: {claude: {chrome: true}}} = 그 엔진 칸만 바꿈
+    //     바뀌면 쉬는 세션은 끝냄 (optsKey, 권한 모드를 바꿀 때와 같은 규칙) → 다음 말부터 새 인자
+    if (p === '/api/settings/ai' && M === 'GET') { const d = await loadDomainStore(); sendJson(res, 200, { ok: true, ai: d.ai || null, engineOpts: d.engineOpts || {} }); return true; }
     if (p === '/api/settings/ai' && M === 'PUT') {
       const b = await readJsonBody(req);
       humanOnly(req, { desktop: false });
       const ai = b.ai !== undefined ? cleanAi(b.ai) : undefined;
-      const d1 = await mutate('SETTINGS_UPDATED', (d) => { person(d, b.as); if (ai !== undefined) { if (ai) d.ai = ai; else delete d.ai; } return { ai: d.ai || null }; });
-      appDef = d1.ai;
-      broadcastSse({ type: 'SETTINGS_UPDATED', ai: d1.ai });
+      const eo = b.engineOpts !== undefined ? cleanEngineOpts(b.engineOpts) : undefined; if (eo === null) throw err(400, 'INVALID_ENGINE_OPTS');
+      const d1 = await mutate('SETTINGS_UPDATED', (d) => {
+        person(d, b.as); if (ai !== undefined) { if (ai) d.ai = ai; else delete d.ai; }
+        if (eo) { const all = { ...d.engineOpts }; for (const [id, v] of Object.entries(eo)) { const x = { ...all[id], ...v }; for (const k of Object.keys(x)) if (!x[k]) delete x[k]; if (Object.keys(x).length) all[id] = x; else delete all[id]; } if (Object.keys(all).length) d.engineOpts = all; else delete d.engineOpts; }
+        return { ai: d.ai || null, engineOpts: d.engineOpts || {} };
+      });
+      appDef = d1.ai; engOpts = d1.engineOpts;
+      broadcastSse({ type: 'SETTINGS_UPDATED', ai: d1.ai, engineOpts: d1.engineOpts });
       for (const q of [...procs.values()]) arm(q);
       sendJson(res, 200, { ok: true, ...d1 }); return true;
     }

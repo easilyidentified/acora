@@ -6,12 +6,12 @@ import { startSession } from './session.mjs';
 import { createClaudeInfo } from './info.mjs';
 import { complete } from './complete.mjs';
 import { createClaudeInventory } from './inventory.mjs';
-import { HOOK_PATH, HOOK_HEADER, hookAnswer } from './args.mjs';
+import { HOOK_PATH, HOOK_HEADER, hookAnswer, CLAUDE_OPTIONS } from './args.mjs';
 import { hookDecision } from '../../capabilities.mjs';
 
 let ctx = { port: () => 0, dataDir: null, caps: null };
 const info = createClaudeInfo({ dataDir: () => ctx.dataDir });
-const inv = createClaudeInventory({ dataDir: () => ctx.dataDir });
+const inv = createClaudeInventory({ dataDir: () => ctx.dataDir, engineOpts: async () => (await ctx.engineOpts?.('claude')) || {} });
 
 // 훅 끝점: Claude Code가 http 훅으로 부름 (출입증 머리 = caps.token). 판정만 하고 아무것도 바꾸지 않음
 //   닫힌 쪽으로 실패: hooks.json이 깨졌거나 판정 중 오류면 deny (훅이 등록된 대화에서 규칙을 못 읽은 채 통과시키지 않음)
@@ -38,6 +38,7 @@ export const claudeEngine = {
   setEnabled: (kind, id, on) => inv.setEnabled(kind, id, on),
   catalog: (o) => inv.catalog(o),
   noteMcpStatus: (servers) => inv.noteMcpStatus(servers),
+  options: CLAUDE_OPTIONS, // 켜기 칸 (12-02 R9): 설정 'AI 엔진' Claude 줄 스위치 → args.mjs optionArgs
   setup(c) { ctx = { ...ctx, ...c }; },
   start: (opts) => startSession(opts, ctx),
   models: () => info.models(),

@@ -5,7 +5,7 @@ import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import osx from '../../../shared/os.cjs';
 import { spawnClaude, onLines } from './bin.mjs';
-import { buildArgv, alwaysLoad, claudeMcp } from './args.mjs';
+import { buildArgv, alwaysLoad, claudeMcp, optionArgs } from './args.mjs';
 import { resolveMode } from '../engine.mjs';
 import { AGENT_TEXT_MAX, agentText, agentTool, agentResult } from '../tools.mjs';
 import { mcpTarget } from '../invutil.mjs';
@@ -68,6 +68,7 @@ export const sideAnswer = (r) => (r.subtype === 'success'
   ? (typeof r.response?.response === 'string' && r.response.response.trim() ? { text: r.response.response, synthetic: r.response.synthetic === true } : { error: '답 없음' })
   : { error: String(r.error || '실패').slice(0, 300) });
 
+const RL_WINDOW = { five_hour: 'session', seven_day: 'weekly' }; // Claude 한도 종류 → 공통 칸 (get_usage five_hour·seven_day와 같은 짝, info.mjs)
 // stream-json 한 줄 → 공통 이벤트 (순수 번역, 시험 engine_claude). st = 세션 상태 {cur(지금 턴 id), echo, mine, started, inputs(요청 id → 입력), statusId(물어본 mcp_status 요청 id), sides(btw 요청 id)}
 //   emit(이름, 값) · reply(request_id, response) = control_response · mcp(msg) = 앱 도구 처리기 · status() = mcp_status를 묻고 요청 id를 돌려줌 (턴 끝마다) · side(요청 id, 답) = btw 답
 export function translate(m, st, { emit, reply, mcp, status, side }) {
@@ -120,7 +121,10 @@ export function translate(m, st, { emit, reply, mcp, status, side }) {
     return;
   }
   if (m.type === 'control_cancel_request') { st.inputs?.delete(m.request_id); emit('request_cancel', { requestId: m.request_id }); return; }
-  if (m.type === 'rate_limit_event') { const i = m.rate_limit_info || {}; emit('usage', { limits: { status: i.status, percent: i.utilization, resetsAt: i.resetsAt, type: i.rateLimitType } }); return; }
+  if (m.type === 'rate_limit_event') { // 한도 알림 한 칸 → 공통 limits {window, percent, resetsAt(ISO)} (12-02 R2: '마지막 사용량'에 씀. resetsAt = 초 단위 시각)
+    const i = m.rate_limit_info || {}, at = typeof i.resetsAt === 'number' ? new Date(i.resetsAt * 1000).toISOString() : typeof i.resetsAt === 'string' ? i.resetsAt : null;
+    emit('usage', { limits: { window: RL_WINDOW[i.rateLimitType] || null, status: i.status, percent: i.utilization, resetsAt: at, type: i.rateLimitType } }); return;
+  }
   if (m.type === 'result') {
     const foreign = st.echo && !st.mine; if (!foreign) st.mine = false;
     const ok = m.subtype === 'success';
@@ -178,10 +182,11 @@ export function startSession(o, ctx) {
 // MCP 상태 조회 (Plugins 커넥터 줄, inventory.mjs): 모델을 안 부르는 control-only 세션 하나 → mcp_status를 물어 상태·도구를 한 번에 (`claude mcp list` 글 대신)
 //   사람 글을 보내지 않음 = 모델 호출 없음. 사용자 훅이 돌지 않게 이 프로세스만 disableAllHooks (대화 세션은 그대로)
 //   연결 중(pending)인 서버가 있으면 every마다 다시 묻고, 첫 답부터 waitPending이 지나면 그대로 돌려줌. 전체 timeoutMs 안에 답이 없으면 실패
-export const PROBE_ARGV = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--settings', JSON.stringify({ disableAllHooks: true })];
-export function probeMcpStatus({ waitPending = 20_000, every = 1000, timeoutMs = 90_000 } = {}) {
+//   engineOpts = 앱 켜기 칸 (12-02 R9): 대화 세션과 같은 인자 만들기(args.mjs optionArgs)로 붙임 → 켜면 목록에도 claude-in-chrome
+export const probeArgv = (engineOpts) => ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--settings', JSON.stringify({ disableAllHooks: true }), ...optionArgs(engineOpts)];
+export function probeMcpStatus({ waitPending = 20_000, every = 1000, timeoutMs = 90_000, engineOpts = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawnClaude(PROBE_ARGV, { cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawnClaude(probeArgv(engineOpts), { cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
     let done = false, first = 0, asked = '', stderr = '', again = null;
     const end = (e, v) => { if (done) return; done = true; clearTimeout(t); clearTimeout(again); try { child.stdin.end(); } catch {} osx.killTree(child); e ? reject(e) : resolve(v); };
     const t = setTimeout(() => end(new Error('MCP 상태 조회 시간 초과')), timeoutMs);

@@ -1,18 +1,10 @@
-/* 'agent → 대화' 고르기 (ConvPicker.jsx, A2) · 채팅 글 ⋯ 메뉴 (ChatMessage MsgMore). 모서리 6/8/12 */
-.cvp, .cm-more-menu { position: fixed; z-index: 80; box-sizing: border-box; display: flex; flex-direction: column; gap: 1px; padding: 6px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+/* 'agent → 대화' 고르기 (ConvPicker.jsx, A2). 모서리 6/8/12 */
+.cvp { position: fixed; z-index: 80; box-sizing: border-box; display: flex; flex-direction: column; gap: 1px; padding: 6px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
 .cvp { max-height: 340px; overflow: auto; }
-.cvp button, .cm-more-menu button { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.cvp button:hover, .cm-more-menu button:hover { background: var(--hover); }
+.cvp button { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.cvp button:hover { background: var(--hover); }
 .cvp-a { font-weight: 600; }
 .cvp-chev { display: grid; color: var(--faint); transition: transform var(--d-fast) var(--e-out); }
 .cvp-chev.open { transform: rotate(90deg); }
 .cvp .cvp-c { padding-left: 31px; color: var(--muted); }
 .cvp .cvp-c:hover, .cvp .cvp-new { color: var(--text); }
-
-/* 글 아래 ⋯ : 글 위에 마우스를 올리면 보임. 글 사이 여백에 떠서 높이를 늘리지 않음 */
-.aw-msg { position: relative; }
-.cm-more { position: absolute; left: 0; bottom: -24px; height: 24px; display: flex; align-items: center; opacity: 0; z-index: 2; }
-.aw-msg.me > .cm-more { left: auto; right: 0; }
-.aw-msg:hover > .cm-more, .cm-more.on, .cm-more:focus-within { opacity: 1; }
-.cm-more-b { width: 26px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); cursor: pointer; }
-.cm-more-b:hover, .cm-more.on .cm-more-b { background: var(--hover); color: var(--text); }

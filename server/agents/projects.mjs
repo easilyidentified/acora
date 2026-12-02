@@ -60,6 +60,20 @@ const withPicker = (html) => { const i = html.toLowerCase().lastIndexOf('</html>
 // 화면 테마(밝음·어두움)를 아티팩트에 전달: shared/artifactTheme.mjs themeHtml (agent E). 아직 없으면 그대로
 let themeMod = null;
 const themed = async (html, t) => { themeMod ||= import('../../shared/artifactTheme.mjs').catch(() => null); const m = await themeMod; return typeof m?.themeHtml === 'function' ? m.themeHtml(html, t) : html; };
+// 아티팩트 raw 응답 하나 (12-02 R6): 저장본 /api/dashboards/:id/raw 와 대화 메시지 속 아티팩트 /api/convs/:id/messages/:mid/art/:i/raw (workspace.mjs)가 같이 씀
+//   ?theme=light|dark 앱 테마 · ?pick=1 메모 고르기 스크립트 (앱이 넣음, 원본은 그대로) · data = withData 설정 (null = 저장 안 된 대화 속 블록: 읽기 []·쓰기 오류)
+//   기본 앱(브라우저)에서 열 때 열쇠 k = shared/rawpath.cjs 주소 모양 (server/uisecret.mjs)
+export async function sendRaw(req, res, url, html, data) {
+  const th = url.searchParams.get('theme');
+  if (th === 'light' || th === 'dark') html = await themed(html, th);
+  if (url.searchParams.get('pick') === '1') html = withPicker(html);
+  html = withData(html, data);
+  const host = String(req.headers.host || ''); // 서버가 이미 127.0.0.1/localhost:포트만 받지만 CSP에 넣기 전에 한 번 더 형식 확인
+  if (!/^(127\.0\.0\.1|localhost):\d{1,5}$/.test(host)) throw Object.assign(new Error('BAD_HOST'), { statusCode: 400 });
+  // 아티팩트 격리: 인터넷 끊김 + 앱 내장 라이브러리(/lib/)만 (shared/blockcsp.mjs artifactCsp, 채팅 속 iframe과 같은 규칙)
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': artifactCsp('http://' + host, { sandbox: true }), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+  res.end(html); return true;
+}
 
 export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, store, workspace }) {
   const err = (code, msg) => Object.assign(new Error(msg), { statusCode: code });
@@ -293,18 +307,10 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       }
       if (M === 'GET' && dm[2] === '/raw') {
         need(r, ['owner', 'member']);
-        let html = readHtml(x);
-        const th = url.searchParams.get('theme');
-        if (th === 'light' || th === 'dark') html = await themed(html, th);
-        if (url.searchParams.get('pick') === '1') html = withPicker(html); // 메모 고르기 (앱이 넣음, 저장된 원본은 그대로)
         // 데이터 칸 도우미 Acora.data: 아티팩트 보기 화면(data=live, 주인)은 부모 창이 중계, 그 밖(기본 앱에서 보기·보드 칸)은 읽기 전용 사본. 데이터는 주인만
-        html = withData(html, r !== 'owner' ? { rows: [] } : url.searchParams.get('data') === 'live' ? { live: true } : { rows: readDataRows(x.id) });
+        const data = r !== 'owner' ? { rows: [] } : url.searchParams.get('data') === 'live' ? { live: true } : { rows: readDataRows(x.id) };
         await view(x.id, as);
-        const host = String(req.headers.host || ''); // 서버가 이미 127.0.0.1/localhost:포트만 받지만 CSP에 넣기 전에 한 번 더 형식 확인
-        if (!/^(127\.0\.0\.1|localhost):\d{1,5}$/.test(host)) throw err(400, 'BAD_HOST');
-        // 아티팩트 격리: 인터넷 끊김 + 앱 내장 라이브러리(/lib/)만 (shared/blockcsp.mjs artifactCsp, 채팅 속 iframe과 같은 규칙)
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': artifactCsp('http://' + host, { sandbox: true }), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
-        res.end(html); return true;
+        return sendRaw(req, res, url, readHtml(x), data);
       }
       // 데이터 칸 (주인만, 같은 출처 JSON은 서버 공통 검사)
       if (dm[2] === '/data') {
