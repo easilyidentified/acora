@@ -272,7 +272,7 @@ function MsgMore({ msg, human, as, convId, flash }) {
   );
 }
 
-export default function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel, panelKey, more = false, convId, flash }) {
+function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel, panelKey, more = false, convId, flash }) {
   const human = msg.authorType === 'human';
   const parts = useMemo(() => (human ? [] : splitArtifacts(msg.text)), [human, msg.text]);
   return (
@@ -294,4 +294,17 @@ export default function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = 
       {more && !live && (String(msg.text || '').trim() || msg.parts?.length > 0) && <MsgMore msg={msg} human={human} as={as} convId={convId} flash={flash} />}
     </div>
   );
+}
+// 메시지 줄은 그 메시지 자료가 바뀔 때만 다시 그림 (긴 대화에서 타자·흘려보내기·상태 줄이 지난 메시지의 마크다운을 다시 그리지 않게).
+// 보장은 이 파일 한 곳에서: 자료 칸만 비교하고, 손잡이(onOpen·onSaved·onPanel·flash)는 늘 같은 함수로 바꿔 넘김(안에서 부른 쪽의 최신 손잡이를 부름)
+//   → 부르는 쪽이 손잡이를 어떻게 만들든(useCallback 없어도) 같게 동작
+const HANDLERS = ['onOpen', 'onSaved', 'onPanel', 'flash'];
+const DATA = ['msg', 'agentId', 'as', 'live', 'panelKey', 'more', 'convId'];
+const sameRow = (a, b) => DATA.every((k) => a[k] === b[k]) && HANDLERS.every((k) => !a[k] === !b[k]);
+const Row = React.memo(ChatMessage, sameRow);
+export default function ChatMessageRow(props) {
+  const latest = useRef(props); latest.current = props;
+  const stable = useMemo(() => Object.fromEntries(HANDLERS.map((k) => [k, (...a) => latest.current[k]?.(...a)])), []);
+  const h = {}; for (const k of HANDLERS) h[k] = props[k] ? stable[k] : undefined; // 손잡이가 없으면 없음 그대로 (있고 없음은 비교함)
+  return <Row {...props} {...h} />;
 }
