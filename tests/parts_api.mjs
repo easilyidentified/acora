@@ -1,7 +1,7 @@
 // 대화 조각 시험 (11-28 S2, shared/parts.mjs · docs/specs/workflow-quote-v0.md 구조 1). 진짜 claude 없음: 가짜 claude 'ECHO:' = 세션에 들어간 글 전체를 되돌림
 // K1 글 + 파일·사진·workflow 조각 → 저장은 조각 그대로(글에 섞이지 않음) · K2 세션에는 펼친 글(<attachments> · <workflow> · plan-json)
 // K3 글 없이 조각만 → 제목 = 조각 이름 · K4 거절(모르는 종류·너무 많음·빈 workflow·글도 조각도 없음) · K5 긴 인용(64KB 넘음)도 통과 · K6 조각 없는 옛 글 그대로 · K7 사진 올리기 = 미리보기 번호
-// K9 아티팩트 고치기 인용 조각 + 답 replyTo (12-02 R5)
+// K9 아티팩트 고치기 인용 조각 + 답 replyTo (12-02 R5) · K10 첨부 = 숨은 대화 폴더 .acora/<대화>/attachments · 옛 첨부 폴더는 처음 쓸 때 옮기고 옛 경로를 든 조각은 새 경로로 (v5 S6)
 // 사용: node tests/parts_api.mjs   (PORT=4315 기본)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -93,6 +93,19 @@ try {
   const m9 = p9.body.message, a9 = await answerTo(c.id, m9?.id), back9 = splitArtifacts(m9?.parts?.[0]?.text || '').find((x) => x.art)?.art;
   log('K9 아티팩트 인용 → 답 replyTo = 보낸 글 id · 인용 블록 그대로 다시 읽힘 (본문 속 ``` 줄 포함)', p9.status === 201 && a9?.replyTo === m9.id && back9?.title === '결과지' && back9.html === html9 && (a9?.text || '').includes('<quote source="아티팩트: 결과지">'),
     `${p9.status} ${a9?.replyTo} ${m9?.id} ${back9?.title}`);
+
+  // K10 (v5 S6) 첨부 자리 = <작업 폴더>/.acora/<대화>/attachments (작업 폴더 칸 목록에 안 보임) · 옛 <작업 폴더>/attachments/<대화>는 그 대화 세션이 처음 뜰 때 옮김 · 옛 경로를 든 조각 = 세션에는 새 경로 · 대화 지우기 = 그 폴더째
+  const up10 = up2.body.path || '', work10 = up10.split(path.sep + '.acora' + path.sep)[0];
+  const c10 = (await api('POST', '/api/convs', { as: ME })).body.conv, old10 = path.join(work10, 'attachments', c10.id, '옛.txt'), new10 = path.join(work10, '.acora', c10.id, 'attachments', '옛.txt');
+  fs.mkdirSync(path.dirname(old10), { recursive: true }); fs.writeFileSync(old10, '옛 첨부');
+  const p10 = await api('POST', `/api/convs/${c10.id}/messages`, { as: ME, text: '옛 첨부 ECHO:', parts: [{ type: 'file', path: old10, name: '옛.txt' }] });
+  const a10 = await answerTo(c10.id, p10.body.message?.id);
+  const moved10 = fs.existsSync(new10) && !fs.existsSync(old10);
+  await api('DELETE', `/api/convs/${c10.id}`, { as: ME });
+  log('K10 첨부 = 숨은 대화 폴더 · 옛 첨부 옮김 · 옛 경로 → 새 경로 · 지우면 폴더째', up10.endsWith(path.join('.acora', c.id, 'attachments', '메모.txt')) && fs.existsSync(up10)
+    && (a10?.text || '').includes(`path="${new10}"`) && !(a10?.text || '').includes(`path="${old10}"`) && !fs.existsSync(path.dirname(old10)) && p10.body.message?.parts[0].path === old10
+    && !fs.existsSync(path.join(work10, '.acora', c10.id)) && moved10,
+    `${up10} · ${(a10?.text || '').match(/path="[^"]*"/)?.[0]} · 옛 폴더 ${fs.existsSync(path.dirname(old10))}`);
 } catch (e) { console.log('중단', e?.stack || e); results.push(false); }
 finally {
   osx.killTree(srv, { wait: true });

@@ -4,12 +4,13 @@
 // P6 갈래 아님 · P7 판단 못 읽음 → 중단 · P8 여기서 확인(paused·고쳐서 다시·계속·대기열) · P9 TodoWrite → Claude 계획
 // P4 계획 중 보낸 일반 말 = 대기열, 계획이 끝난 뒤 처리 · P5 중단 = 지금 단계 멈춤 + status 'stopped', 다음 단계 안 감, 대기열은 이어 처리
 // P18~P20 (11-28 C1): 시작점 병렬 → 합류 · 갈래 출구 여러 화살표(g·h·i) 모두 실행 → 합류 · 닿지 않는 노드 = 400 + 이유, 옛 계획에 시작점
+// P17 (v5 S2) 백그라운드 셸만 남긴 단계 = 세지 않음 → 멈춤 없이 다음 단계 · P22 (v5 S1) AI가 workflow_start {id} = [실행]과 같은 결과 · 도는 중 거절 한 줄 · 모르는 id 거절
 // 사용: node tests/plan_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
 import { seedStore } from './seed.mjs';
 import { fakeEngineEnv } from './seed.mjs'; // 가짜 엔진 환경 (기본 = 가짜 claude만 설치, ENGINES=codex = 가짜 codex만, claude,codex = 둘 다)
-import { CAPS as ENGINE_CAPS, ENGINE } from './engine-view.mjs'; // 시험 대화의 엔진이 스스로 밝힌 것 (병렬 묶음 = parallelSubagents 엔진만 한 턴, 아니면 하나씩 차례로)
+import { CAPS as ENGINE_CAPS } from './engine-view.mjs'; // 시험 대화의 엔진이 스스로 밝힌 것 (병렬 묶음 = parallelSubagents 엔진만 한 턴, 아니면 하나씩 차례로)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -196,19 +197,43 @@ try {
   const cp16 = cleanPlan({ nodes: [step('x', '', [{ type: 'query', text: 'q' }]), step('y', '', []), step('z', '', []), step('w', '', [], 'branch')],
     edges: [edge('x', 'out', 'y'), edge('x', 'out', 'z'), edge('x', 'out', 'y'), edge('x', 'out', 'w'), edge('w', 'yes', 'y'), edge('w', 'yes', 'z')] }); // 11-28 C1: 갈래 출구도 여러 개 = 병렬 · 같은 화살표 두 번만 하나로 (+ 시작점 화살표)
   log('P16 준비된 것만 묶음 · 출구 규칙', k1.join(',') === 'b,c' && k2.join(',') === 'b2' && k3.join(',') === 'd' && cp16.edges.length === 6, `${k1} | ${k2} | ${k3} · 화살표 ${cp16.edges.length}`);
-  // P17 (11-25) 백그라운드 남긴 단계: 다음 단계로 바로 가지 않고 멈춤(why 'bg') → 계속 → 다음 단계
-  //   백그라운드 표시(tool_use background)는 Claude 번역기만 냄 (run_in_background). Codex 명령 항목은 끝나야 닫힘 → 남긴 일 없음 = 멈추지 않고 다음 단계로
-  const BG = ENGINE === 'claude';
+  // P17 (v5 S2) 백그라운드 셸(개발 서버처럼 계속 도는 것)만 남긴 단계: 단계 끝 셈에 안 넣음 → 멈춤·확인 카드 없이 다음 단계 (옛 why='bg' 없음)
   const c17 = await newConv();
   await api('POST', `/api/convs/${c17.id}/plan`, { as: ME, plan: { nodes: [step('a', '', [{ type: 'query', text: 'BG: 크롤링' }]), step('b', '', [{ type: 'query', text: '저장' }])], edges: [edge('a', 'out', 'b')] } });
-  const v17 = BG ? await poll(async () => { const v = await view(c17.id); return v.conv.run?.status === 'paused' && !v.working && v; }) : null;
-  const before17 = (v17?.messages || []).filter((m) => m.planStep).length;
-  const go17 = BG ? await api('POST', `/api/convs/${c17.id}/plan/continue`, { as: ME }) : null;
   const w17 = await poll(async () => { const v = await view(c17.id); return v.conv.run?.status === 'done' && !v.working && v; });
   const m17 = w17?.messages || [];
-  log('P17 백그라운드 남긴 단계 = 멈춤 후 계속 (백그라운드 표시가 없는 엔진 = 멈춤 없이 끝까지)', (BG ? v17?.conv.run.why === 'bg' && v17.conv.run.paused === 'a' && before17 === 1 && go17.status === 200 : m17.some((m) => m.authorType === 'agent' && /백그라운드에서 돌리는 중/.test(m.text)))
-    && m17.filter((m) => m.planStep).length === 2 && !('why' in (w17?.conv.run || {})) && !('paused' in (w17?.conv.run || {})),
-    `${JSON.stringify(v17?.conv.run)} · ${before17} · ${JSON.stringify(w17?.conv?.run)}`);
+  log('P17 백그라운드 셸만 남긴 단계 = 멈춤 없이 끝까지', m17.some((m) => m.authorType === 'agent' && /백그라운드에서 돌리는 중/.test(m.text))
+    && m17.filter((m) => m.planStep).length === 2 && !('why' in (w17?.conv.run || {})) && !('paused' in (w17?.conv.run || {})) && !('waiting' in (w17?.conv.run || {})),
+    `${JSON.stringify(w17?.conv?.run)}`);
+
+  // P22 (v5 S1) AI가 workflow_start {id}: id = workflow_draft가 돌려준 id → [실행](POST …/plan)과 같은 서버 함수 = 같은 실행 · 도는 중이면 거절 한 줄 · 모르는 id 거절
+  const c22 = await newConv();
+  await api('POST', `/api/convs/${c22.id}/messages`, { as: ME, text: 'MCP:workflow_draft 짜줘' });
+  const d22 = await poll(async () => { const v = await view(c22.id); const m = v.messages.find((x) => x.parts?.[0]?.type === 'workflow'); return m && !v.working && v.messages.some((x) => /앱 도구 결과/.test(x.text || '')) && { m, v }; });
+  const said22 = d22?.v.messages.find((x) => /앱 도구 결과/.test(x.text || ''))?.text || '';
+  await api('POST', `/api/convs/${c22.id}/messages`, { as: ME, text: `MCP:workflow_start MCPID:${d22?.m.id} 시작해` });
+  const v22 = await poll(async () => { const v = await view(c22.id); return v.conv.run?.status === 'done' && !v.working && v; });
+  const c22b = await newConv(); // 사람 [실행] = 같은 workflow를 POST …/plan
+  await api('POST', `/api/convs/${c22b.id}/plan`, { as: ME, plan: d22?.m.parts[0].plan });
+  const v22b = await poll(async () => { const v = await view(c22b.id); return v.conv.run?.status === 'done' && !v.working && v; });
+  const steps22 = (v) => (v?.messages || []).filter((m) => m.planStep).map((m) => `${m.planStep.n}/${m.planStep.N} ${m.planStep.name}|${m.text}`).join(' ; ');
+  const plan22 = (v) => JSON.stringify((v?.conv.plans || []).at(-1)?.nodes.map(({ id, kind, name, items }) => ({ id, kind, name, items })));
+  log('P22a workflow_draft 답에 id · workflow_start(id) = [실행]과 같은 실행 (같은 계획·같은 단계 글)', said22.includes(`id ${d22?.m.id}`) && !!v22 && (v22.conv.plans || []).length === 1 && v22.conv.plans[0].by === 'user'
+    && steps22(v22) && steps22(v22) === steps22(v22b) && plan22(v22) === plan22(v22b) && v22.messages.some((m) => /앱 도구 결과: workflow를 시작했다/.test(m.text || '')),
+    `${said22.slice(0, 80)} · ${steps22(v22)} ‖ ${steps22(v22b)}`);
+  // 도는 중: 단계 턴 안에서 AI가 workflow_start → 거절 한 줄 (도는 workflow는 그대로 끝까지) · 모르는 id
+  const c23 = await newConv();
+  await api('POST', `/api/convs/${c23.id}/messages`, { as: ME, text: 'MCP:workflow_draft 짜줘' });
+  const d23 = await poll(async () => { const v = await view(c23.id); const m = v.messages.find((x) => x.parts?.[0]?.type === 'workflow'); return m && !v.working && v.messages.some((x) => /앱 도구 결과/.test(x.text || '')) && m; });
+  await api('POST', `/api/convs/${c23.id}/plan`, { as: ME, plan: { nodes: [step('a', '', [{ type: 'query', text: `MCP:workflow_start MCPID:${d23?.id}` }]), step('b', '', [{ type: 'query', text: '정리' }])], edges: [edge('a', 'out', 'b')] } });
+  const v23 = await poll(async () => { const v = await view(c23.id); return v.conv.run?.status === 'done' && !v.working && v; });
+  const no23 = (v23?.messages || []).find((m) => /앱 도구 결과/.test(m.text || '') && /도는 workflow/.test(m.text || ''));
+  await api('POST', `/api/convs/${c23.id}/messages`, { as: ME, text: 'MCP:workflow_start MCPID:MSG-nope 시작해' });
+  const bad23 = await poll(async () => (await view(c23.id)).messages.find((m) => /앱 도구 결과/.test(m.text || '') && /MSG-nope/.test(m.text || '')));
+  const v23b = await view(c23.id);
+  log('P22b 도는 중 workflow_start = 거절 한 줄 (도는 것 그대로) · 모르는 id 거절', !!no23 && /이미 도는 workflow가 있어 시작하지 않았다/.test(no23.text) && (v23?.conv.plans || []).filter((p) => p.by === 'user').length === 1
+    && v23.messages.filter((m) => m.planStep).length === 2 && !!bad23 && /workflow가 없다/.test(bad23.text) && (v23b.conv.plans || []).filter((p) => p.by === 'user').length === 1,
+    `${no23?.text?.slice(0, 80)} · ${bad23?.text?.slice(0, 80)}`);
 
   // P18 (11-28 C1) 시작점 병렬: start → {a, b} → c. 첫 턴 = a·b 병렬 묶음 (지도 포함), c는 둘 뒤
   const c18 = await newConv();

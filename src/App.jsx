@@ -90,11 +90,11 @@ export default function App() {
   const head = (
     <div className="app-head" data-side-head>
       {!folded && <AppSwitcher active={active} botsId={BOTS} onSelect={select} />}
-      {!folded && upd && <button className="aw-navb app-upd" data-app-update title={`새 버전 ${upd.latest} 받기 (설치 파일을 받아 다시 설치하면 데이터는 그대로)`} aria-label="새 버전 받기" onClick={() => window.open(upd.url, '_blank', 'noopener')}><IconDownload size={15} /></button>}
+      {!folded && upd && <button className="ib aw-navb app-upd" data-app-update title={`새 버전 ${upd.latest} 받기 (설치 파일을 받아 다시 설치하면 데이터는 그대로)`} aria-label="새 버전 받기" onClick={() => window.open(upd.url, '_blank', 'noopener')}><IconDownload size={15} /></button>}
       {!folded && waiting > 0 && <button className="st-badge" data-needs-badge title={`${TIP.needs} ${waiting}개 · 눌러서 열기`} aria-label={`${TIP.needs} ${waiting}개`} onClick={() => agentNav.current?.jump?.()}><IconBell size={13} />{waiting}</button>}
-      <button className="aw-navb" data-side-fold onMouseEnter={() => folded && setPeek(true)} title={`${folded ? '메뉴 펼치기' : '메뉴 접기'} ${FOLD_KEY}${needsDot ? ` · 나를 기다리는 대화 ${waiting}개` : ''}`} aria-label={folded ? '메뉴 펼치기' : '메뉴 접기'} aria-pressed={folded} onClick={() => setFolded(!folded)}><IconSidebar size={16} />{needsDot && <span className="app-fold-dot" data-needs-dot />}</button>
-      <button className="aw-navb" data-nav="back" title="뒤로" aria-label="뒤로" disabled={!agentCan(-1) && !appCan(-1)} onClick={() => go(-1)}><IconBack size={16} /></button>
-      <button className="aw-navb" data-nav="fwd" title="앞으로" aria-label="앞으로" disabled={!agentCan(1) && !appCan(1)} onClick={() => go(1)}><IconFwd size={16} /></button>
+      <button className="ib aw-navb" data-side-fold onMouseEnter={() => folded && setPeek(true)} title={`${folded ? '메뉴 펼치기' : '메뉴 접기'} ${FOLD_KEY}${needsDot ? ` · 나를 기다리는 대화 ${waiting}개` : ''}`} aria-label={folded ? '메뉴 펼치기' : '메뉴 접기'} aria-pressed={folded} onClick={() => setFolded(!folded)}><IconSidebar size={16} />{needsDot && <span className="app-fold-dot" data-needs-dot />}</button>
+      <button className="ib aw-navb" data-nav="back" title="뒤로" aria-label="뒤로" disabled={!agentCan(-1) && !appCan(-1)} onClick={() => go(-1)}><IconBack size={16} /></button>
+      <button className="ib aw-navb" data-nav="fwd" title="앞으로" aria-label="앞으로" disabled={!agentCan(1) && !appCan(1)} onClick={() => go(1)}><IconFwd size={16} /></button>
     </div>
   );
   // 메뉴 접기 움직임 (M2, 8절 1): 접을 때 = CSS(appshell.css, data-side-from=open일 때만 폭이 줄고 글이 먼저 흐려진 뒤 숨김)

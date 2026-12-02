@@ -13,6 +13,7 @@ import './artifactView.css';
 import './panelChat.css';
 import { useRise } from '../motion.js';
 import { useStickToBottom } from './useStickToBottom.js';
+import { LimitLine } from './LimitLine.jsx'; // 한도 기다림 줄 (v5 S3)
 
 /**
  * 오른쪽 패널 대화 (Workflow 편집기·아티팩트 보기 공용). 계약: docs/specs/batch-night-1.md [가]
@@ -59,8 +60,8 @@ export function QueuedMsg({ msg, convId, ME, flash, onDone }) {
     .catch((e) => { flash(e.message === 'QUEUE_NOT_FOUND' ? '이미 답하기 시작했어요' : `취소하지 못했어요 (${e.message})`); onDone(); });
   return (
     <div className="aw-msg me cq" data-queued={msg.id}>
-      <button className="cq-x" data-queue-cancel title="보내기 취소" aria-label="보내기 취소" onClick={cancel}><IconX size={12} /></button>
-      <div className="aw-bubble">{msg.text}</div>
+      <button className="ib cq-x" data-queue-cancel title="보내기 취소" aria-label="보내기 취소" onClick={cancel}><IconX size={12} /></button>
+      <div className="aw-bubble" data-prompt-body>{msg.text}</div>
     </div>
   );
 }
@@ -207,7 +208,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
     <div className="av-chat pc" ref={rootRef} data-pc data-conv={convId || ''} data-conv-view={convId || ''}>
       <div className="pc-h">
         {!fixed && <div className="pc-hist" ref={histRef}>
-          <button className={`wf-ib pc-ib ${list ? 'on' : ''}`} data-pc-history aria-expanded={!!list} title="대화 기록" aria-label="대화 기록" onClick={openList}><IconClock size={15} /></button>
+          <button className={`ib wf-ib pc-ib ${list ? 'on' : ''}`} data-pc-history aria-expanded={!!list} title="대화 기록" aria-label="대화 기록" onClick={openList}><IconClock size={15} /></button>
           {list && (
             <div className="pc-menu" role="menu" aria-label="대화 기록" data-pc-list>
               <button role="menuitem" className="pc-new" data-pc-new title="새 대화" onClick={() => pick('')}><IconPlus size={14} /><span>새 대화</span></button>
@@ -237,6 +238,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
           {data.working && <LiveLine data={data} />}
           {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
           <PlanPauseCard conv={convId ? data.conv : null} onContinue={() => planAct('continue')} onRetry={(note) => planAct('retry', { note })} />
+          <LimitLine conv={convId ? data.conv : null} ME={ME} flash={flash} />
           {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
         </div>
       </div>

@@ -48,13 +48,13 @@ export default function WorkflowCard({ title, plan, dkey: key0 }) {
   return (
     <div className={`gu-wf ${big ? 'big' : ''}`} ref={ref} data-ui-workflow>
       <div className="gu-wf-h"><IconFlow size={14} /><b className="aw-ellipsis">{title}</b><span className="gu-wf-n">단계 {steps}</span>
-        <button type="button" className={`pl-ib ${big ? 'on' : ''}`} data-wf-big aria-pressed={big} title={big ? '작게' : '크게'} aria-label={big ? '작게' : '크게'} onClick={() => setBig((x) => !x)}><IconExpand size={14} /></button>
+        <button type="button" className={`ib pl-ib ${big ? 'on' : ''}`} data-wf-big aria-pressed={big} title={big ? '작게' : '크게'} aria-label={big ? '작게' : '크게'} onClick={() => setBig((x) => !x)}><IconExpand size={14} /></button>
       </div>
       <CardCanvas dkey={dkey} plan={plan} big={big} />
       <div className="gu-wf-a">
         <button type="button" className="pl-ib pri" data-wf-run disabled={busy} title="실행 (이 대화로 보냄)" aria-label="실행" onClick={run}><IconPlay size={14} /></button>
-        <button type="button" className="pl-ib" data-wf-import title="가져오기 (입력칸 캔버스로)" aria-label="가져오기" onClick={imp}><IconDownload size={14} /></button>
-        <button type="button" className="pl-ib" data-wf-copy title="복사" aria-label="복사" onClick={copy}><IconCopy size={14} /></button>
+        <button type="button" className="ib pl-ib" data-wf-import title="가져오기 (입력칸 캔버스로)" aria-label="가져오기" onClick={imp}><IconDownload size={14} /></button>
+        <button type="button" className="ib pl-ib" data-wf-copy title="복사" aria-label="복사" onClick={copy}><IconCopy size={14} /></button>
         {st && <span className="gu-wf-st" role="status">{st}</span>}
       </div>
     </div>

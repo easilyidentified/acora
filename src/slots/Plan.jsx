@@ -1,13 +1,14 @@
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ReactFlow, ReactFlowProvider, Background, Panel, Handle, Position, useNodesState, useEdgesState, useReactFlow, useNodesInitialized, useViewport } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { IconAlert, IconBranch, IconBulb, IconCheck, IconClock, IconEye, IconExpand, IconFitView, IconMinus, IconPlay, IconDown, IconDownload, IconReturn, IconFlag, IconFlow, IconList, IconPlus, IconSend, IconShrink, IconSpark, IconStop, IconUp, IconX } from './icons.jsx';
+import { IconAlert, IconBranch, IconBulb, IconCheck, IconClock, IconEye, IconExpand, IconFile, IconFitView, IconMinus, IconPlay, IconDown, IconDownload, IconReturn, IconFlag, IconFlow, IconList, IconPlus, IconSend, IconShrink, IconSpark, IconStop, IconUp, IconX } from './icons.jsx';
 import { StatusMark, CHIP_STATE } from '../status.jsx'; // 칩 색 = 상태 4종과 같게 (cur 작업 중 · pause 나를 기다림 · halt 실패 · done 끝남)
 import { api, q, copyText } from './awUtil.js';
 import { ME } from '../me.js';
 import { modKey, kbd } from './keys.js';
 import { partToClip, clipToPart } from '../../shared/parts.mjs';
-import { planOrder, planStart } from '../../shared/planOrder.mjs';
+import { planOrder, planStart, CONV_DIR, stepFile, keepsFile } from '../../shared/planOrder.mjs';
+import FileViewer from './FileViewer.jsx';
 import { layoutPlan, LAYOUT, withStart, whenText, reachable } from '../../shared/plan.mjs';
 import { canvasProps, useShiftWheel, useCanvasMenu, CanvasMenu, menuItems } from './canvasControls.jsx';
 import PlanEdge from './PlanEdge.jsx';
@@ -99,7 +100,7 @@ function PlanNode({ id, data, selected }) {
             </select>
             {it.type === 'blank' && <Field className="pl-label nodrag" data-plan-label value={it.label || ''} maxLength={30} placeholder="라벨" title="라벨" readOnly={ro} onValue={(label) => setItem(i, { label }, true)} />}
             <Field as="textarea" className="pl-text nodrag nowheel" data-plan-text rows={1} value={it.text} title={LABEL[it.type]} aria-label={LABEL[it.type]} readOnly={ro} onValue={(text) => setItem(i, { text }, true)} />
-            {!ro && <button className="pl-x nodrag" data-plan-item-del title="줄 지우기" aria-label="줄 지우기" onClick={() => set({ items: node.items.filter((_, j) => j !== i) })}><IconX size={11} /></button>}
+            {!ro && <button className="ib pl-x nodrag" data-plan-item-del title="줄 지우기" aria-label="줄 지우기" onClick={() => set({ items: node.items.filter((_, j) => j !== i) })}><IconX size={11} /></button>}
           </div>
         ))}
         {!ro && <button className="pl-add nodrag" data-plan-item-add title="항목 더하기" aria-label="항목 더하기" onClick={() => set({ items: [...node.items, { type: 'query', text: '' }] })}>ㄴ<IconPlus size={11} /></button>}
@@ -159,7 +160,7 @@ function StartNode({ id, data, selected }) {
   return (
     <div className={`pl-start ${selected ? 'on' : ''}`} ref={ref} data-plan-start={id}>
       <span className="pl-dot" title="시작점"><IconPlay size={22} /></span>
-      <button className={`pl-when nodrag ${w ? 'set' : ''}`} data-plan-when title={w ? `언제: ${whenText(w)}` : '언제 (비움 = 보낼 때 한 번)'} aria-label="언제" aria-expanded={open} disabled={ed.readOnly} onClick={() => setOpen((x) => !x)}>
+      <button className={`pl-when nodrag ${w ? 'set' : 'ib'}`} data-plan-when title={w ? `언제: ${whenText(w)}` : '언제 (비움 = 보낼 때 한 번)'} aria-label="언제" aria-expanded={open} disabled={ed.readOnly} onClick={() => setOpen((x) => !x)}>
         <IconClock size={12} />{w ? <span>{whenText(w)}</span> : null}
       </button>
       {open && <WhenPop when={w} onSet={(when) => ed.update(id, { when })} />}
@@ -203,7 +204,7 @@ function KeysButton() {
   }, [open]);
   return (
     <div className="pl-keys" ref={ref}>
-      <button type="button" className={`pl-ib ${open ? 'on' : ''}`} data-plan-keys aria-expanded={open} title="단축키" aria-label="단축키" onClick={() => setOpen((x) => !x)}><IconBulb size={14} /></button>
+      <button type="button" className={`ib pl-ib ${open ? 'on' : ''}`} data-plan-keys aria-expanded={open} title="단축키" aria-label="단축키" onClick={() => setOpen((x) => !x)}><IconBulb size={14} /></button>
       {open && <div className="pl-keys-pop" data-plan-keys-pop role="dialog" aria-label="단축키">{KEYS.map(([l, k]) => <div className="pl-key" key={l}><span>{l}</span><kbd>{kbd(k)}</kbd></div>)}</div>}
     </div>
   );
@@ -235,9 +236,9 @@ function ZoomBox({ ro }) {
   const rf = useReactFlow(), { zoom } = useViewport();
   return (
     <div className={`pl-zoom ${ro ? 'ro' : ''}`} data-plan-zoom-box>
-      <button type="button" className="pl-zb" title="작게" aria-label="작게" onClick={() => rf.zoomOut({ duration: 150 })}><IconMinus size={13} /></button>
+      <button type="button" className="ib pl-zb" title="작게" aria-label="작게" onClick={() => rf.zoomOut({ duration: 150 })}><IconMinus size={13} /></button>
       <span data-plan-zoom>{Math.round(zoom * 100)}%</span>
-      <button type="button" className="pl-zb" title="크게" aria-label="크게" onClick={() => rf.zoomIn({ duration: 150 })}><IconPlus size={13} /></button>
+      <button type="button" className="ib pl-zb" title="크게" aria-label="크게" onClick={() => rf.zoomIn({ duration: 150 })}><IconPlus size={13} /></button>
     </div>
   );
 }
@@ -504,15 +505,15 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
         </>}
       </Ctx.Provider>
       <div className="pl-tools">
-        {!ro && <><button type="button" className={`pl-ib pl-ans-btn ${ans?.el.hasAttribute('data-plan-ans-btn') ? 'on' : ''}`} data-plan-ans-btn aria-haspopup="menu" title="답변 형식 (고른 단계 · 안 고르면 모든 단계)" aria-label="답변 형식"
+        {!ro && <><button type="button" className={`ib pl-ib pl-ans-btn ${ans?.el.hasAttribute('data-plan-ans-btn') ? 'on' : ''}`} data-plan-ans-btn aria-haspopup="menu" title="답변 형식 (고른 단계 · 안 고르면 모든 단계)" aria-label="답변 형식"
           onClick={(e) => { const sel = latest.current.nodes.filter((n) => n.selected && n.data.node.kind === 'step').map((n) => n.id); openAns(sel.length ? sel : null, e.currentTarget); }}><AnsIcon size={14} /><IconDown size={10} /></button>
           <span className="pl-tsep" aria-hidden="true" /></>}
-        {view === 'canvas' && <button type="button" className={`pl-ib ${simple ? 'on' : ''}`} data-plan-simple aria-pressed={!!simple} title="간단히 보기" aria-label="간단히 보기" disabled={!nodes.some((n) => !isStart(n))} onClick={toggleSimple}>
+        {view === 'canvas' && <button type="button" className={`ib pl-ib ${simple ? 'on' : ''}`} data-plan-simple aria-pressed={!!simple} title="간단히 보기" aria-label="간단히 보기" disabled={!nodes.some((n) => !isStart(n))} onClick={toggleSimple}>
           {simpling ? <StatusMark st={{ s: 'working' }} tip="간단히 보기" /> : <IconEye size={14} />}</button>}
-        {view === 'canvas' && <button type="button" className="pl-ib" data-plan-fit title="맞춤 (노드가 다 보이게)" aria-label="맞춤" onClick={() => rf.fitView({ ...FIT, duration: 200 })}><IconFitView size={14} /></button>}
-        <button type="button" className="pl-ib" data-plan-view={view === 'canvas' ? 'list' : 'canvas'} title={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'} aria-label={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'}
+        {view === 'canvas' && <button type="button" className="ib pl-ib" data-plan-fit title="맞춤 (노드가 다 보이게)" aria-label="맞춤" onClick={() => rf.fitView({ ...FIT, duration: 200 })}><IconFitView size={14} /></button>}
+        <button type="button" className="ib pl-ib" data-plan-view={view === 'canvas' ? 'list' : 'canvas'} title={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'} aria-label={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'}
           onClick={() => setView(view === 'canvas' ? 'list' : 'canvas')}>{view === 'canvas' ? <IconList size={14} /> : <IconFlow size={14} />}</button>
-        <button type="button" className={`pl-ib ${full ? 'on' : ''}`} data-plan-full aria-pressed={full} title={full ? '작게 (Esc)' : '전체 화면'} aria-label={full ? '작게' : '전체 화면'} onClick={toggleFull}>{full ? <IconShrink size={14} /> : <IconExpand size={14} />}</button>
+        <button type="button" className={`ib pl-ib ${full ? 'on' : ''}`} data-plan-full aria-pressed={full} title={full ? '작게 (Esc)' : '전체 화면'} aria-label={full ? '작게' : '전체 화면'} onClick={toggleFull}>{full ? <IconShrink size={14} /> : <IconExpand size={14} />}</button>
       </div>
       {!ro && <KeysButton />}
       {simpleErr && <div className="pl-simple-err" data-plan-simple-err role="alert">{simpleErr}</div>}
@@ -661,17 +662,9 @@ function PlanClock({ plan, run }) {
   const est = plan.nodes.reduce((a, n) => a + (done.has(n.id) ? 0 : n.est || 0), 0), took = Math.max(0, (Date.now() - Date.parse(run?.startedAt || plan.createdAt)) / 1000);
   return <span className={`pl-clock ${est && took > est * 1.5 ? 'over' : ''}`} data-plan-clock title={est ? `경과 / 예상 ${Math.round(est / 60) || 1}분` : '경과'}>{mmss(took)}{est > 0 && <i>{` / ${mmss(est)}`}</i>}</span>;
 }
-// 접기 (v4 R7): 맨 왼쪽 아이콘 → 한 줄 요약 '제목 · n/N · 지금 단계 이름'. 접힘은 이 PC 기억 (모든 대화 같이)
+// 접기 (v5 S5, v4 R7 바꿈): 진행 줄 왼쪽 아래에 매달린 손잡이 탭 → 줄 전체가 접혀 사라지고 탭만 남음. 접힘은 이 PC 기억 (모든 대화 같이)
 const FOLD_KEY = 'acora.planBar.folded';
 const readFold = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
-const ACTIVE = new Set(['cur', 'pause', 'halt']); // 지금 단계 (again = 다시 돌 차례라 지금 아님)
-function foldSummary(v) {
-  if (!v.plan) return { title: v.title, rest: '' };
-  const nodes = v.lanes.flatMap((l) => l.nodes), num = (n) => v.nums[n.id] || 0;
-  const now = nodes.find((n) => ACTIVE.has(v.st[n.id])), total = Math.max(0, ...nodes.map(num));
-  const at = now ? num(now) : Math.max(0, ...nodes.filter((n) => v.st[n.id] === 'done').map(num));
-  return { title: v.title, rest: [`${at}/${total}`, now?.name || ''].filter(Boolean).join(' · ') };
-}
 export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messages = [], onImport }) {
   const [all, setAll] = useState(null);
   const [fold, setFold0] = useState(readFold);
@@ -679,6 +672,8 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
   const [cur, setCur] = useState(null); // 고른 줄 {key, lane} (null = 기본)
   const [pop, setPop] = useState(null); // {pid, id, x, pin}
   const [list, setList] = useState(false);
+  const [supp, setSupp] = useState(null); // 보충 내용 미리보기 (v5 S6): 작업 폴더 항목 + rel·abs | {err}
+  useEffect(() => { setSupp((x) => (x?.err ? null : x)); }, [pop?.pid, pop?.id]); // 오류 한 줄은 그 팝오버에만
   const ref = useRef(), rowsRef = useRef(), listRef = useRef(), hov = useRef(), lock = useRef(0), prog = useRef(0), scrollT = useRef(), lastEl = useRef(), nav = useRef({ rows: [], rowIdx: 0 });
   const recent = conv?.plans || [], run = conv?.run;
   const key = recent.map((p) => p.id).join(',');
@@ -762,10 +757,11 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
     return () => { sc.removeEventListener('scroll', on); cancelAnimationFrame(raf); };
   }, [shown, convId]);
   // bar에 보이는 프롬프트 = 대화 안 그 글 오른쪽에 얇은 세로 선 (.pl-cur-prompt)
+  //   v6 U5: 선은 그 줄의 본문 [data-prompt-body](내 말 = 첨부+말풍선 · 대기 중 말 = 말풍선 · 단계 카드)에만 → 아래 줄(복사·시간)까지 안 내려옴. 줄 찾기(promptEl)는 그대로
   const curKey = rows[rowIdx]?.key;
   useEffect(() => {
     const host = ref.current?.parentElement; if (!host) return;
-    const e = entries.find((x) => x.key === curKey), t = shown && e ? promptEl(host, e) : null;
+    const e = entries.find((x) => x.key === curKey), t = shown && e ? promptEl(host, e)?.querySelector('[data-prompt-body]') : null;
     for (const x of host.querySelectorAll('.pl-cur-prompt')) if (x !== t) x.classList.remove('pl-cur-prompt');
     t?.classList.add('pl-cur-prompt');
   });
@@ -804,6 +800,18 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
   const pv = pop && views.find((w) => w.plan?.id === pop.pid), pn = pv && pv.plan.nodes.find((n) => n.id === pop.id);
   const choice = pn && pv.r?.done.find((x) => x.nodeId === pn.id && x.choice)?.choice;
   const jump = () => { const t = target(pv.plan, pn); if (t) hit(t); setPop(null); };
+  // 보충 내용 (v5 S6): 짧게·생략 단계가 남긴 파일 = <작업 폴더>/.acora/<대화>/workflow/<번호>-<이름>.md (서버 지시와 같은 이름) → 작업 폴더 칸과 같은 미리보기 부품
+  const hasSupp = pn && !pv.claude && pn.kind === 'step' && !!conv?.projectId && pv.st[pn.id] === 'done' && keepsFile(pv.plan, pn);
+  const openSupp = async () => {
+    const dir = `${CONV_DIR}/${convId}/workflow`, name = stepFile(pv.nums[pn.id], pn.name);
+    try {
+      const d = await api('GET', `/api/agents/${encodeURIComponent(conv.projectId)}/work?${q(ME)}&path=${encodeURIComponent(dir)}`), it = (d.items || []).find((x) => x.name === name && !x.dir);
+      if (!it) throw new Error('NO_FILE');
+      const a = d.root.abs.replace(/[\\/]+$/, ''), sep = a.includes('\\') ? '\\' : '/';
+      setPop(null); setSupp({ ...it, rel: `${dir}/${name}`, abs: [a, ...dir.split('/'), name].join(sep) });
+    } catch { setSupp({ err: '보충 내용 파일이 없어요' }); }
+  };
+  const deskNow = () => window.acoraDesktop || {};
 
   const chipIn = (w, n) => <>{w.st[n.id] === 'done' ? <IconCheck size={11} /> : w.st[n.id] === 'pause' ? <IconFlag size={11} /> : w.st[n.id] === 'cur' ? <StatusMark st={{ s: 'working' }} /> : w.st[n.id] === 'again' ? <IconReturn size={11} /> : n.kind === 'branch' ? <IconBranch size={11} /> : null}{w.nums[n.id] || ''}{n.name ? <span className="aw-ellipsis">{n.name}</span> : null}</>;
   // par = 앞 칩과 같은 번호의 단계 (한 단계에서 여러 단계로 갈라진 병렬, 서브 agent로 동시에)
@@ -822,7 +830,7 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
     return (
       <div key={`${e.key}:${k}`} className={`pl-row ${g ? 'lane' : ''}`} data-plan-row={j} {...(g ? { 'data-lane': k } : {})} {...(j === idx ? { 'data-cur': '' } : {})} data-kind={e.plan ? 'plan' : 'text'}>
         {imp && (g ? <span className="pl-nb pl-ghost" aria-hidden="true"><IconDownload size={12} /></span>
-          : <button className="pl-nb" data-plan-import title="가져오기" aria-label="가져오기" onClick={() => { setPop(null); onImport(w.plan); }}><IconDownload size={12} /></button>)}
+          : <button className="ib pl-nb" data-plan-import title="가져오기" aria-label="가져오기" onClick={() => { setPop(null); onImport(w.plan); }}><IconDownload size={12} /></button>)}
         <span className={`pl-bar-t aw-ellipsis ${g ? 'pl-ghost' : ''}`} title={w.claude ? 'AI가 세운 할 일' : w.title} {...(g ? { 'aria-hidden': 'true' } : {})}>{w.claude && <IconSpark size={12} />}{w.title}</span>
         {e.msg ? <span className="pl-ptext aw-ellipsis" title={e.msg.text}>{e.msg.text}</span>
           : <div className="pl-chips">{lane.pre.map((n, i) => ghost(w, n, i === lane.pre.length - 1))}{lane.nodes.map((n, i) => chip(w, n, lane.nodes[i - 1]))}</div>}
@@ -831,29 +839,13 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
   };
   const r = v.r, resumable = !!(r && r.status === 'stopped' && r.at && onResume), side = r && ((r.error && r.status === 'stopped') || r.status === 'running' || r.status === 'paused' || resumable);
   const glow = !!live && entries[idx]?.key !== live; // 도는 workflow가 다른 프롬프트에 있음
-  const foldBtn = (
-    <button className="pl-nb pl-fold" data-plan-fold aria-expanded={!fold} title={fold ? '진행 줄 펼치기' : '진행 줄 접기'} aria-label={fold ? '진행 줄 펼치기' : '진행 줄 접기'} onClick={() => setFold(!fold)}>
-      {fold ? <IconDown size={12} /> : <IconUp size={12} />}
-    </button>
-  );
-  if (fold) {
-    const sm = foldSummary(v);
-    return (
-      <div className="pl-bar folded" ref={ref} data-plan-bar data-folded data-plan={v.plan?.id || ''} data-status={v.plan ? v.status : ''} data-kind={v.plan ? 'plan' : 'text'}>
-        {foldBtn}
-        <span className="pl-sum aw-ellipsis" data-plan-sum title={[sm.title, sm.rest].filter(Boolean).join(' · ')}>
-          {v.plan && v.status === 'running' && <StatusMark st={{ s: 'working' }} />}<b>{sm.title}</b>{sm.rest && <span>{` · ${sm.rest}`}</span>}
-        </span>
-      </div>
-    );
-  }
   return (
-    <div className="pl-bar" ref={ref} data-plan-bar data-by={v.claude ? 'claude' : 'user'} data-plan={v.plan?.id || ''} data-status={v.plan ? v.status : ''} data-kind={v.plan ? 'plan' : 'text'}>
-      {foldBtn}
+    <div className="pl-barwrap" ref={ref} data-folded={fold || undefined}>
+    <div className="pl-bar" data-plan-bar data-by={v.claude ? 'claude' : 'user'} data-plan={v.plan?.id || ''} data-status={v.plan ? v.status : ''} data-kind={v.plan ? 'plan' : 'text'} inert={fold || undefined}>
       <span className="pl-nav">
-        <button className="pl-nb" data-plan-prev title="앞 프롬프트" aria-label="앞 프롬프트" disabled={idx === 0} onClick={() => go(idx - 1)}><IconUp size={12} /></button>
+        <button className="ib pl-nb" data-plan-prev title="앞 프롬프트" aria-label="앞 프롬프트" disabled={idx === 0} onClick={() => go(idx - 1)}><IconUp size={12} /></button>
         <button className={`pl-pos ${list ? 'on' : ''} ${glow ? 'glow' : ''}`} data-plan-pos {...(glow ? { 'data-plan-glow': '' } : {})} aria-expanded={list} title={glow ? '프롬프트 목록 · 도는 workflow 있음' : '프롬프트 목록'} onClick={() => { setPop(null); setList((x) => !x); }}>{`프롬프트 ${idx + 1}/${entries.length}`}</button>
-        <button className="pl-nb" data-plan-next title="다음 프롬프트" aria-label="다음 프롬프트" disabled={idx === entries.length - 1} onClick={() => go(idx + 1)}><IconDown size={12} /></button>
+        <button className="ib pl-nb" data-plan-next title="다음 프롬프트" aria-label="다음 프롬프트" disabled={idx === entries.length - 1} onClick={() => go(idx + 1)}><IconDown size={12} /></button>
       </span>
       <div className="pl-rows" ref={rowsRef} data-plan-rows data-row={rowIdx} style={{ height: ROW + (peek ? PEEK : 0) }} onScroll={onScroll}>
         {views.flatMap((w, j) => w.lanes.map((_, k) => row(w, j, k)))}
@@ -863,6 +855,7 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
         <span className="pl-side">
           {r.error && r.status === 'stopped' && <span className="pl-bar-err aw-ellipsis" data-plan-error title={r.error}>{r.error}</span>}
           {r.status === 'running' && v.plan?.createdAt && <PlanClock plan={v.plan} run={r} />}
+          {r.status === 'running' && r.waiting && <span className="pl-wait" data-plan-waiting title="이 단계가 맡긴 하위 agent가 끝나기를 기다림">기다리는 중</span>}
           {r.status === 'paused' && queued > 0 && <span className="pl-wait" data-plan-queued title="workflow가 끝난 뒤 보낼 말">{`대기 ${queued}`}</span>}
           {(r.status === 'running' || r.status === 'paused') && <button className="pl-stop" data-plan-stop title="workflow 중단" onClick={onStop}><IconStop size={12} />중단</button>}
           {resumable && <button className="pl-stop pl-resume" data-plan-resume title="멈춘 단계부터 재개" onClick={onResume}><IconPlay size={12} />재개</button>}
@@ -875,10 +868,21 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
             <div className="pl-card-i" key={i}><span className="pl-tag">{pn.kind === 'branch' && it.type === 'query' ? '조건' : itemLabel(it)}</span><span className="pl-card-t">{it.text}</span></div>
           ))}
           {pn.kind === 'branch' && choice && <div className="pl-card-i" data-plan-pop-choice><span className="pl-tag">판단</span><span className="pl-card-t">{choice === 'yes' ? '맞음' : '아님'}</span></div>}
-          {target(pv.plan, pn) && <button className="aw-btn pl-jump" data-plan-jump onClick={jump}>결과로 이동</button>}
+          {supp?.err && hasSupp && <div className="pl-bar-err" data-plan-supp-err>{supp.err}</div>}
+          <div className="pl-pop-acts">
+            {hasSupp && <button className="aw-btn" data-plan-supp title="이 단계가 남긴 보충 파일 미리보기" onClick={openSupp}><IconFile size={12} />보충 내용</button>}
+            {target(pv.plan, pn) && <button className="aw-btn pl-jump" data-plan-jump onClick={jump}>결과로 이동</button>}
+          </div>
         </div>
       )}
+      {supp?.rel && <FileViewer agentId={conv.projectId} ME={ME} file={supp} where={supp.rel} pos={{ i: 0, n: 1 }} desk={deskNow()} onStep={() => {}} onClose={() => setSupp(null)}
+        onCopy={() => copyText(supp.abs).catch(() => {})} onAttach={() => { window.dispatchEvent(new CustomEvent('acora:attach', { detail: { convId, part: { type: 'file', path: supp.abs, name: supp.name } } })); setSupp(null); }}
+        onOpen={() => deskNow().openWork?.(conv.projectId, supp.rel)} onReveal={() => deskNow().revealWork?.(conv.projectId, supp.rel)} />}
       {list && <PromptList entries={entries} views={views} idx={idx} onPick={pick} listRef={listRef} />}
+    </div>
+    <button className="pl-fold" data-plan-fold aria-expanded={!fold} title={fold ? '진행 줄 펼치기' : '진행 줄 접기'} aria-label={fold ? '진행 줄 펼치기' : '진행 줄 접기'} onClick={() => setFold(!fold)}>
+      {fold ? <IconDown size={12} /> : <IconUp size={12} />}
+    </button>
     </div>
   );
 }
@@ -921,7 +925,7 @@ export function PlanStepCard({ msg }) {
   const s = msg.planStep;
   if (s.group?.length) return ( // 병렬 묶음 (11-25): 한 카드에 단계마다 한 칸, 서브 agent로 동시에
     <div className="aw-msg me" data-plan-step={s.nodeId} data-plan-group={s.group.map((g) => g.nodeId).join(' ')} data-plan-id={s.planId} data-retry={s.retry || 0}>
-      <div className="pl-card">
+      <div className="pl-card" data-prompt-body>
         <div className="pl-card-h"><IconFlow size={13} /><b>{s.n}/{s.N}</b><span className="pl-par-tag" title="서브 agent로 동시에 실행">{`병렬 ${s.group.length}`}</span>{s.retry ? <span className="pl-retry" title="이 단계를 다시 실행">{`다시 ${s.retry}`}</span> : null}</div>
         {s.group.map((g) => (
           <div className="pl-par-one" key={g.nodeId} data-plan-par={g.nodeId}>
@@ -937,7 +941,7 @@ export function PlanStepCard({ msg }) {
   );
   return (
     <div className="aw-msg me" data-plan-step={s.nodeId} data-plan-id={s.planId} data-retry={s.retry || 0}>
-      <div className="pl-card">
+      <div className="pl-card" data-prompt-body>
         <div className="pl-card-h"><IconFlow size={13} /><b>{s.n}/{s.N}</b>{s.name ? <span className="aw-ellipsis">{s.name}</span> : null}{s.retry ? <span className="pl-retry" title="이 단계를 다시 실행">{`다시 ${s.retry}`}</span> : null}</div>
         {(s.items || []).map((it, i) => (
           <div className="pl-card-i" key={i}><span className="pl-tag">{it.type === 'blank' ? it.label || 'blank' : LABEL[it.type]}</span><span className="pl-card-t">{it.text}</span></div>
@@ -959,7 +963,7 @@ export function PlanPauseCard({ conv, onContinue, onRetry }) {
   return (
     <div className="aw-msg" data-plan-pause-card={run.paused}>
       <div className="pl-pause-card">
-        <div className="pl-card-h" {...(run.why === 'bg' ? { 'data-plan-bg': '', title: '이 단계가 백그라운드 작업을 남기고 끝남 · 작업이 끝났는지 확인한 뒤 계속' } : {})}><IconFlag size={13} /><b>{run.why === 'bg' ? '백그라운드 작업 확인' : '여기서 확인'}</b>{node?.name ? <span className="aw-ellipsis">{node.name}</span> : null}</div>
+        <div className="pl-card-h"><IconFlag size={13} /><b>여기서 확인</b>{node?.name ? <span className="aw-ellipsis">{node.name}</span> : null}</div>
         <textarea className="pl-note" data-plan-note rows={1} value={note} maxLength={2000} placeholder="고칠 점" title="고칠 점" onChange={(e) => setNote(e.target.value)} />
         <div className="pl-pause-b">
           <button className="aw-btn" data-plan-retry disabled={busy} title="같은 단계를 고칠 점과 함께 다시" onClick={() => act(() => onRetry(note.trim()))}>고쳐서 다시</button>

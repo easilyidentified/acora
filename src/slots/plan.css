@@ -6,8 +6,7 @@
   --xy-connectionline-stroke: var(--accent); --xy-edge-label-background-color: var(--surface); --xy-edge-label-color: var(--muted);
   --xy-selection-background-color: rgba(237, 237, 239, .06); --xy-selection-border: 1px dotted var(--accent); --xy-node-border-radius: var(--r-card); }
 .pl-grid .react-flow__node-plan { padding: 0; border: 0; background: transparent; box-shadow: none; }
-.pl-ib { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--muted); cursor: pointer; }
-.pl-ib:hover { color: var(--text); border-color: var(--dim); }
+.pl-ib { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-md); cursor: pointer; }
 .pl-menu { position: absolute; z-index: 10; min-width: 120px; padding: 4px; display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
 .pl-menu button { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .pl-menu button:hover { background: var(--hover); }
@@ -41,8 +40,7 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-zoom { position: absolute; left: 44px; bottom: 8px; z-index: 7; display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow); }
 .pl-zoom.ro { left: 8px; }
 .pl-zoom span { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pl-zb { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
-.pl-zb:hover { background: var(--hover); color: var(--text); }
+.pl-zb { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; }
 .pl-grid { position: relative; }
 .pl-hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: 13px; pointer-events: none; }
 .pl-items { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
@@ -52,9 +50,8 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-label { flex: none; width: 52px; height: 24px; padding: 0 5px; box-sizing: border-box; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; font-size: 11px; outline: 0; }
 .pl-text { flex: 1; min-width: 0; min-height: 24px; max-height: 120px; padding: 3px 6px; box-sizing: border-box; resize: none; field-sizing: content; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; font-size: 12px; line-height: 1.45; outline: 0; }
 .pl-text:focus, .pl-label:focus, .pl-item select:focus { border-color: var(--dim); }
-.pl-x { flex: none; width: 20px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; }
+.pl-x { flex: none; width: 20px; height: 24px; display: grid; place-items: center; padding: 0; opacity: 0; }
 .pl-item:hover .pl-x, .pl-x:focus-visible { opacity: 1; }
-.pl-x:hover { color: var(--err); }
 .pl-add { align-self: flex-start; display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); font: inherit; font-size: 11px; cursor: pointer; }
 .pl-add:hover { color: var(--text); background: var(--hover); }
 .pl-port { position: absolute; right: 16px; transform: translateY(-50%); font-size: 10px; color: var(--faint); pointer-events: none; }
@@ -69,9 +66,8 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-dot svg { margin-left: 3px; fill: currentColor; } /* ▶는 눈으로 보기에 가운데가 오른쪽이라 살짝 밂 */
 .pl-start.on .pl-dot { box-shadow: 0 0 0 4px rgba(237, 237, 239, .25); }
 .pl-start .react-flow__handle { right: -12px; }
-.pl-when { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-ctl); background: transparent; color: var(--faint); font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
-.pl-when:hover { color: var(--text); border-color: var(--border-2); background: var(--surface); }
-.pl-when.set { color: var(--text); border-color: var(--border-2); background: var(--surface); }
+.pl-when { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; font: inherit; font-size: 11px; white-space: nowrap; }
+.pl-when.set { border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: var(--surface); color: var(--text); cursor: pointer; } /* 정한 때 = 글자 칩. 비었을 때 = 아이콘만 (.ib, v6 U4) */
 .pl-when-pop { position: absolute; left: -8px; bottom: 90px; z-index: 20; display: flex; flex-direction: column; gap: 6px; padding: 6px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); cursor: default; }
 .pl-seg { display: flex; gap: 2px; }
 .pl-seg button { height: 26px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
@@ -144,15 +140,14 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-pos.glow { color: var(--warn); animation: pl-glow calc(1.8s * var(--m-loop)) ease-in-out infinite; }
 @keyframes pl-glow { 0%, 100% { text-shadow: 0 0 0 transparent; box-shadow: 0 0 0 0 transparent; } 50% { text-shadow: 0 0 6px rgba(253, 176, 34, .7); box-shadow: 0 0 8px 1px rgba(253, 176, 34, .3); } }
 @media (prefers-reduced-motion: reduce) { .pl-pos.glow { text-shadow: 0 0 6px rgba(253, 176, 34, .55); } } /* 반복은 --m-loop 0으로 멈춤, 빛만 고정 */
-.pl-nb { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--r-ctl); background: transparent; color: var(--faint); cursor: pointer; }
-.pl-nb:hover:not(:disabled), .pl-nb.on { color: var(--text); background: var(--hover); }
-.pl-nb:disabled { opacity: .35; cursor: default; }
+.pl-nb { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; }
 .pl-chip:hover, .pl-chip.open { border-color: var(--dim); }
 .pl-chip.cur.open, .pl-chip.cur:hover { border-color: color-mix(in srgb, var(--st-run) 60%, transparent); }
 .pl-pop { position: absolute; top: calc(100% + 4px); z-index: 30; width: 290px; max-height: 360px; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
 .pl-pop-st { margin-left: auto; flex: none; font-size: 11px; color: var(--faint); }
 .pl-pop-st.done { color: var(--ok); } .pl-pop-st.cur { color: var(--text); } .pl-pop-st.pause { color: var(--warn); } .pl-pop-st.halt { color: var(--err); }
 .pl-jump { align-self: flex-end; }
+.pl-pop-acts { display: flex; justify-content: flex-end; gap: 6px; } /* [보충 내용] [결과로 이동] (v5 S6) */
 .pl-tag.claude { color: var(--muted); }
 .pl-hit .pl-card, .pl-hit .pl-judge summary { border-color: var(--accent); }
 .pl-wait { flex: none; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: var(--r-ctl); background: var(--sel); color: var(--muted); font-size: 11px; }
@@ -194,10 +189,12 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-grid.ro .react-flow__handle { opacity: .5; cursor: default; }
 .pl-grid.ro .pl-text, .pl-grid.ro .pl-name, .pl-grid.ro .pl-label { cursor: default; }
 
-/* 진행 줄 접기 (v4 R7, PlanBar): 맨 왼쪽 아이콘 · 접힘 = 한 줄 요약 '제목 · n/N · 지금 단계 이름' */
-.pl-fold { flex: none; margin: 7px -4px 0 -8px; }
-.pl-bar.folded { align-items: center; height: 36px; }
-.pl-bar.folded .pl-fold { margin-top: 0; }
-.pl-sum { flex: 1; min-width: 0; color: var(--muted); }
-.pl-sum b { color: var(--text); font-weight: 500; }
-.pl-sum > :first-child:not(b) { margin-right: 6px; vertical-align: -1px; }
+/* 진행 줄 접기 (v5 S5, PlanBar): 줄 왼쪽 아래에 매달린 손잡이 탭(아래가 둥근 서랍 손잡이) · 접힘 = 줄 전체가 접혀 사라지고 탭만 (⌄ · 색 바뀜) */
+.pl-barwrap { position: relative; z-index: 5; flex: none; display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--d-mid) var(--e-out); }
+.pl-barwrap[data-folded] { grid-template-rows: 0fr; }
+.pl-barwrap > .pl-bar { min-height: 0; animation: pl-clip var(--d-mid); } /* 펼치는 동안 줄 안이 밖으로 비치지 않게 */
+.pl-barwrap[data-folded] > .pl-bar { overflow: hidden; border-bottom-width: 0; animation: none; }
+@keyframes pl-clip { from, to { overflow: hidden; } }
+.pl-fold { position: absolute; top: 100%; left: 14px; width: 34px; height: 16px; padding: 0; display: grid; place-items: center; border: 1px solid var(--border-2); border-top: 0; border-radius: 0 0 var(--r-md) var(--r-md); background: var(--surface-2); color: var(--faint); cursor: pointer; transition: background var(--d-fast) var(--e-out), color var(--d-fast) var(--e-out); }
+.pl-fold:hover { background: var(--hover); color: var(--text); }
+.pl-barwrap[data-folded] .pl-fold { color: var(--warn); }

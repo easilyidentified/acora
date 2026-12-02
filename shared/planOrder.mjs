@@ -40,3 +40,9 @@ export function planOrder(plan) {
   for (const n of rest) if (n.kind === 'step') num[n.id] = ++k;
   return { order: [...reach, ...rest], num, N };
 }
+
+// 대화마다 Acora가 쓰는 숨은 폴더 하나 (v5 S6): <작업 폴더>/.acora/<대화> — 첨부 = attachments, 단계 보충 내용 = workflow/<번호>-<이름>.md (서버 지시·화면 [보충 내용]이 같은 이름)
+export const CONV_DIR = '.acora';
+export const stepFile = (n, name) => `${n}-${String(name || '').replace(/[\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 60).replace(/[. ]+$/, '') || '단계'}.md`;
+// 보충 내용 파일을 남기는 단계: '짧게'·'생략' 답변 형식이고 다음 노드가 있음 (마지막 단계는 파일 없이 답)
+export const keepsFile = (plan, node) => (node?.answer === 'short' || node?.answer === 'none') && plan.edges.some((e) => e.from[0] === node.id);

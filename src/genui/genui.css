@@ -87,7 +87,5 @@
 .gu-wf { max-width: 760px; }
 .gu-wf-c { position: relative; }
 .gu-wf-c .wf-mini { width: 100%; max-height: 100%; }
-.gu-wf .pl-ib.on { color: var(--text); background: var(--sel); }
 .pl-ib.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .pl-ib.pri:not(:disabled):hover { background: var(--accent-hover); color: var(--on-accent); }
-.pl-ib:disabled { opacity: .5; cursor: default; }

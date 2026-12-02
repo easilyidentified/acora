@@ -5,11 +5,14 @@
 //   login status       종료 코드 0 = 로그인됨 (FAKE_CODEX_LOGIN=0이면 1). 글은 stderr
 //   exec --json … -    한 번 호출: stdin 글 → JSONL (--output-schema가 있으면 가짜 claude와 같은 정해진 JSON, 글에 BRIEFFAIL이면 실패)
 // 턴 대본 (글에 든 열쇠말, 가짜 claude와 같은 말):
-//   SUBAGENT:<n> = 하위 agent n개 (spawnAgent → 그 스레드의 끝난 항목 → wait 끝. SUBRUN = 마지막은 도는 채로, 12-01 E)
+//   SUBAGENT:<n> = 하위 agent n개 (spawnAgent → 그 스레드의 끝난 항목 → wait 끝. SUBRUN = 마지막은 도는 채로, 12-01 E) · SUBHANG = SUBAGENT:1 SUBRUN (가짜 claude와 같은 말, v5 S2)
+//     Codex는 wait로 같은 턴 안에서 하위 agent를 기다림 → 하위 끝 뒤 이어 쓰는 남의 턴(가짜 claude SUBWAIT)은 없음
+//   LIMIT:<유닉스 초|none> = 사용량 한도 거절 (v5 S3): 0.3초 뒤 rateLimits(5시간 창 100%, resetsAt = 그 초, none = 없음) → error usageLimitExceeded → 턴 실패
+//     같은 낱말은 한 번만 (FAKE_CODEX_LIMITS 파일, 없으면 이 프로세스 안에서만)
 //   (없음) = '가짜 답: <끝 60자>' · ECHO: = 받은 글 전체 · FOREIGN: = 남의 턴(tu-f)이 먼저 끝남 · [계획 갈래 = ANSWER:<답> 또는 '맞음'
 //   SLOW:<ms> = 웹 검색(환율) 뒤 ms 기다림 (그사이 turn/interrupt면 interrupted) · TODO: = 내장 할 일(turn/plan/updated) 두 번 · BG: = 명령 하나 뒤 답 · HOOK: = '훅 없음' (Codex에는 훅 통로 없음)
 //   TOOL:Bash|Write|mcp__slack__send|AskUserQuestion = 승인·질문 요청을 보내고 답을 기다림 → '도구 허용됨[ 규칙 …]' / '도구 거절됨: ' / '질문 답: {…}'
-//   MCP:<앱 도구> · ATODO: = 스레드 설정의 mcp_servers.acora.url로 진짜 http 요청 (initialize → tools/list → tools/call) → '앱 도구 결과: …'. 허용(approval_mode approve)이 아닌 도구는 먼저 승인(elicitation)
+//   MCP:<앱 도구> (MCPID:<id> = 인자 {id}, workflow_start) · ATODO: = 스레드 설정의 mcp_servers.acora.url로 진짜 http 요청 (initialize → tools/list → tools/call) → '앱 도구 결과: …'. 허용(approval_mode approve)이 아닌 도구는 먼저 승인(elicitation)
 //   ERR: = error 알림 뒤 턴 실패
 // 열쇠 (thread/resume): id에 'lost' = no rollout found · 'busy' = already has an active writer
 // 환경: FAKE_CODEX_LOG = 받은 요청을 한 줄 JSON으로 ({argv} · {method, params}, 구조화 출력 exec는 FAKE_CODEX_LOG.schema에 {text}) · FAKE_CODEX_NO_PROFILE=1 = 권한 프로필이 안 먹은 척 (activePermissionProfile 없음)
@@ -98,14 +101,21 @@ function say(text, phase = 'final_answer') {
   for (const delta of [text.slice(0, half), text.slice(half)].filter(Boolean)) N('item/agentMessage/delta', { ...itemBase(), itemId: id, delta });
   completed({ type: 'agentMessage', id, text, phase });
 }
-function end(status = 'completed', error = null) {
+function end(status = 'completed', error = null, rateLimits = RATE) {
   const t = turn; turn = null; if (!t) return;
   const u = { totalTokens: 300, inputTokens: 250, cachedInputTokens: 100, cacheWriteInputTokens: 0, outputTokens: 50, reasoningOutputTokens: 10 };
   N('thread/tokenUsage/updated', { threadId: th.id, turnId: t.id, tokenUsage: { total: u, last: u, modelContextWindow: 400000 } });
-  N('account/rateLimits/updated', { rateLimits: RATE });
+  N('account/rateLimits/updated', { rateLimits });
   N('turn/completed', { threadId: th.id, turn: { id: t.id, items: [], status, error, startedAt: 1, completedAt: 2, durationMs: 1 } });
 }
 const done = (text) => { say(text); end(); };
+const limitSeen = new Set();
+const limited = (k) => {
+  const f = env.FAKE_CODEX_LIMITS, seen = f ? (() => { try { return fs.readFileSync(f, 'utf8').split('\n'); } catch { return []; } })() : [...limitSeen];
+  if (seen.includes(k)) return true;
+  if (f) fs.appendFileSync(f, k + '\n'); else limitSeen.add(k);
+  return false;
+};
 // 앱 도구 = 스레드 설정의 http MCP 서버로 진짜 요청
 const acora = () => (th.config['mcp_servers.acora.url'] ? { url: th.config['mcp_servers.acora.url'], headers: th.config['mcp_servers.acora.http_headers'] || {}, tools: th.config['mcp_servers.acora.tools'] || {}, off: th.config['mcp_servers.acora.disabled_tools'] || [] } : null);
 async function mcpPost(msg) {
@@ -149,10 +159,15 @@ async function runTurn(text) {
   if (text.includes('ERR:')) { N('error', { error: { message: "You've hit your usage limit. try again at 3:05 PM.", codexErrorInfo: 'usageLimitExceeded' }, willRetry: false, threadId: th.id, turnId: turn.id }); return end('failed', { message: "You've hit your usage limit. try again at 3:05 PM.", codexErrorInfo: 'usageLimitExceeded' }); }
   if (text.includes('BG:')) { const id = `it-${++seq}`, c = { type: 'commandExecution', id, command: 'python crawl.py', cwd: th.cwd, source: 'agent', commandActions: [] }; started({ ...c, status: 'inProgress' }); completed({ ...c, status: 'completed', exitCode: 0, aggregatedOutput: '', durationMs: 1 }); return done('백그라운드에서 돌리는 중'); }
   if (text.includes('ECHO:')) return done('받은 글:\n' + text);
-  const sa = text.match(/SUBAGENT:(\d+)/);
+  const lm = text.match(/LIMIT:(\d+|none)\S*/); // 뒤에 붙인 표(#1 등) = 다른 낱말
+  if (lm && !limited(lm[0])) { // 0.3초 뒤 (그사이 보낸 말은 서버 대기열에). 진짜 순서 = 한도 값 갱신 → 오류 → 턴 실패
+    const rl = { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: lm[1] === 'none' ? null : +lm[1] }, secondary: RATE.secondary }, e = { message: "You've hit your usage limit.", codexErrorInfo: 'usageLimitExceeded' };
+    setTimeout(() => { if (!turn) return; N('account/rateLimits/updated', { rateLimits: rl }); N('error', { error: e, willRetry: false, threadId: th.id, turnId: turn.id }); end('failed', e, rl); }, 300); return;
+  }
+  const sa = text.match(/SUBAGENT:(\d+)/) || (text.includes('SUBHANG') && [, '1']);
   if (sa) {
     for (let i = 1, n = +sa[1]; i <= n; i++) {
-      const kid = `th-kid-${++seq}`, last = text.includes('SUBRUN') && i === n, id = `it-${++seq}`;
+      const kid = `th-kid-${++seq}`, last = /SUBRUN|SUBHANG/.test(text) && i === n, id = `it-${++seq}`;
       const c = { type: 'collabAgentToolCall', id, tool: 'spawnAgent', senderThreadId: th.id, prompt: `조사 ${i}\n자세히`, model: null, reasoningEffort: null };
       started({ ...c, status: 'inProgress', receiverThreadIds: [], agentsStates: {} });
       completed({ ...c, status: 'completed', receiverThreadIds: [kid], agentsStates: { [kid]: { status: 'running', message: null } } });
@@ -165,7 +180,7 @@ async function runTurn(text) {
   if (text.includes('ATODO:')) { await mcpCall('todo_set', todoArgs(['in_progress', 'pending', 'pending'])); await new Promise((r) => setTimeout(r, 300)); await mcpCall('todo_set', todoArgs(['completed', 'in_progress', 'pending'])); return done('가짜 답: 할 일 진행'); }
   if (text.includes('HOOK:')) return done('훅 없음');
   const mc = text.match(/MCP:(\w+)/);
-  if (mc) { const r = await mcpCall(MCP_TOOL[mc[1]] || mc[1], MCP_ARGS[mc[1]] || {}); return done(r.denied ? r.text : '앱 도구 결과: ' + r.text.slice(0, 600)); }
+  if (mc) { const mid = text.match(/MCPID:([\w-]+)/)?.[1], r = await mcpCall(MCP_TOOL[mc[1]] || mc[1], mid ? { id: mid } : MCP_ARGS[mc[1]] || {}); return done(r.denied ? r.text : '앱 도구 결과: ' + r.text.slice(0, 600)); }
   const t = text.match(/TOOL:(\w+)/);
   if (!t) return done('가짜 답: ' + text.slice(-60));
   const name = t[1], input = TOOLS[name] || {}, id = `it-${++seq}`, auto = th.reviewer === 'auto_review' || th.policy === 'never';

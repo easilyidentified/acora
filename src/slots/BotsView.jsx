@@ -106,7 +106,7 @@ export default function BotsView({ ME = '@나' }) {
         {/* 맨 위 줄 자리 (App.jsx가 그 위에 그림), 메뉴 접기 = App.jsx Ctrl+B */}<div className="app-head-sp" />
         <div className="bots-top">
           <label className="bots-search"><IconSearch size={14} /><input placeholder="봇 찾기" value={q} onChange={(e) => setQ(e.target.value)} aria-label="봇 찾기" /></label>
-          <button className="bots-new" data-bot-new title={`새 봇 (${kbd('Ctrl+N')})`} aria-label="새 봇" onClick={() => setDlg({ name: '', shape: 'circle', color: COLORS[0][0] })}><IconPlus size={16} /></button>
+          <button className="ib bots-new" data-bot-new title={`새 봇 (${kbd('Ctrl+N')})`} aria-label="새 봇" onClick={() => setDlg({ name: '', shape: 'circle', color: COLORS[0][0] })}><IconPlus size={16} /></button>
         </div>
         <div className="bots-list" role="list">
           {rows.map((r, i) => (
@@ -160,7 +160,7 @@ function BotDetails({ ME, agent, look, onClose }) {
   const toggle = (w) => api('PUT', `/api/automations/${encodeURIComponent(w.id)}`, { as: ME, enabled: !w.enabled }).then(load).catch(() => {});
   return (
     <aside className="bots-details" data-bot-details>
-      <div className="bots-det-h"><span>봇 상세</span><button className="bots-x" aria-label="닫기" title="닫기" onClick={onClose}><IconX size={14} /></button></div>
+      <div className="bots-det-h"><span>봇 상세</span><button className="ib bots-x" aria-label="닫기" title="닫기" onClick={onClose}><IconX size={14} /></button></div>
       <div className="bots-det-id"><BotFace look={look} size={56} name={agent.name} /><b>{agent.name}</b>{agent.role ? <span className="bots-det-role">{agent.role}</span> : null}</div>
       <div className="bots-det-sec">루틴</div>
       {wfs.length ? wfs.map((w) => (

@@ -1,6 +1,5 @@
 /* 11-29 Track I: 보기 전환 · 지도 · 단축키 전구 · 화살표 + · Space 화면 이동 · 목록 보기 (ListView.jsx). 모서리 6/8/12 */
 .pl-tools { position: absolute; top: 8px; right: 8px; z-index: 6; display: flex; gap: 6px; }
-.pl-grid .pl-ib.on { color: var(--text); background: var(--sel); }
 .pl-grid .react-flow__panel.bottom-right { margin: 8px; }
 .pl-keys { position: absolute; left: 8px; bottom: 8px; z-index: 7; }
 .pl-keys-pop { position: absolute; left: 0; bottom: 36px; min-width: 220px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
@@ -56,8 +55,7 @@
 .pl-lplus:hover, .pl-lpar:hover { background: var(--text); color: var(--canvas); }
 .pl-lpar { left: 0; top: 5px; border: 1px solid var(--border-2); background: var(--surface); color: var(--muted); opacity: 0; transition: opacity var(--d-fast) var(--e-out); }
 .pl-lgut:has(.pl-lnode:hover) .pl-lpar, .pl-lgut:has(.pl-lnav:hover) .pl-lpar, .pl-lpar:hover, .pl-lpar:focus-visible { opacity: 1; }
-.pl-lnav { position: absolute; top: 7px; width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
-.pl-lnav:hover { color: var(--text); background: var(--hover); }
+.pl-lnav { position: absolute; top: 7px; width: 18px; height: 18px; display: grid; place-items: center; padding: 0; }
 .pl-lnav.prev { left: 26px; }
 .pl-lnav.next { left: 76px; }
 
@@ -83,12 +81,10 @@
 .pl-llabel { flex: none; width: 64px; font-size: 12px; color: var(--muted); }
 .pl-ltext:hover, .pl-llabel:hover { border-bottom-color: var(--border-2); }
 .pl-ltext:focus, .pl-llabel:focus { border-bottom-color: var(--dim); }
-.pl-lx, .pl-ladd { padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; }
+.pl-lx, .pl-ladd { padding: 0; opacity: 0; }
 .pl-lx { flex: none; width: 20px; height: 24px; display: grid; place-items: center; }
 .pl-ladd { height: 20px; width: 26px; display: grid; place-items: center; margin-top: 2px; }
 .pl-litem:hover .pl-lx, .pl-lc:hover .pl-ladd, .pl-lx:focus-visible, .pl-ladd:focus-visible { opacity: 1; }
-.pl-lx:hover { color: var(--err); }
-.pl-ladd:hover { color: var(--text); background: var(--hover); }
 .pl-list.ro .pl-ltext, .pl-list.ro .pl-lname, .pl-list.ro .pl-llabel { cursor: default; }
 .pl-lc.start { padding-top: 6px; }
 .pl-lwhen { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
@@ -107,5 +103,4 @@
 .pl-node.pl-simple { width: auto; min-width: 120px; max-width: 220px; }
 .pl-node.pl-simple.br { min-height: 52px; padding-right: 44px; }
 .pl-sname { flex: 1; min-width: 0; padding: 0 2px; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pl-grid .pl-ib:disabled { opacity: .45; cursor: default; }
 .pl-simple-err { position: absolute; top: 42px; right: 8px; z-index: 6; max-width: 70%; padding: 6px 10px; border: 1px solid var(--err); border-radius: var(--r-md); background: var(--surface); color: var(--err); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

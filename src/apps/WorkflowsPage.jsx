@@ -77,7 +77,7 @@ function Picker({ ME, onPick, onClose }) {
   const last = (id) => convs.filter((c) => c.projectId === id).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
   return (
     <div className="wfp-picker" data-wf-picker role="dialog" aria-label="agent 고르기">
-      <div className="wfp-pk-h"><b>어느 agent에게 맡길까요</b><button className="bi-x" title="닫기" onClick={onClose}><IconX size={13} /></button></div>
+      <div className="wfp-pk-h"><b>어느 agent에게 맡길까요</b><button className="ib bi-x" title="닫기" onClick={onClose}><IconX size={13} /></button></div>
       {agents === null ? <div className="wfp-muted">불러오는 중</div> : !agents.length ? <div className="wfp-muted">agent 없음</div> : agents.map((a) => {
         const c = last(a.id);
         return (
@@ -99,7 +99,7 @@ function TrustDialog({ x, p, err, busy, onOk, onClose }) {
   return (
     <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="bi wfp-trust" role="dialog" aria-label="workflow 신뢰 확인" data-wf-trust={x.id}>
-        <div className="bi-head"><b>{x.title} · {x.author}</b><button className="bi-x" onClick={onClose} title="닫기"><IconX size={13} /></button></div>
+        <div className="bi-head"><b>{x.title} · {x.author}</b><button className="ib bi-x" onClick={onClose} title="닫기"><IconX size={13} /></button></div>
         <div className="bi-body wfp-trust-body">
           <div className="wfp-trust-warn">다른 사람이 쓴 지시입니다. 받으면 내 agent가 내 Mode대로 이 지시를 실행합니다.{x.reviewed ? '' : ' Acora가 내용을 확인하지 않은 workflow입니다.'}</div>
           {err ? <div className="wfp-err">{err}</div> : !p ? <div className="wfp-muted">불러오는 중</div> : <>
@@ -137,7 +137,7 @@ function Card({ p, on, saved, comm, indName, busy, onClick, onLike, onDl }) {
         {comm && <span className="wfp-acts">
           <Like p={p} onClick={stop(onLike)} />
           {p.have === p.version ? <span className="wfp-icb wfc-have" data-wfc-have title="내 Workflows에 있음"><IconCheck size={14} /></span>
-            : <button className="wfp-icb" data-wfc-dl disabled={busy} title={p.have ? `새 버전 ${p.version} 받기` : '다운로드 (내 Workflows에 받기)'} aria-label="다운로드" onClick={stop(onDl)}><IconDownload size={14} /></button>}
+            : <button className="ib wfp-icb" data-wfc-dl disabled={busy} title={p.have ? `새 버전 ${p.version} 받기` : '다운로드 (내 Workflows에 받기)'} aria-label="다운로드" onClick={stop(onDl)}><IconDownload size={14} /></button>}
         </span>}
       </div>
     </div>
@@ -227,9 +227,9 @@ export default function WorkflowsPage({ ME, onTry }) {
         <div className="wfp-top">
           <h1 className="wfp-h1">{comm ? <><IconGlobe size={20} />Community</> : <><IconCompass size={20} />Workflows</>}</h1>
           <span className="wfp-fill" />
-          {comm && <button className="wfp-icb wfp-ai" data-wf-upload disabled={!cm?.on} title="내 workflow를 Community에 올리기 (검수 뒤 공개)" aria-label="올리기" onClick={() => setUp(true)}><IconUpload size={16} /></button>}
+          {comm && <button className="ib wfp-icb wfp-ai" data-wf-upload disabled={!cm?.on} title="내 workflow를 Community에 올리기 (검수 뒤 공개)" aria-label="올리기" onClick={() => setUp(true)}><IconUpload size={16} /></button>}
           <div className="wfp-aiw">
-            <button className={`wfp-icb wfp-ai ${ai ? 'on' : ''}`} data-wf-ai title="Workflow 도우미" aria-label="Workflow 도우미" aria-expanded={ai} onClick={() => setAi((v) => !v)}><IconSpark size={16} /></button>
+            <button className={`ib wfp-icb wfp-ai ${ai ? 'on' : ''}`} data-wf-ai title="Workflow 도우미" aria-label="Workflow 도우미" aria-expanded={ai} onClick={() => setAi((v) => !v)}><IconSpark size={16} /></button>
             {ai && (comm ? <WfHelper ME={ME} scope="comm" items={items} onClose={() => setAi(false)} onOpen={openPack} />
               : <WfHelper ME={ME} items={items} saved={cat.saved} onClose={() => setAi(false)} onOpen={openPack} onSave={(p, on) => put('/api/wf-saved', { id: p.id, saved: on })} onTry={tryPack} />)}
           </div>
@@ -243,7 +243,7 @@ export default function WorkflowsPage({ ME, onTry }) {
             </button>
           ))}
           <div className="wfp-plus">
-            <button className="wfp-pb" data-wf-tab-add title="업종 탭 추가" aria-label="업종 탭 추가" aria-expanded={add} onClick={() => setAdd((v) => !v)}><IconPlus size={15} /></button>
+            <button className="ib wfp-pb" data-wf-tab-add title="업종 탭 추가" aria-label="업종 탭 추가" aria-expanded={add} onClick={() => setAdd((v) => !v)}><IconPlus size={15} /></button>
             {add && (
               <div className="wfp-pop" role="dialog" aria-label="업종 탭 추가">
                 <b>업종</b>
@@ -275,9 +275,9 @@ export default function WorkflowsPage({ ME, onTry }) {
               <span className="wfp-muted">{cur.official ? 'Acora' : cur.author}</span>
               <span className="wfp-fill" />
               {comm ? <Like p={cur} onClick={() => like(cur)} />
-                : <button className={`wfp-icb ${isSaved ? 'on' : ''}`} data-wf-save aria-pressed={isSaved} title={isSaved ? '저장 풀기' : '저장 (Saved 탭에 고정)'} aria-label="저장" onClick={toggleSave}><IconBookmark size={15} /></button>}
-              <button className="wfp-icb" data-wf-expand title="크게 보기" aria-label="크게 보기" onClick={() => setBig(true)}><IconExpand size={15} /></button>
-              {!comm && !cur.official && <button className="wfp-icb" data-wf-remove title="내 목록에서 지우기 (Community에서 다시 받을 수 있음)" aria-label="지우기" onClick={removePack}><IconTrash size={15} /></button>}
+                : <button className={`ib wfp-icb ${isSaved ? 'on' : ''}`} data-wf-save aria-pressed={isSaved} title={isSaved ? '저장 풀기' : '저장 (Saved 탭에 고정)'} aria-label="저장" onClick={toggleSave}><IconBookmark size={15} /></button>}
+              <button className="ib wfp-icb" data-wf-expand title="크게 보기" aria-label="크게 보기" onClick={() => setBig(true)}><IconExpand size={15} /></button>
+              {!comm && !cur.official && <button className="ib wfp-icb" data-wf-remove title="내 목록에서 지우기 (Community에서 다시 받을 수 있음)" aria-label="지우기" onClick={removePack}><IconTrash size={15} /></button>}
             </div>
             <h2>{cur.title}<Verified p={cur} size={12} /></h2>
             {curD ? <Detail p={curD} /> : <div className="wfp-muted">{full[cur.id]?.error || '불러오는 중'}</div>}
@@ -293,7 +293,7 @@ export default function WorkflowsPage({ ME, onTry }) {
       {big && cur && (
         <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && setBig(false)}>
           <div className="bi wfp-big" role="dialog" data-wf-big aria-label={cur.title}>
-            <div className="bi-head"><b>{cur.title}</b><button className="bi-x" onClick={() => setBig(false)} title="닫기"><IconX size={13} /></button></div>
+            <div className="bi-head"><b>{cur.title}</b><button className="ib bi-x" onClick={() => setBig(false)} title="닫기"><IconX size={13} /></button></div>
             <div className="bi-body wfp-big-body">{curD ? <Detail p={curD} /> : <div className="wfp-muted">불러오는 중</div>}</div>
           </div>
         </div>

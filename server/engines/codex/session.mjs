@@ -29,6 +29,7 @@ export function toolUse(it) {
 }
 const failed = (it) => (it.type === 'commandExecution' ? it.status !== 'completed' || (it.exitCode ?? 0) !== 0 : it.type === 'mcpToolCall' ? it.status === 'failed' || it.error != null : ['failed', 'declined'].includes(it.status));
 
+const LIMIT_ERR = 'usageLimitExceeded'; // 사용량 한도 오류 (오류·턴 실패의 codexErrorInfo, v5 S3)
 // 한도 창: 분 값으로 구분 (300 = 5시간, 10080 = 주. 자리(primary·secondary)에 기대지 않음). resetsAt = 유닉스 초 → ISO
 //   계정 한도만 (limitId 없음 또는 'codex'. 모델별 버킷은 뺌). Orca codex-rate-limit-window-classification.ts:1-3,40-53
 export function limitsOf(rl) {
@@ -104,8 +105,8 @@ export function translate(method, p, st, { emit }) {
     emit('usage', { usage: { input_tokens: t.inputTokens, cache_read_input_tokens: t.cachedInputTokens, output_tokens: t.outputTokens, reasoning_output_tokens: t.reasoningOutputTokens, total_tokens: t.totalTokens }, context: { used: u.totalTokens, window: p.tokenUsage?.modelContextWindow ?? null } });
     return;
   }
-  if (method === 'account/rateLimits/updated') { const limits = limitsOf(p.rateLimits); if (limits) emit('usage', { limits }); return; }
-  if (method === 'error') { if (!p.willRetry) { st.lastError = String(p.error?.message || 'codex 오류'); emit('error', { message: st.lastError }); } return; }
+  if (method === 'account/rateLimits/updated') { const limits = limitsOf(p.rateLimits); if (limits) { st.limits = limits; emit('usage', { limits }); } return; }
+  if (method === 'error') { if (!p.willRetry) { st.lastError = String(p.error?.message || 'codex 오류'); if (p.error?.codexErrorInfo === LIMIT_ERR) st.limitHit = true; emit('error', { message: st.lastError }); } return; }
   if (method === 'serverRequest/resolved') { // 서버가 앞 요청을 거둠 (중단·시간 초과). 이미 답한 요청이면 표에 없음
     for (const [key, r] of st.reqs) if (r.id === p.requestId) { st.reqs.delete(key); emit('request_cancel', { requestId: key }); }
     return;
@@ -115,6 +116,9 @@ export function translate(method, p, st, { emit }) {
     if (!foreign) { st.cur = null; st.turnId = null; st.said = false; }
     const ok = t.status === 'completed', error = ok ? '' : t.status === 'interrupted' ? 'interrupted' : String(t.error?.message || st.lastError || t.status || 'failed');
     st.lastError = '';
+    // 한도 거절 (v5 S3) → 공통 limit. 풀리는 시각 = 마지막으로 받은 한도 중 다 쓴(100%) 창의 resetsAt (없으면 null = 모름)
+    if (!foreign && !ok && (st.limitHit || t.error?.codexErrorInfo === LIMIT_ERR)) emit('limit', { resetsAt: [st.limits?.session, st.limits?.weekly].filter((w) => w && w.percent >= 100 && w.resetsAt).map((w) => w.resetsAt).sort().at(-1) || null });
+    st.limitHit = false;
     emit('turn_end', { ok, error, ms: t.durationMs ?? null, cost: null, foreign }); // 프로토콜에 비용(USD)이 없음
   }
 }

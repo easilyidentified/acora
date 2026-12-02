@@ -13,8 +13,7 @@
 .ap-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ap-t b { font-size: 16px; font-weight: 600; }
 .ap-sub { font-size: 12px; color: var(--faint); }
-.ap-ib { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--faint); border-radius: var(--r-ctl); text-decoration: none; }
-.ap-ib:hover { background: var(--hover); color: var(--text); }
+.ap-ib { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 
 /* 탭 */
 .ap-tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); flex: none; }

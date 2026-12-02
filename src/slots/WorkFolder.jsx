@@ -257,17 +257,17 @@ export default function WorkFolder({ id, ME, flash }) {
   const head = (
     <div className="ag-cap wf-head">
       {big.on ? <>
-        <button className="ag-act" data-wf-back disabled={!hist.back.length} title="뒤로" aria-label="뒤로" onClick={back}><IconChevronL size={16} /></button>
-        <button className="ag-act" data-wf-fwd disabled={!hist.fwd.length} title="앞으로" aria-label="앞으로" onClick={fwd}><IconChevron size={16} /></button>
+        <button className="ib ag-act" data-wf-back disabled={!hist.back.length} title="뒤로" aria-label="뒤로" onClick={back}><IconChevronL size={16} /></button>
+        <button className="ib ag-act" data-wf-fwd disabled={!hist.fwd.length} title="앞으로" aria-label="앞으로" onClick={fwd}><IconChevron size={16} /></button>
       </> : <><IconFolder size={14} />작업 폴더</>}
       <div className="wf-crumb">
         <button className="wf-root" data-wf-crumb="" data-wf-root title={root?.abs || ''} onClick={() => go('')}><IconFolder size={14} /><span className="aw-ellipsis">{root?.name || ''}</span></button>
-        <button className="wf-dd" data-wf-dd title="작업 폴더 바꾸기" aria-label="작업 폴더 바꾸기" aria-expanded={pop} onClick={() => setPop(!pop)}><IconDown size={12} /></button>
+        <button className="ib wf-dd" data-wf-dd title="작업 폴더 바꾸기" aria-label="작업 폴더 바꾸기" aria-expanded={pop} onClick={() => setPop(!pop)}><IconDown size={12} /></button>
         {crumbs.map((c) => <React.Fragment key={c.rel}><span className="wf-sl">›</span><button data-wf-crumb={c.rel} onClick={() => go(c.rel)}><span className="aw-ellipsis">{c.name}</span></button></React.Fragment>)}
       </div>
-      {big.on && desk.openWork && <button className="ag-act" data-wf-openapp title="기본 앱에서 열기" aria-label="기본 앱에서 열기" disabled={!picked.some((x) => !x.dir)} onClick={() => openApp(picked.find((x) => !x.dir).rel)}><IconOpen size={16} /></button>}
-      {desk.revealWork && !missing && <button className="ag-act" data-wf-reveal title="폴더에서 보기" aria-label="폴더에서 보기" onClick={() => reveal(cwd)}><IconReveal size={16} /></button>}
-      {desk.pathOfDropped && !missing && <button className="ag-act" data-wf-add title="파일 넣기" aria-label="파일 넣기" onClick={() => addIn.current.click()}><IconPlus size={16} /></button>}
+      {big.on && desk.openWork && <button className="ib ag-act" data-wf-openapp title="기본 앱에서 열기" aria-label="기본 앱에서 열기" disabled={!picked.some((x) => !x.dir)} onClick={() => openApp(picked.find((x) => !x.dir).rel)}><IconOpen size={16} /></button>}
+      {desk.revealWork && !missing && <button className="ib ag-act" data-wf-reveal title="폴더에서 보기" aria-label="폴더에서 보기" onClick={() => reveal(cwd)}><IconReveal size={16} /></button>}
+      {desk.pathOfDropped && !missing && <button className="ib ag-act" data-wf-add title="파일 넣기" aria-label="파일 넣기" onClick={() => addIn.current.click()}><IconPlus size={16} /></button>}
       <input ref={addIn} type="file" multiple hidden onChange={(e) => { const l = [...e.target.files].map((f) => deskNow().pathOfDropped?.(f) || '').filter(Boolean); e.target.value = ''; put(l, cwd); }} />
       {((desk.revealWork || desk.pathOfDropped) && !missing) && <span className="wf-vsep" />}
       <BigBtn box="work" />
@@ -337,7 +337,7 @@ export default function WorkFolder({ id, ME, flash }) {
                   onDragStart={(e) => { const paths = sel.has(r.rel) ? [...sel] : [r.rel]; if (!sel.has(r.rel)) { setSel(new Set(paths)); anchor.current = r.rel; } drag.current = paths; e.dataTransfer.setData('application/x-acora-work', JSON.stringify(paths)); e.dataTransfer.effectAllowed = 'move'; }}
                   onDragEnd={() => { drag.current = null; setDropAt(null); }} {...rowDrag(r)}>
                   <span className="wf-c1" style={{ paddingLeft: r.depth * 18 }}>
-                    {r.dir ? <button className={`wf-tw ${open.has(r.rel) ? 'open' : ''}`} data-wf-tw tabIndex={-1} aria-label={open.has(r.rel) ? '접기' : '펼치기'} onClick={() => toggle(r.rel)}><IconChevron size={12} /></button> : <span className="wf-tw" />}
+                    {r.dir ? <button className={`ib wf-tw ${open.has(r.rel) ? 'open' : ''}`} data-wf-tw tabIndex={-1} aria-label={open.has(r.rel) ? '접기' : '펼치기'} onClick={() => toggle(r.rel)}><IconChevron size={12} /></button> : <span className="wf-tw" />}
                     <ItemIcon it={r} />
                     {ren?.rel === r.rel
                       ? <input className="wf-ren" data-wf-ren autoFocus value={ren.name} onChange={(e) => setRen({ ...ren, name: e.target.value })} onFocus={(e) => { const v = e.target.value, d = r.dir ? -1 : v.lastIndexOf('.'); e.target.setSelectionRange(0, d > 0 ? d : v.length); }}

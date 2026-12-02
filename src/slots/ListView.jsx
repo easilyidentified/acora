@@ -43,14 +43,14 @@ export default function ListView({ nodes, edges, rows: lr, choice, setChoice, ac
     return (
       <div className="pl-lgut">
         {!ro && n && k !== 'start' && <button type="button" className="pl-lpar" data-list-par title="병렬 하나 더" aria-label="병렬 하나 더" onClick={(e) => { e.stopPropagation(); act((d) => ops.addParallel(d, n.id)); }}><IconPlus size={12} /></button>}
-        {row.split && <button type="button" className="pl-lnav prev" data-list-prev title="이전" aria-label="이전" onClick={(e) => { e.stopPropagation(); cycle(row.split, -1); }}><IconChevronL size={14} /></button>}
+        {row.split && <button type="button" className="ib pl-lnav prev" data-list-prev title="이전" aria-label="이전" onClick={(e) => { e.stopPropagation(); cycle(row.split, -1); }}><IconChevronL size={14} /></button>}
         {row.type === 'loop'
           ? <span className="pl-lnode loop" data-list-node={row.to} title="되돌아감"><IconReturn size={13} /></span>
           : row.off ? <span className="pl-lnode off" data-list-node={row.id} title="시작점과 이어지지 않음" aria-label="시작점과 이어지지 않음" onClick={() => select(row.id)}><IconAlert size={12} /></span>
             : <span className={`pl-lnode ${k}`} data-list-node={row.id} title={k === 'start' ? '시작점' : k === 'branch' ? '갈래' : '단계'} onClick={() => select(row.id)}>
               {k === 'start' ? <IconPlay size={13} /> : k === 'branch' ? <i className="pl-ldia" /> : num}
             </span>}
-        {row.split && <button type="button" className="pl-lnav next" data-list-next title="다음" aria-label="다음" onClick={(e) => { e.stopPropagation(); cycle(row.split, 1); }}><IconChevron size={14} /></button>}
+        {row.split && <button type="button" className="ib pl-lnav next" data-list-next title="다음" aria-label="다음" onClick={(e) => { e.stopPropagation(); cycle(row.split, 1); }}><IconChevron size={14} /></button>}
         {lineTo && <div className={`pl-lline ${next ? '' : 'tail'}`} data-list-line={i} onMouseMove={ro ? undefined : (e) => onLine(e, i)} onMouseLeave={() => setLine(null)}>
           {!ro && line?.i === i && <button type="button" className="pl-lplus" data-list-plus style={{ top: line.y }} title="여기에 더하기" aria-label="여기에 더하기" onClick={(e) => openMenu(e, lineTo)}><IconPlus size={12} /></button>}
         </div>}
@@ -89,10 +89,10 @@ export default function ListView({ nodes, edges, rows: lr, choice, setChoice, ac
             </select>
             {it.type === 'blank' && <Field className="pl-llabel" data-plan-label value={it.label || ''} maxLength={30} placeholder="라벨" title="라벨" readOnly={ro} onValue={(label) => setItem(i, { label }, true)} onFocus={() => select(id)} />}
             <Field as="textarea" className="pl-ltext" data-plan-text rows={1} value={it.text} title={ITEM_LABEL[it.type]} aria-label={ITEM_LABEL[it.type]} readOnly={ro} onValue={(text) => setItem(i, { text }, true)} onFocus={() => select(id)} />
-            {!ro && <button type="button" className="pl-lx" data-plan-item-del title="줄 지우기" aria-label="줄 지우기" onClick={(e) => { e.stopPropagation(); set({ items: node.items.filter((_, j) => j !== i) }); }}><IconX size={11} /></button>}
+            {!ro && <button type="button" className="ib pl-lx" data-plan-item-del title="줄 지우기" aria-label="줄 지우기" onClick={(e) => { e.stopPropagation(); set({ items: node.items.filter((_, j) => j !== i) }); }}><IconX size={11} /></button>}
           </div>
         ))}
-        {!ro && <button type="button" className="pl-ladd" data-plan-item-add title="항목 더하기" aria-label="항목 더하기" onClick={(e) => { e.stopPropagation(); set({ items: [...node.items, { type: 'query', text: '' }] }); }}><IconPlus size={11} /></button>}
+        {!ro && <button type="button" className="ib pl-ladd" data-plan-item-add title="항목 더하기" aria-label="항목 더하기" onClick={(e) => { e.stopPropagation(); set({ items: [...node.items, { type: 'query', text: '' }] }); }}><IconPlus size={11} /></button>}
       </div>
     );
   };

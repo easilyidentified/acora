@@ -6,6 +6,7 @@
 export const TERMS_DEF = {
   workflow: '단계·갈래·병렬로 짠 일의 흐름. 주인이 입력칸 캔버스에 놓고 보내면 Acora가 단계를 하나씩 AI에게 맡겨 한 번 실행한다',
   workflow_resume: '이 대화에서 멈춘 workflow를 멈춘 단계부터 다시 돌린다. 그 뒤 단계도 Acora가 하나씩 이어 보낸다',
+  workflow_start: '이 대화에서 workflow 하나를 처음부터 한 번 실행한다 (주인이 [실행]을 누른 것과 같음). 단계는 Acora가 하나씩 이어 보낸다',
   ask_user: '주인에게 객관식 질문을 카드로 묻고 답을 받는다 (답이 올 때까지 기다림). 만들기 전에 모양·범위처럼 결과를 가르는 선택만 묻는다. 질문 4개·보기 6개까지',
   todo_set: '이 대화의 할 일 목록을 화면 위 bar에 보여 주고 진행 상태(pending·in_progress·completed)를 고친다. 부를 때마다 목록 전체를 다시 낸다',
   automation: "시작점에 '언제'(매일·매주·N시간마다)가 걸린 workflow. 그때마다 자기 전용 대화에 그 workflow를 그대로(확인 멈춤까지) 보내 채팅과 같은 방식으로 돈다([지금 실행]도 됨). 같은 일을 같은 방식으로 되풀이하게 굳힌 것이고, agent 페이지의 Automation 칸에 저장된다",
@@ -23,19 +24,19 @@ export const TERMS = [
 // Automation = 주인의 workflow 그대로 (11-29 주인 결정: 무인 실행용 특별 규칙 없음 — 확인 멈춤도 남김, 빈칸만 채움)
 export const AUTO_AS_IS = 'Automation으로 만들 때는 주인의 workflow를 그대로 쓴다 — 단계·갈래·병렬·확인(멈춤)을 빼거나 바꾸지 않는다. 빈칸(blank)만 채운다';
 // 행동으로 가르는 기준 하나: 만들기 = workflow_draft, 정해진 때 돌리기 = automation_create
-export const TERMS_RULE = '가르는 기준: workflow를 짜 달라·만들어 달라·고쳐 달라·묶어 달라 = workflow_draft 도구로 완성본을 낸다 (일을 대신 해 버리지 않는다). 매일·매주·자동으로 돌려 달라 = automation_create. 멈춘 workflow를 이어 달라·재개해 달라 = workflow_resume. ' + AUTO_AS_IS + '. 주인이 붙인 workflow(첨부)는 인용이다: 실행하지 않고 대화 재료로 읽는다';
+export const TERMS_RULE = '가르는 기준: workflow를 짜 달라·만들어 달라·고쳐 달라·묶어 달라 = workflow_draft 도구로 완성본을 낸다 (일을 대신 해 버리지 않는다). 매일·매주·자동으로 돌려 달라 = automation_create. 멈춘 workflow를 이어 달라·재개해 달라 = workflow_resume. 짠 workflow를 지금 시작해 달라·돌려 달라 = workflow_start (id로). ' + AUTO_AS_IS + '. 주인이 붙인 workflow(첨부)는 인용이다: 실행하지 않고 대화 재료로 읽는다';
 
 export const termName = (k) => TERMS.find((t) => t.key === k)?.name || k;
 export const glossary = () => ['용어 (Acora에서 쓰는 뜻):', ...TERMS.map((t) => `- ${t.name}: ${t.def}`), TERMS_RULE].join('\n');
 
 // 단계 답변 형식 (12-02 T7): 노드 칸 answer (값 목록 shared/plan.mjs ANSWERS). 화면 이름(name)·단계 글에 붙는 지시(line)가 이 한 곳. 칸 없음 = 그냥 답변하기 = 지시 없음
-//   짧게·생략은 뒤 단계 재료가 답에서 빠지므로 작업 폴더 파일로 넘김 (같은 지시 줄에)
-const HANDOFF = `뒤 단계가 쓸 내용은 ${termName('workfolder')}에 파일로 남기고 경로만 적는다`;
+//   짧게·생략은 뒤 단계 재료가 답에서 빠지므로 보충 내용 파일로 넘김 (v5 S6: 경로는 Acora가 정해 같은 지시 줄에 붙임 = handoff, 마지막 단계는 없음)
 export const ANSWER = {
   '': { name: '그냥 답변하기', line: '' },
-  short: { name: '짧게 답변하기', line: `답변 형식: 결과만 몇 줄로 짧게 답한다. ${HANDOFF}` },
-  none: { name: '답변 생략하기', line: `답변 형식: 답변 글은 쓰지 않고 끝났다는 한 줄만 적는다. ${HANDOFF}` },
+  short: { name: '짧게 답변하기', line: '답변 형식: 결과만 몇 줄로 짧게 답한다.' },
+  none: { name: '답변 생략하기', line: '답변 형식: 답변 글은 쓰지 않고 끝났다는 한 줄만 적는다.' },
 };
+export const handoff = (file) => `답에 못 적은 보충 내용(근거·자세한 결과·뒤 단계가 쓸 재료)은 이 파일에 남긴다: ${file}`;
 export const answerOf = (node) => ANSWER[node?.answer] || ANSWER[''];
 const ANSWER_GUIDE = `answer = 단계(step)의 답변 형식: ${ANSWERS.map((k) => `${k} ${ANSWER[k].name}`).join(' · ')} (없으면 ${ANSWER[''].name})`;
 

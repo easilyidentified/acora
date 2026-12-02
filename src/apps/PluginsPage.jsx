@@ -37,7 +37,7 @@ function Modal({ title, onClose, children, ...rest }) {
   return (
     <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="bi" role="dialog" {...rest}>
-        <div className="bi-head"><b>{title}</b><button className="bi-x" onClick={onClose} title="닫기"><IconX size={13} /></button></div>
+        <div className="bi-head"><b>{title}</b><button className="ib bi-x" onClick={onClose} title="닫기"><IconX size={13} /></button></div>
         {children}
       </div>
     </div>
@@ -48,7 +48,7 @@ function More({ open, onOpen, onClose, items, moreAttrs }) {
   if (!items.length) return <span className="pg-more-sp" />;
   return (
     <span className="pg-more-wrap">
-      <button className="bi-x" title="더 보기" {...moreAttrs} onClick={(e) => { e.stopPropagation(); open ? onClose() : onOpen(); }}><IconMore size={15} /></button>
+      <button className="ib bi-x" title="더 보기" {...moreAttrs} onClick={(e) => { e.stopPropagation(); open ? onClose() : onOpen(); }}><IconMore size={15} /></button>
       {open && <div className="aw-dd pg-dd pg-dd-right" onMouseLeave={onClose}>
         {items.map((m) => <button key={m.label} className={m.danger ? 'pg-danger' : ''} {...m.attrs} onClick={(e) => { e.stopPropagation(); const el = e.currentTarget.closest('[data-pg-row],[data-pg-group]'); onClose(); m.run(el); }}>{m.icon}{m.label}</button>)}
       </div>}
@@ -245,7 +245,7 @@ export default function PluginsPage({ ME }) { // ME = [Ask]가 대화를 고를 
   return (
     <div className="app-manage pg" data-plugins-page onClick={() => setMore('')}>
       <div className="am-head"><h1>Plugins</h1><span className="am-fill" />
-        <button className="bi-x pg-icon" data-pg-refresh title="새로 고침" disabled={loading} onClick={() => { load(true); loadBrowse(true); }}><IconRefresh size={15} /></button>
+        <button className="ib bi-x pg-icon" data-pg-refresh title="새로 고침" disabled={loading} onClick={() => { load(true); loadBrowse(true); }}><IconRefresh size={15} /></button>
         <button className="aw-btn pri" data-pg-add title="플러그인 추가 (폴더 · GitHub · 주소)" onClick={() => setAdding(true)}><IconPlus size={14} />추가</button>
       </div>
       <div className="pg-bar">

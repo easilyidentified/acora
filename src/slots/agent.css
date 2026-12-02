@@ -22,6 +22,11 @@
 .aw-btn.pri:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
 .aw-btn:disabled { opacity: .45; }
 .aw-btn.pri:disabled { opacity: 1; background: var(--surface-2); border-color: var(--border-2); color: var(--muted); } /* 꺼진 주 버튼도 글자는 읽히게 */
+/* 아이콘만 있는 버튼 하나 (v6 U4): 테두리·바탕 없음 · 올리면 --hover · 켜짐 한 가지 = accent-soft · 꺼짐 흐림. 자리 클래스(.pl-ib · .ag-act …)는 크기·자리만. 채운 주 행동(보내기 · 멈춤 · .pl-ib.pri)·둥근 손잡이는 다른 종류 */
+.ib { border: 0; background: transparent; color: var(--muted); border-radius: var(--r-md); cursor: pointer; }
+.ib:not(:disabled):hover, .ib[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.ib.on, .ib[aria-pressed="true"], .ib.on:not(:disabled):hover, .ib[aria-pressed="true"]:not(:disabled):hover { background: var(--accent-soft); color: var(--text); }
+.ib:disabled { opacity: .45; cursor: default; }
 .aw-acts { display: flex; gap: 6px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
 
 /* ---------- 위 한 줄: 탭 (창 끌기 영역). 앱 이름은 왼쪽 탐색 맨 위 ---------- */
@@ -30,9 +35,7 @@
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); /* 바탕화면 앱: 창 버튼(최소화·최대화·닫기) 자리 비움 */ }
 .aw-top button, .aw-top .aw-tab { -webkit-app-region: no-drag; }
 .aw-nav2 { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 12px; }
-.aw-navb { width: 28px; height: 28px; display: grid; place-items: center; background: transparent; border: 0; border-radius: var(--r-ctl); color: var(--muted); cursor: pointer; }
-.aw-navb:not(:disabled):hover { color: var(--text); background: var(--hover); }
-.aw-navb:disabled { opacity: .3; cursor: default; }
+.aw-navb { width: 28px; height: 28px; display: grid; place-items: center; }
 /* 11-29 탭 너비 (Chrome 방식): 모두 같은 너비 240px에서 시작해 탭이 많으면 함께 줄어듦 (같은 기준·같은 줄어듦 비율 → 같은 너비). 최소 64px, 그보다 많으면 가로 스크롤 */
 .aw-tabs { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; gap: 2px; padding: 0 4px 0 6px; margin-bottom: -1px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .aw-tab { flex: 0 1 240px; min-width: 64px; box-sizing: border-box; container-type: inline-size; height: 37px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: var(--r-md) var(--r-md) 0 0; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; position: relative; }
@@ -53,8 +56,7 @@
   .aw-tab .aw-ellipsis { margin-left: -4px; }
 }
 /* + 새 탭: 마지막 탭 바로 오른쪽. 탭이 넘쳐 스크롤되면 오른쪽 끝에 붙어 있음 */
-.aw-newtab { flex: none; align-self: center; position: sticky; right: 0; z-index: 2; width: 28px; height: 28px; margin: 0 0 1px 4px; display: grid; place-items: center; background: var(--side); border: 0; border-radius: var(--r-ctl); color: var(--muted); cursor: pointer; }
-.aw-newtab:hover { color: var(--text); background: linear-gradient(var(--hover), var(--hover)) var(--side); }
+.aw-newtab { flex: none; align-self: center; position: sticky; right: 0; z-index: 2; width: 28px; height: 28px; margin: 0 0 1px 4px; display: grid; place-items: center; background: var(--side); } /* 바탕 = 밀려 지나가는 탭 가림 (자리) */
 .aw-drag { flex: none; width: 24px; } /* 탭 띠의 빈 자리도 창 끌기 영역 (탭 띠가 남는 너비를 모두 씀) */
 
 .aw-body { flex: 1; min-height: 0; display: flex; }
@@ -90,10 +92,9 @@
 .aw-row.on .ic, .aw-row:hover .ic { color: var(--muted); }
 .aw-row .aw-ellipsis { flex: 1; }
 .aw-proj { padding-left: 4px; gap: 6px; }
-.aw-chev { flex: none; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); border-radius: var(--r-ctl); display: grid; place-items: center; }
+.aw-chev { flex: none; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; }
 .aw-chev .ic { transition: transform var(--d-fast) var(--e-out); }
 .aw-chev.open .ic { transform: rotate(90deg); }
-.aw-chev:hover { color: var(--text); background: var(--sel); }
 .aw-chev[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 .aw-chev-sp { flex: none; width: 22px; }
 .aw-sub { height: 30px; padding-left: 32px; font-size: 13px; }
@@ -286,8 +287,7 @@
 .db { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .db-bar { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 20px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .db-bar > b { flex: none; max-width: 280px; font-weight: 600; font-size: 14px; }
-.db-ib { width: 32px; padding: 0; color: var(--muted); }
-.db-ib:hover { color: var(--text); }
+.db-ib { width: 32px; height: 32px; flex: none; padding: 0; display: grid; place-items: center; }
 .db-frame { flex: 1; width: 100%; border: 0; background: #fff; min-height: 0; }
 .db-note { text-align: center; line-height: 1.8; }
 
@@ -552,8 +552,7 @@
 .bi-wide { width: 860px; }
 .bi-head { display: flex; align-items: center; height: 52px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--line); }
 .bi-head b { flex: 1; font-weight: 600; }
-.bi-x { border: 0; background: transparent; color: var(--faint); width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-ctl); }
-.bi-x:hover { color: var(--text); background: var(--hover); }
+.bi-x { width: 28px; height: 28px; display: grid; place-items: center; }
 .bi-tabs { display: flex; gap: 16px; padding: 4px 18px 0; border-bottom: 1px solid var(--line); }
 .bi-tabs button { border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; padding: 8px 0; font-size: 13px; font-weight: 500; color: var(--faint); border-radius: 0; }
 .bi-tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
@@ -598,9 +597,7 @@
 /* ---------- Workflow 2~5단계: 대화 칸 · 실행 기록 · 읽기 전용 연결도 · 끌기 ---------- */
 .wf { position: relative; }
 .wf-chat { position: absolute; right: 0; top: 53px; bottom: 0; z-index: 5; width: 340px; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border); background: var(--panel); padding: 0 14px 12px; }
-.wf-ib { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 1px solid transparent; background: transparent; color: var(--faint); border-radius: var(--r-md); cursor: pointer; }
-.wf-ib:hover { color: var(--text); background: var(--hover); }
-.wf-ib.on { color: var(--text); background: var(--sel); border-color: var(--border-2); }
+.wf-ib { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
 .wf-debug { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wf-debug-x { width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--faint); border-radius: var(--r-ctl); cursor: pointer; }
 .wf-debug-x:hover { color: var(--text); background: var(--hover); }
@@ -651,9 +648,8 @@
 /* [마] 대기 중인 말 (흐린 말풍선 + 취소) · 입력칸 옆 멈춤 */
 .aw-msg.cq { flex-direction: row; justify-content: flex-end; align-items: center; gap: 6px; }
 .aw-msg.cq .aw-bubble { opacity: .5; }
-.cq-x { width: 22px; height: 22px; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: var(--r-ctl); color: var(--muted); opacity: .6; }
+.cq-x { width: 22px; height: 22px; padding: 0; display: grid; place-items: center; opacity: .6; }
 .aw-msg.cq:hover .cq-x, .cq-x:focus-visible { opacity: 1; }
-.cq-x:hover { color: var(--err); border-color: var(--border); }
 .aw-stopnow { margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--text); }
 .aw-stopnow:hover { color: var(--err); border-color: var(--err); }
 .aw-stopnow + .aw-send { margin-left: 6px; }

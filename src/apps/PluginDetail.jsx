@@ -117,7 +117,7 @@ export function DetailPopup({ d, anchor, ctx, onClose, onFull }) {
     <div className="pg-pop" ref={ref} role="dialog" aria-label={d.name} data-pg-pop={d.key} style={style} onClick={(e) => e.stopPropagation()}>
       <div className="pg-pop-head"><span className="pg-av">{d.name.slice(0, 1).toUpperCase()}</span>
         <div className="pg-main"><span className="pg-pop-name">{d.name}</span><span className="pg-meta">{d.meta}</span></div>
-        <button className="bi-x" data-pg-pop-full title="전체 화면" onClick={onFull}><IconExpand size={15} /></button></div>
+        <button className="ib bi-x" data-pg-pop-full title="전체 화면" onClick={onFull}><IconExpand size={15} /></button></div>
       {d.description && <p className="pg-p pg-p-sm">{d.description}</p>}
       {d.error && <div className="am-err">{d.error}</div>}
       {d.conn ? <div><div className="pg-lbl">연결</div><Conn d={d} /></div> : (d.inc === null || d.inc?.length > 0) && <div><div className="pg-lbl">들어 있는 것</div><Inc d={d} /></div>}
@@ -146,7 +146,7 @@ export function DetailFull({ d, ctx, onBack, onSmall }) {
       <div className="pg-full-head"><span className="pg-av pg-av-lg">{d.name.slice(0, 1).toUpperCase()}</span>
         <div className="pg-main"><h1 className="pg-full-name">{d.name}</h1><span className="pg-meta pg-meta-lg">{d.meta}</span></div>
         <Ask d={d} ctx={ctx} />{ctx.showEng && !d.add && d.engines.length > 0 && <EngLabels ids={d.engines} engines={ctx.engines} linked={d.linked} />}<Acts d={d} ctx={ctx} big />
-        <button className="bi-x pg-icon" data-pg-small title="창으로 (작게)" onClick={onSmall}><IconFit size={15} /></button></div>
+        <button className="ib bi-x pg-icon" data-pg-small title="창으로 (작게)" onClick={onSmall}><IconFit size={15} /></button></div>
       <div className="pg-two">
         <div className="pg-col">
           {d.skill ? <SkillText k={d.skill} fallback={d.description} /> : d.description && <p className="pg-p">{d.description}</p>}

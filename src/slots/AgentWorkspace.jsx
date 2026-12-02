@@ -27,6 +27,7 @@ import { LiveLine, QueuedMsg, splitQueued } from './PanelChat.jsx';
 import ChatSidePanel, { useSidePanelOpen, useConvAgents } from './ChatSidePanel.jsx'; // 채팅 옆 패널 (12-01 E)
 import { IconPanelR } from './icons.jsx';
 import { useStickToBottom } from './useStickToBottom.js';
+import { LimitLine } from './LimitLine.jsx'; // 한도 기다림 줄 (v5 S3)
 import { IconPlus, IconX, IconChat, IconAgent, IconChevron, IconShield, IconPlug, IconCompass, IconClock } from './icons.jsx';
 import { convState, autoState, seenOf, loadSeen, useSeen, markConvSeen, winFocused, convVisible, visibleConvs, notifyChanges, openConv, StatusMark } from '../status.jsx';
 
@@ -405,7 +406,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
                 return (
                   <React.Fragment key={a.id}>
                     <div className={`aw-row aw-proj ${active === `project:${a.id}` ? 'on' : ''}`} data-project={a.id} onClick={() => openProject(a.id)} title="agent 열기" {...menuProps(showMenu, agentItem(a, ME, (x) => open('project', x.id, undefined, true)))}>
-                      <button className={`aw-chev ${openT(a.id) ? 'open' : ''}`} title={openT(a.id) ? '접기' : '대화 보기'} aria-expanded={openT(a.id)} aria-disabled={!sub.length || undefined}
+                      <button className={`ib aw-chev ${openT(a.id) ? 'open' : ''}`} title={openT(a.id) ? '접기' : '대화 보기'} aria-expanded={openT(a.id)} aria-disabled={!sub.length || undefined}
                         onClick={(e) => { if (!sub.length) return; e.stopPropagation(); toggleTree(a.id); }}><IconChevron size={14} /></button>
                       <AgentAv a={a} />
                       <span className="aw-ellipsis">{a.name}</span>
@@ -450,7 +451,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
 
         <div className="aw-col">
           <header className="aw-top">
-            <div className="aw-tabs">{segs}<button className="aw-newtab" data-newtab title="새 탭" aria-label="새 탭" onClick={newTab}><IconPlus size={16} /></button></div>
+            <div className="aw-tabs">{segs}<button className="ib aw-newtab" data-newtab title="새 탭" aria-label="새 탭" onClick={newTab}><IconPlus size={16} /></button></div>
             <div className="aw-drag" />
           </header>
         <main className="aw-main">
@@ -660,7 +661,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
                 </span>}
             </div>}
           </span>}
-          {data.conv && <button className={`aw-side-btn ${side ? 'on' : ''}`} data-side-toggle aria-pressed={side} aria-label="패널" title="패널 (Sub Agent · 아티팩트 · btw)" onClick={() => setSide(!side)}>
+          {data.conv && <button className={`ib aw-side-btn ${side ? 'on' : ''}`} data-side-toggle aria-pressed={side} aria-label="패널" title="패널 (Sub Agent · 아티팩트 · btw)" onClick={() => setSide(!side)}>
             <IconPanelR size={16} />{subAgents.some((a) => a.status === 'running') && <span className="csp-badge" data-side-dot />}</button>}
           {data.conv && <ItemMore item={convItem(data.conv, ME, mine)} />}
         </div>}
@@ -677,6 +678,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
             {data.working && <LiveLine data={data} />}
             {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
             <PlanPauseCard conv={data.conv} onContinue={() => planAct('continue')} onRetry={(note) => planAct('retry', { note })} />
+            <LimitLine conv={data.conv} ME={ME} flash={flash} />
             {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
           </div>
         </div>

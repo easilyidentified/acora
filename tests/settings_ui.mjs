@@ -61,6 +61,16 @@ if (!r.W1_창) console.log({ w1, esc, xClose, scrimClose });
 await open('ai');
 const w2a = await until(`(() => { const p = document.querySelector('[data-set-pane="ai"]'); const rows = [...p.querySelectorAll('.st-row')]; return rows.length && { labels: rows.map((x) => x.querySelector('.st-k').textContent).join(), app: !!p.querySelector('[data-ai-settings="app"]'), model: !!p.querySelector('[data-ai-settings="default"] [data-ai-engine]'),
   tips: rows.every((x) => !x.querySelector('.st-v').title), small: p.querySelectorAll('.aw-muted, small').length }; })()`);
+// W2l 한도 제한이 풀렸을 때 (v5 S3): 기본 = 자동 시작 · 멈춤 고르면 저장 · 되돌림
+const limG = async () => (await (await fetch(BASE + '/api/settings/ai')).json()).limitResume;
+const l0 = await until(`document.querySelector('[data-limit-pick][aria-checked="true"]')?.dataset.limitPick`);
+await click('[data-limit-pick="stop"]');
+let l1 = null; for (let i = 0; i < 30 && l1 !== 'stop'; i++) { l1 = await limG(); await sleep(200); }
+const l1ui = await until(`document.querySelector('[data-limit-pick][aria-checked="true"]')?.dataset.limitPick === 'stop'`);
+await click('[data-limit-pick="auto"]');
+let l2 = null; for (let i = 0; i < 30 && l2 !== 'auto'; i++) { l2 = await limG(); await sleep(200); }
+r.W2l_한도_풀렸을때_전체값 = l0 === 'auto' && l1 === 'stop' && !!l1ui && l2 === 'auto';
+if (!r.W2l_한도_풀렸을때_전체값) console.log({ l0, l1, l1ui, l2 });
 await open('info');
 const w2i = await until(`(() => { const p = document.querySelector('[data-set-pane="info"]'); const v = p.querySelector('[data-app-version]')?.textContent; return v && { v, gh: p.querySelector('[data-link-github]')?.href, is: p.querySelector('[data-link-issues]')?.href, lic: p.querySelector('[data-license]')?.textContent, tgt: p.querySelector('[data-link-github]')?.target }; })()`);
 const pkg = (await (await fetch(BASE + '/api/app/update')).json()).current;
@@ -72,7 +82,7 @@ if (await until(`!!document.querySelector('[data-community-logout]')`, 3000)) aw
 const acct0 = await until(`(() => { const v = document.querySelector('[data-set-row="community"] .st-v'); return v && !v.textContent.includes('확인 중') && !v.querySelector('[data-community-logout]') && { text: v.textContent, tip: document.querySelector('[data-set-row="community"] .st-k').title }; })()`, 12000);
 await click('[data-community-login]');
 const acct = await until(`!!document.querySelector('[data-set-row="community"] [data-wfc-email]')`);
-r.W2_범주 = w2a?.labels === '기본 Mode,기본 모델' && !w2a.app && w2a.model && w2a.tips && w2a.small === 0
+r.W2_범주 = w2a?.labels === '기본 Mode,기본 모델,한도 제한이 풀렸을 때' && !w2a.app && w2a.model && w2a.tips && w2a.small === 0
   && w2i?.v === pkg && w2i.gh === 'https://github.com/easilyidentified/acora' && w2i.is === 'https://github.com/easilyidentified/acora/issues' && w2i.lic === 'AGPL-3.0' && w2i.tgt === '_blank'
   && upd?.hook === 'updateErr' && upd.text === '확인하지 못했어요' /* 시험 서버는 ACORA_RELEASES_REPO 빈 값 */ && acct0?.text === '로그인 안 됨로그인' && acct0.tip === 'workflow를 올리고 받을 때만' && !!acct;
 if (!r.W2_범주) console.log({ w2a, w2i, pkg, upd, acct0, acct });

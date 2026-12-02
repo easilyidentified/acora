@@ -205,7 +205,7 @@ const m8b = await until(`!!document.querySelector('[data-item-menu="agent"]')`, 
 await click('[data-item-menu] [data-item-open]');
 const d8 = await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'project:${ag.id}'`, 4000);
 const m8esc = await until(`!document.querySelector('[data-item-menu]')`, 2000);
-r.D8_왼쪽메뉴_대화_할당삭제_agent_새창삭제 = m8?.items.join('|') === '다른 agent에 할당|삭제' && m8.red && !!d8 && before === `project:${ag.id}` && (await hasTab(before)) && m8b?.items.join('|') === '새 창에서 열기|삭제' && !!m8esc;
+r.D8_왼쪽메뉴_대화_할당삭제_agent_새창삭제 = m8?.items.join('|') === '다른 agent에 할당|한도 풀렸을 때전체 설정 (자동 시작)|삭제' && m8.red && !!d8 && before === `project:${ag.id}` && (await hasTab(before)) && m8b?.items.join('|') === '새 창에서 열기|삭제' && !!m8esc;
 if (!r.D8_왼쪽메뉴_대화_할당삭제_agent_새창삭제) console.log({ m8, d8, before, m8b, m8esc });
 
 // D9 대화 우클릭 → 다른 agent에 할당 › → agent → 할당 없음
@@ -228,6 +228,23 @@ r.D9_대화_할당_하위메뉴 = !!s9 && s9.picks.some(([id, nm]) => id === ag.
   && !!s9b && !s9b.picks.some(([id]) => id === ag.id) && s9b.picks.at(-1)?.[1] === '할당 없음' && p9b;
 if (!r.D9_대화_할당_하위메뉴) console.log({ s9, p9, s9b, p9b });
 
+// D9l 대화 ⋮ → 한도 풀렸을 때 › (v5 S3): 지금 값 = 오른쪽 흐린 글 · 고른 것에 체크 · 대화 값이 전체 값을 이김 · 전체 설정 따름 = 대화 값 지움
+const limOf = () => ev(`(() => { const s = document.querySelector('[data-limit-sub]'); return s && { picks: [...s.querySelectorAll('[data-limit-set]')].map((x) => [x.dataset.limitSet, x.getAttribute('aria-checked'), x.textContent.trim()]),
+  val: document.querySelector('[data-item-menu] [data-item-limit] .im-val')?.textContent }; })()`);
+const openLimit = async () => { await rclick(`.aw-side [data-conv="${c9.id}"]`); await until(`!!document.querySelector('[data-item-menu="conv"] [data-item-limit]')`, 3000); await click('[data-item-menu] [data-item-limit]'); return until(`!!document.querySelector('[data-limit-sub]')`, 3000) && limOf(); };
+const limConv = async () => (await api('GET', `/api/convs/${c9.id}/messages?${Q}`)).conv?.limitResume ?? null;
+const waitLim = async (want) => { for (let i = 0; i < 30; i++) { if ((await limConv()) === want) return true; await sleep(200); } return false; };
+const l9 = await openLimit();
+await shot('item_menu_conv_limit.png');
+await click('[data-limit-sub] [data-limit-set="stop"]');
+const l9a = await waitLim('stop'); await sleep(400);
+const l9b = await openLimit();
+await click('[data-limit-sub] [data-limit-set=""]');
+const l9c = await waitLim(null); await sleep(400);
+r.D9l_대화_한도_하위메뉴 = l9?.val === '전체 설정 (자동 시작)' && l9.picks.map((x) => x[0]).join() === ',auto,stop' && l9.picks[0][1] === 'true' && l9.picks[0][2] === '전체 설정 따름자동 시작'
+  && l9a && l9b?.val === '멈춤' && l9b.picks.find((x) => x[0] === 'stop')?.[1] === 'true' && l9b.picks[0][1] === 'false' && l9c;
+if (!r.D9l_대화_한도_하위메뉴) console.log({ l9, l9a, l9b, l9c });
+
 // D10 대화 머리 ⋮ → 삭제 → 탭 닫힘 · 줄 빠짐 · 서버에서 없어짐
 await click(`.aw-side [data-conv="${c9.id}"]`);
 const cp = `[data-pane="conv:${c9.id}"]`;
@@ -240,7 +257,7 @@ await shot('item_menu_conv_delete.png');
 await click('[data-del-ask] [data-del-ok]');
 const d10 = await until(`!document.querySelector('[data-del-ask]') && !document.querySelector('[data-tab="conv:${c9.id}"]') && !document.querySelector('.aw-side [data-conv="${c9.id}"]')`, 6000);
 const g10 = (await api('GET', `/api/convs/${c9.id}/messages?${Q}`)).status;
-r.D10_대화_머리_더보기_삭제 = m10?.items.join('|') === '다른 agent에 할당|삭제' && a10?.title === "'새 대화' 대화 삭제" && a10.line === '메시지와 첨부가 지워져요. 이 대화에서 만든 아티팩트는 남아요' && !!d10 && g10 === 404;
+r.D10_대화_머리_더보기_삭제 = m10?.items.join('|') === '다른 agent에 할당|한도 풀렸을 때전체 설정 (자동 시작)|삭제' && a10?.title === "'새 대화' 대화 삭제" && a10.line === '메시지와 첨부가 지워져요. 이 대화에서 만든 아티팩트는 남아요' && !!d10 && g10 === 404;
 if (!r.D10_대화_머리_더보기_삭제) console.log({ m10, a10, d10, g10 });
 
 // D11 agent 줄 우클릭 → 삭제 → 개수 줄 · 이름 입력해야 [삭제]

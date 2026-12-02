@@ -45,6 +45,9 @@
       "workflow_resume": {
        "approval_mode": "approve"
       },
+      "workflow_start": {
+       "approval_mode": "approve"
+      },
       "automation_list": {
        "approval_mode": "approve"
       },
@@ -135,6 +138,9 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_start": {
        "approval_mode": "approve"
       },
       "automation_list": {
@@ -360,6 +366,9 @@
       "workflow_resume": {
        "approval_mode": "approve"
       },
+      "workflow_start": {
+       "approval_mode": "approve"
+      },
       "automation_list": {
        "approval_mode": "approve"
       },
@@ -476,6 +485,9 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_start": {
        "approval_mode": "approve"
       },
       "automation_list": {
@@ -795,6 +807,9 @@
       "workflow_resume": {
        "approval_mode": "approve"
       },
+      "workflow_start": {
+       "approval_mode": "approve"
+      },
       "automation_list": {
        "approval_mode": "approve"
       },
@@ -910,6 +925,9 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_start": {
        "approval_mode": "approve"
       },
       "automation_list": {

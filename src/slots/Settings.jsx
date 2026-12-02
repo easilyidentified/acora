@@ -4,7 +4,7 @@ import '../../desktop/engine-rows.css';
 import '../../desktop/engine-rows.js'; // 엔진 줄 부품 (첫 실행 창과 원본 하나, window.AcoraEngineRows)
 import { api } from './awUtil.js';
 import AiPick from './AiPick.jsx';
-import { useEngines, setAiLocal } from './engines.js';
+import { useEngines, setAiLocal, LIMIT_OPTS } from './engines.js';
 import { useUiPrefs, setUiPrefsLocal } from '../genui/prefs.js';
 import { ACCENTS, RANGES, accentColor, accentOk, loadThemePrefs, saveThemePrefs, loadTheme, saveTheme, renderedTheme } from '../themePrefs.js';
 import { MODE_ITEMS } from './Composer.jsx';
@@ -19,7 +19,7 @@ import { IconX, IconUser, IconContrast, IconSpark, IconFlow, IconBell, IconFolde
  *   원본 하나 = 아래 ROWS 표 (범주·묶음·이름·툴팁·값 부품). 범주 목록과 줄은 모두 이 표에서 그림. 저장하는 곳은 부품마다 그대로
  * 선택자: [data-settings] [data-settings-close] [data-set-cat=<범주>] [data-set-row=<줄>] · 값 부품의 옛 선택자 그대로
  *   (data-theme-pick · data-accent · data-accent-custom · data-theme-slider=<size|density|radius|motion> · data-viz-pick · data-viz-photos
- *    data-perm-pick · data-ai-settings="default" · data-engine-settings · data-loop-max · data-notify-toggle · data-datadir · data-backup-* · data-app-version · data-update-check)
+ *    data-perm-pick · data-limit-pick · data-ai-settings="default" · data-engine-settings · data-loop-max · data-notify-toggle · data-datadir · data-backup-* · data-app-version · data-update-check)
  */
 // 앱 기본 Mode (11-26): 입력칸과 같은 4개(MODE_ITEMS) + 'claude'(엔진 기본 설정 따름. 값 이름은 저장 형식이라 그대로, 글자만 엔진 중립)
 export const MODE_OPTS = [['claude', '엔진 기본 설정', '엔진의 기본 모드·허용 목록을 그대로'], ...MODE_ITEMS];
@@ -129,7 +129,7 @@ function ColorPop({ at, start, recent, onPick, onClose }) {
       <div className="st-cprow">
         <span className="st-big" />
         <input className="st-hexin" data-cp-hex maxLength={7} aria-label="색 코드" value={txt} onChange={(e) => { const t = e.target.value.trim(); setTxt(t); const v = t.startsWith('#') ? t : '#' + t; if (/^#[0-9a-f]{6}$/i.test(v)) put(hex2hsv(v.toLowerCase()), true); }} />
-        {window.EyeDropper && <button className="bi-x" title="화면에서 색 따오기" aria-label="화면에서 색 따오기" onClick={eye}><IconPipette size={16} /></button>}
+        {window.EyeDropper && <button className="ib bi-x" title="화면에서 색 따오기" aria-label="화면에서 색 따오기" onClick={eye}><IconPipette size={16} /></button>}
       </div>
       {recent.length > 0 && <div className="st-recent">{recent.map((x) => <button key={x} title={x.toUpperCase()} style={{ '--sw': x }} data-cp-recent={x} onClick={() => put(hex2hsv(x))} />)}</div>}
     </div>, document.body);
@@ -193,6 +193,13 @@ function ModelRow({ c }) {
   const [err, setErr] = useState('');
   const save = async (v) => { setErr(''); try { setAiLocal(await api('PUT', '/api/settings/ai', { as: c.ME, ai: v })); } catch (e) { setErr(ERR_LINE(e)); } };
   return <div className="st-col" data-ai-settings="default"><AiPick value={ai?.ai || null} onPick={save} label="기본 엔진·모델" />{err && <div className="aw-error st-err" data-ai-err>{err}</div>}</div>;
+}
+// 한도 풀렸을 때 (v5 S3): 전체 기본 = state.json limitResume (PUT /api/settings/ai). 대화마다 ⋮에서 덮어씀 (대화 값이 우선)
+function LimitRow({ c }) {
+  const { ai } = useEngines();
+  const [err, setErr] = useState('');
+  const pick = (v) => { setErr(''); api('PUT', '/api/settings/ai', { as: c.ME, limitResume: v }).then(setAiLocal).catch((e) => setErr(ERR_LINE(e))); };
+  return <><Seg value={ai?.limitResume || 'auto'} opts={LIMIT_OPTS} label="한도 제한이 풀렸을 때" hook="limit-pick" onPick={pick} />{err && <div className="aw-error st-err" data-limit-err>{err}</div>}</>;
 }
 
 // ---------- workflow · 알림 ----------
@@ -286,6 +293,7 @@ const ROWS = [
   { cat: 'ai', id: 'engine-opts', C: EngineOptRows },
   { cat: 'ai', grp: '기본값', id: 'mode', label: '기본 Mode', tip: 'agent·대화에서 따로 고르지 않았을 때', C: ModeRow },
   { cat: 'ai', grp: '기본값', id: 'model', label: '기본 모델', tip: 'agent·대화에서 따로 고르지 않았을 때 · 제목·요약·Workflows 도우미도 이 엔진', C: ModelRow },
+  { cat: 'ai', grp: '기본값', id: 'limit', label: '한도 제한이 풀렸을 때', tip: '사용량 한도에 걸려 멈춘 일을 한도가 풀리면 어떻게 할지 · 대화마다 ⋮에서 바꿀 수 있음', C: LimitRow },
   { cat: 'wf', id: 'loop', label: '반복 상한', tip: '같은 단계로 되돌아가는 반복이 이 횟수를 넘으면 멈춤', C: LoopRow },
   { cat: 'bell', id: 'notify', label: 'OS 알림', tip: '창을 안 보고 있을 때 확인이 필요하거나 실패하면 알림 · 끝난 대화는 초록 점만', C: NotifyRow },
   { cat: 'data', id: 'datadir', label: '데이터 폴더', tip: '대화·agent·Automation이 저장되는 곳 · 바꾸려면 환경변수 ACORA_DATA_DIR', C: DataDirRow },
@@ -317,7 +325,7 @@ export default function SettingsWindow({ ME, perm, onPerm, onClose }) {
   return (
     <div className="st-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="st-win" role="dialog" aria-modal="true" aria-label="설정" data-settings>
-        <div className="st-head"><b>설정</b><button className="bi-x" data-settings-close title="닫기 (Esc)" aria-label="닫기" onClick={onClose}><IconX size={16} /></button></div>
+        <div className="st-head"><b>설정</b><button className="ib bi-x" data-settings-close title="닫기 (Esc)" aria-label="닫기" onClick={onClose}><IconX size={16} /></button></div>
         <div className="st-cols">
           <nav className="st-nav" aria-label="설정 범주">
             {CATS.map(([k, l, Ic]) => <React.Fragment key={k}>{k === 'info' && <div className="st-navsep" />}<button className={`st-ni ${cat === k ? 'on' : ''}`} aria-current={cat === k ? 'page' : undefined} data-set-cat={k} onClick={() => setCat(k)}><Ic size={16} />{l}</button></React.Fragment>)}

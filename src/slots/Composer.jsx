@@ -183,18 +183,18 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
         )}
       </div>
       <div className="aw-composer-b cmp-bar">
-        <button className="cmp-ib" data-cmp-plus aria-label="파일·명령 추가" title="파일·명령 추가" aria-expanded={menu === 'plus'} onClick={() => toggleMenu('plus')}><IconPlus size={17} /></button>
-        <button className={`cmp-ib cmp-wf ${plan ? 'on' : ''}`} data-mode-toggle data-mode={plan ? 'text' : 'plan'} aria-pressed={plan}
+        <button className="ib cmp-ib" data-cmp-plus aria-label="파일·명령 추가" title="파일·명령 추가" aria-expanded={menu === 'plus'} onClick={() => toggleMenu('plus')}><IconPlus size={17} /></button>
+        <button className={`ib cmp-ib cmp-wf ${plan ? 'on' : ''}`} data-mode-toggle data-mode={plan ? 'text' : 'plan'} aria-pressed={plan}
           title={plan ? '글로 쓰기' : 'workflow로 쓰기'} aria-label={plan ? '글로 쓰기' : 'workflow로 쓰기'} onClick={() => setMode(plan ? 'text' : 'plan')}>
           {plan ? <IconKeyboard size={17} /> : <IconFlow size={17} />}
         </button>
-        {desk && <button className="cmp-ib" data-cmp-mic aria-label="음성 입력" title="음성 입력 (Windows 음성 입력)" onClick={voice}><IconMic size={16} /></button>}
+        {desk && <button className="ib cmp-ib" data-cmp-mic aria-label="음성 입력" title="음성 입력 (Windows 음성 입력)" onClick={voice}><IconMic size={16} /></button>}
         <span className="cmp-sp" />
         {pickable && <button className={`cmp-ib cmp-txt cmp-mode m-${curMode || 'none'}`} data-cmp-mode aria-haspopup="menu" aria-expanded={menu === 'mode'} title="Mode (이 대화)" onClick={() => toggleMenu('mode')}>
           {MODE_NAME[curMode] || 'Mode'}{override && <span className="cmp-dot" title="이 대화만 다른 Mode" />}<IconDown size={12} /></button>}
         {pickable && curModel && <button className="cmp-ib cmp-txt" data-cmp-model aria-haspopup="menu" aria-expanded={menu === 'model'} title={curModel.desc || '모델'} onClick={() => toggleMenu('model')}>{curModel.value === 'default' ? (curModel.desc.split('·')[0].trim() || curModel.name) : curModel.name}</button>}
         {pickable && efforts.length > 0 && <button className="cmp-ib cmp-txt" data-cmp-effort aria-haspopup="menu" aria-expanded={menu === 'effort'} title="생각 깊이" onClick={() => toggleMenu('effort')}>{EFFORT_NAME[curEffort] || '생각 깊이'}</button>}
-        {!lite && typeof weekly === 'number' && <button className="cmp-ib" data-cmp-usage aria-label={`사용량 이번 주 ${weekly}%`} title={[`이번 주 ${weekly}%`, typeof session === 'number' && `5시간 ${session}%`, usageAt].filter(Boolean).join(' · ')} onClick={() => toggleMenu('usage')}>
+        {!lite && typeof weekly === 'number' && <button className="ib cmp-ib" data-cmp-usage aria-label={`사용량 이번 주 ${weekly}%`} title={[`이번 주 ${weekly}%`, typeof session === 'number' && `5시간 ${session}%`, usageAt].filter(Boolean).join(' · ')} onClick={() => toggleMenu('usage')}>
           <span className="cmp-ring" style={{ '--p': `${Math.min(100, Math.max(0, weekly))}%` }} aria-hidden="true" /></button>}
 
         {shownMenu === 'plus' && (

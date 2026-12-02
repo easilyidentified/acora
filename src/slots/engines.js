@@ -1,7 +1,7 @@
 // 엔진 목록 · 엔진별 입력칸 정보 · 앱 기본값 (앱 전체 한 번씩 받아 나눠 씀, P4)
 //   GET /api/engines → engines [{id, label, installed, models:[{id, label, desc, efforts}]}] · def = 아무것도 안 골랐을 때 서버가 쓰는 엔진 id (pickEngine)
 //   GET /api/engines/<id>/info → info[id] {models:[{value,name,desc,efforts}], commands, usage, plan, defaults}
-//   GET /api/settings/ai → ai {ai: 앱 기본값 {engine, model?, effort?}, engineOpts: 엔진 켜기 칸 {<엔진>: {<칸>: true}}} (공통 AI도 이 엔진을 따름) · SSE SETTINGS_UPDATED {ai, engineOpts}
+//   GET /api/settings/ai → ai {ai: 앱 기본값 {engine, model?, effort?}, engineOpts: 엔진 켜기 칸 {<엔진>: {<칸>: true}}, limitResume: 한도 풀렸을 때 'auto'|'stop'} (공통 AI도 이 엔진을 따름) · SSE SETTINGS_UPDATED {ai, engineOpts, limitResume}
 //   SSE ENGINE_USAGE {engine, usage} = 서버의 '마지막 사용량'이 바뀜 (뒤에서 새로 물은 값·대화 중 한도 알림, 12-02 R2) → info[engine].usage 그 자리 갱신
 // 시험 고리 (진짜 엔진 없이): 'acora:test-engines' (engines 목록) · 'acora:test-engine-info' ({engine?, ...info})
 import { useEffect, useState } from 'react';
@@ -28,7 +28,7 @@ export const loadAi = (fresh = false) => {
   aiP = api('GET', '/api/settings/ai').then((d) => { if (d?.ok) setAiLocal(d); }).catch(() => {});
   return aiP;
 };
-export const setAiLocal = (d) => { st.ai = { ai: d.ai || null, engineOpts: d.engineOpts || st.ai?.engineOpts || {} }; emit(); };
+export const setAiLocal = (d) => { st.ai = { ai: d.ai || null, engineOpts: d.engineOpts || st.ai?.engineOpts || {}, limitResume: d.limitResume || st.ai?.limitResume || 'auto' }; emit(); };
 const setUsage = (id, usage) => { st.info = { ...st.info, [id]: { ...st.info[id], usage } }; emit(); };
 
 if (typeof window !== 'undefined') {
@@ -37,6 +37,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('mmp:sse', (e) => { const x = e.detail || {}; if (x.type === 'SETTINGS_UPDATED' && 'ai' in x) setAiLocal(x); if (x.type === 'ENGINE_USAGE' && typeof x.engine === 'string') setUsage(x.engine, x.usage || null); });
 }
 
+// 한도 풀렸을 때 (v5 S3) 값 = [값, 글, 툴팁]: 설정 'AI 엔진' 전체 기본 · 대화 ⋮ 대화 값이 같이 씀
+export const LIMIT_OPTS = [['auto', '자동 시작', '풀리는 시각에 멈춘 일을 이어감'], ['stop', '멈춤', '이어가기 버튼을 누를 때까지 기다림']];
 // engine = 입력칸 정보가 필요한 엔진 id (없으면 목록만)
 export function useEngines(engine = null) {
   const [v, setV] = useState(() => ({ ...st }));

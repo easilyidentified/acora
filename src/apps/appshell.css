@@ -41,4 +41,4 @@
 .as-menu button > span.as-ck { flex-direction: row; }
 .as-menu button[aria-checked="true"] { color: var(--text); }
 /* 새 버전 받기 (맨 위 줄, 화살표 뒤) */
-.app-upd { color: var(--ok); }
+.ib.app-upd { color: var(--ok); } /* 새 버전 있음 = 상태 색 */

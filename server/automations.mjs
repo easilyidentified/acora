@@ -4,6 +4,7 @@
 // - 실행 = 채팅과 같은 실행기: 정해진 때 전용 대화에 plan을 보냄 (workspace.startPlan = POST /api/convs/:id/plan과 같은 길)
 //   따로 된 무인 규칙 없음 (도구 범위·확인 건너뛰기·대기열·자원 검사 없음). 승인은 평소 Claude Code 흐름 (기다리다 끝나면 그 실행은 실패)
 // - 예약: 앱이 켜져 있을 때만, 20초마다. 5분 넘게 늦은 예약(앱이 꺼져 있었음)은 늦게 돌리지 않고 lastRun 'missed'
+//   같은 시계로 한도 기다림 이어가기도 판정 (v5 S3, workspace.limitTick)
 // API (주인만. 바꾸기는 사람만 = humanOnly)
 //   GET    /api/automations?as=&agent= → {ok, automations:[{id, title, agentId, convId, when, enabled, lastRun:{at, status}|null, nextAt|null, plan}]}
 //   PUT    /api/automations/:id {as, enabled?, when?, title?, plan?} → {ok, automation}   plan = workflow 전체 (Automation 화면 [저장], A3). 검사 = 제안 [적용]과 같은 checkAuto (update)
@@ -135,7 +136,8 @@ export function createAutomations({ loadDomainStore, mutateDomain, broadcastSse,
     if (missed.length) event();
     const d = await loadDomainStore();
     for (const id of due) { const a = (d.automations || []).find((x) => x.id === id); if (a) await run(a, at); }
-    return { ran: due, missed };
+    const limits = await workspace.limitTick?.(at) || []; // 한도 기다림 이어가기도 같은 시계 (v5 S3, workspace limitTick: 늦어도 건너뛰지 않음)
+    return { ran: due, missed, limits };
   }
   // 옛 데이터 (12-01 C): 시작 때 한 번, automations[].convId가 가리키는 대화 = surface 'automation' (지우지 않음, 이미 그렇면 안 씀)
   (async () => {

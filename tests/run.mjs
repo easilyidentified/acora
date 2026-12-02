@@ -30,6 +30,7 @@ API.push('queue_api'); // 대화 대기열·멈춤·진행 한 줄 (가짜 claud
 API.push('automation_api'); // Automation = 시작점에 '언제'가 걸린 workflow: 제안·적용·예약(가짜 시각)·지금 실행·끄기·지우기 (가짜 claude, 11-28 C3)
 API.push('conv_surface_api'); // 대화 화면(conv.surface) 한 규칙 (12-01 C): 목록 = 같은 화면 것만 · Automation 전용 대화 숨김 · 옛 데이터 옮김 · 보낸 화면 (가짜 claude)
 API.push('plan_api'); // 계획 저장·단계 차례 실행·중단·대기열 (가짜 claude, 프롬프팅 시각화 C1)
+API.push('plan_wait_api'); // 단계 끝 = 남긴 하위 agent까지 (v5 S2): 기다리는 중 → 하위 끝 + 이어 쓴 글 = 단계 결과 · 병렬 묶음 · 신호 끊김 상한 (가짜 claude SUBWAIT·SUBHANG)
 API.push('resume_api'); // workflow 중단 → 재개 (11-29 H): 멈춘 자리 유지·중단 뒤 말은 보통 대화·재개 API·재시작 뒤 재개·말로 재개(workflow_resume) (가짜 claude)
 API.push('brief_api'); // AI 대화 제목·글별 요약·backfill (가짜 claude)
 API.push('app_api'); // 앱 실행: 목록·앱 파일 CSP·경로·통로 권한·저장 상한·대화 주인·X-Acora-App 거절·하루 한도·외부 앱 자동 모드 예외 (가짜 claude, 앱 규격 L3)
@@ -43,6 +44,7 @@ API.push('backup_api'); // 앱 데이터 백업 (12-01 G7): data(캐시 제외)+
 API.push('caps_api'); // 플러그인·지침·도구 = Acora 주인 (P2): --settings·--mcp-config·스킬 인자 · ask_user·todo_set = 같은 카드·bar · 훅 끝점 · 지침.md 다시 읽기 · 모드 = rules.json
 API.push('plan_simple_api'); // 간단히 보기 (12-01 G6): 노드마다 몇 단어 · 같은 판 = AI 안 부름 · 글 바뀜 = 새로 · 동시 1회 · 실패 저장 안 함 · 사람만 (가짜 claude)
 API.push('conv_delete_api'); // 지우기 (12-02 B3a·E1·B3b): 대화 지우기 주인·사람만 · 지운 id가 데이터 폴더 어디에도 없음 · Automation 전용 대화 409 · Automation 지우기 = 전용 대화도 · 할당 바꾸기 · agent 지우기 개수·백업·딸린 것·.deleted (가짜 claude)
+API.push('limit_api'); // 한도 풀렸을 때 (v5 S3): 엔진 한도 → 기다림 · 전체/대화 값 · 가짜 시계 예약 · 시각 모름 = 지금 이어가기 · workflow 재개 · 켜질 때 (가짜 claude LIMIT:)
 API.push('work_api'); // 작업 폴더 (12-02 F1~F5): 목록·점 파일 숨김·파일 Range·밖 경로 거절(정션)·ops 복사본·내 PC 복사 사람만·resolve 메인만·폴더 바꾸기 검사·폴더 없음 한 줄 오류(Agent·Bots·Automation)·일하는 중 409 (가짜 claude)
 const UI = ['project_ui', 'agent_ui', 'chat_html_ui']; // 아래에서 띄운 서버 1개 + Edge 1개를 함께 씀
 UI.push('widget_ui'); // 채팅 위젯 (D, 2차)
@@ -80,6 +82,7 @@ UI.push('settings_ui'); // 설정 창 (v3 S1~S5): 창 열고 닫기·범주 7개
 UI.push('motion_ui'); // 화면 움직임 (12-02 M1~M3): 줄이기 = 토큰 0 · --m 곱하기 · 닫힌 메뉴는 움직임 뒤 지움 · 도는 단계 빛
 UI.push('workfolder_ui'); // 작업 폴더 칸 (12-02 F7~F10): 펼치기·여러 개 고르기·Ctrl+C/V 복사본·끌어 옮기기·보기 창 종류별(md·그림·csv 표·PDF·카드)·← →·첨부·크게 보기(2×2 공용)·▾ 창·폴더 바꾸기(PATCH)·시스템 폴더 한 줄·폴더 없음
 UI.push('chat_scroll_ui'); // 대화 스크롤 따라가기 (v4 R1): 처음 맨 아래 · 맨 아래면 흘려보내는 답 따라감 · 위로 올리면 안 끌려감 · 맨 아래로 내리면 다시 · 보내면 맨 아래 (useStickToBottom 하나)
+UI.push('icon_button_ui'); // 아이콘만 있는 버튼 (v6 U4): 화면에 보이는 글자 없는 아이콘 버튼 모두 = .ib 하나 · 테두리 0 · 켜짐 = accent-soft (agent 페이지 · 대화 아티팩트 창 · workflow 카드 · Workflows)
 process.env.CODEX_BIN ||= path.join(os.tmpdir(), 'acora-no-codex.exe'); // 시험은 진짜 codex를 부르지 않음 (가짜 엔진 시험은 fakeEngineEnv가 다시 정함)
 const UI_SECRET = 'ui-test-' + Math.random().toString(36).slice(2); // 화면 비밀값 (바탕화면 앱 흉내). 화면 시험은 localStorage 'acora.uiSecret'로 씀
 const args = process.argv.slice(2);

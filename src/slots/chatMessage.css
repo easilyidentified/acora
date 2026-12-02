@@ -71,6 +71,8 @@ button.cm-live .ic { flex: none; transition: transform var(--d-fast) var(--e-out
 .cm-live-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 앱이 보낸 사람 글 표시 (앱 규격 0절 8: 앱 이름으로 보냄) */
 .cm-via { display: inline-flex; align-items: center; gap: 4px; align-self: flex-end; font-size: 11px; color: var(--faint); }
+/* 내 말 본문 (v6 U5) = 첨부 + 말풍선 한 덩어리. 줄 너비 그대로 · 오른쪽 맞춤 (안 묶었을 때와 같은 자리) */
+.cm-hb { align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 
 /* 글 아래 줄 (v4 R4, ChatMessage MsgActs): 복사 · 소리 내어 읽기 · 시간. 마우스를 올리면 보임 · 마지막 AI 답(뒤에 AI 답이 없는 것)은 늘 보임
    줄 높이만큼 글 사이 여백을 덜 써서 대화가 성겨지지 않음 */
@@ -78,7 +80,5 @@ button.cm-live .ic { flex: none; transition: transform var(--d-fast) var(--e-out
 .cm-act { display: flex; align-items: center; gap: 2px; height: 26px; margin: -4px 0 -12px -6px; opacity: 0; transition: opacity var(--d-fast) var(--e-out); }
 .aw-msg.me > .cm-act { margin: -4px -6px -12px 0; }
 .aw-msg:hover > .cm-act, .cm-act:focus-within, .cm-ai:not(:has(~ .cm-ai)) > .cm-act { opacity: 1; }
-.cm-act-b { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); cursor: pointer; transition: background var(--d-fast) var(--e-out), color var(--d-fast) var(--e-out); }
-.cm-act-b:hover { background: var(--hover); color: var(--text); }
-.cm-act-b.on { color: var(--accent); }
+.cm-act-b { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; transition: background var(--d-fast) var(--e-out), color var(--d-fast) var(--e-out); }
 .cm-act-t { margin-left: 6px; font-size: 12px; color: var(--faint); cursor: default; white-space: nowrap; }

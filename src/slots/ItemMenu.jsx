@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, q } from './awUtil.js';
-import { IconOpen, IconTrash, IconDotsV, IconAgent, IconChevron } from './icons.jsx';
+import { IconOpen, IconTrash, IconDotsV, IconAgent, IconChevron, IconClock, IconCheck } from './icons.jsx';
+import { useEngines, LIMIT_OPTS } from './engines.js';
 import './itemMenu.css';
 import { useExit } from '../motion.js';
 
@@ -11,9 +12,10 @@ import { useExit } from '../motion.js';
  *   acts = [{ key, label, icon?, kbd?, off?, run } | null(구분선)] = 그 칸의 일 (작업 폴더 칸: 보기·열기·복사·붙여넣기·새 폴더…, 12-02 F8). 삭제는 늘 remove 하나 (확인 창)
  *   open 있음 = '새 창에서 열기'(새 탭, Ctrl+클릭과 같은 길) · remove 있음 = '삭제' → 확인 창 → remove() → onRemoved(item) (열린 탭 닫기)
  *   assign = {agents:[{id,name}], current, to(agentId|null)} = '다른 agent에 할당 ›' (agent 목록 · 할당 없음, 대화 머리 'agent 할당'과 같은 API, 12-02 B3a)
+ *   limit = {value('auto'|'stop'|null), set(v)} = '한도 풀렸을 때 ›' 전체 설정 따름(null) · 자동 시작 · 멈춤 (대화 값, v5 S3. 전체 값 = 설정 limitResume)
  *   parts() = 확인 창에 함께 지워지는 것 줄 · typeName = 이름을 써야 [삭제] (agent, 12-02 B3b)
  * - 확인 창: "'이름' 종류 삭제" · 없어지는 것 한 줄 (+ 줄 목록·이름 입력) · [취소] [삭제]. Esc·바깥 누름 = 취소. 되돌릴 수 없음
- * 선택자: [data-item-menu] [data-item-open] [data-item-act=key] [data-item-assign] [data-assign-sub] [data-assign-pick=id|''] [data-item-del] [data-item-more] [data-del-ask=kind] [data-del-parts] [data-del-name] [data-del-cancel] [data-del-ok]
+ * 선택자: [data-item-menu] [data-item-open] [data-item-act=key] [data-item-assign] [data-assign-sub] [data-assign-pick=id|''] [data-item-limit] [data-limit-sub] [data-limit-set=auto|stop|''] [data-item-del] [data-item-more] [data-del-ask=kind] [data-del-parts] [data-del-name] [data-del-cancel] [data-del-ok]
  */
 // 서버가 지우는 것 그대로 (server/agents/projects.mjs removeDash · server/automations.mjs remove · workspace deleteConv · server.mjs agent 지우기) · 작업 폴더 항목 = OS 휴지통 (바탕화면 다리 trashWork, 되살리기 가능)
 export const KINDS = {
@@ -34,10 +36,11 @@ export const artItem = (b, ME, onOpen, owner = true) => ({ kind: 'artifact', id:
 export const autoItem = (a, ME, onOpen) => ({ kind: 'auto', id: a.id, name: a.title,
   open: onOpen && (() => onOpen(a, true)),
   remove: () => api('DELETE', `/api/automations/${encodeURIComponent(a.id)}`, { as: ME }) });
-// 대화: 새 창 열기 없음 · 할당 = POST …/assign (대화 머리 'agent 할당'과 같은 API) · 지우기 = DELETE /api/convs/:id
+// 대화: 새 창 열기 없음 · 할당 = POST …/assign (대화 머리 'agent 할당'과 같은 API) · 한도 풀렸을 때 = PUT …/limit (v5 S3) · 지우기 = DELETE /api/convs/:id
 export const convItem = (c, ME, agents) => ({ kind: 'conv', id: c.id, name: c.title,
   assign: { agents: agents.filter((a) => a.id !== c.projectId).map((a) => ({ id: a.id, name: a.name })), current: c.projectId || null,
     to: (agentId) => api('POST', `/api/convs/${encodeURIComponent(c.id)}/assign`, { as: ME, agentId }) },
+  limit: { value: c.limitResume || null, set: (resume) => api('PUT', `/api/convs/${encodeURIComponent(c.id)}/limit`, { as: ME, resume }) },
   remove: () => api('DELETE', `/api/convs/${encodeURIComponent(c.id)}`, { as: ME }) });
 // agent: 주인만 지움 · 확인 창 = 함께 지워지는 개수 (GET …/cascade, 서버가 지우는 것과 같은 표) + 이름 입력
 export const agentItem = (a, ME, onOpen) => ({ kind: 'agent', id: a.id, name: a.name, typeName: true,
@@ -53,7 +56,8 @@ const W = 180; // 메뉴 너비 (시안)
 
 export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
   const [menu, setMenu] = useState(null); // { x, y, item }
-  const [sub, setSub] = useState(false);  // 할당 하위 메뉴 열림
+  const [sub, setSub] = useState(null);   // 열린 하위 메뉴 'assign' | 'limit'
+  const { ai } = useEngines(); // 한도 풀렸을 때 전체 값 (대화 값이 없을 때 보임)
   const [ask, setAsk] = useState(null);   // 확인 중인 item
   const [parts, setParts] = useState(null); // 확인 창 줄 (item.parts, 읽는 중 = null)
   const [typed, setTyped] = useState('');
@@ -62,7 +66,7 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
   const box = useRef(null), subBox = useRef(null), askBox = useRef(null);
   const [menuShown, menuLeaving] = useExit(menu, box); // 나가는 움직임 뒤 지움 (src/motion.js)
   const [askShown, askLeaving] = useExit(ask, askBox);
-  const show = (item, x, y) => { if (item.open || item.remove || item.assign || item.acts?.length) { setSub(false); setMenu({ item, x, y }); } };
+  const show = (item, x, y) => { if (item.open || item.remove || item.assign || item.acts?.length) { setSub(null); setMenu({ item, x, y }); } };
   if (showRef) showRef.current = show; // 호스트를 그리는 화면(왼쪽 메뉴)도 같은 메뉴를 씀: menuProps(showRef, item)
   // 메뉴: 바깥 누름·Esc·창 크기 바뀜·스크롤 = 닫힘
   useEffect(() => {
@@ -116,6 +120,11 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
     setMenu(null);
     try { await it.assign.to(a ? a.id : null); flash?.(a ? `"${a.name}"에게 할당했어요` : '할당을 풀었어요'); } catch (e) { flash?.(`할당하지 못했어요 (${ASSIGN_ERR[e.message] || e.reason || e.message})`); }
   };
+  const LIM = Object.fromEntries(LIMIT_OPTS), limG = LIM[ai?.limitResume || 'auto'];
+  const limitTo = async (it, v) => {
+    setMenu(null);
+    try { await it.limit.set(v); flash?.(`이 대화: ${v ? LIM[v] : '전체 설정 따름'}`); } catch (e) { flash?.(`바꾸지 못했어요 (${e.reason || e.message})`); }
+  };
   const k = askShown && KINDS[askShown.kind];
   const it = menuShown?.item;
   const asg = it?.assign && (it.assign.current ? [...it.assign.agents, null] : it.assign.agents); // null = 할당 없음
@@ -129,11 +138,19 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
           {it.acts?.map((a, i) => (a ? <button key={a.key} role="menuitem" data-item-act={a.key} disabled={a.off} onClick={() => { setMenu(null); a.run(); }}>{a.icon || <i className="im-noic" />}<span>{a.label}</span>{a.kbd && <kbd>{a.kbd}</kbd>}</button>
             : <div key={`s${i}`} className="aw-dd-sep" role="separator" />))}
           {it.acts?.length > 0 && it.remove && <div className="aw-dd-sep" role="separator" />}
-          {asg?.length > 0 && <div className="im-subwrap" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
-            <button role="menuitem" className={sub ? 'on' : ''} data-item-assign aria-haspopup="menu" aria-expanded={sub} onClick={() => setSub(!sub)}><IconAgent size={16} /><span>다른 agent에 할당</span><IconChevron size={14} /></button>
-            {sub && <div ref={subBox} className="aw-dd im-menu im-sub" role="menu" data-assign-sub>
+          {asg?.length > 0 && <div className="im-subwrap" onMouseEnter={() => setSub('assign')} onMouseLeave={() => setSub(null)}>
+            <button role="menuitem" className={sub === 'assign' ? 'on' : ''} data-item-assign aria-haspopup="menu" aria-expanded={sub === 'assign'} onClick={() => setSub(sub === 'assign' ? null : 'assign')}><IconAgent size={16} /><span>다른 agent에 할당</span><IconChevron size={14} /></button>
+            {sub === 'assign' && <div ref={subBox} className="aw-dd im-menu im-sub" role="menu" data-assign-sub>
               {asg.map((a) => (a ? <button key={a.id} role="menuitem" data-assign-pick={a.id} onClick={() => assignTo(it, a)}><span className="aw-ellipsis">{a.name}</span></button>
                 : <button key="" role="menuitem" className="im-none" data-assign-pick="" onClick={() => assignTo(it, null)}><span>할당 없음</span></button>))}
+            </div>}
+          </div>}
+          {it.limit && <div className="im-subwrap" onMouseEnter={() => setSub('limit')} onMouseLeave={() => setSub(null)}>
+            <button role="menuitem" className={sub === 'limit' ? 'on' : ''} data-item-limit aria-haspopup="menu" aria-expanded={sub === 'limit'} onClick={() => setSub(sub === 'limit' ? null : 'limit')}><IconClock size={16} /><span>한도 풀렸을 때</span><i className="im-val">{it.limit.value ? LIM[it.limit.value] : `전체 설정 (${limG})`}</i><IconChevron size={14} /></button>
+            {sub === 'limit' && <div ref={subBox} className="aw-dd im-menu im-sub" role="menu" data-limit-sub>
+              {[[null, '전체 설정 따름', limG], ...LIMIT_OPTS.map(([v, l]) => [v, l])].map(([v, l, k]) => (
+                <button key={v || ''} role="menuitemradio" aria-checked={it.limit.value === v} data-limit-set={v || ''} onClick={() => limitTo(it, v)}>
+                  <i className="im-ck">{it.limit.value === v && <IconCheck size={14} />}</i><span>{l}</span>{k && <i className="im-val">{k}</i>}</button>))}
             </div>}
           </div>}
           {it.remove && <button role="menuitem" className="im-del" data-item-del onClick={() => askDel(it)}><IconTrash size={16} /><span>삭제</span></button>}
@@ -177,7 +194,7 @@ export function ItemMore({ item }) {
   const show = useContext(Ctx)?.show;
   if (!show) return null;
   return (
-    <button className="aw-btn db-ib" data-item-more title="더 보기" aria-label="더 보기" aria-haspopup="menu"
+    <button className="ib db-ib" data-item-more title="더 보기" aria-label="더 보기" aria-haspopup="menu"
       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); show(item, r.right - W, r.bottom + 4); }}><IconDotsV size={15} /></button>
   );
 }

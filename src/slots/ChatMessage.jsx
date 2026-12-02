@@ -130,7 +130,7 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
         <div className="cm-big" role="dialog" aria-label={title} data-art-bigview onClick={(e) => { if (e.target === e.currentTarget) setBig(false); }}>
           <div className="cm-big-box">
             <div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{title}</b>
-              <button className="aw-btn db-ib" aria-label="닫기" title="닫기 (Esc)" onClick={() => setBig(false)}><IconX size={15} /></button></div>
+              <button className="ib db-ib" aria-label="닫기" title="닫기 (Esc)" onClick={() => setBig(false)}><IconX size={15} /></button></div>
             <iframe className="cm-big-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} />
           </div>
         </div>
@@ -200,9 +200,10 @@ function Steps({ steps }) {
 
 // onPanel(art {key, title, html}) = 큰 아티팩트를 오른쪽 패널로 (대화 화면만 줌, 패널 대화 등은 없음 → 전처럼 대화 안에 그림) · panelKey = 지금 패널에 열린 것
 // 사람 글 = 조각 미리보기(PartCard, S3) + 글. 옛 글의 "첨부:\n- 경로"도 같은 미리보기로 (legacyAttachments)
+//   본문 하나 = [data-prompt-body] (v6 U5: workflow bar의 지금 프롬프트 선이 붙는 곳. 아래 줄 복사·시간은 밖)
 function HumanBody({ msg }) {
   const { text, parts } = useMemo(() => (msg.parts?.length ? { text: msg.text, parts: msg.parts } : legacyAttachments(msg.text)), [msg.text, msg.parts]);
-  return <>{parts.length > 0 && <PartList parts={parts} />}{String(text || '').trim() && <div className="aw-bubble">{text}</div>}</>;
+  return <div className="cm-hb" data-prompt-body>{parts.length > 0 && <PartList parts={parts} />}{String(text || '').trim() && <div className="aw-bubble">{text}</div>}</div>;
 }
 // agent 글의 조각 (11-28 P1, workflow_draft 도구 → msg.parts): workflow = 그림 + [가져오기] [복사], 그 밖은 미리보기
 // 11-29 C6: workflow 카드 = 입력칸과 같은 편집기, 고친 판은 글·조각마다 따로 기억 (dkey card:<글 id>:<i>)
@@ -245,8 +246,8 @@ function MsgActs({ msg, human, readable }) { // readable = 읽을 마크다운 �
   const at = msg.createdAt;
   return (
     <div className="cm-act" ref={box} data-msg-acts>
-      <button type="button" className="cm-act-b" data-msg-copy title={copied ? '복사함' : '복사'} aria-label="복사" onClick={copy}>{copied ? <IconCheck size={15} /> : <IconCopy size={15} />}</button>
-      {!human && readable && canSpeak() && <button type="button" className={`cm-act-b ${speaking ? 'on' : ''}`} data-msg-say aria-pressed={speaking} title={speaking ? '읽기 멈춤' : '소리 내어 읽기'} aria-label="소리 내어 읽기" onClick={read}><IconSpeaker size={15} /></button>}
+      <button type="button" className="ib cm-act-b" data-msg-copy title={copied ? '복사함' : '복사'} aria-label="복사" onClick={copy}>{copied ? <IconCheck size={15} /> : <IconCopy size={15} />}</button>
+      {!human && readable && canSpeak() && <button type="button" className={`ib cm-act-b ${speaking ? 'on' : ''}`} data-msg-say aria-pressed={speaking} title={speaking ? '읽기 멈춤' : '소리 내어 읽기'} aria-label="소리 내어 읽기" onClick={read}><IconSpeaker size={15} /></button>}
       {at && <time className="cm-act-t" data-msg-time dateTime={at} title={fullTime(at)}>{ago(at)}</time>}
     </div>
   );

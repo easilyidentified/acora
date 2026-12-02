@@ -40,7 +40,7 @@ export default function WfUpload({ ME, me, mine, industries, onChanged, onClose 
   return (
     <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="bi wfc-up" role="dialog" aria-label="Community에 올리기" data-wfc-up>
-        <div className="bi-head"><b>Community에 올리기</b><button className="bi-x" onClick={onClose} title="닫기"><IconX size={13} /></button></div>
+        <div className="bi-head"><b>Community에 올리기</b><button className="ib bi-x" onClick={onClose} title="닫기"><IconX size={13} /></button></div>
         <div className="bi-body wfc-up-body">
           {!me ? <CommunityLogin ME={ME} onDone={onChanged} /> : done ? (
             <div className="wfp-empty" data-wfc-done><IconCheck size={28} />검수 대기에 올렸어요</div>

@@ -53,8 +53,7 @@ button.ag-av:hover { border-color: var(--dim); }
 .ag-box > .ag-list { padding: 4px 0 0; }
 .ag-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 1px; }
 .ag-cap { display: flex; align-items: center; gap: 6px; height: 32px; font-size: 13px; font-weight: 500; color: var(--muted); }
-.ag-act { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--faint); border-radius: var(--r-ctl); cursor: pointer; }
-.ag-act:hover, .ag-act:focus-visible { background: var(--hover); color: var(--text); }
+.ag-act { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
 .ag-cap .ag-act { margin-left: auto; }
 .ag-cap .csp-vt { margin-left: auto; }
 .ag-cap .csp-vt + .ag-act { margin-left: 4px; }

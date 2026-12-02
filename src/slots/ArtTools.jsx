@@ -17,7 +17,7 @@ export const IconMemo = (p) => <I {...p}><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H
 
 // big·out·close = 누르면 할 일 · memo·fix = {on, toggle, tip?}
 export function ArtTools({ big, out, memo, fix, close }) {
-  const b = 'aw-btn db-ib';
+  const b = 'ib db-ib';
   return <>
     {big && <button className={b} data-art-big title="크게 보기" aria-label="크게 보기" onClick={big}><IconExpand size={15} /></button>}
     {out && <button className={`${b} av-out`} data-open-out title="기본 앱에서 보기" aria-label="기본 앱에서 보기" onClick={out}><IconOpen size={15} /></button>}
@@ -65,7 +65,7 @@ export function MemoBox({ pick, onSend, onCancel, onEsc }) {
         <input data-memo-input autoFocus value={note} maxLength={2000} placeholder="메모" onChange={(e) => setNote(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape') onEsc(); if (e.key === 'Enter' && !e.nativeEvent.isComposing) send(); }} />
         <button className="aw-send" data-memo-send aria-label="AI에게 보내기" title="AI에게 보내기" disabled={!note.trim()} onClick={send}><IconSend size={14} /></button>
-        <button className="aw-btn db-ib" data-memo-cancel aria-label="취소" title="취소 (Esc)" onClick={onCancel}><IconX size={14} /></button>
+        <button className="ib db-ib" data-memo-cancel aria-label="취소" title="취소 (Esc)" onClick={onCancel}><IconX size={14} /></button>
       </div>
     </div>
   );

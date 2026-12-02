@@ -36,7 +36,7 @@ const GUIDE_FILE = path.join(import.meta.dirname, 'artifact-guide.md'); // 아�
 export const PROPOSE_TOOLS = ['agent_create', 'agent_update', 'automation_create', 'automation_update'];
 // 11-30 P2: 질문 카드·할 일 = 앱 도구 (ask_user·todo_set, 모든 엔진이 같은 도구). P3: Claude 내장 AskUserQuestion·TodoWrite는 세션에서 끔 (진짜 시험 5, server/engines/claude/args.mjs REPLACED_BUILTINS)
 // 이 목록은 앱 자체 허용 규칙(server/capabilities.mjs BASE_RULES, 코드에만)의 원본. 세션마다 rules.json 사용자 몫과 합쳐 넣음
-export const AUTO_TOOLS = ['list_org', 'workflow_draft', 'ask_user', 'todo_set', 'workflow_resume', 'automation_list', 'memory_read', 'artifact_list', 'artifact_read', 'artifact_save', 'artifact_check', 'artifact_data_read', 'artifact_data_write', 'artifact_guide', 'app_help', ...PROPOSE_TOOLS];
+export const AUTO_TOOLS = ['list_org', 'workflow_draft', 'ask_user', 'todo_set', 'workflow_resume', 'workflow_start', 'automation_list', 'memory_read', 'artifact_list', 'artifact_read', 'artifact_save', 'artifact_check', 'artifact_data_read', 'artifact_data_write', 'artifact_guide', 'app_help', ...PROPOSE_TOOLS];
 // 11-29 G: 앱 도구를 처음부터 싣는 표시(alwaysLoad)는 번역기가 붙임 (server/engines/claude/args.mjs ACORA_SDK·alwaysLoad). 설명은 4,096자 제한 (terms_check T8)
 // 옛 Workflow 전용 대화(conv.workflowId, 목록에서 숨김)용: 읽기 앱 도구만 허용 (11-27: 웹 검색·읽기 자동 허용 예외 없앰, Mode를 따름)
 export const READONLY_TOOLS = ['list_org', 'memory_read', 'artifact_list', 'artifact_read', 'artifact_guide', 'artifact_check', 'artifact_data_read', 'app_help'];
@@ -69,11 +69,14 @@ export const appToolsPersona = (ph = PHRASES) => `${glossary()}
 const S = (props, req = []) => ({ type: 'object', properties: props, required: req });
 const str = (d) => ({ type: 'string', description: d });
 const TOOLS = [
-  { name: 'workflow_draft', description: `workflow 만들기·고치기 (11-28). workflow = ${TERMS_DEF.workflow}\n주인이 workflow를 짜 달라·만들어 달라·고쳐 달라·여러 workflow를 묶어 달라고 하면 이 도구로 완성본을 낸다. 일을 대신 해 버리거나 Automation을 제안하지 않는다 (예약·반복은 주인이 말했을 때만 automation_create).\n대화에 workflow 그림과 [가져오기]·[복사]가 뜬다. 주인이 캔버스로 가져와 고친 뒤 보내야 실행된다 (이 도구는 실행하지 않음). 고칠 때도 고친 완성본 전체를 다시 낸다.\n${PLAN_GUIDE}`,
+  { name: 'workflow_draft', description: `workflow 만들기·고치기 (11-28). workflow = ${TERMS_DEF.workflow}\n주인이 workflow를 짜 달라·만들어 달라·고쳐 달라·여러 workflow를 묶어 달라고 하면 이 도구로 완성본을 낸다. 일을 대신 해 버리거나 Automation을 제안하지 않는다 (예약·반복은 주인이 말했을 때만 automation_create).\n대화에 workflow 그림과 [실행]·[가져오기]·[복사]가 뜬다. 이 도구는 실행하지 않는다: 주인이 [실행]을 누르거나, 주인이 시작하라고 하면 돌려받은 id로 workflow_start를 부른다. 고칠 때도 고친 완성본 전체를 다시 낸다.\n${PLAN_GUIDE}`,
     inputSchema: S({ title: str('workflow 이름 (짧게)'), plan: PLAN_SCHEMA }, ['title', 'plan']) },
   { name: 'workflow_resume', description: `멈춘 workflow 재개 (11-29 H). workflow_resume = ${TERMS_DEF.workflow_resume}
 주인이 멈춘 workflow를 이어 달라·계속해 달라·재개해 달라고 하면 이 도구를 부른다 (인자 없음). 남은 단계의 일을 이 답에서 대신 하지 않는다 — 단계는 Acora가 차례로 보낸다. 답에서는 재개했다고 한 줄로 알린다`,
     inputSchema: S({}) },
+  { name: 'workflow_start', description: `workflow 시작 (v5 S1). workflow_start = ${TERMS_DEF.workflow_start}
+주인이 workflow를 지금 시작해 달라·돌려 달라고 하면 부른다. id = workflow_draft가 돌려준 id 또는 Automation id (automation_list) — 어느 workflow인지 모르면 추측하지 말고 주인에게 묻는다. 이미 도는 workflow가 있으면 시작되지 않는다. 단계의 일을 이 답에서 대신 하지 않는다`,
+    inputSchema: S({ id: str('시작할 workflow의 id') }, ['id']) },
   { name: 'ask_user', description: `질문 카드 (11-30 P2). ask_user = ${TERMS_DEF.ask_user}. 답은 {질문: 고른 보기(여럿이면 쉼표)} — 주인이 보기 대신 직접 쓴 글일 수 있다. 답이 없으면(거절·시간 초과) 가장 무난한 가정으로 진행하고 그 가정을 밝힌다`,
     inputSchema: S({ questions: { type: 'array', maxItems: 4, description: '질문 목록', items: S({ question: str('질문 글'), header: str('짧은 머리 (12자 안팎)'), multiSelect: { type: 'boolean', description: '여러 개 고르기' },
       options: { type: 'array', minItems: 2, maxItems: 6, items: S({ label: str('보기'), description: str('보기 설명 (선택)') }, ['label']) } }, ['question', 'options']) } }, ['questions']) },
@@ -111,6 +114,7 @@ const SHAPES = {
   title: 'title 기대 형식: 짧은 이름 글 (예: "매일 뉴스 요약")',
 };
 export const withShape = (e) => { const s = [e?.field].flat().filter((f) => SHAPES[f]).map((f) => SHAPES[f]); return s.length ? new Error(`${e.message}\n기대 형식 — ${s.join('\n')}`) : e; };
+const START_ERR = { PLAN_RUNNING: '이미 도는 workflow가 있어 시작하지 않았다 (끝나거나 중단된 뒤에 다시)', INVALID_PLAN: 'workflow 형식 오류로 시작하지 못했다', PLAN_TOO_BIG: 'workflow가 너무 커서 시작하지 못했다' };
 const RESUME_ERR = { PLAN_RUNNING: 'workflow가 이미 도는 중이다 (재개할 필요 없음)', NOT_STOPPED: '이 대화에 멈춘 workflow가 없다', PLAN_DONE: '이 workflow는 남은 단계가 없다 (끝까지 돌았음)', PLAN_NOT_FOUND: '멈춘 workflow를 찾지 못했다' };
 const TOOL_BY = new Map(TOOLS.map((t) => [t.name, t]));
 export function normArgs(name, a0) {
@@ -127,7 +131,7 @@ export function normArgs(name, a0) {
 // automations = server/automations.mjs (만들기·목록·고치기). 없으면 Automation 도구는 오류
 // workAbs(agent|null) = 작업 폴더 절대 경로 (workfolder.mjs workRoot, image_fetch path 허용 폴더)
 // ask({convId, questions}) → 답 {질문: 글} | null (workspace.askUser, 질문 카드) · todos({convId, todos}) (workspace.setTodos, 할 일 bar)
-export function createAppTools({ loadDomainStore, port, projects, media = null, ui = () => ({ viz: 'normal', photos: true }), home = '', workAbs = () => null, propose = null, show = null, automations = null, resume = null, ask = null, todos = null }) {
+export function createAppTools({ loadDomainStore, port, projects, media = null, ui = () => ({ viz: 'normal', photos: true }), home = '', workAbs = () => null, propose = null, show = null, automations = null, resume = null, start = null, ask = null, todos = null }) {
   const api = async (method, p, body, agentId) => {
     const r = await fetch(`http://127.0.0.1:${port()}${p}`, { method, headers: { 'Content-Type': 'application/json', ...internalHeaders(), 'X-Origin-Id': 'app-tools', ...(agentId ? { 'X-Agent-Id': agentId } : {}) }, body: body && JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -150,13 +154,22 @@ export function createAppTools({ loadDomainStore, port, projects, media = null, 
         const ck = checkPlan(a.plan), plan = ck.plan; // 뜻을 말없이 바꾸지 않음: 닿지 않는 노드·잘못된 화살표 = 오류 글 → AI가 고쳐 다시 냄 (11-28 C1)
         if (!plan) throw fmtErr('plan', `workflow 형식 오류: ${ck.error}. 고친 완성본 전체를 다시 낸다`);
         const title = String(a.title || '').trim().slice(0, 120) || '이름 없는 workflow';
-        await show({ convId: sc.convId, agentId: agent.id, agentName: agent.name, parts: [{ type: 'workflow', title, plan }] });
-        return `대화에 workflow "${title}"를 보여 줬다 (단계 ${plan.nodes.filter((n) => n.kind === 'step').length}개, 갈래 ${plan.nodes.filter((n) => n.kind === 'branch').length}개). 아직 실행되지 않았다. 답에서는 어떻게 짰는지 두세 줄로 말하고, 주인이 [가져오기]로 캔버스에 옮겨 고친 뒤 보내면 된다고 알린다.`;
+        const id = await show({ convId: sc.convId, agentId: agent.id, agentName: agent.name, parts: [{ type: 'workflow', title, plan }] });
+        return `대화에 workflow "${title}"(id ${id})를 보여 줬다 (단계 ${plan.nodes.filter((n) => n.kind === 'step').length}개, 갈래 ${plan.nodes.filter((n) => n.kind === 'branch').length}개). 아직 실행되지 않았다. 답에서는 어떻게 짰는지 두세 줄로 말하고, 주인이 [가져오기]로 캔버스에 옮겨 고친 뒤 보내면 된다고 알린다.`;
       }
       case 'workflow_resume': { // 재개 버튼과 같은 길 (workspace.resumePlan = POST …/plan/resume)
         if (!resume || !sc.convId) throw new Error('대화에서만 workflow를 재개할 수 있음');
         try { await resume(sc.convId, as); } catch (e) { throw new Error(RESUME_ERR[e.message] || `재개하지 못함: ${e.message}`); }
         return '멈춘 단계부터 workflow를 다시 돌리기 시작했다. 이 답이 끝나면 Acora가 그 단계부터 차례로 보낸다. 답에서는 재개했다고 한 줄로만 알리고, 단계 일을 대신 하지 않는다.';
+      }
+      case 'workflow_start': { // 사람의 [실행]과 같은 길 (workspace.startPlan = POST …/plan). 시작할 것 = id로만: 이 대화의 workflow 조각 글 id 또는 내 Automation id
+        if (!start || !sc.convId) throw new Error('대화에서만 workflow를 시작할 수 있음');
+        const d = await loadDomainStore(), id = String(a.id || '').trim();
+        const plan = (d.messages || []).find((m) => m.id === id && m.channelId === 'conv:' + sc.convId)?.parts?.find((p) => p.type === 'workflow')?.plan
+          || (d.automations || []).find((x) => x.id === id && x.owner === as)?.plan;
+        if (!plan) throw new Error(`id "${id}"인 workflow가 없다 (이 대화의 workflow_draft id 또는 Automation id만)`);
+        try { await start(sc.convId, as, plan); } catch (e) { throw new Error(START_ERR[e.message] || `시작하지 못함: ${e.message}`); }
+        return 'workflow를 시작했다. 이 답이 끝나면 Acora가 첫 단계부터 차례로 보낸다. 답에서는 시작했다고 한 줄로만 알리고, 단계 일을 대신 하지 않는다.';
       }
       case 'ask_user': { // 승인 카드와 같은 질문 카드 (workspace.ask). 답이 올 때까지 기다림
         if (!ask || !sc.convId) throw new Error('대화에서만 물을 수 있음. 가장 무난한 가정으로 진행한다');

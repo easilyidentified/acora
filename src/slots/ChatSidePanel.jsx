@@ -117,8 +117,8 @@ export function useArtView(key) {
 export function ArtViewToggle({ view, setView }) {
   return (
     <span className="csp-vt">
-      <button className={view === 'list' ? 'on' : ''} data-art-viewmode="list" aria-pressed={view === 'list'} aria-label="목록으로 보기" title="목록" onClick={() => setView('list')}><IconList size={14} /></button>
-      <button className={view === 'gallery' ? 'on' : ''} data-art-viewmode="gallery" aria-pressed={view === 'gallery'} aria-label="갤러리로 보기" title="갤러리" onClick={() => setView('gallery')}><IconGrid size={14} /></button>
+      <button className={`ib ${view === 'list' ? 'on' : ''}`} data-art-viewmode="list" aria-pressed={view === 'list'} aria-label="목록으로 보기" title="목록" onClick={() => setView('list')}><IconList size={14} /></button>
+      <button className={`ib ${view === 'gallery' ? 'on' : ''}`} data-art-viewmode="gallery" aria-pressed={view === 'gallery'} aria-label="갤러리로 보기" title="갤러리" onClick={() => setView('gallery')}><IconGrid size={14} /></button>
     </span>
   );
 }
@@ -216,7 +216,7 @@ export default function ChatSidePanel({ convId, conv, ME, agents, agentId, agent
         <button className={`csp-tab ${tab === 'arts' ? 'on' : ''}`} role="tab" aria-selected={tab === 'arts'} data-side-tab="arts" onClick={() => setTab('arts')}>아티팩트 <span className="csp-n">{nArts}</span></button>
         <button className={`csp-tab ${tab === 'agents' ? 'on' : ''}`} role="tab" aria-selected={tab === 'agents'} data-side-tab="agents" onClick={() => setTab('agents')}>Sub Agent <span className="csp-n">{agents.length}</span></button>
         <span className="csp-gap" />
-        <button className="csp-ib" data-side-close aria-label="닫기" title="닫기" onClick={onClose}><IconX size={14} /></button>
+        <button className="ib csp-ib" data-side-close aria-label="닫기" title="닫기" onClick={onClose}><IconX size={14} /></button>
       </div>
       {tab === 'agents' ? <AgentsTab agents={agents} onOpen={onOpen} ME={ME} />
         : tab === 'btw' ? <BtwTab convId={convId} conv={conv} ME={ME} btw={btw} flash={flash} onOpen={onOpen} />

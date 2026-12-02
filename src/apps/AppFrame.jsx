@@ -48,7 +48,7 @@ export default function AppFrame({ appId, ME, active = true }) {
       {error ? <div className="appf-note" data-app-note>{error}</div>
         : !app ? null
         : !app.enabled ? <div className="appf-note" data-app-note>꺼진 앱이에요</div>
-        : moved ? <div className="appf-note" data-app-note>앱이 다른 페이지로 이동하려 해 멈췄어요<button className="aw-btn" title="다시 열기" onClick={reopen}><IconRefresh size={14} /></button></div>
+        : moved ? <div className="appf-note" data-app-note>앱이 다른 페이지로 이동하려 해 멈췄어요<button className="ib db-ib" title="다시 열기" onClick={reopen}><IconRefresh size={14} /></button></div>
         : <iframe key={nonce} ref={frameRef} data-app-frame title={app.name} sandbox="allow-scripts" csp={csp} src={app.url} onLoad={onLoad} />}
       {live && approvals.length > 0 && <div className="appf-apv" data-app-approvals>
         {approvals.map((a) => <ApprovalCard key={a.id} a={a} as={ME} onDone={reloadApprovals} flash={flash} />)}

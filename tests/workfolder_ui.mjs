@@ -5,7 +5,7 @@
 // K3 고르기: 클릭 · Ctrl 더하기 · Shift 범위(펼친 줄 포함, 보이는 순서) · Ctrl+A · 화살표
 // K4 Ctrl+C → Ctrl+V = 같은 폴더에 '이름 복사본' (서버 ops) · 고른 줄 = 새 파일
 // K5 끌어서 폴더 줄에 놓기 = 옮기기 (ops move)
-// K6 보기 창: 더블클릭·Enter·Space · md(대화 글 그리기) · 모르는 종류(카드) · ← → 같은 폴더 다음 파일 · n / N · 그림 · csv(표) · PDF(iframe) · Esc 닫기 · [대화에 첨부] → 입력칸 칩
+// K6 보기 창 (v5 S7 가운데 팝업 · 바깥 누르기 닫기): 더블클릭·Enter·Space · md(대화 글 그리기) · 모르는 종류(카드) · ← → 같은 폴더 다음 파일 · n / N · 그림 · csv(표) · PDF(iframe) · Esc 닫기 · [대화에 첨부] → 입력칸 칩
 // K7 크게 보기 (2×2 틀 공용): 다른 칸 숨김 · 날짜·종류 칸 · 오른쪽 요약 없음/파일/폴더/여러 개 · 되돌리기
 // K8 ▾ 창: 다리 없으면 [기본 폴더로 되돌리기](꺼짐)만 · 다리 있으면 [다른 폴더 고르기…][기본 폴더로 되돌리기][폴더에서 보기]
 // K9 폴더 바꾸기 = 폴더 창(가짜 pickFolder) → PATCH {folder} (같은 저장 길) · 시스템 폴더 = 서버 이유 한 줄
@@ -126,6 +126,15 @@ const vinfo = () => ev(`(() => { const v = document.querySelector('[data-viewer]
 await dbl('메모.md');
 const v1 = await until(`document.querySelector('[data-viewer="md"] .fv-md h1') && true`) && await vinfo();
 await shot('wf_2_viewer_md.png');
+// v5 S7 팝업: 바탕(창 버튼 줄 아래부터) 위 가운데 창 · 열기 버튼은 아이콘만 · 바깥 누르기 = 닫기
+const pop = await ev(`(() => { const b = document.querySelector('[data-viewer-back]'), v = b?.querySelector('[data-viewer]'); if (!v) return null; const r = v.getBoundingClientRect(), br = b.getBoundingClientRect();
+  return { top: Math.round(br.top), inside: r.left > br.left && r.right < br.right && r.top > br.top && r.bottom < br.bottom, mid: Math.abs((r.left + r.right) / 2 - (br.left + br.right) / 2) < 2, openText: (v.querySelector('[data-viewer-open]')?.textContent || '').trim() }; })()`);
+await ev(`(() => { const b = document.querySelector('[data-viewer-back]'); b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); return true; })()`);
+const popClosed = await until(`!document.querySelector('[data-viewer]')`);
+r.K6p_보기창_팝업_바깥_닫기 = pop?.top === 0 && pop.inside && pop.mid && pop.openText === '' && !!popClosed;
+if (!r.K6p_보기창_팝업_바깥_닫기) console.log({ pop, popClosed });
+await dbl('메모.md');
+await until(`document.querySelector('[data-viewer="md"] .fv-md h1') && true`);
 await key('[data-viewer]', 'ArrowRight');
 const v2 = await until(`document.querySelector('[data-viewer="card"]') && true`) && await vinfo();
 await key('[data-viewer]', 'ArrowLeft'); await key('[data-viewer]', 'ArrowLeft');

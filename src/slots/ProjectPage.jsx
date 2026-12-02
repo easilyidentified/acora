@@ -67,7 +67,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
     <section className="ag-box ag-dashsec" data-box="artifact">
       <div className="ag-cap"><IconChart size={14} />아티팩트
         <ArtViewToggle view={artView} setView={setArtView} />
-        {owner && <button className="ag-act ag-adddash" title="주소로 추가" aria-label="주소로 추가" onClick={() => setUrlForm(urlForm ? null : { url: '', title: '' })}><IconPlus size={14} /></button>}</div>
+        {owner && <button className="ib ag-act ag-adddash" title="주소로 추가" aria-label="주소로 추가" onClick={() => setUrlForm(urlForm ? null : { url: '', title: '' })}><IconPlus size={14} /></button>}</div>
       <Artifacts list={d.dashboards} view={artView} id={id} ME={ME} flash={flash} onOpen={onOpenDash} reload={load} form={owner ? urlForm : null} setForm={setUrlForm} owner={owner} menuOf={menuOf} />
     </section>
   );
@@ -275,7 +275,7 @@ function AutoRow({ a, st, onOpen, onToggle, onRun, menu }) {
       <small data-auto-when title="언제">{whenText(a.when)}</small>
       <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? '켜짐' : '꺼짐'} data-auto-sw
         onClick={(e) => { stop(e); onToggle(); }} />
-      <button className="ag-act ag-autorun" title="지금 실행" aria-label="지금 실행" data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
+      <button className="ib ag-act ag-autorun" title="지금 실행" aria-label="지금 실행" data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
     </div>
   );
 }
@@ -308,7 +308,7 @@ function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, o
         <div key={b.id} className="pp-dashrow" data-dash={b.id} role="button" tabIndex={0} onClick={() => openRow(b)} onKeyDown={(e) => { if (e.key === 'Enter') openRow(b); }} {...menu(b)}>
           <span className="pp-dashrow-t"><span className="aw-ellipsis">{b.title}</span>{b.kind === 'url' && <small>외부 주소</small>}</span>
           <span className="aw-muted" title="마지막 갱신">{when(b.updatedAt)}</span>
-          <button className="ag-act pp-dashwin" title="새 창" aria-label="새 창" onClick={(e) => { e.stopPropagation(); win(b); }}><IconOpen size={13} /></button>
+          <button className="ib ag-act pp-dashwin" title="새 창" aria-label="새 창" onClick={(e) => { e.stopPropagation(); win(b); }}><IconOpen size={13} /></button>
         </div>
       ))}
     </div>

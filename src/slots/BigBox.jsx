@@ -29,5 +29,5 @@ export const useBig = (box) => { const c = useContext(Ctx); return { on: !!c && 
 export function BigBtn({ box }) {
   const { on, toggle } = useBig(box);
   const tip = on ? '2×2로 돌아가기' : '크게 보기';
-  return <button className="ag-act" data-big-btn={box} aria-pressed={on} title={tip} aria-label={tip} onClick={toggle}>{on ? <IconShrink size={15} /> : <IconExpand size={15} />}</button>;
+  return <button className="ib ag-act" data-big-btn={box} aria-pressed={on} title={tip} aria-label={tip} onClick={toggle}>{on ? <IconShrink size={15} /> : <IconExpand size={15} />}</button>;
 }

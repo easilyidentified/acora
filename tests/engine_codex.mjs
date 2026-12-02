@@ -131,13 +131,13 @@ try {
   feed('error', { error: { message: 'usage limit', codexErrorInfo: 'usageLimitExceeded' }, willRetry: false, ...T });
   feed('turn/completed', { threadId: 'th-1', turn: { id: 'tu-1', status: 'failed', error: null, durationMs: 9000 } });
   const names = evs.map((e) => e[0]).join(' '), ev = (n, i = 0) => evs.filter((e) => e[0] === n)[i]?.[1];
-  log('X4 이벤트 번역: 되울림에서 내 턴 시작 · 부분 답·글 · 할 일 · 명령(PowerShell)·파일(Write)·MCP(정체)·웹 검색 · 하위 스레드·생각 거름 · 사용량·한도(분 값으로 창 구분, 계정 한도만) · 남의 턴 끝 · 오류(다시 시도는 조용히) · 실패 끝',
-    early === 0 && names === 'turn_start message_start text text todo tool_use tool_result tool_use tool_result tool_use tool_result tool_use tool_use tool_result usage usage turn_end error turn_end'
+  log('X4 이벤트 번역: 되울림에서 내 턴 시작 · 부분 답·글 · 할 일 · 명령(PowerShell)·파일(Write)·MCP(정체)·웹 검색 · 하위 스레드·생각 거름 · 사용량·한도(분 값으로 창 구분, 계정 한도만) · 남의 턴 끝 · 오류(다시 시도는 조용히) · 한도 거절 = limit(다 쓴 창 없으면 시각 모름) · 실패 끝',
+    early === 0 && names === 'turn_start message_start text text todo tool_use tool_result tool_use tool_result tool_use tool_result tool_use tool_use tool_result usage usage turn_end error limit turn_end'
     && ev('turn_start').id === 'turn-1' && ev('text').delta === 'README를 ' && ev('text', 1).text === 'README를 확인합니다.' && same(ev('todo').todos.map((t) => t.status), ['in_progress', 'pending'])
     && ev('tool_use').name === 'PowerShell' && ev('tool_use').input.command.includes('Get-Content') && ev('tool_result').isError === false && ev('tool_use', 1).name === 'Write' && ev('tool_use', 1).input.file_path === 'C:\\work\\SUMMARY.md' && ev('tool_result', 1).isError === true
     && ev('tool_use', 2).name === 'mcp__notes__read_page' && same(ev('tool_use', 2).mcp, { server: 'notes', tool: 'read_page' }) && ev('tool_use', 3).name === 'WebSearch' && ev('tool_use', 3).input.query === '환율' && ev('tool_use', 4).name === 'Bash' && ev('tool_result', 3).isError === true
     && ev('usage').usage.input_tokens === 250 && ev('usage').context.window === 400000 && ev('usage', 1).limits.session.percent === 12 && ev('usage', 1).limits.weekly.resetsAt === new Date(1790500000 * 1000).toISOString() && limitsOf({ limitId: 'x', primary: {} }) === null
-    && ev('turn_end').foreign === true && ev('turn_end').ok === true && ev('error').message === 'usage limit' && ev('turn_end', 1).foreign === false && ev('turn_end', 1).ok === false && ev('turn_end', 1).error === 'usage limit' && ev('turn_end', 1).ms === 9000 && ev('turn_end', 1).cost === null && st.cur === null,
+    && ev('turn_end').foreign === true && ev('turn_end').ok === true && ev('error').message === 'usage limit' && ev('limit').resetsAt === null && ev('turn_end', 1).foreign === false && ev('turn_end', 1).ok === false && ev('turn_end', 1).error === 'usage limit' && ev('turn_end', 1).ms === 9000 && ev('turn_end', 1).cost === null && st.cur === null,
     names + ' ' + JSON.stringify(evs.filter((e) => /turn_end|usage/.test(e[0]))));
 
   // ---------- X4s 하위 agent (12-01 E): collabAgentToolCall spawnAgent → agent_start · agentsStates → agent_update·agent_end · 그 스레드의 끝난 항목 → agent_message ----------

@@ -67,7 +67,7 @@ function Row({ a, st, onOpen, onToggle, onRun, menu }) {
       </span>
       <StatusMark st={st} tip={st?.s ? tipOf(st) : undefined} />
       {k && <span className={`aup-st ${k}`} data-autos-st={k}>{text}</span>}
-      <button className="ag-act" title="지금 실행" aria-label="지금 실행" data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
+      <button className="ib ag-act" title="지금 실행" aria-label="지금 실행" data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
       <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? '켜짐' : '꺼짐'} data-auto-sw
         onClick={(e) => { stop(e); onToggle(); }} />
     </div>

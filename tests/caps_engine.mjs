@@ -36,7 +36,7 @@ const OLD_ALLOW = ['list_org', 'workflow_draft', 'workflow_resume', 'automation_
 const seed = mergeRules(userRulesSeed());
 const gold = claudeSettings({ rules: seed, dataDir, home });
 const added = gold.permissions.allow.filter((x) => !OLD_ALLOW.includes(x));
-log('K1 앱 자체 규칙 = 옛 목록 (금지 같음 · 허용 = 옛 + ask_user·todo_set) · rules.json 처음 = 빈 사용자 몫', same(gold.permissions.deny, OLD_DENY) && OLD_ALLOW.every((x) => gold.permissions.allow.includes(x)) && same(added, ['mcp__acora__ask_user', 'mcp__acora__todo_set'])
+log('K1 앱 자체 규칙 = 옛 목록 (금지 같음 · 허용 = 옛 + ask_user·todo_set · workflow_start v5) · rules.json 처음 = 빈 사용자 몫', same(gold.permissions.deny, OLD_DENY) && OLD_ALLOW.every((x) => gold.permissions.allow.includes(x)) && same(added, ['mcp__acora__ask_user', 'mcp__acora__todo_set', 'mcp__acora__workflow_start'])
   && same(gold.permissions.ask, []) && seed.mode === 'claude' && !('hooks' in gold) && same(userRulesSeed('manual'), { mode: 'manual', allow: [], ask: [], deny: [] }) && Object.isFrozen(BASE_RULES), `deny ${gold.permissions.deny.length}/${OLD_DENY.length} 더한 허용 ${added}`);
 
 // K2

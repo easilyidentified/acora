@@ -105,6 +105,15 @@ log('C2 이벤트 번역: init·남의 턴 끝(foreign)·내 턴 시작·부분 
   && replies[0]?.[0] === 'm1' && replies[0][1].mcp_response.result.content[0].text === '도구 답' && ev('request_cancel').requestId === 'p1' && ev('usage', 1).limits.percent === 81 && ev('usage', 1).limits.window === 'session' && ev('usage', 1).limits.resetsAt === new Date(123000).toISOString()
   && same(ev('turn_end', 1), { ok: false, error: 'error_during_execution', ms: 9, cost: 0.2, foreign: false }) && st.started === true, JSON.stringify(names) + ' ' + JSON.stringify(evs.slice(-2)));
 
+// C2l (v5 S3) 한도 거절: rate_limit_event status 'rejected' → usage + 공통 limit {resetsAt(ISO)} · 시각 없음 = null · 'allowed'는 limit 없음 (위 C2)
+{
+  const e = [], s2 = { cur: null, echo: false, mine: false, started: false, inputs: new Map() }, f = (m) => translate(m, s2, { emit: (n, v) => e.push([n, v]), reply: () => {} });
+  f({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', utilization: 100, resetsAt: 1790000000, rateLimitType: 'five_hour' } });
+  f({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day' } });
+  log('C2l 한도 거절 → limit {resetsAt}', same(e.map(([n]) => n), ['usage', 'limit', 'usage', 'limit']) && e[1][1].resetsAt === new Date(1790000000 * 1000).toISOString() && e[3][1].resetsAt === null
+    && !evs.some(([n]) => n === 'limit'), JSON.stringify(e));
+}
+
 // ---------- C2c MCP 상태 ----------
 {
   const ev2 = [], asked = [], st2 = { cur: null, echo: false, mine: false, started: false, inputs: new Map() };

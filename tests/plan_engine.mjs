@@ -1,14 +1,14 @@
 // workflow 규격 시험 (11-28 C1, shared/plan.mjs · planOrder · workspace 실행 순서 함수). 서버·화면 없음
 // G1 옛 workflow → 시작점 붙임 · G2 시작점 규칙 · G3 갈래 출구 여러 화살표 그대로 · G4 말없이 안 바꿈(닿지 않음·잘못된 화살표 = 오류, 같은 화살표만 하나로)
 // G5 공식 꾸러미 8개 통과 · G6 첫 묶음(시작점 병렬·옛 계획) · G7 번호·지도에 시작점 · G8 언제 형식 · G9 화살표 꺾임 보존 · G10 배치 · G12 도구 입력 스키마 ↔ 검사 같은 판정
-// G16 답변 형식 칸 answer (12-02 T7) · G17 '다시 돌 차례' run.again (12-02 T6)
+// G16 답변 형식 칸 answer (12-02 T7) · G17 '다시 돌 차례' run.again (12-02 T6) · G18 보충 내용 파일 지시·앞 단계 결과·파일 이름·옛 첨부 경로 (v5 S6)
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkPlan, cleanPlan, cleanWhen, whenText, layoutPlan, nodeHeight, START_GAP, PLAN_SCHEMA, WHEN_SCHEMA } from '../shared/plan.mjs';
-import { planOrder, planStart } from '../shared/planOrder.mjs';
+import { planOrder, planStart, stepFile, keepsFile, CONV_DIR } from '../shared/planOrder.mjs';
 import { checkPack, planWithResult } from '../shared/wfpack.mjs';
-import { planFirst, planMap, planPick, planNexts, planAdvance, LOOP_MAX, loopError, partsToAI, stepText, groupText, judgeText } from '../server/agents/workspace.mjs';
-import { ANSWER } from '../shared/terms.mjs';
+import { planFirst, planMap, planPick, planNexts, planAdvance, LOOP_MAX, loopError, partsToAI, stepText, groupText, judgeText, attPath } from '../server/agents/workspace.mjs';
+import { ANSWER, handoff } from '../shared/terms.mjs';
 
 const r = {};
 const log = (k, ok, extra = '') => { r[k] = !!ok; console.log(`${ok ? 'PASS' : 'FAIL'} ${k}${extra ? ' — ' + extra : ''}`); };
@@ -144,11 +144,11 @@ log('G15b 반복 상한 인자 3 = 3번 뒤 멈춤 · 오류 글에 3', k15b ===
 // G16 답변 형식 (12-02 T7): 노드 칸 answer = 기본(칸 없음) · short · none. 검사가 남김 · 단계 글(stepText)·병렬 묶음 글(groupText)·지도에 노드마다 지시 한 줄 (말 = shared/terms.mjs ANSWER) · 칸 없는 옛 계획 = 그대로 · 갈래 판단 글 그대로
 const p16 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a'), st('b', { answer: 'short' }), st('c', { answer: 'none' }), br('q'), st('d')], edges: [E('s', 'out', 'a'), E('a', 'out', 'b'), E('a', 'out', 'c'), E('b', 'out', 'q'), E('c', 'out', 'q'), E('q', 'yes', 'd')] });
 const N16 = (id) => p16.nodes.find((n) => n.id === id), old16 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a')], edges: [E('s', 'out', 'a')] });
-const g16 = groupText(p16, [N16('b'), N16('c')]), FILE = '작업 폴더에 파일로 남기고 경로만';
+const g16 = groupText(p16, [N16('b'), N16('c')]), FILE = '이 파일에 남긴다';
 const sb = stepText(p16, N16('b')), sc = stepText(p16, N16('c')), sa = stepText(p16, N16('a'));
 log('G16 답변 형식 칸 · 단계 글 지시 한 줄 · 기본 = 그대로', !('answer' in N16('a')) && N16('b').answer === 'short' && N16('c').answer === 'none'
   && sa === '[계획 단계 1/3]\n- 쿼리: a' && stepText(old16, old16.nodes[1]) === '[계획 단계 1/1]\n- 쿼리: a'
-  && sb.endsWith(`\n- ${ANSWER.short.line}`) && sc.endsWith(`\n- ${ANSWER.none.line}`) && sb.includes(FILE) && sc.includes(FILE) && ANSWER.short.name === '짧게 답변하기' && ANSWER.none.name === '답변 생략하기' && ANSWER[''].name === '그냥 답변하기'
+  && sb.endsWith(`\n- ${ANSWER.short.line}`) && sc.endsWith(`\n- ${ANSWER.none.line}`) && !sb.includes(FILE) && !sc.includes(FILE) && ANSWER.short.name === '짧게 답변하기' && ANSWER.none.name === '답변 생략하기' && ANSWER[''].name === '그냥 답변하기'
   && g16.includes(sb) && g16.includes(sc) && g16.split('답변 형식:').length === 3 && !judgeText(N16('q')).includes('답변 형식') && planMap(p16).includes(ANSWER.short.line)
   && /answer는 step만/.test(checkPlan({ nodes: [{ id: 's', kind: 'start' }, st('a', { answer: 'long' })], edges: [E('s', 'out', 'a')] }).error || ''), `${sb} | ${sc}`);
 
@@ -162,6 +162,18 @@ adv17(null); const backC = { at: r17.at, again: r17.again, done: r17.done.length
 const r17b = { done: [], ...planFirst(p14) }; planAdvance(p14, r17b, [{ id: 'a' }]); r17b.at = 'q';
 log("G17 아님 → 보충 → 다시: 보충 도는 동안 앞 단계 = 다시 돌 차례 (끝남 아님)", atQ.at === 'q' && !atQ.again && atE.at === 'e' && atE.done === 'c,q' && atE.again === 'c,q' && backC.at === 'c' && !backC.again && backC.done === 0 && !r17b.again,
   JSON.stringify({ atQ, atE, backC }));
+
+// G18 (v5 S6) 보충 내용 파일: 경로는 Acora가 줌 (io.file = 답변 형식 줄 끝에 handoff) · 앞 단계 결과 줄 (io.prev, 항목 앞) · 병렬 묶음은 노드마다
+//   파일을 남기는 단계 = 짧게·생략 + 다음 노드 있음 (마지막 단계 아님) · 파일 이름 <번호>-<이름>.md (못 쓰는 글자 _, 이름 없음 = 단계) · 옛 첨부 경로 → 숨은 대화 폴더
+const F18 = 'C:\\w\\.acora\\CONV-1\\workflow\\2-b.md', P18 = 'C:\\w\\.acora\\CONV-1\\workflow\\1-a.md';
+const sb18 = stepText(p16, N16('b'), { file: F18, prev: [P18] }), g18 = groupText(p16, [N16('b'), N16('c')], undefined, (x) => ({ file: x.id === 'b' ? F18 : '' }));
+const last18 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a', { answer: 'short' }), st('z', { answer: 'none' })], edges: [E('s', 'out', 'a'), E('a', 'out', 'z')] });
+log('G18 보충 내용 파일 지시 · 앞 단계 결과 · 이름 · 마지막 단계 없음 · 옛 첨부 경로', sb18 === `[계획 단계 2/3]\n- 앞 단계 결과: ${P18}\n- 쿼리: b\n- ${ANSWER.short.line} ${handoff(F18)}` && g18.includes(handoff(F18)) && g18.split(FILE).length === 2
+  && keepsFile(p16, N16('b')) && keepsFile(p16, N16('c')) && !keepsFile(p16, N16('a')) && keepsFile(last18, last18.nodes[1]) && !keepsFile(last18, last18.nodes[2])
+  && stepFile(2, '자료: 모으기?') === '2-자료_ 모으기_.md' && stepFile(3, '') === '3-단계.md' && stepFile(1, '끝. ') === '1-끝.md' && CONV_DIR === '.acora'
+  && attPath('C:\\w\\attachments\\CONV-17-ab\\a.png') === 'C:\\w\\.acora\\CONV-17-ab\\attachments\\a.png' && attPath('/w/attachments/CONV-1/b.txt') === '/w/.acora/CONV-1/attachments/b.txt'
+  && attPath('C:\\w\\자료\\a.png') === 'C:\\w\\자료\\a.png' && partsToAI([{ type: 'file', path: 'C:\\w\\attachments\\CONV-1\\a.txt', name: 'a.txt' }]).includes('path="C:\\w\\.acora\\CONV-1\\attachments\\a.txt"'),
+  sb18.replace(/\n/g, '/'));
 
 const n = Object.values(r).filter(Boolean).length, all = Object.keys(r).length;
 console.log(`\n${n}/${all} 통과`);

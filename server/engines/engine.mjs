@@ -59,6 +59,8 @@
 //                                 suggestion = 엔진의 '다시 묻지 않음' 제안 {label(화면 한 줄), opaque(엔진 것, Acora는 열지 않음)} | null
 //   request_cancel {requestId}    엔진이 앞 요청을 거둠
 //   turn_end {ok, error, ms, cost, foreign}   턴 끝. foreign = 보낸 턴이 아닌 것(백그라운드 작업 알림 등)의 끝
+//   limit {resetsAt}             지금 턴이 엔진 사용량 한도로 거절됨 (v5 S3, 그 턴의 turn_end 앞). resetsAt = 엔진이 알려 준 풀리는 시각(ISO) | null(모름 → 자동 이어가기 없음)
+//                                 Claude = rate_limit_event status 'rejected' · Codex = 오류 codexErrorInfo 'usageLimitExceeded'. 한도를 알 길이 없는 엔진은 안 냄
 //   usage {costUsd?, usage?, limits?}         사용량. limits = 한 칸 {window:'session'|'weekly', percent, resetsAt(ISO), status?, type?(엔진 낱말)} 또는 둘 {session?, weekly?: {percent, resetsAt}} → workspace가 noteUsage로 '마지막 사용량'에 (12-02 R2). 턴 비용은 turn_end.cost로 글에 저장
 //   error {message}               엔진 쪽 오류 한 줄 (예: 실행 파일을 못 띄움). workspace는 서버 로그에
 //   mcp_status {servers:[{name, status, tools:[{name, description}]}]}  엔진이 알려 준 MCP 서버별 도구 (12-01 A). 턴이 끝날 때 번역기가 엔진에 물음 (모델 호출 없음)
@@ -69,7 +71,7 @@
 //   agent_update {id, status?, usage?:{tokens, tools, ms}, lastTool?}  진행·상태 바뀜
 //   agent_end {id, status, summary, usage?}  끝 (summary = 엔진이 준 끝 요약)
 //   agent_message {id, role:'assistant'|'user', blocks:[{type:'text', text} | {type:'tool', name, input(무엇 한 줄)} | {type:'result', text, isError}]}  하위 agent 대화 한 덩이 (완성 메시지 단위, server/engines/tools.mjs agentText·agentTool·agentResult)
-export const EVENTS = ['session_start', 'turn_start', 'message_start', 'text', 'tool_use', 'tool_result', 'todo', 'question', 'permission_request', 'request_cancel', 'turn_end', 'usage', 'error', 'exit', 'mcp_status', 'agent_start', 'agent_update', 'agent_end', 'agent_message'];
+export const EVENTS = ['session_start', 'turn_start', 'message_start', 'text', 'tool_use', 'tool_result', 'todo', 'question', 'permission_request', 'request_cancel', 'turn_end', 'limit', 'usage', 'error', 'exit', 'mcp_status', 'agent_start', 'agent_update', 'agent_end', 'agent_message'];
 
 // 대화 세션이 알려 준 MCP 상태 (mcp_status) → 그 엔진의 '마지막 결과 파일' (번역기 noteMcpStatus = inventory와 같은 파일, 12-02 C3). Plugins 커넥터 줄 상태·도구 칸이 읽음
 export const noteMcpStatus = (id, servers) => { reg.get(id)?.noteMcpStatus(Array.isArray(servers) ? servers : []); };

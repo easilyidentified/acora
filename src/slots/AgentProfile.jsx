@@ -120,7 +120,7 @@ export default function AgentProfile({ agent, as, initialTab = 'instructions', o
         <div className="ap-h">
           <span className="ap-av">{agent.avatarUrl ? <img src={agent.avatarUrl} alt="" /> : (name.trim()[0] || 'A').toUpperCase()}</span>
           <span className="ap-t"><b className="aw-ellipsis" title={name}>{name}</b>{proj.role && <span className="ap-sub aw-ellipsis" title={proj.role}>{proj.role}</span>}</span>
-          <button className="ap-ib" data-ap-close title="닫기 (Esc)" aria-label="닫기" onClick={close}><IconX size={16} /></button>
+          <button className="ib ap-ib" data-ap-close title="닫기 (Esc)" aria-label="닫기" onClick={close}><IconX size={16} /></button>
         </div>
         <div className="ap-tabs m-tabs" role="tablist" aria-label="프로필" onKeyDown={tabKey} ref={tabsRef}>
           {TABS.map((t) => (

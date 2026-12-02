@@ -1,6 +1,5 @@
 /* 아티팩트 보기 화면 (DashboardTab): 왼쪽 아티팩트 + 오른쪽 AI 패널. 모서리 6/8/12 (시안 v2) */
 .av-gap { flex: 1; }
-:is(.db-bar, .cm-art-bar) .db-ib.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text); }
 
 /* 저장 안 한 아티팩트 도구 줄 (12-02 R6, ArtTools 같은 부품): [agent에 저장] 세로선 아이콘들 · 대화 옆 창 아래 = 메모 칸(위와 같은 .av-memo) · 고칠 점 입력칸(Composer lite) */
 .cm-art-bar .db-ib { height: 28px; width: 28px; }

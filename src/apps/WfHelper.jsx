@@ -30,7 +30,7 @@ export default function WfHelper({ ME, scope = 'local', items, saved = [], onOpe
   };
   return (
     <div className="wfh" data-wf-helper role="dialog" aria-label="Workflow 도우미" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
-      <div className="wfh-h"><IconSpark size={15} /><b>Workflow 도우미</b><span className="wfp-fill" /><button className="bi-x" title="닫기" onClick={onClose}><IconX size={13} /></button></div>
+      <div className="wfh-h"><IconSpark size={15} /><b>Workflow 도우미</b><span className="wfp-fill" /><button className="ib bi-x" title="닫기" onClick={onClose}><IconX size={13} /></button></div>
       <div className="wfh-list" ref={box}>
         {msgs === null ? <div className="wfp-muted">불러오는 중</div> : !msgs.length && <div className="wfh-hint">어떤 일을 맡기고 싶은지 말해 보세요</div>}
         {(msgs || []).map((m) => (
@@ -41,7 +41,7 @@ export default function WfHelper({ ME, scope = 'local', items, saved = [], onOpe
                 <div className="wfh-ct"><b>{p.title}</b><span className="wfp-time" title={timeTip(p)}><IconClock size={11} />{timeText(p)}</span></div>
                 <div className="wfh-acts">
                   <button className="aw-btn" data-wfh-open title="오른쪽에 자세히 보기" onClick={() => onOpen(p)}>열기</button>
-                  {onSave && <button className={`wfp-icb ${on ? 'on' : ''}`} data-wfh-save aria-pressed={on} title={on ? '저장 풀기' : '저장 (Saved 탭에 고정)'} aria-label="저장" onClick={() => onSave(p, !on)}><IconBookmark size={14} /></button>}
+                  {onSave && <button className={`ib wfp-icb ${on ? 'on' : ''}`} data-wfh-save aria-pressed={on} title={on ? '저장 풀기' : '저장 (Saved 탭에 고정)'} aria-label="저장" onClick={() => onSave(p, !on)}><IconBookmark size={14} /></button>}
                   {onTry && <button className="aw-btn pri" data-wfh-try title="agent 골라 바로 시작" onClick={() => onTry(p)}><IconPlay size={12} />바로 써보기</button>}
                 </div>
               </div>

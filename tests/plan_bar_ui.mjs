@@ -1,7 +1,7 @@
 // 프롬프트 bar 화면 시험 (11-24 D·E·G, CDP, headless Edge). 진짜 claude 없음: 글·계획은 시험 고리(acora:test-msg · acora:test-conv)로 넣음
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행 (dist 서빙)
 //   실행: node tests/run.mjs plan_bar_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… [SHOTS=docs/shots/plan] node tests/plan_bar_ui.mjs)
-// 항목: 접기(v4 R7) · 프롬프트 n/N (글 + 계획) · 위·아래 · 갈래 아님 줄(아래 줄, 위쪽만 비침) · 칩에 올리면 팝오버 · 휠 한 칸 = 한 줄 · 목록 펼침 → 고르면 그 글로 이동 · 가져오기 → 편집기 (열린 편집기도 바뀜)
+// 항목: 기다리는 중·보충 내용(v5 S2·S6) · 접기(v5 S5 손잡이 탭) · 프롬프트 n/N (글 + 계획) · 위·아래 · 갈래 아님 줄(아래 줄, 위쪽만 비침) · 칩에 올리면 팝오버 · 휠 한 칸 = 한 줄 · 목록 펼침 → 고르면 그 글로 이동 · 가져오기 → 편집기 (열린 편집기도 바뀜)
 import fs from 'node:fs';
 import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
@@ -131,7 +131,7 @@ await fire('acora:test-msg', { convId: conv.id, msg: { id: 'MSG-g', authorType: 
 const p8 = await until(B(`(() => { if (b.dataset.plan !== 'PLAN-p3') return null; const row = b.querySelector('[data-cur]:not([data-lane])'); const c = (id) => row.querySelector('[data-plan-chip="' + id + '"]');
   if (!c('G3')) return null; const ln = (e) => getComputedStyle(e, '::before');
   return { st: ['G1', 'G2', 'G3', 'G4'].map((x) => c(x).dataset.st).join(','), par: c('G3').hasAttribute('data-par') && !c('G2').hasAttribute('data-par'), line: ln(c('G2')).width, parH: ln(c('G3')).height, first: ln(c('G1')).content }; })()`));
-const card8 = await until(`(() => { const e = document.querySelector('${pane} [data-plan-group="G2 G3"]'); return e && e.querySelectorAll('[data-plan-par]').length; })()`);
+const card8 = await until(`(() => { const e = document.querySelector('${pane} [data-plan-group="G2 G3"]'); return e && e.querySelector(':scope > .pl-card[data-prompt-body]') && e.querySelectorAll('[data-plan-par]').length; })()`); // (v6 U5) 단계 카드 = 본문 표시
 await shot('bar_8_parallel.png');
 r.선_병렬 = p8?.st === 'done,cur,cur,wait' && p8.par && p8.line === '14px' && p8.parH === '5px' && p8.first === 'none' && card8 === 2;
 if (!r.선_병렬) console.log({ p8, card8 });
@@ -148,12 +148,46 @@ await fire('acora:test-msg', { convId: conv9.id, msg: { id: 'S-a2', authorType: 
 const pos9 = () => ev(`document.querySelector('${b9} [data-plan-pos]')?.textContent`);
 await until(`(document.querySelector('${b9} [data-plan-pos]')?.textContent || '') === '프롬프트 2/2'`);
 await ev(`document.querySelector('${p9} .aw-msgs-scroll').scrollTop = 0; true`); await sleep(700);
-const top9 = await pos9(), mark9 = await ev(`!!document.querySelector('${p9} [data-msg="S-h1"].pl-cur-prompt') && !document.querySelector('${p9} [data-msg="S-h2"].pl-cur-prompt')`);
+const top9 = await pos9(), mark9 = await ev(`!!document.querySelector('${p9} [data-msg="S-h1"] > [data-prompt-body].pl-cur-prompt') && !document.querySelector('${p9} [data-msg="S-h2"] .pl-cur-prompt')`);
+// (v6 U5) 선 = 본문(첨부+말풍선) 높이 · 줄([data-msg])엔 안 붙음 · 아래 줄(복사·시간)까지 안 내려옴 (단계 카드 본문 표시는 8에서)
+const line9 = await ev(`(() => { const m = document.querySelector('${p9} [data-msg="S-h1"]'), b = m.querySelector('.pl-cur-prompt'), a = m.querySelector(':scope > [data-msg-acts]'); if (!b || !a) return null;
+  const br = b.getBoundingClientRect(), ar = a.getBoundingClientRect(), af = getComputedStyle(b, '::after');
+  return { row: m.classList.contains('pl-cur-prompt'), lineH: parseFloat(af.height), top: parseFloat(af.top), bot: parseFloat(af.bottom), bodyH: br.height, overActs: br.bottom > ar.top + 0.5 }; })()`);
+const line9ok = !!line9 && !line9.row && Math.abs(line9.lineH + line9.top + line9.bot - line9.bodyH) <= 1 && !line9.overActs;
 await shot('bar_9_scroll.png');
 await ev(`(() => { const s = document.querySelector('${p9} .aw-msgs-scroll'); s.scrollTop = s.scrollHeight; })(), true`); await sleep(700);
-const bot9 = await pos9(), mark9b = await ev(`!!document.querySelector('${p9} [data-msg="S-h2"].pl-cur-prompt')`);
+const bot9 = await pos9(), mark9b = await ev(`!!document.querySelector('${p9} [data-msg="S-h2"] > [data-prompt-body].pl-cur-prompt')`);
 r.스크롤_따라가기 = top9 === '프롬프트 1/2' && mark9 && bot9 === '프롬프트 2/2' && mark9b;
 if (!r.스크롤_따라가기) console.log({ top9, mark9, bot9, mark9b });
+r.선_본문높이 = line9ok;
+if (!r.선_본문높이) console.log({ line9 });
+
+// 9b. (v5 S2) 단계가 남긴 하위 agent를 기다리는 중 = 진행 줄에 '기다리는 중' (run.waiting) · (v5 S6) 짧게·생략 단계 칩 팝오버 [보충 내용] → 파일 미리보기 (작업 폴더 칸과 같은 부품)
+//     보충 내용 파일 = <작업 폴더>/.acora/<대화>/workflow/<번호>-<이름>.md · 그냥 답변하기 단계·마지막 단계엔 버튼 없음
+const ag9b = (await api('POST', '/api/agents', { as: ME, name: '보충시험' + Date.now().toString(36).slice(-4), role: '시험' })).agent;
+const c9b = (await api('POST', '/api/convs', { as: ME, projectId: ag9b.id })).conv, p9b = `[data-pane="conv:${c9b.id}"]`, b9b = `${p9b} [data-plan-bar]`;
+const root9b = (await (await fetch(`${BASE}/api/agents/${encodeURIComponent(ag9b.id)}/work?as=${encodeURIComponent(ME)}`)).json()).root?.abs;
+fs.mkdirSync(`${root9b}/.acora/${c9b.id}/workflow`, { recursive: true }); fs.writeFileSync(`${root9b}/.acora/${c9b.id}/workflow/1-모으기.md`, '# 보충 표\n\n| 출처 | 가격 |\n|---|---|\n| 가 | 3만원 |\n');
+await fire('mmp:open-conv', { id: c9b.id });
+await until(`document.querySelector('${p9b}')?.style.display === 'flex'`); await sleep(500);
+const P9b = { id: 'PLAN-p9b', by: 'user', createdAt: at(150), nodes: [{ id: 's', kind: 'start', items: [], pos: { x: -120, y: 0 } }, { ...S('A', '모으기', '자료 모으기', 0), answer: 'short' }, S('B', '정리', '정리', 300), { ...S('Z', '보고', '보고', 600), answer: 'none' }],
+  edges: [{ from: ['s', 'out'], to: ['A', 'in'] }, { from: ['A', 'out'], to: ['B', 'in'] }, { from: ['B', 'out'], to: ['Z', 'in'] }] };
+await fire('acora:test-conv', { convId: c9b.id, conv: { plans: [P9b], barPlan: P9b.id, run: { planId: P9b.id, at: 'B', done: [{ nodeId: 'A' }], status: 'running', waiting: true, startedAt: at(150) } } });
+const w9b = await until(`document.querySelector('${b9b} [data-plan-waiting]')?.textContent`);
+await click(`${b9b} [data-plan-chip="B"]`);
+const noSuppB = await until(`!!document.querySelector('${b9b} [data-plan-pop="B"]') && !document.querySelector('${b9b} [data-plan-supp]')`, 2000);
+await click(`${b9b} [data-plan-chip="B"]`); await sleep(200);
+await click(`${b9b} [data-plan-chip="A"]`);
+const supp9b = await until(`(() => { const a = document.querySelector('${b9b} [data-plan-pop="A"] .pl-pop-acts'); return a && [...a.children].map((x) => x.hasAttribute('data-plan-supp') ? 'supp' : x.hasAttribute('data-plan-jump') ? 'jump' : '?').join(); })()`, 2000);
+await click(`${b9b} [data-plan-supp]`);
+const view9b = await until(`(() => { const v = document.querySelector('[data-viewer]'); return v && { kind: v.dataset.viewer, name: v.querySelector('.fv-t b')?.textContent, table: !!v.querySelector('table'), pop: !!document.querySelector('${b9b} [data-plan-pop]') }; })()`, 4000);
+await shot('bar_9b_supp.png');
+await click('[data-viewer-close]');
+const closed9b = await until(`!document.querySelector('[data-viewer]')`, 2000);
+await fire('acora:test-conv', { convId: c9b.id, conv: { plans: [P9b], barPlan: P9b.id, run: { planId: P9b.id, at: 'Z', done: [{ nodeId: 'A' }, { nodeId: 'B' }], status: 'running', startedAt: at(150) } } });
+const off9b = await until(`!document.querySelector('${b9b} [data-plan-waiting]') && !!document.querySelector('${b9b} [data-plan-chip="Z"]')`, 2000);
+r.기다리는중_보충내용 = w9b === '기다리는 중' && !!noSuppB && supp9b?.startsWith('supp') && view9b?.kind === 'md' && view9b.name === '1-모으기.md' && view9b.table && !view9b.pop && !!closed9b && !!off9b;
+if (!r.기다리는중_보충내용) console.log({ w9b, noSuppB, supp9b, view9b, closed9b, off9b });
 
 // 10. (12-02 T6) 갈래 '아님 → 다시': 시작 → C → Q(갈래) · 아님 → E(보충) → C · 맞음 → F. 아님 직후 E가 도는 동안 서버 run.again = [C, Q] (planAgain, plan_engine G17)
 //     → C·Q 칩은 '끝남'(done)이 아니라 '다시 돌 차례'(again) · F는 흐리지 않음(아직) · 팝오버 글 '다시 돌 차례'
@@ -169,23 +203,26 @@ const w10 = await until(`document.querySelector('${b10} [data-plan-pop="C"] .pl-
 r.아님_다시_끝남아님 = s10?.C === 'again' && s10.Q === 'again' && s10.E === 'cur' && s10.F === 'wait' && w10 === '다시 돌 차례';
 if (!r.아님_다시_끝남아님) console.log({ s10, w10 });
 
-// 11. (v4 R7) 접기: 맨 왼쪽 아이콘 → 한 줄 요약 '제목 · n/N · 지금 단계 이름' (칩·n/N·중단 없음) · 이 PC 기억(다시 열어도 접힘) · 다시 누르면 펼침
-const f0 = await ev(`(() => { const b = document.querySelector('${b10}'), f = b.querySelector('[data-plan-fold]'); return f && b.firstElementChild === f && f.getAttribute('aria-expanded') === 'true' && f.title === '진행 줄 접기'; })()`);
-await click(`${b10} [data-plan-fold]`);
-const sum11 = `(() => { const b = document.querySelector('${b10}'); return b && b.hasAttribute('data-folded') && !b.querySelector('[data-plan-chip], [data-plan-pos], [data-plan-stop], [data-plan-pop]') && b.querySelector('[data-plan-fold]').getAttribute('aria-expanded') === 'false'
-  && { text: b.querySelector('[data-plan-sum]').textContent, h: Math.round(b.getBoundingClientRect().height) }; })()`;
-const f1 = await until(sum11, 2000);
+// 11. (v5 S5) 접기: 진행 줄 왼쪽 아래에 매달린 손잡이 탭 → 줄 전체가 사라지고 탭만(⌄·색 바뀜) · 이 PC 기억(다시 열어도 접힘) · 다시 누르면 펼침
+const tab11 = `(() => { const w = document.querySelector('${b10}')?.parentElement, b = w?.querySelector('[data-plan-bar]'), f = w?.querySelector(':scope > [data-plan-fold]'); if (!f) return null;
+  const br = b.getBoundingClientRect(), fr = f.getBoundingClientRect();
+  return { folded: w.hasAttribute('data-folded'), barH: Math.round(br.height), hang: Math.abs(fr.top - br.bottom) <= 1, left: Math.round(fr.left - br.left), tabH: Math.round(fr.height), exp: f.getAttribute('aria-expanded'), title: f.title, color: getComputedStyle(f).color, inert: b.inert }; })()`;
+const f0 = await until(tab11, 2000);
+await click(`${p10} [data-plan-fold]`);
+const f1 = await until(`(() => { const x = ${tab11}; return x?.folded && x.barH <= 1 && x; })()`, 2000);
 await shot('bar_11_fold.png');
 const saved11 = await ev(`localStorage.getItem('acora.planBar.folded')`);
 await go(`${BASE}/?mode=agent`);
 await fire('mmp:open-conv', { id: c10.id });
 await until(`document.querySelector('${p10}')?.style.display === 'flex'`); await sleep(500);
 await fire('acora:test-conv', { convId: c10.id, conv: { plans: [P10], barPlan: P10.id, run: { planId: P10.id, at: 'E', done: [{ nodeId: 'C' }, { nodeId: 'Q', choice: 'no' }], again: ['C', 'Q'], status: 'running' } } });
-const f2 = await until(sum11, 3000);
-await click(`${b10} [data-plan-fold]`);
-const f3 = await until(`(() => { const b = document.querySelector('${b10}'); return b && !b.hasAttribute('data-folded') && !!b.querySelector('[data-plan-chip="E"]') && !!b.querySelector('[data-plan-pos]') && localStorage.getItem('acora.planBar.folded') === '0'; })()`, 2000);
-r.접기_한줄요약_기억 = !!f0 && /^팩트체크 · \d\/\d · 보충$/.test(f1?.text || '') && f1.h <= 37 && saved11 === '1' && f2?.text === f1.text && !!f3;
-if (!r.접기_한줄요약_기억) console.log({ f0, f1, saved11, f2, f3 });
+const f2 = await until(`(() => { const x = ${tab11}; return x?.folded && x.barH <= 1 && x; })()`, 3000);
+await click(`${p10} [data-plan-fold]`);
+const f3 = await until(`(() => { const x = ${tab11}, b = document.querySelector('${b10}'); return x && !x.folded && x.barH >= 30 && !!b.querySelector('[data-plan-chip="E"]')?.offsetParent && localStorage.getItem('acora.planBar.folded') === '0' && x; })()`, 2000);
+r.접기_손잡이탭_줄전체_기억 = !!f0 && !f0.folded && f0.hang && f0.left >= 8 && f0.left <= 20 && f0.tabH >= 12 && f0.exp === 'true' && f0.title === '진행 줄 접기' && !f0.inert
+  && !!f1 && f1.hang && f1.tabH === f0.tabH && f1.exp === 'false' && f1.title === '진행 줄 펼치기' && f1.color !== f0.color && f1.inert
+  && saved11 === '1' && !!f2 && !!f3 && f3.exp === 'true';
+if (!r.접기_손잡이탭_줄전체_기억) console.log({ f0, f1, saved11, f2, f3 });
 
 ws.close();
 console.log(r);

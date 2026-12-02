@@ -123,7 +123,9 @@ export function translate(m, st, { emit, reply, mcp, status, side }) {
   if (m.type === 'control_cancel_request') { st.inputs?.delete(m.request_id); emit('request_cancel', { requestId: m.request_id }); return; }
   if (m.type === 'rate_limit_event') { // 한도 알림 한 칸 → 공통 limits {window, percent, resetsAt(ISO)} (12-02 R2: '마지막 사용량'에 씀. resetsAt = 초 단위 시각)
     const i = m.rate_limit_info || {}, at = typeof i.resetsAt === 'number' ? new Date(i.resetsAt * 1000).toISOString() : typeof i.resetsAt === 'string' ? i.resetsAt : null;
-    emit('usage', { limits: { window: RL_WINDOW[i.rateLimitType] || null, status: i.status, percent: i.utilization, resetsAt: at, type: i.rateLimitType } }); return;
+    emit('usage', { limits: { window: RL_WINDOW[i.rateLimitType] || null, status: i.status, percent: i.utilization, resetsAt: at, type: i.rateLimitType } });
+    if (i.status === 'rejected') emit('limit', { resetsAt: at }); // 한도 거절 = 지금 턴이 막힘 → 공통 limit (v5 S3)
+    return;
   }
   if (m.type === 'result') {
     const foreign = st.echo && !st.mine; if (!foreign) st.mine = false;
