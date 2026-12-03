@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { IconAlert, IconBranch, IconChevronL, IconChevron, IconClock, IconFlag, IconFlow, IconPlay, IconPlus, IconReturn, IconX } from './icons.jsx';
-import { PlanCtx, Field, ITEM_OPTS, ITEM_LABEL, AnsBubble } from './planShared.jsx';
-import { whenText } from '../../shared/plan.mjs';
+import { PlanCtx, Field, AnsBubble, TagButton } from './planShared.jsx';
+import { whenText, itemType, itemName } from '../../shared/plan.mjs';
 import * as ops from './planOps.js';
 import { optKey } from './planRows.js';
 
@@ -84,11 +84,9 @@ export default function ListView({ nodes, edges, rows: lr, choice, setChoice, ac
         </div>
         {node.items.map((it, i) => (
           <div className="pl-litem" key={i} data-plan-item={i}>
-            <select className="pl-ltype" data-plan-type value={it.type} title="항목 종류" aria-label="항목 종류" disabled={ro} onChange={(e) => setItem(i, { type: e.target.value })} onFocus={() => select(id)}>
-              {ITEM_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            {it.type === 'blank' && <Field className="pl-llabel" data-plan-label value={it.label || ''} maxLength={30} placeholder="라벨" title="라벨" readOnly={ro} onValue={(label) => setItem(i, { label }, true)} onFocus={() => select(id)} />}
-            <Field as="textarea" className="pl-ltext" data-plan-text rows={1} value={it.text} title={ITEM_LABEL[it.type]} aria-label={ITEM_LABEL[it.type]} readOnly={ro} onValue={(text) => setItem(i, { text }, true)} onFocus={() => select(id)} />
+            <TagButton id={id} i={i} it={it} ed={ed} className="pl-ltype" />
+            {itemType(it.type) === 'blank' && <Field className="pl-llabel" data-plan-label value={it.label || ''} maxLength={30} placeholder="라벨" title="라벨" readOnly={ro} onValue={(label) => setItem(i, { label }, true)} onFocus={() => select(id)} />}
+            <Field as="textarea" className="pl-ltext" data-plan-text rows={1} value={it.text} title={itemName(it)} aria-label={itemName(it)} readOnly={ro} onValue={(text) => setItem(i, { text }, true)} onFocus={() => select(id)} />
             {!ro && <button type="button" className="ib pl-lx" data-plan-item-del title="줄 지우기" aria-label="줄 지우기" onClick={(e) => { e.stopPropagation(); set({ items: node.items.filter((_, j) => j !== i) }); }}><IconX size={11} /></button>}
           </div>
         ))}

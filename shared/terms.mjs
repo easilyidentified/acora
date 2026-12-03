@@ -7,7 +7,7 @@ export const TERMS_DEF = {
   workflow: '단계·갈래·병렬로 짠 일의 흐름. 주인이 입력칸 캔버스에 놓고 보내면 Acora가 단계를 하나씩 AI에게 맡겨 한 번 실행한다',
   workflow_resume: '이 대화에서 멈춘 workflow를 멈춘 단계부터 다시 돌린다. 그 뒤 단계도 Acora가 하나씩 이어 보낸다',
   workflow_start: '이 대화에서 workflow 하나를 처음부터 한 번 실행한다 (주인이 [실행]을 누른 것과 같음). 단계는 Acora가 하나씩 이어 보낸다',
-  ask_user: '주인에게 객관식 질문을 카드로 묻고 답을 받는다 (답이 올 때까지 기다림). 만들기 전에 모양·범위처럼 결과를 가르는 선택만 묻는다. 질문 4개·보기 6개까지',
+  ask_user: '주인에게 질문 카드로 묻고 답을 받는다 (답이 올 때까지 기다림): 객관식 질문(4개·보기 6개까지) 또는 양식 하나(칸 6개까지, 긴 글·표 칸도 됨). 결과를 가르는 선택이나 일을 이어 가는 데 주인만 아는 값만 묻는다',
   todo_set: '이 대화의 할 일 목록을 화면 위 bar에 보여 주고 진행 상태(pending·in_progress·completed)를 고친다. 부를 때마다 목록 전체를 다시 낸다',
   automation: "시작점에 '언제'(매일·매주·N시간마다)가 걸린 workflow. 그때마다 자기 전용 대화에 그 workflow를 그대로(확인 멈춤까지) 보내 채팅과 같은 방식으로 돈다([지금 실행]도 됨). 같은 일을 같은 방식으로 되풀이하게 굳힌 것이고, agent 페이지의 Automation 칸에 저장된다",
 };
@@ -41,8 +41,10 @@ export const answerOf = (node) => ANSWER[node?.answer] || ANSWER[''];
 const ANSWER_GUIDE = `answer = 단계(step)의 답변 형식: ${ANSWERS.map((k) => `${k} ${ANSWER[k].name}`).join(' · ')} (없으면 ${ANSWER[''].name})`;
 
 // workflow 형식 설명 하나 (workflow_draft·automation_create 도구 설명). 규격 검사는 shared/plan.mjs checkPlan
-import { WHEN_GUIDE, ANSWERS } from './plan.mjs';
-export const PLAN_GUIDE = 'plan 형식: {"nodes":[{"id":"s","kind":"start"},{"id":"a","kind":"step","name":"자료 모으기","items":[{"type":"query","text":"할 일"},{"type":"blank","label":"주인이 채울 칸","text":""}]},{"id":"b","kind":"branch","name":"충분한가","items":[{"type":"query","text":"조건"}]},{"id":"c","kind":"step","name":"정리","pause":true,"items":[{"type":"query","text":"할 일"}]}],"edges":[{"from":["s","out"],"to":["a","in"]},{"from":["a","out"],"to":["b","in"]},{"from":["b","yes"],"to":["c","in"]},{"from":["b","no"],"to":["a","in"]}]}. kind start = 시작점(꼭 하나, 단계 아님, 출구 out만, 들어오는 화살표 없음). step = 단계, branch = 갈래(출구 yes·no, 조건은 query). 모든 출구(start·step의 out, branch의 yes·no)는 여러 노드로 이을 수 있고 그 노드들은 병렬로 돈다. 모든 노드는 시작점에서 화살표로 닿아야 한다 (안 닿으면 오류). pause true = 그 단계 뒤 주인 확인. ' + ANSWER_GUIDE + '. 항목 type: query 할 일 · ref 참고 자료 · url 주소 · ban 하지 말 것 · blank 주인이 채울 빈칸(label 필수). id는 영문·숫자. 노드 40개까지 (시작점 빼고). 시작점 when = 언제 (Automation만, ' + WHEN_GUIDE + ')';
+import { WHEN_GUIDE, ANSWERS, ITEM_DEFS } from './plan.mjs';
+// 칸 태그 뜻 (v6 U8): 원본 ITEM_DEFS 한 줄씩 + 칸 자리 규칙
+const ITEM_GUIDE = `항목 type (칸 태그): ${ITEM_DEFS.map((d) => `${d.type} ${d.name} = ${d.desc}`).join(' · ')}. blank는 label 필수, optional true = 빈칸(선택: 비워도 시작) · 없으면 빈칸(필수: 주인이 채워야 시작). 칸은 그것을 쓰는 단계에 둔다 (결과물 정의·판정 기준을 첫 단계에 몰지 않음)`;
+export const PLAN_GUIDE = 'plan 형식: {"nodes":[{"id":"s","kind":"start"},{"id":"a","kind":"step","name":"자료 모으기","items":[{"type":"query","text":"할 일"},{"type":"blank","label":"주인이 채울 칸","text":""}]},{"id":"b","kind":"branch","name":"충분한가","items":[{"type":"query","text":"조건"}]},{"id":"c","kind":"step","name":"정리","pause":true,"items":[{"type":"query","text":"할 일"}]}],"edges":[{"from":["s","out"],"to":["a","in"]},{"from":["a","out"],"to":["b","in"]},{"from":["b","yes"],"to":["c","in"]},{"from":["b","no"],"to":["a","in"]}]}. kind start = 시작점(꼭 하나, 단계 아님, 출구 out만, 들어오는 화살표 없음). step = 단계, branch = 갈래(출구 yes·no, 조건은 query). 모든 출구(start·step의 out, branch의 yes·no)는 여러 노드로 이을 수 있고 그 노드들은 병렬로 돈다. 모든 노드는 시작점에서 화살표로 닿아야 한다 (안 닿으면 오류). pause true = 그 단계 뒤 주인 확인. ' + ANSWER_GUIDE + '. ' + ITEM_GUIDE + '. id는 영문·숫자. 노드 40개까지 (시작점 빼고). 시작점 when = 언제 (Automation만, ' + WHEN_GUIDE + ')';
 
 // AI가 보는 앱 도구의 옛 이름 → 지금 이름 (11-28 S1). 옛 이름은 저장된 제안·옛 세션을 읽을 때만 받는다
 export const LEGACY_TOOLS = {

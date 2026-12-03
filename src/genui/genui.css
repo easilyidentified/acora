@@ -22,6 +22,7 @@
   --a2ui-spacing-xs: 4px; --a2ui-spacing-s: 8px; --a2ui-spacing-m: 12px; --a2ui-spacing-l: 16px; --a2ui-spacing-xl: 24px;
   --a2ui-font-size-xs: 11px; --a2ui-font-size-s: 13px; --a2ui-font-size-m: 14px; --a2ui-font-size-l: 16px; --a2ui-font-size-xl: 18px; --a2ui-font-size-2xl: 22px;
   --a2ui-image-avatar-size: 48px;
+  --a2ui-label-font-size: 12px; --a2ui-label-font-weight: 400; /* 칸 이름 = 글 칸 이름(.gu-field-l)과 같게 (v6) */
   --a2ui-card-background: var(--surface); --a2ui-card-border: 1px solid var(--border); --a2ui-card-border-radius: var(--r-card);
   --a2ui-card-box-shadow: none; --a2ui-card-margin: 0; --a2ui-card-padding: var(--gu-gap, 12px); --a2ui-row-gap: calc(var(--gu-gap, 12px) + 4px);
   color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.55; max-width: 100%;
@@ -89,3 +90,24 @@
 .gu-wf-c .wf-mini { width: 100%; max-height: 100%; }
 .pl-ib.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .pl-ib.pri:not(:disabled):hover { background: var(--accent-hover); color: var(--on-accent); }
+/* 글 칸 (v6, catalog.jsx TextField · MdField.jsx, 시안 v6u78 .f · .mdbox · .grid). 모서리 8 */
+.gu-field { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.gu-field-l { font-size: 12px; color: var(--muted); }
+.gu-field-in, .md-src { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; font-size: 13px; outline: 0; }
+.gu-field-in:focus, .md-src:focus { border-color: var(--accent-line, var(--dim)); }
+.md-src { resize: vertical; font: 12px/1.5 var(--mono); }
+.md-src.md-whole { min-height: 96px; }
+.md-view { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--bg); font-size: 13px; cursor: text; }
+.md-view > * { margin: 0 !important; }
+.md-view [data-md-s]:not(table):hover { background: var(--hover); border-radius: var(--r-ctl); }
+.md-grid { border: 1px solid var(--border-2); border-radius: var(--r-md); overflow: hidden; }
+.md-view .md-grid table { display: table; width: 100%; border: 0; border-radius: 0; border-collapse: collapse; font-size: 12.5px; margin: 0; } /* 대화 표(.cm-md table)의 테두리는 바깥 칸이 가짐 */
+.md-view .md-grid th, .md-view .md-grid td { padding: 6px 8px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 60px; text-align: left; vertical-align: top; color: var(--text); }
+.md-view .md-grid th { background: var(--surface-2); color: var(--muted); font-weight: 500; }
+.md-grid th:last-child, .md-grid td:last-child { border-right: 0; }
+.md-grid td:hover, .md-grid th:hover { box-shadow: inset 0 0 0 1px var(--border-2); }
+.md-cell-in { width: 100%; min-width: 60px; box-sizing: border-box; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; box-shadow: 0 1px 0 var(--accent); }
+.md-addrow { display: block; width: 100%; height: 28px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--faint); font: inherit; cursor: pointer; }
+.md-addrow:hover { background: var(--hover); color: var(--text); }
+.md-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; font-size: 13px; cursor: text; }
+.md-more:hover { color: var(--muted); }

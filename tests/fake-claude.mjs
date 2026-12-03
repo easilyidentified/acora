@@ -98,8 +98,8 @@ function handle(m) {
     // 11-25 턴 맞추기: 'FOREIGN:' = 내 글보다 먼저 끼어든 다른 턴(백그라운드 작업 알림 흉내)의 답·결과를 먼저 냄 → 그 뒤 내 글 되보내기(replay) + 보통 답
     if (text.includes('FOREIGN:')) reply('백그라운드 작업 알림 답');
     if (REPLAY && m.uuid) out({ type: 'user', message: { role: 'user', content: text }, uuid: m.uuid, isReplay: true, parent_tool_use_id: null });
-    // 계획 갈래 판단 턴: 조건 글에 'ANSWER:<답>'이 있으면 그 답, 없으면 '맞음'
-    if (text.includes('[계획 갈래')) { reply((text.match(/ANSWER:(\S+)/) || [, '맞음'])[1]); return; }
+    // 계획 갈래 판단 턴: 조건 글에 'ANSWER:<답>'이 있으면 그 답, 없으면 '맞음' · 'JUDGEASK'가 있으면 판단 대신 아래 MCP: 도구 호출 (v6 U7c 판단 턴 묻기 거절 시험)
+    if (text.includes('[계획 갈래') && !text.includes('JUDGEASK')) { reply((text.match(/ANSWER:(\S+)/) || [, '맞음'])[1]); return; }
     // 'TODO:' = TodoWrite 두 번 (진행 중 → 끝남) 뒤 답 (Claude가 세운 계획 시험)
     if (/(^|[^A])TODO:/.test(text)) { // ATODO:(앱 도구 todo_set)는 아래
       const tw = (st) => out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tw' + st.join(''), name: 'TodoWrite', input: { todos: [{ content: '자료 찾기', status: st[0], activeForm: '자료 찾는 중' }, { content: '표 만들기', status: st[1] }, { content: '정리하기', status: st[2] }] } }] }, parent_tool_use_id: null });

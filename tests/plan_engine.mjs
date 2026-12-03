@@ -2,13 +2,15 @@
 // G1 옛 workflow → 시작점 붙임 · G2 시작점 규칙 · G3 갈래 출구 여러 화살표 그대로 · G4 말없이 안 바꿈(닿지 않음·잘못된 화살표 = 오류, 같은 화살표만 하나로)
 // G5 공식 꾸러미 8개 통과 · G6 첫 묶음(시작점 병렬·옛 계획) · G7 번호·지도에 시작점 · G8 언제 형식 · G9 화살표 꺾임 보존 · G10 배치 · G12 도구 입력 스키마 ↔ 검사 같은 판정
 // G16 답변 형식 칸 answer (12-02 T7) · G17 '다시 돌 차례' run.again (12-02 T6) · G18 보충 내용 파일 지시·앞 단계 결과·파일 이름·옛 첨부 경로 (v5 S6)
+// G19 실제 계획 b1·b2 함께 · G20 지름길 · G21 옛 태그 별칭 · G22 회차 이름 (v6 U7f·U8·U2)
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkPlan, cleanPlan, cleanWhen, whenText, layoutPlan, nodeHeight, START_GAP, PLAN_SCHEMA, WHEN_SCHEMA } from '../shared/plan.mjs';
-import { planOrder, planStart, stepFile, keepsFile, CONV_DIR } from '../shared/planOrder.mjs';
+import { planOrder, planStart, planBack, stepFile, keepsFile, CONV_DIR } from '../shared/planOrder.mjs';
 import { checkPack, planWithResult } from '../shared/wfpack.mjs';
 import { planFirst, planMap, planPick, planNexts, planAdvance, LOOP_MAX, loopError, partsToAI, stepText, groupText, judgeText, attPath } from '../server/agents/workspace.mjs';
 import { ANSWER, handoff } from '../shared/terms.mjs';
+import { checkAuto } from '../server/automations.mjs';
 
 const r = {};
 const log = (k, ok, extra = '') => { r[k] = !!ok; console.log(`${ok ? 'PASS' : 'FAIL'} ${k}${extra ? ' — ' + extra : ''}`); };
@@ -147,7 +149,7 @@ const N16 = (id) => p16.nodes.find((n) => n.id === id), old16 = cleanPlan({ node
 const g16 = groupText(p16, [N16('b'), N16('c')]), FILE = '이 파일에 남긴다';
 const sb = stepText(p16, N16('b')), sc = stepText(p16, N16('c')), sa = stepText(p16, N16('a'));
 log('G16 답변 형식 칸 · 단계 글 지시 한 줄 · 기본 = 그대로', !('answer' in N16('a')) && N16('b').answer === 'short' && N16('c').answer === 'none'
-  && sa === '[계획 단계 1/3]\n- 쿼리: a' && stepText(old16, old16.nodes[1]) === '[계획 단계 1/1]\n- 쿼리: a'
+  && sa === '[계획 단계 1/3]\n- 할 일: a' && stepText(old16, old16.nodes[1]) === '[계획 단계 1/1]\n- 할 일: a'
   && sb.endsWith(`\n- ${ANSWER.short.line}`) && sc.endsWith(`\n- ${ANSWER.none.line}`) && !sb.includes(FILE) && !sc.includes(FILE) && ANSWER.short.name === '짧게 답변하기' && ANSWER.none.name === '답변 생략하기' && ANSWER[''].name === '그냥 답변하기'
   && g16.includes(sb) && g16.includes(sc) && g16.split('답변 형식:').length === 3 && !judgeText(N16('q')).includes('답변 형식') && planMap(p16).includes(ANSWER.short.line)
   && /answer는 step만/.test(checkPlan({ nodes: [{ id: 's', kind: 'start' }, st('a', { answer: 'long' })], edges: [E('s', 'out', 'a')] }).error || ''), `${sb} | ${sc}`);
@@ -168,13 +170,38 @@ log("G17 아님 → 보충 → 다시: 보충 도는 동안 앞 단계 = 다시 
 const F18 = 'C:\\w\\.acora\\CONV-1\\workflow\\2-b.md', P18 = 'C:\\w\\.acora\\CONV-1\\workflow\\1-a.md';
 const sb18 = stepText(p16, N16('b'), { file: F18, prev: [P18] }), g18 = groupText(p16, [N16('b'), N16('c')], undefined, (x) => ({ file: x.id === 'b' ? F18 : '' }));
 const last18 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a', { answer: 'short' }), st('z', { answer: 'none' })], edges: [E('s', 'out', 'a'), E('a', 'out', 'z')] });
-log('G18 보충 내용 파일 지시 · 앞 단계 결과 · 이름 · 마지막 단계 없음 · 옛 첨부 경로', sb18 === `[계획 단계 2/3]\n- 앞 단계 결과: ${P18}\n- 쿼리: b\n- ${ANSWER.short.line} ${handoff(F18)}` && g18.includes(handoff(F18)) && g18.split(FILE).length === 2
+log('G18 보충 내용 파일 지시 · 앞 단계 결과 · 이름 · 마지막 단계 없음 · 옛 첨부 경로', sb18 === `[계획 단계 2/3]\n- 앞 단계 결과: ${P18}\n- 할 일: b\n- ${ANSWER.short.line} ${handoff(F18)}` && g18.includes(handoff(F18)) && g18.split(FILE).length === 2
   && keepsFile(p16, N16('b')) && keepsFile(p16, N16('c')) && !keepsFile(p16, N16('a')) && keepsFile(last18, last18.nodes[1]) && !keepsFile(last18, last18.nodes[2])
   && stepFile(2, '자료: 모으기?') === '2-자료_ 모으기_.md' && stepFile(3, '') === '3-단계.md' && stepFile(1, '끝. ') === '1-끝.md' && CONV_DIR === '.acora'
   && attPath('C:\\w\\attachments\\CONV-17-ab\\a.png') === 'C:\\w\\.acora\\CONV-17-ab\\attachments\\a.png' && attPath('/w/attachments/CONV-1/b.txt') === '/w/.acora/CONV-1/attachments/b.txt'
   && attPath('C:\\w\\자료\\a.png') === 'C:\\w\\자료\\a.png' && partsToAI([{ type: 'file', path: 'C:\\w\\attachments\\CONV-1\\a.txt', name: 'a.txt' }]).includes('path="C:\\w\\.acora\\CONV-1\\attachments\\a.txt"'),
   sb18.replace(/\n/g, '/'));
 
-const n = Object.values(r).filter(Boolean).length, all = Object.keys(r).length;
+// G19 (v6 U7f) 실제 계획 ('워크플로우 업무 설계 리서치 검증' 대화): 시작 → a → b1·b2 → c → d → f → g(갈래) 맞음 → h · 아님 → b1·b2
+//   되돌아감 판정 하나(planBack)를 번호·실행 고르기가 같이 씀: a 뒤 [b1, b2]가 함께 골라지고 번호 2·2
+const p19 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a'), st('b1'), st('b2'), st('c'), st('d'), st('f'), br('g'), st('h')],
+  edges: [E('s', 'out', 'a'), E('a', 'out', 'b1'), E('a', 'out', 'b2'), E('b1', 'out', 'c'), E('b2', 'out', 'c'), E('c', 'out', 'd'), E('d', 'out', 'f'), E('f', 'out', 'g'), E('g', 'yes', 'h'), E('g', 'no', 'b1'), E('g', 'no', 'b2')] });
+const o19 = planOrder(p19), pick19 = planPick(p19, { done: [{ nodeId: 'a' }], queue: ['b1', 'b2'] });
+log('G19 실제 계획: a 뒤 b1·b2 함께 · 번호 2·2 · 되돌아감 = g→b1·g→b2', pick19.join() === 'b1,b2' && o19.num.a === 1 && o19.num.b1 === 2 && o19.num.b2 === 2 && o19.num.h === 6 && o19.N === 6
+  && [...planBack(p19)].sort().join() === 'g>b1,g>b2', `${pick19} ${JSON.stringify(o19.num)} ${[...planBack(p19)]}`);
+// G20 지름길 모양 (시작→A→B→C, 시작→C): B→C는 되돌아감 아님 → C는 B를 기다림 · 번호 A1 B2 C3
+const p20 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('A'), st('B'), st('C')], edges: [E('s', 'out', 'A'), E('A', 'out', 'B'), E('B', 'out', 'C'), E('s', 'out', 'C')] });
+const pick20 = planPick(p20, { done: [], queue: ['A', 'C'] }), o20 = planOrder(p20);
+log('G20 지름길: C가 B를 기다림 · 번호 1·2·3', pick20.join() === 'A' && !planBack(p20).size && o20.num.A === 1 && o20.num.B === 2 && o20.num.C === 3, `${pick20} ${JSON.stringify(o20.num)}`);
+// G21 (v6 U8) 옛 태그 별칭: url → 자료 · ban → 규칙으로 읽음 (단계 글) · 공식 꾸러미(옛 태그 파일 그대로)도 검사 통과 + 새 태그로 바뀜 · 결과 틀 = out
+const p21 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, { id: 'a', kind: 'step', items: [{ type: 'query', text: 'a' }, { type: 'url', text: 'https://x.kr' }, { type: 'ban', text: '추측' }, { type: 'out', text: '표' }, { type: 'blank', label: '주제', text: 'AI' }] }], edges: [E('s', 'out', 'a')] });
+const t21 = stepText(p21, p21.nodes[1]), raw21 = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'workflows', 'built', 'acora.company-memo', '1.0.0', 'workflow.json'), 'utf8'));
+const old21 = raw21.plan.nodes.flatMap((n) => n.items.map((i) => i.type)), pk21 = checkPack(raw21, { official: true }), new21 = pk21.plan?.nodes.flatMap((n) => n.items) || [];
+log('G21 옛 태그 별칭 (단계 글 · 공식 꾸러미)', t21 === '[계획 단계 1/1]\n- 할 일: a\n- 자료: https://x.kr\n- 규칙: 추측\n- 결과: 표\n- 주제: AI'
+  && old21.some((t) => t === 'url' || t === 'ban') && !pk21.error && new21.every((i) => ['query', 'ref', 'rule', 'out', 'blank'].includes(i.type)) && new21.filter((i) => i.type === 'blank').every((i) => typeof i.optional === 'boolean')
+  && planWithResult(pk21).nodes.some((n) => n.items.at(-1)?.type === 'out'), `${t21.replace(/\n/g, '/')} | ${pk21.error || ''}`);
+// G22 (v6 U2) 보충 파일 회차 이름: 1회차 접미사 없음 · 2회차부터 -k
+log('G22 보충 파일 회차 이름', stepFile(2, 'b1') === '2-b1.md' && stepFile(2, 'b1', 1) === '2-b1.md' && stepFile(2, 'b1', 2) === '2-b1-2.md' && stepFile(3, '', 3) === '3-단계-3.md');
+// G23 (v6 U7g) Automation 등록: 빈칸(필수)이 비면 한 줄 오류 (물을 사람 없음) · 빈칸(선택)은 비어도 됨
+const auto23 = (opt) => checkAuto({ nodes: [{ id: 's', kind: 'start' }, { id: 'a', kind: 'step', items: [{ type: 'blank', label: '파일', text: '', ...(opt ? { optional: true } : {}) }, { type: 'query', text: '읽기' }] }], edges: [E('s', 'out', 'a')] }, { every: 'day', at: '08:00' });
+const a23 = auto23(false), b23 = auto23(true);
+log('G23 Automation 빈칸(필수) 빔 = 등록 막음', /^빈칸\(필수\)이 비어 있음: 파일\./.test(a23.error || '') && a23.field === 'plan' && !a23.error.includes('\n') && !b23.error && !!b23.plan, `${a23.error} | ${b23.error}`);
+
+const n =Object.values(r).filter(Boolean).length, all = Object.keys(r).length;
 console.log(`\n${n}/${all} 통과`);
 process.exit(n === all ? 0 : 1);

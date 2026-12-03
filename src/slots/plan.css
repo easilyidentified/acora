@@ -46,10 +46,14 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-items { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .pl-item { display: flex; align-items: flex-start; gap: 4px; }
 .pl-l { flex: none; width: 12px; padding-top: 4px; color: var(--dim); font-size: 11px; }
-.pl-item select { flex: none; height: 24px; max-width: 78px; padding: 0 4px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: var(--btn); color: var(--muted); font: inherit; font-size: 11px; outline: 0; }
+/* 칸 태그 버튼 (v6 U8, 시안 .tag): 누르면 태그 메뉴 · 뜻은 툴팁 */
+.pl-tagb { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 6px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; outline: 0; }
+.pl-tagb:hover, .pl-tagb:focus-visible { background: var(--hover); color: var(--text); }
+.pl-tagb.ro { cursor: default; }
+.pl-tag-menu { min-width: 150px; z-index: 12; }
 .pl-label { flex: none; width: 52px; height: 24px; padding: 0 5px; box-sizing: border-box; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; font-size: 11px; outline: 0; }
 .pl-text { flex: 1; min-width: 0; min-height: 24px; max-height: 120px; padding: 3px 6px; box-sizing: border-box; resize: none; field-sizing: content; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; font-size: 12px; line-height: 1.45; outline: 0; }
-.pl-text:focus, .pl-label:focus, .pl-item select:focus { border-color: var(--dim); }
+.pl-text:focus, .pl-label:focus { border-color: var(--dim); }
 .pl-x { flex: none; width: 20px; height: 24px; display: grid; place-items: center; padding: 0; opacity: 0; }
 .pl-item:hover .pl-x, .pl-x:focus-visible { opacity: 1; }
 .pl-add { align-self: flex-start; display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--faint); font: inherit; font-size: 11px; cursor: pointer; }
@@ -127,10 +131,8 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-judge-t { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); white-space: pre-wrap; word-break: break-word; color: var(--muted); }
 .pl-pause-card { width: min(520px, 100%); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid rgba(253, 176, 34, .45); border-radius: var(--r-card); }
 .pl-pause-card .pl-card-h .ic { color: var(--warn); }
-.pl-note { min-height: 32px; max-height: 140px; padding: 6px 10px; box-sizing: border-box; resize: none; field-sizing: content; border: 1px solid var(--border-2); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: 0; }
-.pl-note:focus { border-color: var(--dim); }
-.pl-note::placeholder { color: var(--faint); }
-.pl-pause-b { display: flex; justify-content: flex-end; gap: 8px; }
+.pl-pause-b { margin-left: auto; flex: none; display: flex; gap: 6px; } /* v6 U7e: [보충 내용] [계속] = 머리 줄 오른쪽 (시안) */
+.pl-pause-b .ic { color: inherit; }
 
 /* C3: 계획 오가기 · 칩 팝오버 */
 .pl-nav { flex: none; height: 36px; display: inline-flex; align-items: center; gap: 2px; color: var(--faint); }

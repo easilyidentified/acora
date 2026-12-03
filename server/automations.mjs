@@ -14,7 +14,7 @@
 //   SSE {type:'AUTOMATIONS_UPDATED'}
 //   시험 전용 (ACORA_TEST_HOOKS=1 또는 WORKFLOW_TEST_HOOKS=1): POST /api/automations/_tick {now} → 가짜 시각으로 예약 판정
 import crypto from 'node:crypto';
-import { checkPlan, cleanWhen, whenText } from '../shared/plan.mjs';
+import { checkPlan, cleanWhen, whenText, emptyBlanks } from '../shared/plan.mjs';
 import { humanOnly } from './uisecret.mjs';
 
 const TEST_HOOKS = process.env.ACORA_TEST_HOOKS === '1' || process.env.WORKFLOW_TEST_HOOKS === '1';
@@ -48,6 +48,8 @@ export function checkAuto(rawPlan, when) {
   const ck = checkPlan(rawPlan); if (ck.error) return { ...ck, field: 'plan' };
   const plan = w === undefined ? ck.plan : { ...ck.plan, nodes: ck.plan.nodes.map((n) => (n.kind === 'start' ? (w ? { ...n, when: w } : (({ when: _, ...x }) => x)(n)) : n)) };
   if (!whenOf(plan)) return { error: '언제(when)가 없음: 매일·매주·N시간마다 중 하나를 정한다', field: 'when' };
+  const eb = emptyBlanks(plan); // 무인 실행에 물을 사람 없음 (v6 U7g): 빈칸(필수)이 비면 등록 막음
+  if (eb.length) return { error: `빈칸(필수)이 비어 있음: ${eb.map((x) => x.label).join(', ')}. Automation은 빈칸(필수)을 다 채워야 한다 (비워도 되는 칸은 빈칸(선택) = optional true)`, field: 'plan' };
   return { plan };
 }
 

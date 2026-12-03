@@ -3,6 +3,7 @@
 export const GENUI_COMPONENTS = ['Text', 'Image', 'Row', 'Column', 'Card', 'List', 'Divider', 'Table', 'Grid', 'Metric', 'Link', 'Callout', 'Chart', 'Workflow'];
 export const GENUI_BUNDLES = ['people', 'media-text', 'gallery', 'compare', 'metrics', 'steps', 'callout', 'chart', 'form', 'workflow'];
 // workflow 묶음 (11-28): 화면은 그릴 줄 알지만(옛 글·호환) AI에게는 알려 주지 않음. AI가 workflow를 만드는 통로는 workflow_draft 도구 하나 (P1, 행동은 도구로)
+// form 묶음 (v6 U7a, 12-03): 같은 규칙. 화면은 옛 메시지 속 양식을 그대로 그리지만 AI에게는 알려 주지 않음. 주인에게 묻는 통로는 ask_user 질문 카드 하나 (양식 형식 설명 = 그 도구 설명, shared/genuiForm.mjs)
 
 const FORMAT = `화면 요소 형식 (Acora 대화 화면이 그려 줌):
 <A층: 마크다운 속 사진> 글·표·목록 어디에나 ![설명](media:<번호> "s|m|l") — s 작게(표 칸·목록 앞) · m 보통 · l 크게. 표 칸 안 기본 s, 문단 사이 기본 m
@@ -14,7 +15,6 @@ const FORMAT = `화면 요소 형식 (Acora 대화 화면이 그려 줌):
 - 숫자 묶음 {"bundle":"metrics","items":[{"label":"조회 중앙값","value":"193","delta":"+17%"}]} — 결론을 받치는 핵심 숫자 2~4개. 숫자가 1개거나 근거가 추정이면 글로
 - 단계·타임라인 {"bundle":"steps","items":[{"date":"1/6(선택)","title":"개막","text":"설명(선택)","photo":"media:<번호>(선택)"}]} — 순서·날짜가 핵심일 때. 순서 없는 나열이면 목록으로
 - 강조 상자 {"bundle":"callout","tone":"warn|info|ok","title":"제목","text":"내용"} — 꼭 봐야 할 경고·결정 1개. 일반 요약에는 쓰지 않음
-- 양식 {"bundle":"form","title":"제목","fields":[{"key":"q","label":"검색어","type":"text|long|number|choice|multi|check","options":["선택지"],"value":"기본값"}],"submit":"버튼 글"} — 일을 이어가기 전에 주인이 고를 값이 2개 이상일 때만 (주인이 누르면 그 값이 주인 글로 옴). 질문 하나면 글로 묻는다. 비밀번호·결제·카드·계좌·인증번호 입력은 절대 만들지 않는다
 - 차트 {"bundle":"chart","kind":"line|bar|pie","title":"제목","labels":["1월","2월"],"series":[{"name":"매출","values":[3,5]}]} — 추이·비율을 볼 때
 <B층: 조각 직접 배치> 묶음으로 안 되는 배치만 \`\`\`ui 안 {"components":[...]} (A2UI 형식, 맨 위 id "root", 자식은 id로 가리킴):
 - Text {"text":"마크다운","variant":"body|caption"} · Image {"url":"media:<번호>","description":"설명","variant":"avatar|smallFeature|mediumFeature|largeFeature"}

@@ -7,6 +7,7 @@ import { createArtifactCheck } from '../artifactcheck.mjs';
 import { glossary, toolName, termName, TERMS_DEF, PLAN_GUIDE, AUTO_AS_IS } from '../../shared/terms.mjs';
 import { checkPlan, whenText, WHEN_GUIDE, PLAN_SCHEMA, WHEN_SCHEMA } from '../../shared/plan.mjs';
 import { checkAuto, whenOf } from '../automations.mjs';
+import { FORM_FORMAT, FORM_FIELDS_MAX, FORM_TYPES } from '../../shared/genuiForm.mjs';
 import { planOrder } from '../../shared/planOrder.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,7 +52,7 @@ export const appToolsPersona = (ph = PHRASES) => `${glossary()}
 - Automation은 정해진 때 자기 전용 대화에서 채팅과 같은 방식으로 돈다. 웹 검색·명령 실행이 필요하면 단계 글에 적는다 (그때 단계를 맡은 AI가 평소 권한 승인 흐름대로 한다).
 아티팩트 규칙:
 - 아티팩트 = AI가 만든 결과 화면(표·차트·현황·문서 등, 형식 자유). 기본 형식은 HTML 파일 한 장: CSS·JS는 문서 안에, 외부 요청(CDN·fetch·외부 이미지·글꼴) 없이 (막혀 있음). 라이브러리는 앱 내장 /lib/ 것만: 차트는 <script src="/lib/chart.umd.js"></script> (Chart.js 4.6.1, 전역 window.Chart). 글꼴(Pretendard) 등 다른 재료도 /lib/에 있다 (artifact_guide).
-- 주인에게 물을 때는 ask_user(객관식 질문 카드), 할 일 목록은 todo_set(화면 위 bar)를 쓴다. ${ph.builtins}
+- 주인에게 물을 때는 ask_user(질문 카드: 객관식 질문 또는 양식), 할 일 목록은 todo_set(화면 위 bar)를 쓴다. ${ph.builtins}
 - 주인이 Acora 화면·버튼·기능(아이콘 뜻, 어디서 무엇을 하는지)을 물으면 추측하지 말고 app_help로 안내를 읽고 답한다.
 - 아티팩트는 평소 ${ph.self}가 만들 듯 자유롭게 잘 만든다. 만들기 전에 artifact_guide(디자인 기준·쓸 수 있는 재료)를 먼저 읽는다. 사용자 지시가 우선.
 - 사용자의 글 형식 규칙(명사체·구분 기호·라벨 등)은 답 글에 적용한다. 아티팩트 화면의 디자인과 화면 속 문구는 artifact_guide 기준을 따른다 (화면 자체에 대한 사용자 지시는 우선).
@@ -66,6 +67,7 @@ export const appToolsPersona = (ph = PHRASES) => `${glossary()}
 - ${termName('artifact_save')}(artifact_save)은 두 경우에만 한다: 주인이 저장해 달라고 할 때, 그리고 쌓는 도구형(아래)을 만들 때. 쌓는 도구형은 데이터 칸이 저장한 아티팩트에서만 동작하므로 처음부터 저장하고 답에 링크를 넣는다 (기본 비서는 저장할 수 없으니 agent를 만들어 거기서 하자고 안내). 그 밖의 화면은 저장하지 않고 artifact 블록으로 보여 준다. 어느 경우든 가짜·예시 데이터를 넣지 않는다. 기존 아티팩트를 고칠 때는 artifact_read로 지금 내용을 먼저 읽고(사람이 고친 부분 유지) 같은 id로 덮어써 저장. 저장하면 답에 [제목](acora:artifact/<agent id>/<아티팩트 id>) 링크를 넣는다.
 - 쌓는 도구형 아티팩트(기록·목록·할 일처럼 사람이 화면에서 더하고 고치는 것)는 데이터 칸 Acora.data를 쓰고 화면은 data에서 그린다: get()·add(row)·update(id, patch)·remove(id) (모두 Promise, 행마다 _id) · onChange(fn) (바뀌면 행 목록 전체). 데이터가 필요 없는 아티팩트는 쓰지 않는다. 저장된 데이터는 artifact_data_read·artifact_data_write로 다룬다.`;
 
+export const ASK_WAIT_MAX = 1440; // ask_user wait 상한 (분, 하루). 검사는 workspace.askUser
 const S = (props, req = []) => ({ type: 'object', properties: props, required: req });
 const str = (d) => ({ type: 'string', description: d });
 const TOOLS = [
@@ -77,9 +79,16 @@ const TOOLS = [
   { name: 'workflow_start', description: `workflow 시작 (v5 S1). workflow_start = ${TERMS_DEF.workflow_start}
 주인이 workflow를 지금 시작해 달라·돌려 달라고 하면 부른다. id = workflow_draft가 돌려준 id 또는 Automation id (automation_list) — 어느 workflow인지 모르면 추측하지 말고 주인에게 묻는다. 이미 도는 workflow가 있으면 시작되지 않는다. 단계의 일을 이 답에서 대신 하지 않는다`,
     inputSchema: S({ id: str('시작할 workflow의 id') }, ['id']) },
-  { name: 'ask_user', description: `질문 카드 (11-30 P2). ask_user = ${TERMS_DEF.ask_user}. 답은 {질문: 고른 보기(여럿이면 쉼표)} — 주인이 보기 대신 직접 쓴 글일 수 있다. 답이 없으면(거절·시간 초과) 가장 무난한 가정으로 진행하고 그 가정을 밝힌다`,
-    inputSchema: S({ questions: { type: 'array', maxItems: 4, description: '질문 목록', items: S({ question: str('질문 글'), header: str('짧은 머리 (12자 안팎)'), multiSelect: { type: 'boolean', description: '여러 개 고르기' },
-      options: { type: 'array', minItems: 2, maxItems: 6, items: S({ label: str('보기'), description: str('보기 설명 (선택)') }, ['label']) } }, ['question', 'options']) } }, ['questions']) },
+  { name: 'ask_user', description: `질문 카드 (11-30 P2 · v6 U7a). ask_user = ${TERMS_DEF.ask_user}
+questions(객관식) 또는 form(양식) 중 하나를 준다. 객관식 답 = {질문: 고른 보기(여럿이면 쉼표)} — 주인이 보기 대신 직접 쓴 글일 수 있다. 양식 답 = {칸 이름: 값}.
+${FORM_FORMAT}. 형식이 틀리면 오류가 오니 고쳐서 다시 부른다.
+wait = 기다릴 분 (선택). 없으면 주인이 답·거절할 때까지 기다린다. 주인이 자리를 비울 수 있는 일처럼 오래 기다리면 안 될 때만 준다.
+workflow 단계 중에는 깃발(pause) 단계에서만 물을 수 있다 (다른 단계·병렬·갈래는 거절). 답이 없으면(거절·중단·wait 지남) 가장 무난한 가정으로 진행하고 그 가정을 밝힌다`,
+    inputSchema: S({ questions: { type: 'array', maxItems: 4, description: '객관식 질문 목록 (form과 둘 중 하나)', items: S({ question: str('질문 글'), header: str('짧은 머리 (12자 안팎)'), multiSelect: { type: 'boolean', description: '여러 개 고르기' },
+      options: { type: 'array', minItems: 2, maxItems: 6, items: S({ label: str('보기'), description: str('보기 설명 (선택)') }, ['label']) } }, ['question', 'options']) },
+    form: { type: 'object', description: '양식 하나 (questions와 둘 중 하나)', properties: { title: str('제목'), fields: { type: 'array', minItems: 1, maxItems: FORM_FIELDS_MAX, items: S({ key: str('영문 키'), label: str('칸 이름'), type: { type: 'string', enum: FORM_TYPES },
+      options: { type: 'array', items: { type: 'string' }, description: '보기 (choice·multi만)' }, value: { description: '기본값 (선택)' } }, ['label']) }, submit: str('버튼 글 (선택)') }, required: ['fields'] },
+    wait: { type: 'integer', minimum: 1, maximum: ASK_WAIT_MAX, description: '기다릴 분 (선택)' } }) },
   { name: 'todo_set', description: `할 일 목록 (11-30 P2). todo_set = ${TERMS_DEF.todo_set}. 여러 단계가 드는 일을 시작할 때 세우고, 단계가 끝날 때마다 상태를 고쳐 다시 낸다. 주인이 짠 workflow를 도는 중에는 쓰지 않는다`,
     inputSchema: S({ todos: { type: 'array', maxItems: 40, description: '할 일 전체 (순서대로)', items: S({ content: str('할 일'), status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] }, activeForm: str('하는 중 표현 (선택)') }, ['content', 'status']) } }, ['todos']) },
   { name: 'list_org', description: '사람, agent 목록', inputSchema: S({}) },
@@ -130,7 +139,7 @@ export function normArgs(name, a0) {
 // ctx: { loadDomainStore, port: () => number, projects(메모리·대시보드 함수, projects.mjs) }
 // automations = server/automations.mjs (만들기·목록·고치기). 없으면 Automation 도구는 오류
 // workAbs(agent|null) = 작업 폴더 절대 경로 (workfolder.mjs workRoot, image_fetch path 허용 폴더)
-// ask({convId, questions}) → 답 {질문: 글} | null (workspace.askUser, 질문 카드) · todos({convId, todos}) (workspace.setTodos, 할 일 bar)
+// ask({convId, questions | form, wait?}) → 도구 결과 글 (workspace.askUser, 질문 카드) · start(convId, as, plan, title) → {plan, run} | {card} (빈칸 카드) · todos({convId, todos}) (workspace.setTodos, 할 일 bar)
 export function createAppTools({ loadDomainStore, port, projects, media = null, ui = () => ({ viz: 'normal', photos: true }), home = '', workAbs = () => null, propose = null, show = null, automations = null, resume = null, start = null, ask = null, todos = null }) {
   const api = async (method, p, body, agentId) => {
     const r = await fetch(`http://127.0.0.1:${port()}${p}`, { method, headers: { 'Content-Type': 'application/json', ...internalHeaders(), 'X-Origin-Id': 'app-tools', ...(agentId ? { 'X-Agent-Id': agentId } : {}) }, body: body && JSON.stringify(body) });
@@ -165,16 +174,16 @@ export function createAppTools({ loadDomainStore, port, projects, media = null, 
       case 'workflow_start': { // 사람의 [실행]과 같은 길 (workspace.startPlan = POST …/plan). 시작할 것 = id로만: 이 대화의 workflow 조각 글 id 또는 내 Automation id
         if (!start || !sc.convId) throw new Error('대화에서만 workflow를 시작할 수 있음');
         const d = await loadDomainStore(), id = String(a.id || '').trim();
-        const plan = (d.messages || []).find((m) => m.id === id && m.channelId === 'conv:' + sc.convId)?.parts?.find((p) => p.type === 'workflow')?.plan
-          || (d.automations || []).find((x) => x.id === id && x.owner === as)?.plan;
+        const src = (d.messages || []).find((m) => m.id === id && m.channelId === 'conv:' + sc.convId)?.parts?.find((p) => p.type === 'workflow')
+          || (d.automations || []).find((x) => x.id === id && x.owner === as), plan = src?.plan, title = src?.title || '';
         if (!plan) throw new Error(`id "${id}"인 workflow가 없다 (이 대화의 workflow_draft id 또는 Automation id만)`);
-        try { await start(sc.convId, as, plan); } catch (e) { throw new Error(START_ERR[e.message] || `시작하지 못함: ${e.message}`); }
+        let r; try { r = await start(sc.convId, as, plan, title); } catch (e) { throw new Error(START_ERR[e.message] || `시작하지 못함: ${e.message}`); }
+        if (r?.card) return 'workflow의 빈칸(필수)이 비어 있어 시작하지 않고 빈칸 카드를 대화에 올렸다. 주인이 카드에서 빈칸을 채우고 [시작]을 누르면 시작된다. 답에서는 그것만 한 줄로 알리고, 빈칸 값을 짐작해 채우거나 단계 일을 대신 하지 않는다.';
         return 'workflow를 시작했다. 이 답이 끝나면 Acora가 첫 단계부터 차례로 보낸다. 답에서는 시작했다고 한 줄로만 알리고, 단계 일을 대신 하지 않는다.';
       }
-      case 'ask_user': { // 승인 카드와 같은 질문 카드 (workspace.ask). 답이 올 때까지 기다림
+      case 'ask_user': { // 승인 카드와 같은 질문 카드 (workspace.askUser → 도구 결과 글). 답이 올 때까지 기다림 (wait 분이 있으면 그때까지)
         if (!ask || !sc.convId) throw new Error('대화에서만 물을 수 있음. 가장 무난한 가정으로 진행한다');
-        const ans = await ask({ convId: sc.convId, questions: a.questions });
-        return ans ? `주인의 답: ${JSON.stringify(ans)}` : '주인이 답하지 않았다 (거절 또는 시간 초과). 가장 무난한 가정으로 진행하고 그 가정을 한 줄로 밝힌다';
+        return ask({ convId: sc.convId, questions: a.questions, form: a.form, wait: a.wait });
       }
       case 'todo_set': { // 할 일 bar (workspace.setTodos)
         if (!todos || !sc.convId) throw new Error('대화에서만 할 일 목록을 보여 줄 수 있음');

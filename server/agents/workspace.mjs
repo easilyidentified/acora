@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { getEngine, convEngine, pickEngine, engines, DEFAULT_ENGINE, MODES, EVENTS, isEffort, MODEL_RE, aiOpts, isEngine, PHRASES, phrasesOf, noteMcpStatus, noteUsage, cleanEngineOpts } from '../engines/index.mjs';
 import { toolWhat, warnOf, approvalWhat, appTool, appToolName } from '../engines/tools.mjs';
 import { genuiNote } from '../genui.mjs';
-import { appToolsPersona, AGENT_DATA_NOTE } from './apptools.mjs';
+import { appToolsPersona, AGENT_DATA_NOTE, ASK_WAIT_MAX } from './apptools.mjs';
 import { projNote, PROJECT_PERSONA, sendRaw } from './projects.mjs';
 import { splitArtifacts } from '../../shared/artblocks.mjs';
 import { workRoot, workDir } from './workfolder.mjs';
@@ -16,12 +16,13 @@ import { writeAtomic } from '../store/repo.mjs';
 import { safeGet } from '../netguard.mjs';
 import { badAgentName, agentNameTaken, freeAgentName } from './registry.mjs';
 import { humanOnly } from '../uisecret.mjs';
-import { planStart, planOrder, CONV_DIR, stepFile, keepsFile } from '../../shared/planOrder.mjs';
+import { planStart, planOrder, planBack, CONV_DIR, stepFile, keepsFile } from '../../shared/planOrder.mjs';
 import { callModel } from '../ai/llm.mjs';
 import { planWithResult } from '../../shared/wfpack.mjs';
 import { toolName, answerOf, handoff } from '../../shared/terms.mjs';
 import { checkParts, partsLabel, MSG_BODY_MAX, PART_BYTES_MAX } from '../../shared/parts.mjs';
-import { cleanPlan, checkPlan, whenText } from '../../shared/plan.mjs';
+import { cleanPlan, checkPlan, whenText, ITEM_DEFS, itemType, itemName, emptyBlanks } from '../../shared/plan.mjs';
+import { checkForm, formAnswers, formByLabel } from '../../shared/genuiForm.mjs';
 import { checkAuto } from '../automations.mjs'; // 11-29 C7: 카드에서 고친 Automation 검사 (도구와 같은 검사)
 import { sniffImage, MEDIA_MAX } from '../media.mjs';
 
@@ -43,7 +44,7 @@ export function pruneApprovals(list) {
   const all = Array.isArray(list) ? list : [], since = new Date(Date.now() - APV_DAYS * 86400000).toISOString();
   const done = all.filter((x) => x.status !== 'pending' && (x.resolvedAt || x.createdAt || '') >= since).slice(-APV_KEEP);
   const keep = new Set(done);
-  return all.filter((x) => x.status === 'pending' || keep.has(x) || (x.status === 'answered' && x.questions)).map((x) => (x.status !== 'pending' && 'detail' in x ? (({ detail, ...y }) => y)(x) : x)); // 답한 질문은 대화 기록이라 줄이지 않음
+  return all.filter((x) => x.status === 'pending' || keep.has(x) || (x.status === 'answered' && (x.questions || x.form))).map((x) => (x.status !== 'pending' && 'detail' in x ? (({ detail, ...y }) => y)(x) : x)); // 답한 질문은 대화 기록이라 줄이지 않음
 }
 
 // 질문 공통 모양 (앱 도구 ask_user 인자 = 엔진 question 이벤트, 번역기가 이 모양으로 바꿈) → 카드용 질문 [{question, header, multiSelect, options:[{label, description}]}] (방어적으로 읽음: 보기는 글 또는 {label}도 허용, 질문 4개·보기 6개까지). 읽을 질문이 없으면 null (그냥 승인 카드)
@@ -68,7 +69,10 @@ export function cleanAnswers(questions, answers) {
   }
   return out;
 }
-const WF_ASK_DENY = 'Automation 실행 중에는 질문할 수 없습니다. 가장 무난한 가정으로 진행하세요.';
+// 묻기 거절·기다림 끝 문구 하나 (v6 U7c·U7h): 깃발 없는 단계·병렬 묶음·갈래 판단·옛 Automation 전용 대화에서 묻기(ask_user·엔진 질문) = 거절, AI가 준 wait(분)가 지남 = 같은 뜻
+export const ASK_DENY = '질문 없이 가장 무난한 가정으로 진행';
+export const askWaitMsg = (n) => `주인이 ${n}분 동안 답하지 않음 — ${ASK_DENY}`;
+const WAIT_UNIT_MS = +(process.env.ASK_WAIT_UNIT_MS || 60000); // wait 1 = 1분 (시험은 짧게)
 
 // 진행 한 줄: 도구 이름 → 쉬운 말 (대화 화면·패널). 모르는 도구 = '작업 중'
 const baseName = (v) => String(v || '').split(/[\\/]/).filter(Boolean).pop() || '';
@@ -107,7 +111,6 @@ export function stepOf(name, i = {}) {
 
 // ---------- 계획 (docs/specs/prompt-viz.md C1) ----------
 // plan = {id, nodes:[{id, kind:'step'|'branch', name?, pause?, items:[{type, label?, text}], pos:{x,y}}], edges:[{from:[id,'out'|'yes'|'no'], to:[id,'in']}], by, createdAt}
-const ITEM_LABEL = { query: '쿼리', ref: '레퍼런스', url: 'url', ban: '금지' };
 export { cleanPlan, checkPlan }; // 규격은 shared/plan.mjs (화면과 같이 씀, 11-28 S3)
 export const PLAN_MAX_BYTES = PART_BYTES_MAX; // 계획 전체 글 안전선 (넘으면 400 PLAN_TOO_BIG). 11-28: 40KB → 조각 하나 상한과 같게 (shared/parts.mjs)
 // 대화의 계획 수 상한: 직접 쓴 것 20 · AI 할 일 10 (따로 셈). 도는 계획(run.planId)·bar 계획은 지우지 않음
@@ -128,7 +131,8 @@ export function planPick(plan, run, max = Infinity) {
   const has = new Set(plan.nodes.map((n) => n.id)), done = new Set(run.done.map((x) => x.nodeId));
   const q = [...new Set(run.queue || [])].filter((id) => has.has(id) && !done.has(id));
   const reach = (from, skip) => { const seen = new Set(), st = [...from]; while (st.length) { const x = st.pop(); if (seen.has(x) || x === skip || done.has(x)) continue; seen.add(x); for (const e of plan.edges) if (e.from[0] === x) st.push(e.to[0]); } return seen; };
-  const ready = q.filter((id) => { const live = reach(q.filter((x) => x !== id), id); return !plan.edges.some((e) => e.to[0] === id && e.from[0] !== id && !done.has(e.from[0]) && live.has(e.from[0])); });
+  const back = planBack(plan); // 되돌아가는 화살표(반복)는 앞 노드로 안 셈 (번호 planOrder와 같은 판정, v6 U7f)
+  const ready = q.filter((id) => { const live = reach(q.filter((x) => x !== id), id); return !plan.edges.some((e) => e.to[0] === id && e.from[0] !== id && !back.has(e.from[0] + '>' + id) && !done.has(e.from[0]) && live.has(e.from[0])); });
   const cand = ready.length ? ready : q.slice(0, 1), kind = (id) => plan.nodes.find((n) => n.id === id).kind;
   const steps = cand.filter((id) => kind(id) === 'step'), batch = steps.length > 1 && max > 1 ? steps.slice(0, max) : cand.slice(0, 1);
   run.queue = q.filter((id) => !batch.includes(id));
@@ -183,7 +187,9 @@ export function groupText(plan, nodes, ph = PHRASES, ioOf = () => ({})) {
     ...nodes.map((x) => stepText(plan, x, ioOf(x)))].join('\n\n');
 }
 // 갈래 판단 턴 글 (C2)
-const condText = (node) => node.items.filter((i) => i.text.trim()).map((i) => (i.type === 'query' ? i.text.trim() : `${i.type === 'blank' ? i.label || '메모' : ITEM_LABEL[i.type]}: ${i.text.trim()}`)).join(' / ');
+// 칸 이름 (단계 글·갈래 조건): 태그 이름 원본 shared/plan.mjs (옛 태그는 itemType이 바꿔 읽음). 빈칸은 주인이 붙인 칸 이름
+const itemLabel = (i) => (itemType(i.type) === 'blank' ? i.label || '메모' : itemName(i));
+const condText = (node) => node.items.filter((i) => i.text.trim()).map((i) => (itemType(i.type) === 'query' ? i.text.trim() : `${itemLabel(i)}: ${i.text.trim()}`)).join(' / ');
 export const judgeText = (node) => `[계획 갈래${node.name ? ` · ${node.name}` : ''}] 조건: ${condText(node) || '-'} — 지금까지 결과로 판단해 첫 줄에 맞음 또는 아님 한 단어만 답`;
 // 판단 답 → 'yes'|'no'|null (처음 나온 맞음/아님/yes/no)
 // 첫 줄(빈 줄 건너뜀)에서 문장 부호·마크다운 기호를 뺀 것이 정확히 맞음/아님/yes/no 한 단어일 때만. 아니면 null (계획 중단 + 오류)
@@ -196,7 +202,7 @@ export function parseChoice(text) {
 //   io (v5 S6, 실행 때만): prev = 앞 단계 보충 내용 파일 경로들 ('앞 단계 결과' 줄) · file = 이 단계가 보충 내용을 남길 경로 (답변 형식 줄 끝)
 export function stepText(plan, node, io = {}) {
   const [n, N] = stepNo(plan, node), ans = answerOf(node).line;
-  const lines = node.items.filter((i) => i.text.trim()).map((i) => `- ${i.type === 'blank' ? i.label || '메모' : ITEM_LABEL[i.type]}: ${i.text.trim()}`);
+  const lines = node.items.filter((i) => i.text.trim()).map((i) => `- ${itemLabel(i)}: ${i.text.trim()}`);
   return [`[계획 단계 ${n}/${N}${node.name ? ` · ${node.name}` : ''}]`, ...(io.prev || []).map((f) => `- 앞 단계 결과: ${f}`), ...lines, ...(ans ? [`- ${ans}${io.file ? ' ' + handoff(io.file) : ''}`] : [])].join('\n');
 }
 // 계획 전체 지도 (11-24): 첫 턴에 세션에만 붙임 (저장되는 글·화면은 그대로). XML 태그 = Anthropic이 권하는 프롬프트 구조 표기
@@ -216,7 +222,7 @@ function planBody(plan) {
   return [
     `<plan steps="${N}">`,
     '<numbering>start = 시작점 (단계 아님, 여기서 출발). no = 흐름 순서 번호. 갈래의 두 출구 뒤 단계는 같은 번호 (둘 중 하나만 실행). next·yes·no에 id가 여럿 = 병렬</numbering>',
-    '<labels>쿼리 = 이 단계에서 할 일·찾을 것 / 레퍼런스 = 참고할 자료·따를 본보기 / url = 열어 볼 주소 / 금지 = 이 단계에서 하지 말 것 / 그 밖의 라벨 = 주인이 붙인 메모 (라벨 이름 뜻대로)</labels>',
+    `<labels>${ITEM_DEFS.filter((x) => x.type !== 'blank').map((x) => `${x.name} = ${x.desc}`).join(' / ')} / 그 밖의 라벨 = 주인이 채운 빈칸 (라벨 이름 뜻대로)</labels>`,
     ...body, '</plan>'];
 }
 // 옛 첨부 경로 → 새 자리 (v5 S6): <작업 폴더>/attachments/<대화>/… = <작업 폴더>/.acora/<대화>/attachments/… (옛 경로를 든 글은 이 규칙 하나로 읽음, 파일은 convFolder가 옮김)
@@ -276,7 +282,7 @@ export function createWorkspace(ctx) {
   const err = (code, msg) => Object.assign(new Error(msg), { statusCode: code });
   const busy = (p) => !!p.cur || p.inbox.length > 0 || !!p.wait; // p.wait = 단계가 남긴 하위 agent를 기다림 (v5 S2): 쉬어도 세션을 끝내지 않음
   // 화면의 '일하는 중': 계획이 멈춰(paused) 기다리는 동안 대기열만 있으면 아님 (busy는 세션 정리용으로 그대로)
-  const live = (p) => !!p.cur || (p.inbox.length > 0 && !(planOn.has(p.convId) && !p.inbox.some((t) => t.plan)));
+  const live = (p) => !!p.cur || (p.inbox.length > 0 && !(planRunning(p.convId) && !p.inbox.some((t) => t.plan)));
   const retire = (p) => { if (procs.get(p.key) === p) procs.delete(p.key); p.s.close(); };
   // 프로세스 상한 (registry.room()이 놀고 있는 세션부터 끝내 자리를 만듦)
   registry?.share?.({ count: () => procs.size, evictIdle: () => { const p = [...procs.values()].find((q) => !busy(q) && !q.pending.size); if (p) retire(p); return !!p; },
@@ -428,7 +434,8 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
 
   // done({ ok, text, error }): 이 턴의 결과 (Workflow agent 노드용). 대화 단위가 아니라 턴 단위로 받음
   // alive(): 계획 단계만 — 세션 준비를 기다린 뒤 이 세대가 아니면 넣지 않고 false (planStep이 카드를 지움)
-  async function run(convId, text, done, qid, plan = false, judge = false, alive = null) {
+  // flag = 깃발(주인 확인) 단계 하나의 턴: 계획 단계 턴 중 묻기는 이 턴에서만 (askDenied, v6 U7c)
+  async function run(convId, text, done, qid, plan = false, judge = false, alive = null, flag = false) {
     const d = await loadDomainStore(); appDef = d.ai || null; engOpts = d.engineOpts || null;
     if (alive && !alive()) return false;
     const conv = d.convs.find((x) => x.id === convId); if (!conv) return;
@@ -450,15 +457,17 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
         if (prev.length) text = '이 대화의 앞 내용:\n' + prev.map((m) => `- ${m.authorType === 'human' ? '주인' : 'AI'}: ${m.text}`).join('\n') + '\n\n' + text;
       }
     }
-    const item = { text, done, qid, ...(plan ? { plan } : {}), ...(judge ? { judge } : {}) }; // 계획 단계는 대기열 앞 (계획 중 보낸 말은 계획이 끝난 뒤)
+    const item = { text, done, qid, ...(plan ? { plan } : {}), ...(judge ? { judge } : {}), ...(flag ? { flag } : {}) }; // 계획 단계는 대기열 앞 (도는 계획 중 보낸 말은 계획이 끝난 뒤, 멈춤 중은 바로)
     if (plan) p.inbox.unshift(item); else p.inbox.push(item);
     clearTimeout(p.timer); pump(p);
     if (p.inbox.includes(item)) { item.waited = true; convEvent(p.conv); } // 대기열에 쌓임
   }
   function pump(p) {
     if (p.cur || !p.inbox.length) return;
-    if (planOn.has(p.convId) && !p.inbox[0].plan) return; // 계획 단계 사이: 일반 말은 계획이 끝날 때까지 기다림
-    p.cur = p.inbox.shift(); p.steps = []; p.partial = ''; p.doing = '생각 중'; p.cur.uuid = crypto.randomUUID(); p.s.send(p.cur.text, p.cur.uuid); convEvent(p.conv);
+    if (planRunning(p.convId) && !p.inbox[0].plan) return; // 계획이 도는 동안: 일반 말은 계획이 끝날 때까지 기다림. 멈춤(paused) = 사람 차례 → 바로 (v6 U7d)
+    // 멈춤 중 보낸 말: 세션에만 '[단계] 확인 중' 머리 + 그 단계 보충 파일 줄 (planAfter가 멈출 때 만듦, 저장되는 글·화면은 그대로) → AI가 고친 결과를 같은 파일에
+    const head = !p.inbox[0].plan && planOn.get(p.convId)?.head;
+    p.cur = p.inbox.shift(); p.steps = []; p.partial = ''; p.doing = '생각 중'; p.cur.uuid = crypto.randomUUID(); p.s.send((head ? head + '\n' : '') + p.cur.text, p.cur.uuid); convEvent(p.conv);
     if (p.cur.plan) p.subs.clear(); // 단계 턴 = 하위 agent 셈 새로 (그 턴 이후 시작된 것만, v5 S2)
     if (p.cur.waited && p.cur.qid) moveToEnd(p, p.cur.qid);
     if (p.agent) broadcastSse({ type: 'AGENT_STATUS', agentId: p.agent.id, state: 'working' });
@@ -491,8 +500,10 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     else if (n === 'todo') setTodos({ convId: p.convId, todos: v.todos }).catch(log); // 엔진 내장 할 일 목록 (앱 도구 todo_set과 같은 길. Claude는 내장을 끄고 todo_set만)
     else if (n === 'tool_use') {
       p.steps.push(stepOf(v.mcp?.server ? `mcp__${v.mcp.server}__${v.mcp.tool}` : v.name, v.input)); p.doing = doingOf(v.name, v.input); convEvent(p.conv); // 외부 도구 단계 = 번역기가 준 정체로 (화면이 엔진별 이름 머리를 몰라도 되게)
-    } else if ((n === 'question' || n === 'permission_request') && p.conv.workflowId) { // question: Claude는 안 냄(내장 끔), 내장 질문을 쓰는 엔진(P5 Codex requestUserInput)용으로 남김
-      p.s.respond(v.requestId, { behavior: 'deny', message: n === 'question' ? WF_ASK_DENY : 'Automation 실행 중에는 이 도구를 쓸 수 없습니다. 답 글로만 결과를 내세요.' }); // 사람이 승인할 수 없는 화면 밖 실행
+    } else if (n === 'question' && askDenied(p)) { // 엔진 질문 입구 (Claude는 안 냄(내장 끔), 내장 질문을 쓰는 엔진 = Codex requestUserInput): ask_user와 같은 거절 (v6 U7c)
+      p.s.respond(v.requestId, { behavior: 'deny', message: ASK_DENY });
+    } else if (n === 'permission_request' && p.conv.workflowId) { // 사람이 승인할 수 없는 화면 밖 실행 (옛 Automation 전용 대화)
+      p.s.respond(v.requestId, { behavior: 'deny', message: 'Automation 실행 중에는 이 도구를 쓸 수 없습니다. 답 글로만 결과를 내세요.' });
     } else if (n === 'question' || n === 'permission_request') {
       clearTimeout(p.timer);
       const q = n === 'question';
@@ -621,39 +632,52 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     const x = (d.approvals || []).find((y) => y.id === id); if (x && x.status === 'pending') { x.status = st; x.resolvedAt = new Date().toISOString(); delete x.detail; if (extra) Object.assign(x, extra); }
     d.approvals = pruneApprovals(d.approvals); return x;
   }).catch(log);
-  // 승인 기록 만들기. h = 대화 proc ({pending: Map, onExpire?}). r = {tool, input, sugg?, reqId?(엔진 요청 id, 취소 맞추기), questions?(질문 카드), settle(답)}
+  // 승인 기록 만들기. h = 대화 proc ({pending: Map, onExpire?}). r = {tool, input, sugg?, reqId?(엔진 요청 id, 취소 맞추기), questions?(객관식 질문 카드) | form?(양식 질문 카드, shared/genuiForm.mjs), wait?(분), settle(답)}
   //   settle = 사람의 답을 돌려주는 곳 하나: 엔진 승인·질문 요청이면 session.respond, 앱 도구 ask_user면 그 도구의 결과 (공통 답 {behavior, answers?, remember?, message?})
   //   sugg = 엔진의 '다시 묻지 않음' 제안 {label, opaque} (Acora는 label만 보이고 opaque는 [항상 허용] 때 그대로 돌려줌) · mcp = 외부 도구의 정체 {server, tool} (번역기가 줌 → 기록 mcp, 카드가 이름 글을 풀지 않게)
   // base = 대화 {channelId, convId, agentId, owner}
   // 기록 {id, …base, tool, what(한 줄: 명령 도구는 실제 명령 첫 줄, 그 밖은 toolWhat), note?(AI가 쓴 명령 설명), warn?(경고 한 줄, warnOf), detail(원래 입력 4000자, 처리하면 지움), status, createdAt}. SSE DOMAIN_MUTATED APPROVAL_CREATED
-  // 시간 상한 IDLE_MS (일반 대화와 같음): 넘으면 deny + expired + h.onExpire?.()
+  // 시간 상한: 승인 카드(권한)만 IDLE_MS (일반 대화와 같음) → deny + expired. 질문 카드는 상한 없음 = 답·거절·중단·세션 끝까지 (v6 U7h, Claude Code 질문과 같음)
+  //   AI가 wait(분)를 주면 그 뒤 deny(askWaitMsg) + expired + h.onExpire?.(). 기다리는 동안 세션 쉬기 타이머는 멈춤 (arm: pending이 있으면 안 끝냄)
   const convBase = (p) => ({ channelId: 'conv:' + p.convId, convId: p.convId, agentId: p.agent?.id || null, owner: p.conv.owner });
   async function ask(h, r, base) {
     let settled = false; const once = (resp) => { if (settled) return false; settled = true; r.settle(resp); return true; };
     const id = makeId('APV'), v = { reqId: r.reqId, input: r.input, sugg: r.sugg || null, settle: once };
     h.pending.set(id, v);
-    v.expire = setTimeout(() => { if (h.pending.delete(id)) { v.settle({ behavior: 'deny', message: '주인이 제때 확인하지 않아 취소됐습니다.' }); resolveApproval(id, 'expired'); h.onExpire?.(id); } }, IDLE_MS);
+    const qs = r.questions || null, card = !!(qs || r.form); // 질문 카드 (객관식 질문 또는 양식). 답 = POST /api/approvals/:id/answer {as, answers}
+    const ms = card ? (r.wait || 0) * WAIT_UNIT_MS : IDLE_MS, why = card ? askWaitMsg(r.wait) : '주인이 제때 확인하지 않아 취소됐습니다.';
+    if (ms) v.expire = setTimeout(() => { if (h.pending.delete(id)) { v.settle({ behavior: 'deny', message: why, waited: card }); resolveApproval(id, 'expired'); h.onExpire?.(id); } }, ms);
     const warn = warnOf(r.tool, r.input);
-    const qs = r.questions || null; // 질문 카드 (만들기 전 객관식 질문). 답 = POST /api/approvals/:id/answer {as, answers}
     let detail = ''; try { detail = JSON.stringify(r.input ?? {}, null, 1).slice(0, 4000); } catch { /* 글로 못 바꿈 */ }
     return mutate('APPROVAL_CREATED', (d) => {
       const note = (r.tool === 'Bash' || r.tool === 'PowerShell') && r.input?.description ? String(r.input.description).split('\n')[0].slice(0, 200) : ''; // AI가 쓴 설명 (툴팁만, 명령과 다를 수 있음)
-      const always = v.sugg && !qs ? String(v.sugg.label || '').slice(0, 200) : ''; // 엔진이 주는 '다시 묻지 않음' 제안 (11-26: Acora는 그대로 보여 주기만)
-      const x = { id, ...base, tool: r.tool, what: qs ? qs[0].question.slice(0, 200) : approvalWhat(r.tool, r.input), ...(qs ? { questions: qs } : {}), ...(note ? { note } : {}), ...(warn ? { warn } : {}), ...(always ? { always } : {}), ...(r.mcp?.server ? { mcp: { server: String(r.mcp.server).slice(0, 100), tool: String(r.mcp.tool || '').slice(0, 100) } } : {}), detail, status: h.pending.has(id) ? 'pending' : 'expired', createdAt: new Date().toISOString() };
+      const always = v.sugg && !card ? String(v.sugg.label || '').slice(0, 200) : ''; // 엔진이 주는 '다시 묻지 않음' 제안 (11-26: Acora는 그대로 보여 주기만)
+      const what = qs ? qs[0].question : r.form ? r.form.title || r.form.fields[0].label : approvalWhat(r.tool, r.input);
+      const x = { id, ...base, tool: r.tool, what: what.slice(0, 200), ...(qs ? { questions: qs } : {}), ...(r.form ? { form: r.form } : {}), ...(r.wait ? { wait: r.wait } : {}), ...(note ? { note } : {}), ...(warn ? { warn } : {}), ...(always ? { always } : {}), ...(r.mcp?.server ? { mcp: { server: String(r.mcp.server).slice(0, 100), tool: String(r.mcp.tool || '').slice(0, 100) } } : {}), detail, status: h.pending.has(id) ? 'pending' : 'expired', createdAt: new Date().toISOString() };
       (d.approvals ||= []).push(x); return x;
     });
   }
-  // 앱 도구 ask_user (apptools): 엔진 질문 요청과 같은 카드·같은 답 길 (/api/approvals/:id/answer). → 답 {질문: 글} | null (거절·만료·세션 끝)
-  async function askUser({ convId, questions }) {
+  // 깃발 = 묻는 유일한 자리 (v6 U7c): 계획 단계 턴 중이면 깃발 단계 하나의 턴만 물음 (깃발 없는 단계·병렬 묶음·갈래 판단 = 거절). 옛 Automation 전용 대화(conv.workflowId)는 늘 거절
+  //   두 입구(앱 도구 ask_user · 엔진 question 이벤트)가 같은 규칙. 권한(Mode) 승인 카드·보통 대화·멈춤 중 사람 차례는 상관없음
+  const askDenied = (p) => !!p.conv.workflowId || (!!p.cur?.plan && !p.cur.flag);
+  // 앱 도구 ask_user (apptools): 엔진 질문 요청과 같은 카드·같은 답 길 (/api/approvals/:id/answer). questions(객관식) 또는 form(양식, v6 U7a) 하나 · wait = 기다릴 분 (선택, AI 판단)
+  //   → 도구 결과 글: 답 = '주인의 답: {질문 또는 칸 이름: 값}' · wait 지남 = askWaitMsg · 거절·중단·세션 끝 = 답하지 않았다. 형식 오류·묻기 거절 = 던짐 (도구 오류 → AI가 같은 턴에서 고침·진행)
+  async function askUser({ convId, questions, form, wait }) {
     const p = [...procs.values()].find((q) => q.convId === convId);
     if (!p) throw new Error('이 대화의 세션이 없음');
-    if (p.conv.workflowId) throw new Error(WF_ASK_DENY);
-    const qs = cleanQuestions({ questions }); if (!qs) throw new Error('질문 형식 오류: questions = [{question, header, multiSelect, options:[{label, description}]}]');
+    if (askDenied(p)) throw new Error(ASK_DENY);
+    if ((questions == null) === (form == null)) throw new Error('questions(객관식 질문) 또는 form(양식) 중 하나만 준다');
+    let qs = null, fm = null;
+    if (form != null) { const ck = checkForm(form); if (ck.error) throw new Error(`양식 형식 오류: ${ck.error}`); fm = ck.form; }
+    else { qs = cleanQuestions({ questions }); if (!qs) throw new Error('질문 형식 오류: questions = [{question, header, multiSelect, options:[{label, description}]}]'); }
+    if (wait != null && !(Number.isInteger(wait) && wait >= 1 && wait <= ASK_WAIT_MAX)) throw new Error(`wait = 기다릴 분 (1~${ASK_WAIT_MAX} 정수, 없으면 답이 올 때까지)`);
     clearTimeout(p.timer);
-    let settle; const answered = new Promise((res) => { settle = (resp) => res(resp?.behavior === 'allow' ? resp.answers || null : null); });
-    await ask(p, { tool: appToolName('ask_user'), input: { questions }, questions: qs, settle }, convBase(p));
+    let settle; const answered = new Promise((res) => { settle = res; });
+    await ask(p, { tool: appToolName('ask_user'), input: fm ? { form } : { questions }, questions: qs, form: fm, wait, settle }, convBase(p));
     convEvent(p.conv);
-    return answered;
+    const r = await answered;
+    if (r?.behavior === 'allow') return `주인의 답: ${JSON.stringify(fm ? formByLabel(fm, r.answers) : r.answers || {})}`;
+    return r?.waited ? r.message : '주인이 답하지 않았다 (거절 또는 중단). 가장 무난한 가정으로 진행하고 그 가정을 한 줄로 밝힌다';
   }
 
   // ---------- 대화 만들기·agent 대화 찾기 ----------
@@ -769,15 +793,18 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   }
 
   // ---------- 계획 실행 (docs/specs/prompt-viz.md C1·C2): 같은 대화 세션에서 단계 하나 = 한 턴 ----------
-  // conv.plans[] (capPlans: 직접 20 · AI 할 일 10) · conv.run {planId, at, done:[{nodeId, msgId?, choice?}], status:'running'|'paused'|'done'|'stopped', paused?, error?, note?, loops?}
-  // 카드의 '다시 n' = 이 workflow에서 그 단계 카드가 이미 몇 장인지 (고쳐서 다시·재개 모두, 저장된 카드에서 셈 → 보내기 전에 지운 카드는 안 셈)
-  // 단계 글 = 사람 글 + planStep {planId, nodeId, n, N, name, items, retry?, note?} ('계획 단계 카드')
+  // conv.plans[] (capPlans: 직접 20 · AI 할 일 10) · conv.run {planId, at, done:[{nodeId, msgId?, choice?}], status:'running'|'paused'|'done'|'stopped', paused?, error?, loops?}
+  // 카드의 '다시 n' = 이 실행(planId)에서 그 노드가 든 단계 카드가 이미 몇 장인지 (반복·재개 모두, 묶음 카드의 group 포함, 저장된 카드에서 셈 → 보내기 전에 지운 카드는 안 셈). 보충 파일 회차도 같은 셈
+  // 단계 글 = 사람 글 + planStep {planId, nodeId, n, N, name, items, retry?, file?, group?:[{nodeId, name, items, file?}]} ('계획 단계 카드')
+  //   file = 그 단계의 보충 파일 (v6 U2, 작업 폴더 기준 상대 경로 .acora/<대화>/workflow/<실행 id>/<번호>-<이름>[-회차].md, 짧게·생략 단계만). 화면·멈춤 머리 줄이 여기서 읽음
   // 갈래 = 판단 턴 (C2): 사람 글 planJudge {planId, nodeId, name} + 답 글 planJudge {nodeId, choice} (화면은 접힌 한 줄). 답에서 맞음/아님(yes/no)을 못 읽으면 중단 + run.error
-  // 여기서 확인 (C2): pause 단계의 답이 끝나면 status 'paused' (paused = 그 노드, at = 다음 노드). 계속 = 다음 단계, 고쳐서 다시 = 같은 단계 + "고칠 점: …"
-  //   paused 동안에도 일반 말은 대기열에서 기다림 (planOn 유지)
+  // 여기서 확인 (C2): pause 단계의 답이 끝나면 status 'paused' (paused = 그 노드, at = 다음 노드). 계속 = 다음 단계
+  //   멈춤 = 사람 차례 (v6 U7d): paused 동안 일반 말은 바로 감 (고치기 = 채팅, 그 단계 머리 줄 + 같은 보충 파일). running 동안은 계획이 끝날 때까지 기다림
 // 중단 → 재개 (11-29 H): 멈춰도(주인 중단·앱 재시작·오류) at·done·group은 그대로 = 멈춘 자리. 멈춘 뒤의 말은 보통 대화 (planOn 없음)
 //   재개 = resumePlan 하나 (POST …/plan/resume 버튼과 앱 도구 workflow_resume이 같이 씀): 멈춘 단계(at)를 처음부터 다시 → 그 뒤는 planStep 그대로
-  const planOn = new Set(); // 계획이 도는(또는 멈춰 기다리는) 대화 id (pump가 일반 말을 기다리게 함)
+  const planOn = new Map(); // 계획이 도는(또는 멈춰 기다리는) 대화 id → {} 도는 중 | {paused, head} 멈춤 (head = 멈춤 중 말에 붙일 세션 머리 줄). pump가 도는 중에만 일반 말을 기다리게 함
+  const RUN = Object.freeze({});
+  const planRunning = (id) => planOn.has(id) && !planOn.get(id).paused;
   // 실행 세대 (대화 id → 수, 메모리): 시작·재개·계속·다시·끝(planEnd)마다 하나 올림. planStep은 들어올 때 세대를 잡고, 기다린(await) 뒤 바뀌었으면 아무것도 하지 않음
   //   (빠른 중단→재개, 계속·다시를 빨리 누름 → 늦게 깬 앞 planStep이 같은 단계를 또 보내던 구멍. 길마다 막지 않고 이것 하나로)
   const gen = new Map();
@@ -787,52 +814,55 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     const alive = () => planOn.has(convId) && gen.get(convId) === g;
     let go = null, lost = false;
     const conv = (await mutateDomain((d) => {
-      if (!alive()) return null; // 지난 세대: 새 세대의 note·remap을 건드리지 않음
+      if (!alive()) return null; // 지난 세대: 새 세대의 remap을 건드리지 않음
       const c = findConv(d, convId), r = c?.run; if (!r || r.status !== 'running') return null;
       const plan = (c.plans || []).find((x) => x.id === r.planId), node = plan && plan.nodes.find((n) => n.id === r.at);
       if (!plan) { r.error = 'workflow를 찾지 못해 멈췄어요'; lost = true; return c; }
       const group = node && Array.isArray(r.group) ? r.group.map((id) => plan.nodes.find((n) => n.id === id && n.kind === 'step')).filter(Boolean) : [];
-      // v5 S6 앞 단계 = 끝난 기록에서 갈래를 건너뛴 마지막 묶음(같은 턴)의 단계들 · root = 작업 폴더 (보충 내용 파일 자리)
-      const steps = r.done.map((x) => [x, plan.nodes.find((n) => n.id === x.nodeId)]).filter(([, n]) => n?.kind === 'step'), last = steps.at(-1);
-      const prev = last ? steps.filter(([x]) => x.msgId === last[0].msgId).map(([, n]) => n) : [], root = workRoot(store, (d.agents || []).find((a) => a.id === c.projectId) || null).abs;
-      if (node) go = { plan, node, group: group.length > 1 ? group : null, note: r.note || '', retry: (d.messages || []).filter((m) => m.channelId === 'conv:' + c.id && m.planStep?.planId === plan.id && m.planStep.nodeId === node.id).length, first: !r.done.length || !!r.remap, prev, root }; else r.at = null;
-      delete r.note; delete r.remap;
+      // 이 실행의 단계 카드 (v6 U2): 회차 = 그 노드가 든 카드 수 (묶음 포함) · 앞 단계 결과 = 이 실행의 보충 파일 전부 · root = 작업 폴더 (보충 파일 자리)
+      const cards = (d.messages || []).filter((m) => m.channelId === 'conv:' + c.id && m.planStep?.planId === plan.id).map((m) => m.planStep);
+      const rounds = Object.fromEntries(plan.nodes.map((n) => [n.id, cards.filter((x) => x.nodeId === n.id || x.group?.some((g) => g.nodeId === n.id)).length]));
+      const prev = cards.flatMap((x) => [x.file, ...(x.group || []).map((g) => g.file)]).filter(Boolean), root = workRoot(store, (d.agents || []).find((a) => a.id === c.projectId) || null).abs;
+      if (node) go = { plan, node, group: group.length > 1 ? group : null, rounds, first: !r.done.length || !!r.remap, prev, root }; else r.at = null;
+      delete r.remap;
       return c;
     })).result;
     if (!alive()) return;
     if (!conv) { await planEnd(convId, 'stopped'); return; }
     if (!go) { await planEnd(convId, lost ? 'stopped' : 'done'); return; }
-    const { plan, node, group, note, retry, first } = go, judge = node.kind === 'branch';
-    // v5 S6 보충 내용 파일: 경로는 Acora가 정함 (<작업 폴더>/.acora/<대화>/workflow/<번호>-<이름>.md). 짧게·생략 단계(마지막 제외)에 남길 경로, 다음 단계에 '앞 단계 결과'
-    const wfDir = path.join(go.root, CONV_DIR, convId, 'workflow'), fileOf = (x) => path.join(wfDir, stepFile(stepNo(plan, x)[0], x.name));
-    const prev = go.prev.filter((x) => keepsFile(plan, x)).map(fileOf).filter((f) => fs.existsSync(f)), ioOf = (x) => ({ prev, file: keepsFile(plan, x) ? fileOf(x) : '' });
-    if ((group || [node]).some((x) => keepsFile(plan, x))) try { fs.mkdirSync(wfDir, { recursive: true }); } catch (e) { log(e); }
+    const { plan, node, group, rounds, first } = go, judge = node.kind === 'branch', retry = rounds[node.id];
+    // 보충 내용 파일 (v5 S6 · v6 U2): 경로는 Acora가 정해 단계 카드에 적음 (fileOf = 작업 폴더 기준 상대 경로, 실행마다 폴더 · 2회차부터 -회차). 짧게·생략 단계(마지막 제외)만
+    //   AI에게는 절대 경로 (단계 글 '앞 단계 결과' = 이 실행의 보충 파일 중 있는 것 전부)
+    const fileOf = (x) => (keepsFile(plan, x) ? `${CONV_DIR}/${convId}/workflow/${plan.id}/${stepFile(stepNo(plan, x)[0], x.name, rounds[x.id] + 1)}` : '');
+    const abs = (f) => path.join(go.root, ...f.split('/')), fileIf = (x) => (fileOf(x) ? { file: fileOf(x) } : {});
+    const prev = go.prev.map(abs).filter((f) => fs.existsSync(f)), ioOf = (x) => ({ prev, file: fileOf(x) ? abs(fileOf(x)) : '' });
+    if (!judge && (group || [node]).some((x) => fileOf(x))) try { fs.mkdirSync(path.join(go.root, CONV_DIR, convId, 'workflow', plan.id), { recursive: true }); } catch (e) { log(e); }
     let text, extra;
     if (judge) { text = judgeText(node); extra = { planJudge: { planId: plan.id, nodeId: node.id, name: node.name || '' } }; }
     else if (group) { // 병렬 묶음: 한 턴에 같이 보냄 (서브 agent로 동시에)
       const [n, N] = stepNo(plan, node);
-      text = groupText(plan, group, phrasesOf(engOf(conv)), ioOf) + (note ? `\n고칠 점: ${note}` : '');
+      text = groupText(plan, group, phrasesOf(engOf(conv)), ioOf);
       extra = { planStep: { planId: plan.id, nodeId: node.id, n, N, name: group.map((x) => x.name).filter(Boolean).join(' · ').slice(0, 120), items: [],
-        group: group.map((x) => ({ nodeId: x.id, name: x.name || '', items: x.items.filter((i) => i.text.trim()) })), ...(retry ? { retry, note } : {}) } };
+        group: group.map((x) => ({ nodeId: x.id, name: x.name || '', items: x.items.filter((i) => i.text.trim()), ...fileIf(x) })), ...(retry ? { retry } : {}) } };
     } else {
       const [n, N] = stepNo(plan, node);
-      text = stepText(plan, node, ioOf(node)) + (note ? `\n고칠 점: ${note}` : '');
-      extra = { planStep: { planId: plan.id, nodeId: node.id, n, N, name: node.name || '', items: node.items.filter((i) => i.text.trim()), ...(retry ? { retry, note } : {}) } };
+      text = stepText(plan, node, ioOf(node));
+      extra = { planStep: { planId: plan.id, nodeId: node.id, n, N, name: node.name || '', items: node.items.filter((i) => i.text.trim()), ...fileIf(node), ...(retry ? { retry } : {}) } };
     }
     const m = await addMessage(conv, { author: conv.owner, authorType: 'human', text, ...extra });
-    // 카드 저장 중에 중단·다른 계획·새 세대(중단→재개, 계속·다시)로 바뀜: 이 단계는 보내지 않고 카드도 지움
+    // 카드 저장 중에 중단·다른 계획·새 세대(중단→재개, 계속)로 바뀜: 이 단계는 보내지 않고 카드도 지움
     const drop = async () => { await mutateDomain((d) => { d.messages = (d.messages || []).filter((x) => x.id !== m.id); }); convEvent(conv, { messageId: m.id, plan: true }); };
     const cur = findConv(await loadDomainStore(), convId)?.run;
     if (!alive() || cur?.planId !== plan.id || cur.status !== 'running' || cur.at !== node.id) { await drop(); return; }
     // 세션에만: 첫 턴은 계획 전체 지도 + 매 턴 지금 위치 (저장되는 글·화면은 그대로)
     const here = group ? `<now ids="${group.map((x) => x.id).join(',')}" parallel="true"/>\n` : `<now id="${node.id}"${judge ? '' : ` next="${nextOf(plan, node, 'out')}"`}/>\n`;
-    if (await run(convId, (first ? planMap(plan, { parallel: groupMax(conv) > 1, ph: phrasesOf(engOf(conv)) }) + '\n\n' : '') + here + text, undefined, m.id, node.id, judge && { name: node.name || '', planId: plan.id }, alive) === false) await drop();
+    if (await run(convId, (first ? planMap(plan, { parallel: groupMax(conv) > 1, ph: phrasesOf(engOf(conv)) }) + '\n\n' : '') + here + text, undefined, m.id, node.id, judge && { name: node.name || '', planId: plan.id }, alive, !judge && !group && !!node.pause) === false) await drop();
   }
   // 단계·판단 턴이 끝남: 기록 → 다음 (또는 paused). 실패·멈춤·판단 못 읽음이면 중단. choice = 판단 턴 답에서 읽은 'yes'|'no'|null
   async function planAfter(convId, turn, failed, choice = null) {
     if (!planOn.has(convId)) return;
     const g = gen.get(convId); // 이 턴의 세대 (기록하는 사이 중단→재개되면 다음 단계는 새 세대가 보냄)
-    let next = 'stop';
+    let next = 'stop', head = '';
     await mutateDomain((d) => {
       const c = findConv(d, convId), r = c?.run; if (!r || r.status !== 'running' || r.at !== turn.plan || failed) return;
       delete r.waiting;
@@ -846,9 +876,18 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       if (!r.queue.length) delete r.queue;
       const pz = turn.judge ? [] : batch.filter((x) => x.pause);
       if (pz.length) { r.status = 'paused'; r.paused = batch[0].id; if (batch.length > 1) r.pausedGroup = batch.map((x) => x.id); else delete r.pausedGroup; delete r.why; next = 'pause'; } else next = 'go';
+      // 멈춤 중 말의 세션 머리 줄 (v6 U7d): 그 단계 카드(이 턴의 사람 글)의 번호·이름 + 보충 파일이 있으면 같은 파일 줄 (handoff) → 고친 결과가 같은 파일로 (채팅은 회차를 늘리지 않음)
+      const card = pz.length && (d.messages || []).find((m) => m.id === turn.qid)?.planStep;
+      if (card) {
+        const root = workRoot(store, (d.agents || []).find((a) => a.id === c.projectId) || null).abs, files = [card.file, ...(card.group || []).map((x) => x.file)].filter(Boolean);
+        head = [`[계획 단계 ${card.n}/${card.N}${card.name ? ` · ${card.name}` : ''}] 확인 중 — 주인 말`, ...files.map((f) => `- ${handoff(path.join(root, ...f.split('/')))}`)].join('\n');
+      }
     });
     if (next === 'go') await planStep(convId, g);
-    else if (next === 'pause') { const conv = findConv(await loadDomainStore(), convId); if (conv) convEvent(conv, { plan: true }); }
+    else if (next === 'pause') {
+      if (planOn.has(convId)) planOn.set(convId, { paused: true, head });
+      const conv = findConv(await loadDomainStore(), convId); if (conv) convEvent(conv, { plan: true });
+    }
     else await planEnd(convId, 'stopped');
   }
   // 계획 끝 (done·stopped): 상태 저장, 남은 단계 글 빼고 기다리던 일반 말 이어 처리
@@ -919,39 +958,58 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     return out;
   }
 
-  // 계획 보내기 (POST /api/convs/:id/plan 과 Automation 예약 실행이 같이 씀, 11-28 C3). 반환 {plan, run} · 오류 = err (409 PLAN_RUNNING · 400 INVALID_PLAN(+reason) · 400 PLAN_TOO_BIG)
-  //   opts: fromMsg (바로 써보기 카드) · automationId (Automation이 보낸 계획 표시)
-  async function startPlan(convId, as, raw, { fromMsg = null, automationId = null } = {}) {
+  // 계획 보내기 (POST /api/convs/:id/plan · 앱 도구 workflow_start · Automation 예약 실행이 같이 씀, 11-28 C3). 반환 {plan, run} · 오류 = err (409 PLAN_RUNNING · 400 INVALID_PLAN(+reason) · 400 PLAN_TOO_BIG · 400 BLANKS_EMPTY)
+  //   opts: fromMsg (빈칸 카드에서 시작) · automationId (Automation이 보낸 계획 표시) · title (빈칸 카드 제목)
+  //   빈칸 = 시작 전에 받음 (v6 U7g): 빈칸(필수)이 비면 시작하지 않고 빈칸 카드(msg.wfStart {title, plan})를 대화에 올림 → 반환 {card: 글 id, message}. 카드 [시작] = 채운 plan + fromMsg로 다시 여기
+  //   카드에서 보냈는데도 비었거나(fromMsg) Automation 실행이면(물을 사람 없음) 400 BLANKS_EMPTY
+  async function startPlan(convId, as, raw, { fromMsg = null, automationId = null, title = '' } = {}) {
     const c0 = ownConv(await loadDomainStore(), convId, as);
     if (planOn.has(c0.id)) throw err(409, 'PLAN_RUNNING');
-    planOn.add(c0.id); // 바로 잡음 (두 번 보내기 경쟁 막기), 실패하면 놓음
-    let plan, prun, wantTitle = false;
+    planOn.set(c0.id, RUN); // 바로 잡음 (두 번 보내기 경쟁 막기), 실패하면 놓음
+    let plan, prun, wantTitle = false, blank = null;
     try {
       const ck = checkPlan(raw); if (ck.error) throw Object.assign(err(400, 'INVALID_PLAN'), { reason: ck.error });
       const clean = ck.plan;
       if (Buffer.byteLength(JSON.stringify(clean)) > PLAN_MAX_BYTES) throw err(400, 'PLAN_TOO_BIG');
-      const now = new Date().toISOString();
-      plan = { id: makeId('PLAN'), ...clean, by: 'user', createdAt: now, ...(fromMsg ? { fromMsg } : {}), ...(automationId ? { automationId } : {}) };
-      prun = { planId: plan.id, ...planFirst(plan, groupMax(c0)), done: [], status: 'running', startedAt: now }; // 시작점의 다음 노드부터 (여럿 = 병렬)
-      await mutate('CONVS_UPDATED', (d) => {
-        const c = ownConv(d, convId, as);
-        const first = planOrder(plan).order.find((n) => n.kind === 'step'); // 제목 = 흐름의 첫 단계 (만든 순서 아님)
-        if (!(d.messages || []).some((m) => m.channelId === 'conv:' + c.id) && isAutoTitle(d, c)) {
-          c.title = (first.name || first.items.find((i) => i.text.trim())?.text || '').replace(/\s+/g, ' ').trim().slice(0, 30) || c.title; c.autoTitle = c.title; wantTitle = true;
-        }
-        c.plans = [...(c.plans || []), plan]; c.run = prun; c.barPlan = plan.id; capPlans(c); c.updatedAt = now; return c;
-      });
+      const eb = emptyBlanks(clean);
+      if (eb.length && (fromMsg || automationId)) throw Object.assign(err(400, 'BLANKS_EMPTY'), { reason: `빈칸(필수)이 비어 있음: ${eb.map((x) => x.label).join(', ')}` });
+      if (eb.length) blank = clean;
+      else {
+        const now = new Date().toISOString();
+        plan = { id: makeId('PLAN'), ...clean, by: 'user', createdAt: now, ...(fromMsg ? { fromMsg } : {}), ...(automationId ? { automationId } : {}) };
+        prun = { planId: plan.id, ...planFirst(plan, groupMax(c0)), done: [], status: 'running', startedAt: now }; // 시작점의 다음 노드부터 (여럿 = 병렬)
+        await mutate('CONVS_UPDATED', (d) => {
+          const c = ownConv(d, convId, as);
+          const first = planOrder(plan).order.find((n) => n.kind === 'step'); // 제목 = 흐름의 첫 단계 (만든 순서 아님)
+          if (!(d.messages || []).some((m) => m.channelId === 'conv:' + c.id) && isAutoTitle(d, c)) {
+            c.title = (first.name || first.items.find((i) => i.text.trim())?.text || '').replace(/\s+/g, ' ').trim().slice(0, 30) || c.title; c.autoTitle = c.title; wantTitle = true;
+          }
+          c.plans = [...(c.plans || []), plan]; c.run = prun; c.barPlan = plan.id; capPlans(c); c.updatedAt = now; return c;
+        });
+      }
     } catch (e) { planOn.delete(c0.id); throw e; }
+    if (blank) { // 시작하지 않음: 빈칸 카드
+      planOn.delete(c0.id);
+      const m = await wfStartCard(c0, { title: String(title || planOrder(blank).order.find((n) => n.kind === 'step')?.name || 'workflow').trim().slice(0, 60), plan: blank });
+      return { card: m.id, message: m };
+    }
     nextGen(c0.id);
     aiBrief({ conv: c0, plan, wantTitle, text: planOrder(plan).order.filter((n) => n.kind === 'step').map((n) => [n.name, ...n.items.map((i) => i.text)].filter((x) => x && x.trim()).join(': ')).join(' / ') }); // 단계 이름·글 (흐름 순서)
     planStep(c0.id).catch((e) => { log(e); planEnd(c0.id, 'stopped').catch(log); });
     return { plan, run: prun };
   }
+  // 빈칸 카드 하나 (바로 써보기 11-27 G · v6 U7g [실행]·workflow_start): agent가 먼저 말 거는 글 = 단계 그림 + 빈칸 양식 (msg.wfStart). 진짜 AI 호출 없음
+  //   wfStart = {title, plan} (+ 꾸러미면 id·version·summary·time·unit). 카드 [시작] = startPlan(채운 plan, fromMsg = 이 글). 빈 새 대화 제목 = workflow 이름
+  async function wfStartCard(c, wfStart) {
+    const d = await loadDomainStore(), a = c.projectId && (d.agents || []).find((x) => x.id === c.projectId);
+    if (!(d.messages || []).some((x) => x.channelId === 'conv:' + c.id) && isAutoTitle(d, c)) await mutate('CONVS_UPDATED', (dd) => { const cc = findConv(dd, c.id); if (cc) { cc.title = wfStart.title.slice(0, 30); cc.autoTitle = cc.title; } return cc; });
+    return addMessage(c, { author: a ? a.name : 'AI', authorType: 'agent', ...(a ? { agentId: a.id } : {}), text: wfStart.title, wfStart });
+  }
   // 멈춘 workflow 재개 (11-29 H2·H3·H4). 오류 = err: 409 PLAN_RUNNING(도는 중·멈춘 단계가 아직 끝나는 중) · 409 NOT_STOPPED(멈춘 workflow 없음) · 409 PLAN_DONE(남은 단계 없음) · 404 PLAN_NOT_FOUND
   async function resumePlan(convId, as) {
     const c0 = ownConv(await loadDomainStore(), convId, as), q = [...procs.values()].find((x) => x.convId === c0.id);
     if (planOn.has(c0.id) || q?.cur?.plan || q?.inbox.some((t) => t.plan)) throw err(409, 'PLAN_RUNNING');
-    planOn.add(c0.id); // 바로 잡음 (두 번 누르기 경쟁 막기), 실패하면 놓음
+    planOn.set(c0.id, RUN); // 바로 잡음 (두 번 누르기 경쟁 막기), 실패하면 놓음
     try {
       await mutate('CONVS_UPDATED', (d) => {
         const c = ownConv(d, convId, as), r = c.run;
@@ -1091,31 +1149,22 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     // 바로 써보기 (11-27 G): POST /api/convs/:id/wf-start {as, id} → agent가 먼저 말 거는 글 (단계 그림 + 빈칸 양식 카드, msg.wfStart). 진짜 AI 호출 없음
     const wsm = p.match(/^\/api\/convs\/([^/]+)\/wf-start$/);
     if (wsm && M === 'POST') {
-      const b = await readJsonBody(req), d = await loadDomainStore(), c = ownConv(d, wsm[1], b.as);
+      const b = await readJsonBody(req), c = ownConv(await loadDomainStore(), wsm[1], b.as);
       const pk = typeof b.id === 'string' ? wfPacks(b.id) : null; if (!pk) throw err(404, 'WF_PACK_NOT_FOUND');
-      const a = c.projectId && (d.agents || []).find((x) => x.id === c.projectId);
-      if (!(d.messages || []).some((x) => x.channelId === 'conv:' + c.id) && isAutoTitle(d, c)) await mutate('CONVS_UPDATED', (dd) => { const cc = ownConv(dd, c.id, b.as); cc.title = pk.title.slice(0, 30); cc.autoTitle = cc.title; return cc; }); // 빈 새 대화 제목 = workflow 이름
-      const m = await addMessage(c, { author: a ? a.name : 'AI', authorType: 'agent', ...(a ? { agentId: a.id } : {}), text: pk.title,
-        wfStart: { id: pk.id, version: pk.version, title: pk.title, summary: pk.summary, time: pk.time, unit: pk.unit, plan: planWithResult(pk) } }); // 끝 단계에 결과물 틀 (H)
+      const m = await wfStartCard(c, { id: pk.id, version: pk.version, title: pk.title, summary: pk.summary, time: pk.time, unit: pk.unit, plan: planWithResult(pk) }); // 끝 단계에 결과물 틀 (H)
       sendJson(res, 201, { ok: true, message: m }); return true;
     }
-    const plm = p.match(/^\/api\/convs\/([^/]+)\/plan(?:\/(stop|continue|retry|resume))?$/);
+    const plm = p.match(/^\/api\/convs\/([^/]+)\/plan(?:\/(stop|continue|resume))?$/);
     if (plm && M === 'POST') {
       const b = await readJsonBody(req, MSG_BODY_MAX), d0 = await loadDomainStore(), c0 = ownConv(d0, plm[1], b.as);
-      // 여기서 확인 (C2): POST …/plan/continue {as} · …/plan/retry {as, note} (paused일 때만, 아니면 409 NOT_PAUSED)
-      if (plm[2] === 'continue' || plm[2] === 'retry') {
-        const note = String(b.note || '').trim().slice(0, 2000);
+      // 여기서 확인 (C2): POST …/plan/continue {as} (paused일 때만, 아니면 409 NOT_PAUSED). 고치기는 채팅 (멈춤 = 사람 차례, v6 U7d·U7e: 옛 '고쳐서 다시' 없앰)
+      //   사람 말 턴 중에 누르면 다음 단계는 그 턴이 끝난 뒤 (대기열 앞)
+      if (plm[2] === 'continue') {
         await mutate('CONVS_UPDATED', (d) => {
           const c = ownConv(d, plm[1], b.as), r = c.run; if (r?.status !== 'paused' || !planOn.has(c.id)) throw err(409, 'NOT_PAUSED');
-          if (plm[2] === 'retry') { // 병렬 묶음이면 묶음째 다시. 이미 골라 둔 다음 묶음은 대기로 되돌림
-            const id = r.paused, ids = Array.isArray(r.pausedGroup) && r.pausedGroup.length > 1 ? r.pausedGroup : [id];
-            r.queue = [...(r.group || (r.at ? [r.at] : [])), ...(r.queue || [])].filter((x) => !ids.includes(x)); if (!r.queue.length) delete r.queue;
-            r.done = r.done.filter((x) => !ids.includes(x.nodeId)); r.at = id; if (ids.length > 1) r.group = ids; else delete r.group;
-            if (note) r.note = note;
-          }
           r.status = 'running'; r.startedAt = new Date().toISOString(); clearPause(r); return c; // startedAt = 진행 막대 경과 시간 기준 (멈춤 시간 빼고)
         });
-        nextGen(c0.id);
+        planOn.set(c0.id, RUN); nextGen(c0.id);
         planStep(c0.id).catch((e) => { log(e); planEnd(c0.id, 'stopped').catch(log); });
         sendJson(res, 200, { ok: true }); return true;
       }
@@ -1128,8 +1177,8 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
         sendJson(res, 200, { ok: true, stopped: was ? 1 : 0 }); return true;
       }
       const fromMsg = typeof b.fromMsg === 'string' && /^MSG-[\w-]{1,60}$/.test(b.fromMsg) && (d0.messages || []).some((m) => m.id === b.fromMsg && m.channelId === 'conv:' + c0.id && m.wfStart) ? b.fromMsg : null; // 바로 써보기 카드에서 시작 (카드 '시작함' 표시)
-      const out = await startPlan(c0.id, b.as, b.plan, { fromMsg });
-      sendJson(res, 201, { ok: true, ...out }); return true;
+      const out = await startPlan(c0.id, b.as, b.plan, { fromMsg, title: typeof b.title === 'string' ? b.title : '' }); // 빈칸(필수)이 비면 시작 대신 빈칸 카드 → 200 {card, message}
+      sendJson(res, out.card ? 200 : 201, { ok: true, ...out }); return true;
     }
     // 이 대화의 계획 전체 (C3 목록·↑↓): GET /api/convs/:id/plans?as= → {plans} (주인만, 오래된 것부터)
     const pls = p.match(/^\/api\/convs\/([^/]+)\/plans$/);
@@ -1395,7 +1444,8 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     }
     // 승인: 대화 세션·Workflow agent 단계가 낸 것. 사람만 (humanOnly desktop: AI 도구 요청·Origin 없음·화면 비밀값 틀림 → 403 HUMAN_ONLY, 일반 서버 모드 → 403 DESKTOP_ONLY) + 주인만. 없는 기록 404
     // 거절 = 그 도구만 거절 (AI는 계속). 끝난 세션·이미 처리된 것은 409 APPROVAL_EXPIRED
-    // 질문 카드 답 = POST /api/approvals/:id/answer {as, answers:{질문: 글|[글…]}} → allow + updatedInput {questions, answers} (모든 질문에 답 필수 400 BAD_ANSWERS, 질문 카드 아님 400 NOT_QUESTION). 기록은 status 'answered' + answers (다시 열어도 보임)
+    // 질문 카드 답 = POST /api/approvals/:id/answer {as, answers} → allow + 답 (질문 카드 아님 400 NOT_QUESTION). 기록은 status 'answered' + answers (다시 열어도 보임)
+    //   객관식 answers = {질문: 글|[글…]} (모든 질문에 답 필수 400 BAD_ANSWERS) · 양식(v6 U7a) answers = {칸 key: 값} → 양식에 맞춰 정리 (formAnswers, 객체 아님 400 BAD_ANSWERS)
     const ap = p.match(/^\/api\/approvals\/([^/]+)\/(allow|deny|answer)$/);
     if (ap && M === 'POST') {
       humanOnly(req, { desktop: true });
@@ -1406,10 +1456,10 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       if (x.owner !== person(d, b.as)) throw err(403, 'NOT_OWNER');
       if (!holder || x.status !== 'pending') { await resolveApproval(x.id, 'expired'); sendJson(res, 409, { ok: false, error: 'APPROVAL_EXPIRED' }); return true; }
       let answers = null;
-      if (ap[2] === 'allow' && x.questions) throw err(400, 'NOT_ANSWER'); // 질문 카드는 /answer로만 (답 없이 허용 못 함)
+      if (ap[2] === 'allow' && (x.questions || x.form)) throw err(400, 'NOT_ANSWER'); // 질문 카드는 /answer로만 (답 없이 허용 못 함)
       if (ap[2] === 'answer') {
-        if (!x.questions) throw err(400, 'NOT_QUESTION');
-        answers = cleanAnswers(x.questions, b.answers); if (!answers) throw err(400, 'BAD_ANSWERS');
+        if (!x.questions && !x.form) throw err(400, 'NOT_QUESTION');
+        answers = x.form ? formAnswers(x.form, b.answers) : cleanAnswers(x.questions, b.answers); if (!answers) throw err(400, 'BAD_ANSWERS');
       }
       const v = holder.pending.get(x.id); if (!v) { sendJson(res, 409, { ok: false, error: 'ALREADY' }); return true; } // 같은 카드를 두 번 보냄 (앞 요청이 기다리는 사이 처리됨)
       holder.pending.delete(x.id); clearTimeout(v.expire);

@@ -7,8 +7,9 @@ import { termName } from '../../shared/terms.mjs';
 import { PlanEditor, PlanBar, PlanMsg, PlanPauseCard, usePlanTestConv, loadPlanDraft, pastePlanDraft, PLAN_ERR } from './Plan.jsx';
 import Composer from './Composer.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
-import QuestionCard, { withAnswered } from './QuestionCard.jsx';
+import QuestionCard, { withAnswered, isQuestion } from './QuestionCard.jsx';
 import ProposalCard from './ProposalCard.jsx';
+import WfStart from './WfStart.jsx';
 import './artifactView.css';
 import './panelChat.css';
 import { useRise } from '../motion.js';
@@ -149,14 +150,15 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
     await api('POST', `/api/convs/${id}/messages`, { as: ME, text: t, ...(parts.length ? { parts } : {}), ...(ctx ? { ctx } : {}), ...(via ? { via } : {}) });
     if (id === convId) { setData((d) => ({ ...d, working: true })); load(); }
   };
-  // 계획 보내기: 새 대화면 만든 뒤 POST /api/convs/:id/plan
-  const sendPlan = async (plan) => {
+  // 계획 보내기: 새 대화면 만든 뒤 POST /api/convs/:id/plan. 필수 빈칸이 비면 시작 대신 빈칸 카드 {card} (v6 U7g, 대화 화면과 같음) · fromMsg = 그 카드
+  const sendPlan = async (plan, fromMsg) => {
     toBottom();
     try {
       let id = convId;
       if (!id) { id = (await api('POST', '/api/convs', { as: ME, projectId: agentId || null, ...(origin ? { origin } : {}) })).conv.id; pick(id); }
-      await api('POST', `/api/convs/${id}/plan`, { as: ME, plan });
+      const r = await api('POST', `/api/convs/${id}/plan`, { as: ME, plan, ...(fromMsg ? { fromMsg } : {}) });
       setMode('text'); if (id === convId) load();
+      return r;
     } catch (err) { flash(err.reason || PLAN_ERR[err.message] || `보내지 못했어요 (${err.message})`); throw err; }
   };
   const stopPlan = () => api('POST', `/api/convs/${convId}/plan/stop`, { as: ME }).then(load).catch((e) => flash(`멈추지 못했어요 (${e.message})`));
@@ -226,18 +228,19 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
         {head}
       </div>
       {banner && <div className="pc-banner">{banner}</div>}
-      <PlanBar conv={convId ? data.conv : null} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} messages={convId ? [...data.messages, ...testMsgs] : []}
+      <PlanBar conv={convId ? data.conv : null} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} onFix={post} flash={flash} messages={convId ? [...data.messages, ...testMsgs] : []}
         onImport={convId ? (plan) => { loadPlanDraft(`pc:${storeKey}:${convId}`, plan); setMode('plan'); } : undefined} />
       <div className="aw-msgs-scroll" ref={scrollBox}>
         <div className="aw-msgs av-msgs" ref={msgsBox}>
           {withAnswered(shown, data.approvals).map((x) => (x.q ? <QuestionCard key={x.q.id} a={x.q} as={ME} flash={flash} onDone={load} />
             : x.m.planStep || x.m.planJudge ? <PlanMsg key={x.m.id} msg={x.m} />
             : x.m.proposal ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><ProposalCard msg={x.m} ME={ME} onDone={load} /></div>
+            : x.m.wfStart ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><WfStart msg={x.m} conv={data.conv} onStart={sendPlan} onEdit={(plan) => { loadPlanDraft(`pc:${storeKey}:${convId}`, plan); setMode('plan'); }} /></div>
             : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} acts convId={convId} />))}
-          {pending.map((a) => (a.questions?.length ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
+          {pending.map((a) => (isQuestion(a) ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
           {data.working && <LiveLine data={data} />}
           {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
-          <PlanPauseCard conv={convId ? data.conv : null} onContinue={() => planAct('continue')} onRetry={(note) => planAct('retry', { note })} />
+          <PlanPauseCard conv={convId ? data.conv : null} convId={convId} ME={ME} messages={convId ? [...data.messages, ...testMsgs] : []} onContinue={() => planAct('continue')} onFix={post} flash={flash} />
           <LimitLine conv={convId ? data.conv : null} ME={ME} flash={flash} />
           {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
         </div>

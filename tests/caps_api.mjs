@@ -1,6 +1,6 @@
 // 플러그인·지침·도구 = Acora가 주인 (P2) 서버 시험. 진짜 엔진 없음: 가짜 엔진(tests/fake-claude.mjs · fake-codex.mjs)이 받은 것·앱 도구·훅 흉내. 엔진이 받은 것은 tests/engine-view.mjs로 읽음 (R4)
 // A1 세션이 받은 것 = 그 엔진의 번역 골든: Claude --settings(rules.json = 금지·허용)·--mcp-config·--add-dir, 이행기 플래그 없음 (P3) · Codex 권한 프로필 폴더 금지·mcp_servers·skills/extraRoots
-// A2 앱 도구 ask_user = 같은 질문 카드 (질문·보기·여러 개) → 답이 AI에게 · 만료 → '답하지 않았다'
+// A2 앱 도구 ask_user = 같은 질문 카드 (질문·보기·여러 개) → 답이 AI에게 · 거절 → '답하지 않았다' (질문 카드는 시간 만료 없음, v6 U7h)
 // A3 앱 도구 todo_set = 내장 TodoWrite와 같은 계획 bar (by:'claude', 상태, barPlan)
 // A4 hooks.json → http 훅 → 서버 판정 (deny) · 출입증 틀림 403 · 훅 없으면 인자에 없음
 // A5 지침.md를 손으로 고치면 다음 세션 지시문에 그 글 (화면 지침도 맞춰짐) · 메모리도 세션마다 읽음
@@ -78,11 +78,13 @@ try {
   const ans = qa && await api('POST', `/api/approvals/${qa.id}/answer`, { as: ME, answers: { [Q1]: '카드', [Q2]: ['날짜', '내가 쓴 항목'] } }, H);
   const r2 = await reply(c2.id, /앱 도구 결과/);
   const rec2 = (await view(c2.id)).approvals?.find((x) => x.id === qa?.id);
-  // 만료: 3초 (AGENT_IDLE_MS) 뒤 '답하지 않았다'
+  // 거절 → '답하지 않았다' (질문 카드는 AGENT_IDLE_MS로 만료되지 않음, question_api Q4)
   const c2b = await newConv();
   await api('POST', `/api/convs/${c2b.id}/messages`, { as: ME, text: 'MCP:ask_user 또 물어봐' });
+  const qb = await poll(async () => (await view(c2b.id)).approvals?.find((x) => x.status === 'pending' && x.questions));
+  if (qb) await api('POST', `/api/approvals/${qb.id}/deny`, { as: ME }, H);
   const r2b = await poll(async () => (await view(c2b.id)).messages?.find((m) => m.authorType === 'agent' && /답하지 않았다/.test(m.text)), 9000);
-  log('A2 ask_user = 같은 질문 카드 → 답이 AI에게 · 만료 → 답하지 않았다', qa?.tool === 'mcp__acora__ask_user' && qa.what === Q1 && qa.questions.length === 2 && qa.questions[1].multiSelect === true && qa.questions[0].options.length === 2 && working === true
+  log('A2 ask_user = 같은 질문 카드 → 답이 AI에게 · 거절 → 답하지 않았다', qa?.tool === 'mcp__acora__ask_user' && qa.what === Q1 && qa.questions.length === 2 && qa.questions[1].multiSelect === true && qa.questions[0].options.length === 2 && working === true
     && ans?.status === 200 && (r2?.text || '').includes(`"${Q1}":"카드"`) && (r2?.text || '').includes(`"${Q2}":"날짜, 내가 쓴 항목"`) && rec2?.status === 'answered' && rec2.answers?.[Q1] === '카드' && !!r2b,
   JSON.stringify({ qa, ans: ans?.status, r2: r2?.text, rec2: rec2?.status, r2b: r2b?.text }).slice(0, 700));
 

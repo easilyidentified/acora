@@ -1,7 +1,8 @@
 // 만들기 전 질문 카드 시험 (docs/specs/batch-night-2.md [다]). P3부터 질문 = 앱 도구 ask_user (Claude 내장 AskUserQuestion은 세션에서 꺼짐). 진짜 claude는 부르지 않음: 가짜 claude(tests/fake-claude.mjs, 글에 MCP:ask_user)
-//   서버 env: CLAUDE_BIN=<node.exe> + ACORA_TEST_CLAUDE_ARGS, AGENT_IDLE_MS=3000 (만료 시험), 화면 비밀값 ACORA_UI_SECRET
+//   서버 env: CLAUDE_BIN=<node.exe> + ACORA_TEST_CLAUDE_ARGS, AGENT_IDLE_MS=3000 (질문 카드는 이 시간에 안 끝남), ASK_WAIT_UNIT_MS=1500 (wait 1분 = 1.5초), 화면 비밀값 ACORA_UI_SECRET
 // Q1 질문 기록(questions·what) + 사람만 + 답 검증(400) · Q2 답 → ask_user 결과 answers (여러 개 쉼표·직접 입력) → 기록 answered + 다시 읽어도 남음
-// (옛 Q3 연결도 Automation 단계 질문 거절은 11-28 제거) · Q4 대기 중 질문 IDLE_MS 뒤 만료 → 답하지 않았다, 늦은 답 409
+// (옛 Q3 연결도 Automation 단계 질문 거절은 11-28 제거) · Q4 질문 카드는 IDLE_MS가 지나도 안 끝남 (v6 U7h)
+// Q5 wait(분) 지남 → expired + '주인이 n분 동안 답하지 않음', 늦은 답 409 · Q6 양식 질문 (기록 form·답 = 칸 key → AI에는 칸 이름) · Q7 양식 형식 오류 → 도구 오류 글 (카드 없음)
 // 사용: node tests/question_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -22,7 +23,7 @@ const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const poll = async (fn, ms = 8000) => { for (let t = 0; t < ms; t += 150) { const v = await fn(); if (v) return v; await sleep(150); } return fn(); };
-const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), ACORA_UI_SECRET: UI_SECRET, LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', AGENT_IDLE_MS: '3000',
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), ACORA_UI_SECRET: UI_SECRET, LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', AGENT_IDLE_MS: '3000', ASK_WAIT_UNIT_MS: '1500',
   ...fakeEngineEnv(ROOT) };
 delete env.AGENT_PERMISSION_MODE; delete env.WORKFLOW_AGENT_MOCK;
 let srv = null, srvLog = '';
@@ -57,14 +58,43 @@ try {
   log('Q2 답 → ask_user 결과 = answers', ok?.status === 200 && ok.body.approval?.status === 'answered' && !!r2 && r2.text.includes(`"${Q1}":"카드"`) && r2.text.includes(`"${Q2}":"날짜, 내가 쓴 항목"`)
     && rec?.status === 'answered' && rec.answers?.[Q1] === '카드' && rec.questions?.length === 2 && !('detail' in rec), `${ok?.status} ${r2?.text} 기록 ${rec?.status}`);
 
-  // Q4 만료: 대기 중 질문은 IDLE_MS(3초) 뒤 expired → AI에는 '답하지 않았다', 늦은 답 409
+  // Q4 질문 카드는 시간 상한 없음 (v6 U7h): IDLE_MS(3초)를 넘겨도 pending → 그 뒤 답하면 그대로 감
   const c4 = (await api('POST', '/api/convs', { as: ME })).body.conv;
   await api('POST', `/api/convs/${c4.id}/messages`, { as: ME, text: 'MCP:ask_user 또 물어봐' });
   const q4 = await pendingQ(c4.id);
-  const r4 = await agentReply(c4.id, /주인이 답하지 않았다/);
+  await sleep(4500);
   const rec4 = (await convMsgs(c4.id)).approvals?.find((x) => x.id === q4?.id);
-  const late = q4 && await api('POST', `/api/approvals/${q4.id}/answer`, { as: ME, answers: full }, H);
-  log('Q4 질문 만료 → 답하지 않았다, 늦은 답 409', !!q4 && !!r4 && rec4?.status === 'expired' && late?.status === 409, `만료 ${rec4?.status} 답 ${!!r4} 늦은 답 ${late?.status}`);
+  const ok4 = q4 && await api('POST', `/api/approvals/${q4.id}/answer`, { as: ME, answers: full }, H);
+  const r4 = await agentReply(c4.id, /앱 도구 결과: 주인의 답/);
+  log('Q4 질문 카드 IDLE_MS 지나도 안 끝남 → 늦게 답해도 감', !!q4 && rec4?.status === 'pending' && ok4?.status === 200 && !!r4, `${rec4?.status} ${ok4?.status} ${!!r4}`);
+
+  // Q5 wait 1(분) = 1.5초 → expired + AI에 '주인이 1분 동안 답하지 않음 — 질문 없이 가장 무난한 가정으로 진행' · 기록 wait · 늦은 답 409
+  const c5 = (await api('POST', '/api/convs', { as: ME })).body.conv;
+  await api('POST', `/api/convs/${c5.id}/messages`, { as: ME, text: 'MCP:ask_wait 물어봐' });
+  const q5 = await pendingQ(c5.id);
+  const r5 = await agentReply(c5.id, /주인이 1분 동안 답하지 않음 — 질문 없이 가장 무난한 가정으로 진행/);
+  const rec5 = (await convMsgs(c5.id)).approvals?.find((x) => x.id === q5?.id);
+  const late = q5 && await api('POST', `/api/approvals/${q5.id}/answer`, { as: ME, answers: { [Q1]: '카드' } }, H);
+  log('Q5 wait 지남 → expired · 기다림 끝 글 · 늦은 답 409', q5?.wait === 1 && !!r5 && rec5?.status === 'expired' && late?.status === 409, `${q5?.wait} ${!!r5} ${rec5?.status} ${late?.status}`);
+
+  // Q6 양식 질문 (v6 U7a): 기록 form (정리된 칸) · what = 제목 · /allow 400 NOT_ANSWER · 답 {key: 값} → 양식에 맞춰 정리 (모르는 보기 버림) → AI에는 칸 이름 · 기록 answered + answers(key)
+  const c6 = (await api('POST', '/api/convs', { as: ME })).body.conv;
+  await api('POST', `/api/convs/${c6.id}/messages`, { as: ME, text: 'MCP:ask_form 조건 받아' });
+  const q6 = await pendingQ(c6.id);
+  const al6 = q6 && await api('POST', `/api/approvals/${q6.id}/allow`, { as: ME }, H);
+  const bad6 = q6 && await api('POST', `/api/approvals/${q6.id}/answer`, { as: ME, answers: 'x' }, H);
+  const ok6 = q6 && await api('POST', `/api/approvals/${q6.id}/answer`, { as: ME, answers: { topic: '로봇 청소기', hyp: '| a | b |', k: ['로봇', '없는 보기'] } }, H);
+  const r6 = await agentReply(c6.id, /앱 도구 결과: 주인의 답/);
+  const rec6 = (await convMsgs(c6.id)).approvals?.find((x) => x.id === q6?.id);
+  log('Q6 양식 질문 → 칸 key 답 → AI에는 칸 이름', q6?.what === '조사 조건' && q6.form?.fields.length === 3 && q6.form.fields[1].type === 'long' && !q6.questions && al6?.status === 400 && al6.body.error === 'NOT_ANSWER'
+    && bad6?.status === 400 && bad6.body.error === 'BAD_ANSWERS' && ok6?.status === 200 && !!r6 && r6.text.includes('"주제":"로봇 청소기"') && r6.text.includes('"분야":["로봇"]')
+    && rec6?.status === 'answered' && rec6.answers?.topic === '로봇 청소기' && rec6.answers.k.join() === '로봇' && rec6.form?.fields.length === 3, `${JSON.stringify(q6)?.slice(0, 160)} ${al6?.status} ${bad6?.status} ${r6?.text}`);
+
+  // Q7 양식 형식 오류 (칸 7개) → 도구 오류 글 (AI가 같은 턴에서 고침) · 카드 안 생김
+  const c7 = (await api('POST', '/api/convs', { as: ME })).body.conv;
+  await api('POST', `/api/convs/${c7.id}/messages`, { as: ME, text: 'MCP:ask_form7 조건 받아' });
+  const r7 = await agentReply(c7.id, /앱 도구 결과:/);
+  log('Q7 양식 형식 오류 → 도구 오류 · 카드 없음', !!r7 && r7.text.includes('양식 형식 오류: 양식 칸은 6개까지 (지금 7개)') && !(await convMsgs(c7.id)).approvals?.length, r7?.text);
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {

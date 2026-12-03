@@ -1,7 +1,7 @@
 // 계획(프롬프팅 시각화 C1) 화면 시험 (CDP, headless Edge, docs/specs/prompt-viz.md). 진짜 claude 없음: 시험 서버는 CLAUDE_BIN이 없는 경로라 첫 단계에서 '작업 중 종료' → 계획 중단
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버 + 시험 창에서 실행 (dist 서빙)
 //   실행: node tests/run.mjs plan_ui   (또는 BASE=… CDP_PORT=… UI_SECRET=… [SHOTS=docs/shots/plan] node tests/plan_ui.mjs)
-// 항목: [글|단계] 전환 · 시작점(왼쪽 1/3·못 지움·언제 팝오버)·갈래 출구 여러 화살표 (11-28 C2) · 더블클릭 메뉴로 단계 · '+'로 갈래(맞음/아님 출구) · 항목 줄 드롭다운(5종, blank 라벨)·더하기·지우기 · 화살표 끌기 · Delete로 지우기 · 보내기 → 저장 · bar 칩 · 단계 카드
+// 항목: [글|단계] 전환 · 시작점(왼쪽 1/3·못 지움·언제 팝오버)·갈래 출구 여러 화살표 (11-28 C2) · 더블클릭 메뉴로 단계 · '+'로 갈래(맞음/아님 출구) · 항목 줄 태그 메뉴(원본 6줄, 빈칸(선택) = blank + optional, 라벨)·더하기·지우기 · 화살표 끌기 · Delete로 지우기 · 보내기 → 저장 · bar 칩 · 단계 카드
 import fs from 'node:fs';
 import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
@@ -95,22 +95,24 @@ r.더블클릭_메뉴_단계 = menu?.items === 'step,branch' && menu.radius === 
 if (!r.더블클릭_메뉴_단계) console.log({ menu, ids1 });
 const [A] = await nodeIds();
 
-// 3. 노드 머리·항목 줄: 이름, 드롭다운 5종, blank 라벨, ㄴ+ 더하기, 줄 지우기, 여기서 확인 토글
+// 3. 노드 머리·항목 줄: 이름, 태그 메뉴 6줄(v6 U8 원본 ITEM_MENU, 뜻 = 툴팁) → 빈칸(선택) · 라벨, ㄴ+ 더하기, 줄 지우기, 여기서 확인 토글
 const NA = `${ed} [data-plan-node="${A}"]`;
 await setVal(`${NA} [data-plan-name]`, '조사');
 await setVal(`${NA} [data-plan-item="0"] [data-plan-text]`, '시장 조사');
 await click(`${NA} [data-plan-item-add]`); await click(`${NA} [data-plan-item-add]`);
 await until(`document.querySelectorAll('${NA} [data-plan-item]').length === 3`);
-const opts = await ev(`[...document.querySelectorAll('${NA} [data-plan-item="1"] [data-plan-type] option')].map((o) => o.value + '=' + o.textContent).join(',')`);
-await setVal(`${NA} [data-plan-item="1"] [data-plan-type]`, 'blank');
+await click(`${NA} [data-plan-item="1"] [data-plan-type]`);
+const opts = await until(`(() => { const m = document.querySelector('${ed} [data-plan-tag-menu]'); return m && [...m.querySelectorAll('[data-plan-tag-pick]')].map((b) => b.dataset.planTagPick + '=' + b.textContent + (b.title ? '' : '!') + (b.getAttribute('aria-checked') === 'true' ? '*' : '')).join(','); })()`, 3000);
+await click(`${ed} [data-plan-tag-menu] [data-plan-tag-pick="blank?"]`);
+const tagT = await until(`!document.querySelector('${ed} [data-plan-tag-menu]') && document.querySelector('${NA} [data-plan-item="1"] [data-plan-type]')?.dataset.planType + ' ' + document.querySelector('${NA} [data-plan-item="1"] [data-plan-type]')?.textContent`, 3000);
 const lab = await until(`!!document.querySelector('${NA} [data-plan-item="1"] [data-plan-label]')`);
 await setVal(`${NA} [data-plan-item="1"] [data-plan-label]`, '형식');
 await setVal(`${NA} [data-plan-item="1"] [data-plan-text]`, '표');
 await click(`${NA} [data-plan-item="2"] [data-plan-item-del]`);
 await click(`${NA} [data-plan-pause]`);
 const st3 = await until(`(() => { const n = document.querySelector('${NA}'); return n.querySelectorAll('[data-plan-item]').length === 2 && { num: n.querySelector('.pl-num').textContent, off: n.hasAttribute('data-plan-off'), name: n.querySelector('[data-plan-name]').value, pause: n.querySelector('[data-plan-pause]').getAttribute('aria-pressed') }; })()`);
-r.항목줄_드롭다운 = opts === 'query=쿼리,ref=레퍼런스,url=url,ban=금지,blank=blank' && !!lab && st3?.num === '' && st3.off && st3.name === '조사' && st3.pause === 'true';
-if (!r.항목줄_드롭다운) console.log({ opts, lab, st3 });
+r.항목줄_태그메뉴 = opts === 'query=할 일*,ref=자료,rule=규칙,out=결과,blank=빈칸(필수),blank?=빈칸(선택)' && tagT === 'blank? 빈칸(선택)' && !!lab && st3?.num === '' && st3.off && st3.name === '조사' && st3.pause === 'true';
+if (!r.항목줄_태그메뉴) console.log({ opts, tagT, lab, st3 });
 
 // 4. '+' → 갈래 (맞음/아님 출구 두 개) · 더블클릭으로 단계 하나 더
 const plusMenu = await ev(`!document.querySelector('${ed} [data-plan-plus]')`); // 11-26 오른쪽 위 + 버튼 없앰
@@ -193,7 +195,7 @@ await click(`${ed} [data-plan-send]`);
 const back = await until(`!document.querySelector('${ed}') && !!document.querySelector('${pane} textarea#msg-${conv.id}')`);
 const saved = (await api('GET', `/api/convs/${conv.id}/messages?as=${encodeURIComponent(ME)}`)).conv;
 const sp = saved?.plans?.[0], sn = (sp?.nodes || []).filter((x) => x.kind !== 'start'); // sn = 시작점 뺀 노드
-r.보내기_저장 = !!back && sp?.nodes.length === 4 && sp.nodes.filter((x) => x.kind === 'start').length === 1 && !sp.nodes.find((x) => x.kind === 'start').when && sn[0].name === '조사' && sn[0].pause === true && sn[0].answer === 'short' && !('answer' in sn[2]) && sn[2].name === '전체에서 고침' && sn[0].items[1].label === '형식' && sn[1].kind === 'branch'
+r.보내기_저장 = !!back && sp?.nodes.length === 4 && sp.nodes.filter((x) => x.kind === 'start').length === 1 && !sp.nodes.find((x) => x.kind === 'start').when && sn[0].name === '조사' && sn[0].pause === true && sn[0].answer === 'short' && !('answer' in sn[2]) && sn[2].name === '전체에서 고침' && sn[0].items[1].label === '형식' && sn[0].items[1].type === 'blank' && sn[0].items[1].optional === true && sn[1].kind === 'branch'
   && JSON.stringify(sp.edges.map((e) => e.from[1]).sort()) === '["out","out","yes"]' && saved.run?.planId === sp.id && saved.run.at === A;
 if (!r.보내기_저장) console.log({ back, sp: JSON.stringify(sp), run: saved?.run });
 const bar = await until(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b && { t: b.querySelector('.pl-bar-t').textContent, chips: [...b.querySelectorAll('[data-plan-chip]')].map((c) => c.dataset.st) }; })()`);
@@ -201,31 +203,25 @@ const card = await until(`(() => { const c = document.querySelector('${pane} [da
 await until(`document.querySelector('${pane} [data-plan-bar]')?.dataset.status === 'stopped'`, 6000); // 시험 서버엔 claude가 없어 첫 단계에서 멈춤
 await shot('2_plan_bar.png');
 const bar2 = await ev(`(() => { const b = document.querySelector('${pane} [data-plan-bar]'); return b && { status: b.dataset.status, chips: [...b.querySelectorAll('[data-plan-chip]')].map((c) => c.dataset.st).join(','), stop: !!b.querySelector('[data-plan-stop]'), resume: !!b.querySelector('[data-plan-resume]') }; })()`);
-r.bar_칩_단계카드 = bar?.t === '조사' && bar.chips.length === 3 && card?.tags === '쿼리,형식' && /1\/2/.test(card.text) && /시장 조사/.test(card.text) && card.r === '12px'
+r.bar_칩_단계카드 = bar?.t === '조사' && bar.chips.length === 3 && card?.tags === '할 일,형식' && /1\/2/.test(card.text) && /시장 조사/.test(card.text) && card.r === '12px'
   && bar2?.status === 'stopped' && bar2.chips === 'halt,wait,wait' && !bar2.stop && bar2.resume; // 11-29 H: 멈춘 자리가 남음 → 남은 단계 '아직' + [재개]
 if (!r.bar_칩_단계카드) console.log({ bar, card, bar2 });
 
-// 8. (C2) 여기서 확인 카드: paused 흉내 (시험 고리 acora:test-conv) → 카드·칩 pause·중단 버튼 → 고쳐서 다시(고칠 점)·계속이 맞는 API를 부름
+// 8. (C2 · v6 U7e) 여기서 확인 카드: paused 흉내 (시험 고리 acora:test-conv) → 카드·칩 pause·중단 버튼 · 버튼은 [계속] 하나 (고칠 점 칸·고쳐서 다시 없음, 이 대화는 작업 폴더 없음 = 보충 내용 없음) → 계속 API
 const paused = { run: { planId: sp.id, at: sn[2].id, done: [{ nodeId: A }], status: 'paused', paused: A }, barPlan: sp.id };
 await ev(`window.__planCalls = []; if (!window.__fetch0) { window.__fetch0 = window.fetch; window.fetch = (u, o) => { if (/\\/plan\\//.test(String(u))) window.__planCalls.push(String(u).replace(/^.*\\/plan\\//, '') + ' ' + (o?.body || '')); return window.__fetch0(u, o); }; } true`);
 await fire('acora:test-conv', { convId: conv.id, conv: paused });
-const pc = await until(`(() => { const c = document.querySelector('${pane} [data-plan-pause-card="${A}"]'); return c && { note: !!c.querySelector('[data-plan-note]'), btns: [...c.querySelectorAll('button')].map((b) => b.textContent).join(','), r: getComputedStyle(c.querySelector('.pl-pause-card')).borderRadius,
+const pc = await until(`(() => { const c = document.querySelector('${pane} [data-plan-pause-card="${A}"]'); return c && { note: !c.querySelector('textarea'), btns: [...c.querySelectorAll('button')].map((b) => b.textContent).join(','), r: getComputedStyle(c.querySelector('.pl-pause-card')).borderRadius,
   chip: document.querySelector('${pane} [data-plan-chip="${A}"]')?.dataset.st, stop: !!document.querySelector('${pane} [data-plan-stop]') }; })()`);
 await fire('acora:test-live', { convId: conv.id, queue: ['QX'] });
 const qb = await until(`document.querySelector('${pane} [data-plan-queued]')?.textContent`, 3000);
 await shot('3_plan_pause.png');
 await fire('acora:test-live', { convId: conv.id, queue: [] });
 if (qb !== '대기 1') { console.log({ qb }); pc && (pc.note = false); }
-await setVal(`${pane} [data-plan-note]`, '더 짧게');
-await click(`${pane} [data-plan-retry]`);
-await until(`window.__planCalls.length >= 1`, 3000);
-await sleep(800); // 실패한 요청 뒤 다시 불러오기(load)가 끝난 다음에 흉내
-await fire('acora:test-conv', { convId: conv.id, conv: paused });
-await until(`!!document.querySelector('${pane} [data-plan-continue]') && !document.querySelector('${pane} [data-plan-continue]').disabled`, 3000);
 await click(`${pane} [data-plan-continue]`);
-const calls = await until(`window.__planCalls.length >= 2 && window.__planCalls`, 3000);
-await sleep(800);
-r.여기서확인_카드 = pc?.note && pc.btns === '고쳐서 다시,계속' && pc.r === '12px' && pc.chip === 'pause' && pc.stop && /^retry .*"note":"더 짧게"/.test(calls?.[0] || '') && /^continue /.test(calls?.[1] || '');
+const calls = await until(`window.__planCalls.length >= 1 && window.__planCalls`, 3000);
+await sleep(800); // 실패한 요청 뒤 다시 불러오기(load)가 끝난 다음에
+r.여기서확인_카드 = pc?.note && pc.btns === '계속' && pc.r === '12px' && pc.chip === 'pause' && pc.stop && calls?.length === 1 && /^continue /.test(calls[0]);
 if (!r.여기서확인_카드) console.log({ pc, calls });
 
 // 9. (C2) 갈래 판단 = 접힌 한 줄 (사람 쪽 판단 요청 글은 숨김)
@@ -259,7 +255,7 @@ const popB = await until(`(() => { const p = document.querySelector('${pane} [da
 await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 const escClosed = await until(`!document.querySelector('${pane} [data-plan-pop]')`, 2000);
-r.칩_팝오버_결과로이동 = pop?.tags === '쿼리,형식' && pop.jump && pop.r === '12px' && !!hit && /조건자료가 충분한가/.test(popB || '') && /판단아님/.test(popB || '') && !!escClosed;
+r.칩_팝오버_결과로이동 = pop?.tags === '할 일,형식' && pop.jump && pop.r === '12px' && !!hit && /조건자료가 충분한가/.test(popB || '') && /판단아님/.test(popB || '') && !!escClosed;
 if (!r.칩_팝오버_결과로이동) console.log({ pop, hit, popB, escClosed });
 
 // 12. (C3) 프롬프트 n/N + 위·아래로 오가기 (기본 = barPlan, 11-24 계획 n/N → 프롬프트 n/N)
@@ -273,6 +269,22 @@ if (!r.계획_오가기) console.log({ nav1, nav2 });
 
 // 13. 오른쪽 계획 목록은 뺌 (bar와 중복, 11-23): 목록 버튼·창 없음
 r.계획_목록없음 = await ev(`!document.querySelector('${pane} [data-plan-list-btn]') && !document.querySelector('${pane} [data-plan-list]')`);
+
+// 14. (v6 U7g) 빈칸 카드 = [실행]·workflow_start가 필수 빈칸이 빈 계획을 시작할 때 서버가 올리는 글 (msg.wfStart, 꾸러미 칸 id·시간 없음)
+//     필수 = itemOptional 아님 → 이름 옆 빨간 별표 · 선택(값 optional · 옛 라벨 '선택')은 별표 없음 · 필수가 다 차야 [이대로 시작]
+const wfPlan = { nodes: [{ id: 's', kind: 'start', items: [], pos: { x: 0, y: 0 } }, { id: 'n1', kind: 'step', name: '가설 세우기', pos: { x: 200, y: 0 }, items: [
+  { type: 'blank', label: '검증할 가설', text: '' }, { type: 'blank', label: '정할 것', optional: false, text: '' }, { type: 'blank', label: '범위', optional: true, text: '' }, { type: 'blank', label: '메모 (선택)', text: '' }, { type: 'query', text: '경쟁 가설' }] }],
+  edges: [{ from: ['s', 'out'], to: ['n1', 'in'] }] };
+await fire('acora:test-msg', { convId: conv.id, msg: { id: 'WFS1', authorType: 'agent', author: 'AI', text: '', wfStart: { title: '가설 검증', plan: wfPlan }, createdAt: new Date(Date.now() + 120000).toISOString() } });
+const wfs = await until(`(() => { const c = document.querySelector('${pane} [data-msg="WFS1"] .wfs'); return c && { req: [...c.querySelectorAll('.wfs-field')].map((f) => f.querySelector('[data-wf-req]') ? '*' : '-').join(''), color: getComputedStyle(c.querySelector('[data-wf-req]')).color,
+  time: !!c.querySelector('.wfs-time'), go: c.querySelector('[data-wf-go]').disabled }; })()`);
+await setVal(`${pane} [data-msg="WFS1"] [data-wf-blank="n1.0"]`, '남성 뷰티 시장은 성장');
+const wfsHalf = await until(`document.querySelector('${pane} [data-msg="WFS1"] [data-wf-go]')?.disabled === true`, 2000);
+await setVal(`${pane} [data-msg="WFS1"] [data-wf-blank="n1.1"]`, '타겟 고객');
+const wfsGo = await until(`document.querySelector('${pane} [data-msg="WFS1"] [data-wf-go]')?.disabled === false`, 2000);
+await shot('5_wf_start_blanks.png');
+r.빈칸카드_필수별표 = wfs?.req === '**--' && wfs.color === 'rgb(240, 68, 56)' && !wfs.time && wfs.go === true && wfsHalf && wfsGo;
+if (!r.빈칸카드_필수별표) console.log({ wfs, wfsHalf, wfsGo });
 
 ws.close();
 console.log(r);

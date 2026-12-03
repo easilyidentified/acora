@@ -22,7 +22,7 @@ import './convForget.js'; // 지운 대화의 이 PC 저장 정리 (SSE CONV_DEL
 import WfStart from './WfStart.jsx';
 import ProposalCard from './ProposalCard.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
-import QuestionCard, { withAnswered } from './QuestionCard.jsx';
+import QuestionCard, { withAnswered, isQuestion } from './QuestionCard.jsx';
 import { LiveLine, QueuedMsg, splitQueued } from './PanelChat.jsx';
 import ChatSidePanel, { useSidePanelOpen, useConvAgents } from './ChatSidePanel.jsx'; // 채팅 옆 패널 (12-01 E)
 import { IconPanelR } from './icons.jsx';
@@ -606,9 +606,10 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
     return () => el.removeEventListener('acora-wf-run', on);
   }, [convId]);
   const stop = () => api('POST', `/api/convs/${convId}/stop`, { as: ME, ...(data.turn ? { turn: data.turn } : {}) }).then(() => flash('멈췄어요')).catch((e) => flash(`멈추지 못했어요 (${e.message})`));
+  // 필수 빈칸이 비면 서버는 시작 대신 빈칸 카드를 대화에 올리고 {card}를 돌려줌 (v6 U7g) → 오류 아님, 카드가 대화에 보임
   const sendPlan = async (plan, fromMsg) => { // fromMsg = 바로 써보기 카드 글 id (11-27)
     toBottom();
-    try { await api('POST', `/api/convs/${convId}/plan`, { as: ME, plan, ...(fromMsg ? { fromMsg } : {}) }); setMode('text'); load(); }
+    try { const r = await api('POST', `/api/convs/${convId}/plan`, { as: ME, plan, ...(fromMsg ? { fromMsg } : {}) }); setMode('text'); load(); return r; }
     catch (err) { flash(err.reason || PLAN_ERR[err.message] || `보내지 못했어요 (${err.message})`); throw err; }
   };
   const stopPlan = () => api('POST', `/api/convs/${convId}/plan/stop`, { as: ME }).then(load).catch((e) => flash(`멈추지 못했어요 (${e.message})`));
@@ -665,7 +666,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
             <IconPanelR size={16} />{subAgents.some((a) => a.status === 'running') && <span className="csp-badge" data-side-dot />}</button>}
           {data.conv && <ItemMore item={convItem(data.conv, ME, mine)} />}
         </div>}
-        <PlanBar conv={data.conv} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
+        <PlanBar conv={data.conv} convId={convId} ME={ME} onStop={stopPlan} onResume={() => planAct('resume').catch(() => {})} queued={data.queue?.length || 0} onFix={post} flash={flash} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
           onImport={(plan) => { loadPlanDraft(`conv:${convId}`, plan); setMode('plan'); }} />
         <div className="aw-msgs-scroll" ref={scrollBox}>
           <div className="aw-msgs" ref={msgsBox}>
@@ -674,10 +675,10 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
               : x.m.proposal ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><ProposalCard msg={x.m} ME={ME} onDone={load} /></div>
               : x.m.wfStart ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><WfStart msg={x.m} conv={data.conv} onStart={sendPlan} onEdit={(plan) => { loadPlanDraft(`conv:${convId}`, plan); setMode('plan'); }} /></div>
               : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} onPanel={setPanel} panelKey={panel?.key} acts convId={convId} />))}
-            {pending.map((a) => (a.questions?.length ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
+            {pending.map((a) => (isQuestion(a) ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
             {data.working && <LiveLine data={data} />}
             {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
-            <PlanPauseCard conv={data.conv} onContinue={() => planAct('continue')} onRetry={(note) => planAct('retry', { note })} />
+            <PlanPauseCard conv={data.conv} convId={convId} ME={ME} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages} onContinue={() => planAct('continue')} onFix={post} flash={flash} />
             <LimitLine conv={data.conv} ME={ME} flash={flash} />
             {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
           </div>

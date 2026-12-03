@@ -21,6 +21,7 @@ const go = async (url) => { await call('Page.enable'); await call('Page.navigate
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
 const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+await call('Emulation.setFocusEmulationEnabled', { enabled: true }); // 창에 초점이 없어도 focus·blur가 실제처럼 (md 글 칸: 칸에서 나가면 고친 값을 씀)
 await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
 const ME = '@나', r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
@@ -77,6 +78,61 @@ const card2 = await until(`(() => { const c = document.querySelector('${pane} .q
 await shot('4_ask_user_card.png');
 r.ask_user_같은_카드 = !!card2 && card2.n === 2 && card2.opts[0] === '표 (권장)*|카드' && card2.opts[1] === '날짜*|메모|금액' && card2.send === true && !card2.apv;
 if (!r.ask_user_같은_카드) console.log({ card2 });
+
+// 5. (v6 U7a) 양식 질문 (a.form): 머리(단계 이름) · 제목 · 칸(생성형 UI 양식과 같은 칸) · [보내기]. 긴 글 = md 글 칸 (표는 표, 칸을 그 자리에서 고침, + 줄 더하기, 글 조각 = 원문)
+const MD0 = ['매출은 연결 기준.', '', '| 회사 | 매출 |', '|---|---|', '| 아모레 |  |'].join('\n');
+const FORM = { header: 'ACH ① 경쟁 가설 세우기', title: '채울 표를 붙여 주세요', fields: [
+  { key: 'tbl', label: '채울 표와 설명', type: 'long', value: MD0 }, { key: 'memo', label: '메모', type: 'long' },
+  { key: 'goal', label: '이 표로 할 일', type: 'text', value: '비교' }, { key: 'kind', label: '종류', type: 'choice', options: ['남성', '여성'] }, { key: 'ok', label: '출처 포함', type: 'check' }] };
+const FQ = { id: 'APV-f1', status: 'pending', tool: 'mcp__acora__ask_user', what: FORM.title, form: FORM, convId: conv.id, createdAt: new Date().toISOString() };
+await fire('acora:test-live', { convId: conv.id, approvals: [FQ] });
+const F = `${pane} .qc[data-question="APV-f1"]`;
+const fc = await until(`(() => { const c = document.querySelector('${F}'); if (!c || !c.querySelector('[data-md-field] table')) return null;
+  return { form: c.hasAttribute('data-qc-form'), head: c.querySelector('.qc-hd')?.textContent, title: c.querySelector('.qc-t')?.textContent, labels: [...c.querySelectorAll('.gu-field-l')].map((e) => e.textContent).join('|'),
+    th: [...c.querySelectorAll('[data-md-field] th')].map((e) => e.textContent).join('|'), whole: !!c.querySelectorAll('[data-md-field]')[1]?.querySelector('textarea.md-whole'), apv: !!document.querySelector('${pane} .apv[data-approval="APV-f1"]') }; })()`, 12000);
+await shot('5_form_question.png');
+r.양식질문_모양 = fc?.form && fc.head === FORM.header && fc.title === FORM.title && fc.labels === '채울 표와 설명|메모|이 표로 할 일' && fc.th === '회사|매출' && fc.whole && !fc.apv;
+if (!r.양식질문_모양) console.log({ fc });
+
+// 6. md 글 칸: 빈 표 칸 누름 → 그 칸 원문 입력 → 값 = md 표 · [+] = 새 줄 (첫 칸 바로 고침) · 글 조각 누름 → 그 조각 원문 · 빈 칸 = 글 칸
+const T = `${F} [data-md-field]`;
+const setIn = (sel, v) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; const P = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(P.prototype, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await click(`${T} td[data-md-col="1"]`);
+const cellIn = await until(`document.querySelector('${T} [data-md-cell-in]')?.value === ''`, 3000);
+await setIn(`${T} [data-md-cell-in]`, '3조 | 연결');
+await ev(`document.querySelector('${T} [data-md-cell-in]').blur(), true`);
+await click(`${T} [data-md-addrow]`);
+const rowIn = await until(`document.activeElement?.hasAttribute('data-md-cell-in') && document.querySelectorAll('${T} tbody tr').length === 2`, 3000);
+await setIn(`${T} [data-md-cell-in]`, 'LG생활건강');
+await ev(`document.querySelector('${T} [data-md-cell-in]').blur(), true`);
+await click(`${T} p[data-md-s]`);
+const blockSrc = await until(`document.querySelector('${T} textarea[data-md-src]')?.value`, 3000);
+await setIn(`${T} textarea[data-md-src]`, '매출은 **2025** 연결 기준.');
+await ev(`document.querySelector('${T} textarea[data-md-src]').blur(), true`);
+await ev(`(() => { const t = [...document.querySelectorAll('${F} [data-md-field]')][1].querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '- 출처는 사업보고서'); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+const view6 = await until(`(() => { const f = document.querySelectorAll('${F} [data-md-field]')[0]; return f && !f.querySelector('textarea') && { cells: [...f.querySelectorAll('tbody td')].map((e) => e.textContent).join(' / '), strong: f.querySelector('p strong')?.textContent }; })()`, 3000);
+await shot('6_md_field.png');
+// 고르기·체크 (생성형 UI 칸 그대로) → [보내기]: 답 = {칸 key: 값} (보내는 길은 가로채서 봄)
+await ev(`(() => { const b = [...document.querySelectorAll('${F} .a2ui-chip')].find((x) => x.textContent.trim() === '여성'); b?.click(); return !!b; })()`);
+await ev(`(() => { const i = document.querySelector('${F} .a2ui-checkbox input'); i?.click(); return !!i; })()`);
+await ev(`window.__qcSent = null; if (!window.__qcF0) { window.__qcF0 = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/api/approvals/APV-f1/answer')) { window.__qcSent = JSON.parse(o.body); return Promise.resolve(new Response('{"ok":true}', { status: 200, headers: { 'Content-Type': 'application/json' } })); } return window.__qcF0(u, o); }; } true`);
+await sleep(300);
+await ev(`(() => { const b = [...document.querySelectorAll('${F} button')].find((x) => x.textContent.trim() === '보내기'); b?.click(); return !!b; })()`);
+const sent = await until(`window.__qcSent`, 4000);
+const A = sent?.answers || {};
+const TBL = ['매출은 **2025** 연결 기준.', '', '| 회사 | 매출 |', '|---|---|', '| 아모레 | 3조 \\| 연결 |', '| LG생활건강 |  |'].join('\n');
+r.md칸_표칸고침_줄더하기 = !!cellIn && !!rowIn && blockSrc === '매출은 연결 기준.' && view6?.cells === '아모레 / 3조 | 연결 / LG생활건강 / ' && view6.strong === '2025' && A.tbl === TBL && A.memo === '- 출처는 사업보고서';
+if (!r.md칸_표칸고침_줄더하기) console.log({ cellIn, rowIn, blockSrc, view6, tbl: JSON.stringify(A.tbl), want: JSON.stringify(TBL), memo: A.memo });
+r.양식_답 = A.goal === '비교' && A.kind === '여성' && A.ok === true && sent?.as === ME;
+if (!r.양식_답) console.log({ sent });
+
+// 7. 끝난 양식 질문: 칸 이름 → 값 (읽기 전용, 대화를 다시 열어도 남음)
+await fire('acora:test-live', { convId: conv.id, approvals: [{ ...FQ, status: 'answered', answers: A }] });
+const fd = await until(`(() => { const c = document.querySelector('${pane} .qc[data-qc-done][data-question="APV-f1"]'); return c && { rows: [...c.querySelectorAll('[data-qc-answer]')].map((e) => e.querySelector('b').textContent + '=' + e.querySelector('span').textContent), inputs: c.querySelectorAll('button,input,textarea').length }; })()`);
+await shot('7_form_done.png');
+r.끝난_양식카드 = !!fd && fd.rows.length === 5 && fd.rows[2] === '이 표로 할 일=비교' && fd.rows[3] === '종류=여성' && fd.rows[4] === '출처 포함=예' && fd.rows[0].startsWith('채울 표와 설명=매출은') && fd.inputs === 0;
+if (!r.끝난_양식카드) console.log({ fd });
 
 ws.close();
 console.log(r);

@@ -15,3 +15,4 @@
 .wfs-field textarea:focus { outline: 0; border-style: solid; border-color: var(--accent-line); }
 .wfs-acts { display: flex; justify-content: flex-end; gap: 6px; }
 .wfs-done { align-self: flex-end; font-size: 12px; color: var(--ok); }
+.wfs-field .wfs-req { margin-left: 3px; color: #f04438; font-weight: 600; } /* 필수 빈칸 (v6 U7g, 시안 .req) */

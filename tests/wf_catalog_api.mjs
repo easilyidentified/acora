@@ -116,8 +116,8 @@ try {
   const hl = appHelp(''), hi = appHelp('입력칸'), hf = appHelp('깃발');
   log('C10 app_help', /주제: .*입력칸.*권한 Mode/.test(hl) && hi.startsWith('용어') && hi.includes('\n## 입력칸') && /여기서 확인/.test(hf) && READONLY_TOOLS.includes('app_help') && APP_TOOLS_PERSONA.includes('app_help'), `${hl.length}/${hi.length}/${hf.length}`);
 
-  // C11 결과물 틀 (H): 공식 8개 모두 예시(```ui 묶음) · 바로 써보기 글의 끝 단계에만 '결과물 틀' 레퍼런스 · 꾸러미 원본 계획은 그대로
-  const c11 = await cat(), endRef = (pl) => pl.nodes.filter((n) => n.items.some((i) => i.type === 'ref' && i.text.startsWith(RESULT_HEAD))).map((n) => n.id);
+  // C11 결과물 틀 (H): 공식 8개 모두 예시(```ui 묶음) · 바로 써보기 글의 끝 단계에만 '결과물 틀' 결과 칸(out) · 꾸러미 원본 계획은 그대로
+  const c11 = await cat(), endRef = (pl) => pl.nodes.filter((n) => n.items.some((i) => i.type === 'out' && i.text.startsWith(RESULT_HEAD))).map((n) => n.id);
   log('C11 결과물 틀', c11.items.filter((p) => p.official).every((p) => /```ui\n\{/.test(p.result.ex) && p.result.ex.length <= 3600 && endRef(p.plan).length === 0)
     && endRef(m.wfStart.plan).join() === 'out' && m.wfStart.plan.nodes.find((n) => n.id === 'out').items.at(-1).text.includes('"bundle":"metrics"'), `끝 단계 ${endRef(m.wfStart.plan)}`);
 

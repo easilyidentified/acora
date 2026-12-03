@@ -146,7 +146,8 @@ async function runTurn(text) {
     const mine = turn; turn = { id: 'tu-f' };
     N('turn/started', { threadId: th.id, turn: { id: 'tu-f', items: [], status: 'inProgress', error: null } }); say('백그라운드 작업 알림 답'); end(); turn = mine;
   }
-  if (text.includes('[계획 갈래')) return done((text.match(/ANSWER:(\S+)/) || [, '맞음'])[1]);
+  if (text.includes('[계획 갈래') && !text.includes('JUDGEASK')) return done( // JUDGEASK = 판단 대신 아래 MCP: 도구 호출 (v6 U7c)
+(text.match(/ANSWER:(\S+)/) || [, '맞음'])[1]);
   if (/(^|[^A])TODO:/.test(text)) {
     const plan = (st) => N('turn/plan/updated', { ...itemBase(), explanation: null, plan: [{ step: '자료 찾기', status: st[0] }, { step: '표 만들기', status: st[1] }, { step: '정리하기', status: st[2] }] });
     plan(['inProgress', 'pending', 'pending']); await new Promise((r) => setTimeout(r, 300)); plan(['completed', 'inProgress', 'pending']); return done('가짜 답: 할 일 진행');

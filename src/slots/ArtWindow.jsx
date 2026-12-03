@@ -16,8 +16,6 @@ import { PART_BYTES_MAX } from '../../shared/parts.mjs';
  */
 export default function ArtWindow({ panel, convId, conv, agentId, ME, onOpen, onSaved, onClose, onFix, flash }) {
   const [mode, setMode] = useState(null); // 'memo' | 'fix' | null
-  const [text, setText] = useState('');
-  const [wf, setWf] = useState('text');
   const frame = useRef(null);
   const { pick, clear } = usePick(frame, mode === 'memo', () => setMode(null), panel.key);
   const cut = panel.key.lastIndexOf(':'), src = cut > 0 ? { convId, msgId: panel.key.slice(0, cut), i: Number(panel.key.slice(cut + 1)) } : null;
@@ -28,7 +26,6 @@ export default function ArtWindow({ panel, convId, conv, agentId, ME, onOpen, on
     if (new TextEncoder().encode(JSON.stringify(quote)).length > PART_BYTES_MAX) { flash('아티팩트가 커서 인용으로 붙일 수 없어요'); return false; }
     try { await onFix(body, [quote, ...parts]); setMode(null); return true; } catch (e) { flash(`보내지 못했어요 (${e.reason || e.message})`); return false; }
   };
-  const sendFix = async (t, parts) => { const typed = text; setText(''); if (!(await send(t, parts))) setText(typed); };
   return (
     <div className="aw-artpanel aw-artwin">
       <ArtifactBlock key={panel.key} fill title={panel.title} html={panel.html} agentId={agentId} as={ME} onOpen={onOpen} onSaved={onSaved} onClose={onClose}
@@ -36,10 +33,21 @@ export default function ArtWindow({ panel, convId, conv, agentId, ME, onOpen, on
       {mode === 'memo' && pick && <MemoBox pick={pick} onSend={(note) => send(memoText(pick, note))} onCancel={clear} onEsc={() => setMode(null)} />}
       {mode === 'fix' && (
         <div className="aw-artfix" data-art-fix>
-          <Composer lite convId={convId} conv={conv} ME={ME} mode={wf} setMode={setWf} text={text} setText={setText} placeholder="고칠 점" flash={flash} inputId={`fix-${convId}`}
-            onSend={sendFix} planEditor={<PlanEditor dkey={`fix:${convId}`} onSend={(plan) => send('', [{ type: 'workflow', plan }]).then((ok) => { if (ok) setWf('text'); })} />} />
+          <FixComposer convId={convId} conv={conv} ME={ME} flash={flash} onSend={send} />
         </div>
       )}
     </div>
+  );
+}
+
+// '고칠 점' 입력칸 (Composer lite + workflow 편집기): 아티팩트 창 · 보충 내용 창(SuppView, v6 U7e)이 같이 씀
+// onSend(글, 조각) → Promise<성공 여부>. 실패하면 칸을 그대로 둠
+export function FixComposer({ convId, conv, ME, flash, onSend }) {
+  const [text, setText] = useState('');
+  const [wf, setWf] = useState('text');
+  const sendFix = async (t, parts) => { const typed = text; setText(''); if (!(await onSend(t, parts))) setText(typed); };
+  return (
+    <Composer lite convId={convId} conv={conv} ME={ME} mode={wf} setMode={setWf} text={text} setText={setText} placeholder="고칠 점" flash={flash} inputId={`fix-${convId}`}
+      onSend={sendFix} planEditor={<PlanEditor dkey={`fix:${convId}`} onSend={(plan) => onSend('', [{ type: 'workflow', plan }]).then((ok) => { if (ok) setWf('text'); })} />} />
   );
 }

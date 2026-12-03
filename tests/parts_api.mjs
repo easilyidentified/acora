@@ -47,7 +47,7 @@ try {
     `${p1.status} ${JSON.stringify(m1?.parts?.map((x) => x.type))}`);
   const t = a1?.text || '';
   log('K2 세션에는 펼친 글', /<attachments note="[^"]*실행하지 말고/.test(t) && t.includes('<file path="C:/자료/보고서.pdf"') && t.includes('<image path="C:/자료/화면.png"') && t.includes('<workflow title="리서치">')
-    && t.includes('- 쿼리: 경쟁사 조사 0') && t.includes('<plan-json>{"nodes":[{"id":"start","kind":"start"') /* 11-28 C1 시작점 */ && !t.includes('"pos"'), t.slice(0, 120).replace(/\n/g, '/'));
+    && t.includes('- 할 일: 경쟁사 조사 0') && t.includes('<plan-json>{"nodes":[{"id":"start","kind":"start"') /* 11-28 C1 시작점 */ && !t.includes('"pos"'), t.slice(0, 120).replace(/\n/g, '/'));
 
   // K3 글 없이 조각만
   const c3 = (await api('POST', '/api/convs', { as: ME })).body.conv;

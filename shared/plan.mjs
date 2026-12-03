@@ -7,7 +7,28 @@
 // - 옛 workflow(시작점 없음)는 읽을 때 시작점을 붙여 planStart가 고르던 노드로 이음
 import { planOrder, planStart } from './planOrder.mjs';
 
-export const ITEM_TYPES = ['query', 'ref', 'url', 'ban', 'blank'];
+// 노드 칸 태그 원본 하나 (v6 U8, 12-03): 역할로 나눔. 서버(단계 글·지도·검사·도구 설명)·화면(편집기·목록 보기·카드)·꾸러미가 모두 여기서 읽음
+//   빈칸은 필수·선택 둘 (데이터 = blank + optional). 옛 태그는 itemType이 한 곳에서 바꿔 읽음 (url → 자료, ban → 규칙)
+export const ITEM_DEFS = [
+  { type: 'query', name: '할 일', desc: '이 단계가 하는 일 (갈래에서는 조건)' },
+  { type: 'ref', name: '자료', desc: '읽고 쓸 것: 주소 · 파일 · 출발 사례' },
+  { type: 'rule', name: '규칙', desc: '지킬 것: 기준 · 방법 · 순서 · 하지 말 것' },
+  { type: 'out', name: '결과', desc: '이 단계가 내놓을 것과 형식' },
+  { type: 'blank', name: '빈칸', desc: '주인이 채울 입력' },
+];
+export const ITEM_TYPES = ITEM_DEFS.map((d) => d.type);
+const ITEM_ALIAS = { url: 'ref', ban: 'rule' };
+export const itemType = (t) => (ITEM_TYPES.includes(t) ? t : ITEM_ALIAS[t] || 'query');
+export const knownItemType = (t) => ITEM_TYPES.includes(t) || Object.hasOwn(ITEM_ALIAS, t); // 꾸러미 검사(wfpack): 옛 태그도 받고, 모르는 글은 오류
+// 빈칸 선택 여부: 값 optional. 옛 빈칸(값 없음)은 라벨에 '선택' 글자가 있으면 선택 (옛 바로 써보기 규칙, checkPlan이 한 번 읽어 값으로 적음)
+export const itemOptional = (i) => (i?.optional != null ? !!i.optional : /선택/.test(String(i?.label || '')));
+// 태그 고르기 목록 (화면): 빈칸은 필수·선택 두 줄. value = 'blank' | 'blank?'
+export const ITEM_MENU = [...ITEM_DEFS.filter((d) => d.type !== 'blank').map((d) => ({ value: d.type, name: d.name, desc: d.desc })),
+  { value: 'blank', name: '빈칸(필수)', desc: '주인이 채워야 시작하는 입력' }, { value: 'blank?', name: '빈칸(선택)', desc: '비워도 시작하는 입력' }];
+export const itemMenuValue = (i) => (itemType(i?.type) === 'blank' ? (itemOptional(i) ? 'blank?' : 'blank') : itemType(i?.type));
+export const itemName = (i) => ITEM_MENU.find((m) => m.value === itemMenuValue(i)).name;
+// 비어 있는 빈칸(필수) [{node, label}] (v6 U7g): 시작 전에 받음 (startPlan이 빈칸 카드를 올림) · Automation 등록은 막음 (checkAuto)
+export const emptyBlanks = (plan) => plan.nodes.flatMap((n) => (n.items || []).filter((i) => itemType(i.type) === 'blank' && !itemOptional(i) && !String(i.text ?? '').trim()).map((i) => ({ node: n.id, label: i.label || '메모' })));
 export const KINDS = ['start', 'step', 'branch'];
 export const NODES_MAX = 40; // 시작점 빼고
 export const ANSWERS = ['short', 'none']; // 단계 답변 형식 (12-02 T7): 칸 없음 = 그냥 답변하기(기본). 이름·AI 지시는 shared/terms.mjs ANSWER
@@ -35,7 +56,7 @@ export const WHEN_SCHEMA = { type: 'object', description: '언제 (셋 중 하�
   { type: 'object', properties: { every: { const: 'week' }, days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, minItems: 1, description: '월=1 ~ 일=7' }, at: AT }, required: ['every', 'days', 'at'], additionalProperties: false },
   { type: 'object', properties: { every: { const: 'hours' }, n: { type: 'integer', minimum: 1, maximum: 24 } }, required: ['every', 'n'], additionalProperties: false },
 ] };
-const ITEM_SCHEMA = { type: 'object', properties: { type: { enum: ITEM_TYPES, description: 'query 할 일 · ref 참고 자료 · url 주소 · ban 하지 말 것 · blank 주인이 채울 빈칸' }, label: { type: 'string', maxLength: LABEL_MAX, description: 'blank의 칸 이름 (blank면 필수)' }, text: { type: 'string', maxLength: TEXT_MAX } }, required: ['type', 'text'] };
+const ITEM_SCHEMA = { type: 'object', properties: { type: { enum: ITEM_TYPES, description: ITEM_DEFS.map((d) => `${d.type} ${d.name}: ${d.desc}`).join(' · ') }, label: { type: 'string', maxLength: LABEL_MAX, description: 'blank의 칸 이름 (blank면 필수)' }, optional: { type: 'boolean', description: 'blank만: true = 빈칸(선택, 비워도 시작) · 없음·false = 빈칸(필수, 채워야 시작)' }, text: { type: 'string', maxLength: TEXT_MAX } }, required: ['type', 'text'] };
 const NODE_SCHEMA = { type: 'object', properties: {
   id: { type: 'string', pattern: ID_SRC, description: '영문·숫자·_·-' },
   kind: { enum: KINDS, description: 'start 시작점(꼭 하나, 단계 아님) · step 단계 · branch 갈래(출구 yes·no, 조건은 query)' },
@@ -85,8 +106,8 @@ export function checkPlan(raw) {
       if (n.answer != null && n.answer !== '' && (kind !== 'step' || !ANSWERS.includes(n.answer))) return bad(`노드 ${id}: answer는 step만 ${ANSWERS.join('·')} (없으면 그냥 답변)`);
       x = { id, kind, ...(name ? { name } : {}), ...(n.pause ? { pause: true } : {}), ...(n.answer ? { answer: n.answer } : {}), ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}), // est = 예상 초 (Workflows 꾸러미, 진행 막대)
         items: items.map((i) => {
-          const type = ITEM_TYPES.includes(i?.type) ? i.type : 'query', label = type === 'blank' ? String(i?.label || '').trim().slice(0, LABEL_MAX) : '';
-          return { type, ...(label ? { label } : {}), text: String(i?.text ?? '') };
+          const type = itemType(i?.type), label = type === 'blank' ? String(i?.label || '').trim().slice(0, LABEL_MAX) : '';
+          return { type, ...(label ? { label } : {}), ...(type === 'blank' ? { optional: itemOptional(i) } : {}), text: String(i?.text ?? '') };
         }), ...pos };
     }
     nodes.push(x); byId.set(id, x);

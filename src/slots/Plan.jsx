@@ -7,16 +7,16 @@ import { api, q, copyText } from './awUtil.js';
 import { ME } from '../me.js';
 import { modKey, kbd } from './keys.js';
 import { partToClip, clipToPart } from '../../shared/parts.mjs';
-import { planOrder, planStart, CONV_DIR, stepFile, keepsFile } from '../../shared/planOrder.mjs';
-import FileViewer from './FileViewer.jsx';
-import { layoutPlan, LAYOUT, withStart, whenText, reachable } from '../../shared/plan.mjs';
+import { planOrder, planStart, keepsFile, cardFile } from '../../shared/planOrder.mjs';
+import { useSupp } from './SuppView.jsx';
+import { layoutPlan, LAYOUT, withStart, whenText, reachable, itemType, itemName } from '../../shared/plan.mjs';
 import { canvasProps, useShiftWheel, useCanvasMenu, CanvasMenu, menuItems } from './canvasControls.jsx';
 import PlanEdge from './PlanEdge.jsx';
 import ListView from './ListView.jsx';
 import PlanMap from './PlanMap.jsx';
 import * as ops from './planOps.js';
 import { listRows, choiceFor } from './planRows.js';
-import { PlanCtx, Field, ITEM_OPTS, ITEM_LABEL, isTyping, AnsBubble, ANS_ICON, ANS_KEYS } from './planShared.jsx';
+import { PlanCtx, Field, isTyping, AnsBubble, ANS_ICON, ANS_KEYS, TagButton, TagMenu, tagText, tagPatch } from './planShared.jsx';
 import { ANSWER } from '../../shared/terms.mjs';
 import { motionMs, motionEase } from '../motion.js';
 import './plan.css';
@@ -32,18 +32,16 @@ import './planEdit.css';
  *   onSend(plan {nodes, edges}) → Promise. 초안은 dkey별로 기억 (전환해도 남음, 보내면 지움)
  * - PlanBar: 대화 위 프롬프트 bar (글 + conv.plans, conv.run). 칩 = 끝남(체크) / 지금 / 안 감(흐림) · 중단 · 가져오기(loadPlanDraft)
  * - PlanMsg: 계획 단계 카드 (msg.planStep) · 갈래 판단 접힌 한 줄 (msg.planJudge, C2)
- * - PlanPauseCard: 여기서 확인 (run.status 'paused') [계속] [고쳐서 다시] + 고칠 점 (C2)
+ * - PlanPauseCard: 여기서 확인 (run.status 'paused') [보충 내용] [계속] (v6 U7e)
  * 선택자: [data-plan-editor] · [data-plan-plus] · [data-plan-menu] [data-plan-add=step|branch] · [data-plan-node=id][data-kind]
  *   [data-plan-start=id] [data-plan-when] [data-plan-when-pop] [data-plan-when-kind=none|day|week|hours] [data-plan-when-day=1~7] [data-plan-when-at] [data-plan-when-n]
  *   [data-plan-name] · [data-plan-pause] · [data-plan-item] [data-plan-type] [data-plan-label] [data-plan-text] [data-plan-item-del] · [data-plan-item-add] · [data-plan-send]
  *   [data-plan-bar][data-by=user|claude][data-status] [data-plan-chip=nodeId][data-st=done|cur|pause|skip|wait|halt] [data-plan-stop] [data-plan-resume] [data-plan-glow] [data-plan-error] · [data-plan-step=nodeId][data-retry]
  *   C3: [data-plan-prev] [data-plan-pos] [data-plan-next] · [data-plan-pop=nodeId] [data-plan-pop-choice] [data-plan-jump]
- *   [data-plan-judge=nodeId][data-plan-id][data-choice] · [data-plan-pause-card] [data-plan-note] [data-plan-retry] [data-plan-continue]
+ *   [data-plan-judge=nodeId][data-plan-id][data-choice] · [data-plan-pause-card] [data-plan-supp=nodeId] [data-plan-continue] · 칸 태그 [data-plan-type=값] [data-plan-tag-menu] [data-plan-tag-pick=값]
  *   11-24: [data-plan-rows][data-row] [data-plan-row=i][data-lane][data-cur] · [data-plan-import] · [data-prompt-list] [data-prompt-item=i][data-kind]
  */
 export const PLAN_ERR = { NOT_PAUSED: '이미 다음으로 넘어갔어요', NOT_STOPPED: '멈춘 workflow가 없어요', PLAN_DONE: '남은 단계가 없어요', PLAN_NOT_FOUND: 'workflow를 찾지 못했어요', PLAN_RUNNING: 'workflow가 아직 도는 중이에요', INVALID_PLAN: '보낼 항목이 없어요', PLAN_TOO_BIG: 'workflow 글이 너무 길어요' };
-export { ITEM_OPTS };
-const LABEL = ITEM_LABEL;
 const arrow = ops.ARROW; // Track D: 화살촉 크게 (선 굵기와 따로 px)
 const live = new Map(); // dkey → 지금 열린 편집기의 그림 (붙여넣기가 저장 전 편집도 보게, S3)
 const drafts = new Map(); // dkey → { nodes, edges } (그리드를 닫았다 열어도 남음)
@@ -95,11 +93,9 @@ function PlanNode({ id, data, selected }) {
         {node.items.map((it, i) => (
           <div className="pl-item" key={i} data-plan-item={i}>
             <span className="pl-l" aria-hidden="true">ㄴ</span>
-            <select className="nodrag" data-plan-type value={it.type} title="항목 종류" aria-label="항목 종류" disabled={ro} onChange={(e) => setItem(i, { type: e.target.value })}>
-              {ITEM_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            {it.type === 'blank' && <Field className="pl-label nodrag" data-plan-label value={it.label || ''} maxLength={30} placeholder="라벨" title="라벨" readOnly={ro} onValue={(label) => setItem(i, { label }, true)} />}
-            <Field as="textarea" className="pl-text nodrag nowheel" data-plan-text rows={1} value={it.text} title={LABEL[it.type]} aria-label={LABEL[it.type]} readOnly={ro} onValue={(text) => setItem(i, { text }, true)} />
+            <TagButton id={id} i={i} it={it} ed={ed} className="pl-tagb" />
+            {itemType(it.type) === 'blank' && <Field className="pl-label nodrag" data-plan-label value={it.label || ''} maxLength={30} placeholder="라벨" title="라벨" readOnly={ro} onValue={(label) => setItem(i, { label }, true)} />}
+            <Field as="textarea" className="pl-text nodrag nowheel" data-plan-text rows={1} value={it.text} title={itemName(it)} aria-label={itemName(it)} readOnly={ro} onValue={(text) => setItem(i, { text }, true)} />
             {!ro && <button className="ib pl-x nodrag" data-plan-item-del title="줄 지우기" aria-label="줄 지우기" onClick={() => set({ items: node.items.filter((_, j) => j !== i) })}><IconX size={11} /></button>}
           </div>
         ))}
@@ -261,13 +257,14 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const [choice, setChoice0] = useState(() => choices.get(dkey) || {});
   const [space, setSpace] = useState(false);
   const [ans, setAns] = useState(null); // 답변 형식 메뉴 (12-02 T7) {ids: 단계 id 목록 | null(안 고름 = 모든 단계), el: 누른 버튼, x, y}
+  const [tag, setTag] = useState(null); // 칸 태그 메뉴 (v6 U8) {id: 노드, i: 칸 번호, el: 누른 태그, x, y}
   const [full, setFull] = useState(false); // 전체 화면 (12-02 T3): 이 편집기 요소 그대로 맨 위 층(popover)으로. 두 번째 편집기 없음 = 되돌리기·고른 노드·화면이 하나
   // 간단히 보기 (12-01 G6): 눈 = 앱 AI 요약(판마다 한 번, 서버 plan-simple.json) → 같은 그래프를 글만 짧게, 보기 전용. 캔버스 보기만 (목록 보기로 넘기면 원래로)
   const [simple, setSimple] = useState(null); // {nodeId: 짧은 글} | null
   const [simpling, setSimpling] = useState(false);
   const [simpleErr, setSimpleErr] = useState('');
   const ro = readOnly || !!simple || simpling; // 간단히 보기(만드는 중 포함) 동안은 고치기 없음 (요약이 그림과 어긋나지 않게)
-  const wrap = useRef(), vpRef = useRef(null), hover = useRef(false), dragSnap = useRef(null), ansRef = useRef(null), fromRect = useRef(null);
+  const wrap = useRef(), vpRef = useRef(null), hover = useRef(false), dragSnap = useRef(null), ansRef = useRef(null), tagRef = useRef(null), fromRect = useRef(null);
   const latest = useRef({ nodes, edges }); latest.current = { nodes, edges }; live.set(dkey, latest.current);
   useEffect(() => () => {
     live.delete(dkey); if (hasWork(latest.current)) drafts.set(dkey, latest.current);
@@ -304,7 +301,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
   const undo = () => { const d = ops.undo(hist, latest.current); if (d) put(d); };
   const redo = () => { const d = ops.redo(hist, latest.current); if (d) put(d); };
   const setChoice = (c) => { choices.set(dkey, c); setChoice0(c); };
-  const setView = (v) => { if (view === 'canvas') vpRef.current = rf.getViewport(); try { localStorage.setItem(VIEW_KEY, v); } catch { /* 기억 못 해도 됨 */ } setMenu(null); cv.close(); setAns(null); setSimple(null); setView0(v); };
+  const setView = (v) => { if (view === 'canvas') vpRef.current = rf.getViewport(); try { localStorage.setItem(VIEW_KEY, v); } catch { /* 기억 못 해도 됨 */ } setMenu(null); cv.close(); setAns(null); setTag(null); setSimple(null); setView0(v); };
 
   const g = { nodes: nodes.map((n) => n.data.node), edges: edges.map((e) => ({ from: [e.source, e.sourceHandle || 'out'], to: [e.target, 'in'] })) };
   const nums = planOrder(g).num, reach = reachable(g);
@@ -332,7 +329,16 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
     const ids = ans.ids || stepIds(); setAns(null);
     apply((d) => (ids.every((id) => (d.nodes.find((n) => n.id === id)?.data.node.answer || '') === v) ? d : ids.reduce((x, id) => ops.update(x, id, { answer: v || undefined }), d)));
   };
-  const ctx = { update, openAns, readOnly: ro, simple, space, dragStart: () => dragStart(), dragEnd: () => dragEnd(), setBend: (id, b) => setBend(id, b), numOf: (id) => (reach.has(id) && nums[id]) || '', off: (id) => !reach.has(id), openInsert: (edge, cx, cy) => openAt(cx, cy, edge) };
+  // 칸 태그 (v6 U8): 노드·목록 보기의 태그 버튼 → 원본 목록 메뉴 (답변 형식 메뉴와 같은 자리·닫기 규칙). 고르기 = 그 칸 종류(+ 빈칸 필수·선택)
+  const openTag = (id, i, el) => {
+    if (ro || !wrap.current) return;
+    const b = wrap.current.getBoundingClientRect(), r = el.getBoundingClientRect();
+    setMenu(null); cv.close(); setAns(null);
+    setTag((t) => (t?.el === el ? null : { id, i, el, x: Math.max(8, Math.min(r.left - b.left, b.width - 180)), y: r.bottom - b.top + 4 }));
+  };
+  const pickTag = (v) => { const t = tag; setTag(null); update(t.id, (cur) => ({ items: cur.items.map((x, j) => (j === t.i ? { ...x, ...tagPatch(v) } : x)) })); };
+  const tagIt = tag && nodes.find((n) => n.id === tag.id)?.data.node.items[tag.i];
+  const ctx = { update, openAns, openTag, readOnly: ro, simple, space, dragStart: () => dragStart(), dragEnd: () => dragEnd(), setBend: (id, b) => setBend(id, b), numOf: (id) => (reach.has(id) && nums[id]) || '', off: (id) => !reach.has(id), openInsert: (edge, cx, cy) => openAt(cx, cy, edge) };
   const when = nodes.find(isStart)?.data.node.when || null, whenKey = JSON.stringify(when);
   useEffect(() => { onWhen?.(when); }, [whenKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onPlan?.(toPlan({ nodes, edges })); }, [nodes, edges]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -354,9 +360,16 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
     document.addEventListener('pointerdown', down, true); document.addEventListener('keydown', esc, true);
     return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', esc, true); };
   }, [ans]);
+  useEffect(() => { // 태그 메뉴: 바깥 누름·Esc = 닫기
+    if (!tag) return undefined;
+    const down = (e) => { if (!tagRef.current?.contains(e.target) && !e.target.closest?.('[data-plan-type]')) setTag(null); };
+    const esc = (e) => { if (e.key === 'Escape') setTag(null); };
+    document.addEventListener('pointerdown', down, true); document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', esc, true); };
+  }, [tag]);
   // 전체 화면 (12-02 T3): 같은 요소를 popover(manual)로 맨 위 층에 → 옆 패널 transform·overflow 틀과 무관하게 가득. 바탕 어둡게 = ::backdrop (plan.css)
   //   열고 닫을 때 원래 자리 ↔ 큰 자리를 잇는 움직임 (움직임 토큰 --d-slow·--e-out, 움직임 줄이기 = 0이면 없음) · 열면 맞춤 · 닫기 = [작게]·Esc·바깥(바탕) 누름
-  const toggleFull = () => { const el = wrap.current; if (!el?.showPopover) return; fromRect.current = el.getBoundingClientRect(); setMenu(null); cv.close(); setAns(null); setFull((x) => !x); };
+  const toggleFull = () => { const el = wrap.current; if (!el?.showPopover) return; fromRect.current = el.getBoundingClientRect(); setMenu(null); cv.close(); setAns(null); setTag(null); setFull((x) => !x); };
   useLayoutEffect(() => {
     const el = wrap.current, from = fromRect.current; if (!el || !from) return; // 처음 그릴 때는 없음
     fromRect.current = null;
@@ -523,6 +536,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
           <button role="menuitem" data-plan-add="branch" title="갈래" onClick={() => add('branch')}><IconBranch size={13} />갈래</button>
         </div>
       )}
+      {tagIt && <TagMenu at={tag} it={tagIt} onPick={pickTag} menuRef={tagRef} />}
       {ans && <AnsMenu ans={ans} ids={ans.ids || stepIds()} nodes={nodes} numOf={ctx.numOf} onPick={pickAns} menuRef={ansRef} />}
       {cv.cm && <CanvasMenu at={cv.cm} items={menuItems({ ...cv.cm.t, nodes: cv.cm.t.nodes.filter((id) => !nodes.some((n) => n.id === id && isStart(n))) }, { dup, remove: removeT })} onClose={cv.close} />}
     </div>
@@ -605,7 +619,6 @@ const TODO_CHIP = { completed: 'done', in_progress: 'cur', pending: 'wait' };
 const ST_WORD = { done: '끝남', cur: '지금', wait: '아직', pause: '여기서 확인', halt: '멈춤', skip: '안 감', again: '다시 돌 차례' };
 const byTime = (x, y) => String(x.createdAt || '').localeCompare(String(y.createdAt || ''));
 const planName = (plan) => (plan.by === 'claude' ? 'AI 할 일' : planOrder(plan).order.find((n) => n.kind !== 'start')?.name || 'workflow');
-const itemLabel = (it) => (it.type === 'blank' ? it.label || 'blank' : LABEL[it.type]);
 
 const ROW = 36, PEEK = 10; // bar 한 줄 높이 · 아래 줄(아님 길)이 비치는 높이
 // 대화 안에서 그 프롬프트의 자리: 글 = 그 말(또는 대기 중 말), 사람 계획 = 첫 단계 카드, AI 할 일 = 없음
@@ -662,18 +675,21 @@ function PlanClock({ plan, run }) {
   const est = plan.nodes.reduce((a, n) => a + (done.has(n.id) ? 0 : n.est || 0), 0), took = Math.max(0, (Date.now() - Date.parse(run?.startedAt || plan.createdAt)) / 1000);
   return <span className={`pl-clock ${est && took > est * 1.5 ? 'over' : ''}`} data-plan-clock title={est ? `경과 / 예상 ${Math.round(est / 60) || 1}분` : '경과'}>{mmss(took)}{est > 0 && <i>{` / ${mmss(est)}`}</i>}</span>;
 }
+// 단계의 보충 파일 경로 (v6 U2): 그 단계(묶음 포함)의 마지막 카드에 적힌 경로 · 옛 카드는 옛 이름 규칙 (shared/planOrder.mjs cardFile 한 곳)
+const stepCard = (messages, planId, nodeId) => (messages || []).filter((m) => m.planStep?.planId === planId && (m.planStep.nodeId === nodeId || m.planStep.group?.some((g) => g.nodeId === nodeId))).at(-1)?.planStep;
+const suppFile = (messages, plan, node, convId, n) => cardFile(stepCard(messages, plan.id, node.id), node.id, convId, n, node.name);
 // 접기 (v5 S5, v4 R7 바꿈): 진행 줄 왼쪽 아래에 매달린 손잡이 탭 → 줄 전체가 접혀 사라지고 탭만 남음. 접힘은 이 PC 기억 (모든 대화 같이)
 const FOLD_KEY = 'acora.planBar.folded';
 const readFold = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
-export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messages = [], onImport }) {
+export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messages = [], onImport, onFix, flash }) {
   const [all, setAll] = useState(null);
   const [fold, setFold0] = useState(readFold);
   const setFold = (f) => { try { localStorage.setItem(FOLD_KEY, f ? '1' : '0'); } catch { /* 기억 못 해도 됨 */ } setFold0(f); setPop(null); setList(false); };
   const [cur, setCur] = useState(null); // 고른 줄 {key, lane} (null = 기본)
   const [pop, setPop] = useState(null); // {pid, id, x, pin}
   const [list, setList] = useState(false);
-  const [supp, setSupp] = useState(null); // 보충 내용 미리보기 (v5 S6): 작업 폴더 항목 + rel·abs | {err}
-  useEffect(() => { setSupp((x) => (x?.err ? null : x)); }, [pop?.pid, pop?.id]); // 오류 한 줄은 그 팝오버에만
+  const supp = useSupp({ conv, convId, ME, flash, onFix }); // 보충 내용 보기 (v5 S6 · v6 U7e 고칠 점)
+  useEffect(() => { supp.clearErr(); }, [pop?.pid, pop?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- 오류 한 줄은 그 팝오버에만
   const ref = useRef(), rowsRef = useRef(), listRef = useRef(), hov = useRef(), lock = useRef(0), prog = useRef(0), scrollT = useRef(), lastEl = useRef(), nav = useRef({ rows: [], rowIdx: 0 });
   const recent = conv?.plans || [], run = conv?.run;
   const key = recent.map((p) => p.id).join(',');
@@ -800,18 +816,9 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
   const pv = pop && views.find((w) => w.plan?.id === pop.pid), pn = pv && pv.plan.nodes.find((n) => n.id === pop.id);
   const choice = pn && pv.r?.done.find((x) => x.nodeId === pn.id && x.choice)?.choice;
   const jump = () => { const t = target(pv.plan, pn); if (t) hit(t); setPop(null); };
-  // 보충 내용 (v5 S6): 짧게·생략 단계가 남긴 파일 = <작업 폴더>/.acora/<대화>/workflow/<번호>-<이름>.md (서버 지시와 같은 이름) → 작업 폴더 칸과 같은 미리보기 부품
+  // 보충 내용 (v5 S6): 짧게·생략 단계가 남긴 파일. 경로 = 그 단계 카드에 적힌 것 (회차·실행마다, v6 U2 cardFile) → 작업 폴더 칸과 같은 보기 창 (SuppView)
   const hasSupp = pn && !pv.claude && pn.kind === 'step' && !!conv?.projectId && pv.st[pn.id] === 'done' && keepsFile(pv.plan, pn);
-  const openSupp = async () => {
-    const dir = `${CONV_DIR}/${convId}/workflow`, name = stepFile(pv.nums[pn.id], pn.name);
-    try {
-      const d = await api('GET', `/api/agents/${encodeURIComponent(conv.projectId)}/work?${q(ME)}&path=${encodeURIComponent(dir)}`), it = (d.items || []).find((x) => x.name === name && !x.dir);
-      if (!it) throw new Error('NO_FILE');
-      const a = d.root.abs.replace(/[\\/]+$/, ''), sep = a.includes('\\') ? '\\' : '/';
-      setPop(null); setSupp({ ...it, rel: `${dir}/${name}`, abs: [a, ...dir.split('/'), name].join(sep) });
-    } catch { setSupp({ err: '보충 내용 파일이 없어요' }); }
-  };
-  const deskNow = () => window.acoraDesktop || {};
+  const openSupp = async () => { if (await supp.open(suppFile(messages, pv.plan, pn, convId, pv.nums[pn.id]))) setPop(null); };
 
   const chipIn = (w, n) => <>{w.st[n.id] === 'done' ? <IconCheck size={11} /> : w.st[n.id] === 'pause' ? <IconFlag size={11} /> : w.st[n.id] === 'cur' ? <StatusMark st={{ s: 'working' }} /> : w.st[n.id] === 'again' ? <IconReturn size={11} /> : n.kind === 'branch' ? <IconBranch size={11} /> : null}{w.nums[n.id] || ''}{n.name ? <span className="aw-ellipsis">{n.name}</span> : null}</>;
   // par = 앞 칩과 같은 번호의 단계 (한 단계에서 여러 단계로 갈라진 병렬, 서브 agent로 동시에)
@@ -865,19 +872,17 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
         <div className="pl-pop" role="dialog" data-plan-pop={pn.id} style={{ left: pop.x }} onMouseEnter={stay} onMouseLeave={() => { if (!pop.pin) leave(); }}>
           <div className="pl-card-h">{pn.kind === 'branch' ? <IconBranch size={12} /> : <IconFlow size={12} />}<b>{pv.nums[pn.id] || ''}</b><span className="aw-ellipsis">{pn.name || ''}</span><span className={`pl-pop-st ${pv.st[pn.id]}`}>{ST_WORD[pv.st[pn.id]]}</span></div>
           {(pn.items || []).filter((it) => it.text.trim()).map((it, i) => (
-            <div className="pl-card-i" key={i}><span className="pl-tag">{pn.kind === 'branch' && it.type === 'query' ? '조건' : itemLabel(it)}</span><span className="pl-card-t">{it.text}</span></div>
+            <div className="pl-card-i" key={i}><span className="pl-tag">{pn.kind === 'branch' && itemType(it.type) === 'query' ? '조건' : tagText(it)}</span><span className="pl-card-t">{it.text}</span></div>
           ))}
           {pn.kind === 'branch' && choice && <div className="pl-card-i" data-plan-pop-choice><span className="pl-tag">판단</span><span className="pl-card-t">{choice === 'yes' ? '맞음' : '아님'}</span></div>}
-          {supp?.err && hasSupp && <div className="pl-bar-err" data-plan-supp-err>{supp.err}</div>}
+          {supp.err && hasSupp && <div className="pl-bar-err" data-plan-supp-err>{supp.err}</div>}
           <div className="pl-pop-acts">
             {hasSupp && <button className="aw-btn" data-plan-supp title="이 단계가 남긴 보충 파일 미리보기" onClick={openSupp}><IconFile size={12} />보충 내용</button>}
             {target(pv.plan, pn) && <button className="aw-btn pl-jump" data-plan-jump onClick={jump}>결과로 이동</button>}
           </div>
         </div>
       )}
-      {supp?.rel && <FileViewer agentId={conv.projectId} ME={ME} file={supp} where={supp.rel} pos={{ i: 0, n: 1 }} desk={deskNow()} onStep={() => {}} onClose={() => setSupp(null)}
-        onCopy={() => copyText(supp.abs).catch(() => {})} onAttach={() => { window.dispatchEvent(new CustomEvent('acora:attach', { detail: { convId, part: { type: 'file', path: supp.abs, name: supp.name } } })); setSupp(null); }}
-        onOpen={() => deskNow().openWork?.(conv.projectId, supp.rel)} onReveal={() => deskNow().revealWork?.(conv.projectId, supp.rel)} />}
+      {supp.view}
       {list && <PromptList entries={entries} views={views} idx={idx} onPick={pick} listRef={listRef} />}
     </div>
     <button className="pl-fold" data-plan-fold aria-expanded={!fold} title={fold ? '진행 줄 펼치기' : '진행 줄 접기'} aria-label={fold ? '진행 줄 펼치기' : '진행 줄 접기'} onClick={() => setFold(!fold)}>
@@ -931,7 +936,7 @@ export function PlanStepCard({ msg }) {
           <div className="pl-par-one" key={g.nodeId} data-plan-par={g.nodeId}>
             {g.name ? <div className="pl-par-name aw-ellipsis">{g.name}</div> : null}
             {(g.items || []).map((it, i) => (
-              <div className="pl-card-i" key={i}><span className="pl-tag">{it.type === 'blank' ? it.label || 'blank' : LABEL[it.type]}</span><span className="pl-card-t">{it.text}</span></div>
+              <div className="pl-card-i" key={i}><span className="pl-tag">{tagText(it)}</span><span className="pl-card-t">{it.text}</span></div>
             ))}
           </div>
         ))}
@@ -944,7 +949,7 @@ export function PlanStepCard({ msg }) {
       <div className="pl-card" data-prompt-body>
         <div className="pl-card-h"><IconFlow size={13} /><b>{s.n}/{s.N}</b>{s.name ? <span className="aw-ellipsis">{s.name}</span> : null}{s.retry ? <span className="pl-retry" title="이 단계를 다시 실행">{`다시 ${s.retry}`}</span> : null}</div>
         {(s.items || []).map((it, i) => (
-          <div className="pl-card-i" key={i}><span className="pl-tag">{it.type === 'blank' ? it.label || 'blank' : LABEL[it.type]}</span><span className="pl-card-t">{it.text}</span></div>
+          <div className="pl-card-i" key={i}><span className="pl-tag">{tagText(it)}</span><span className="pl-card-t">{it.text}</span></div>
         ))}
         {s.note ? <div className="pl-card-i"><span className="pl-tag">고칠 점</span><span className="pl-card-t">{s.note}</span></div> : null}
       </div>
@@ -952,24 +957,34 @@ export function PlanStepCard({ msg }) {
   );
 }
 
-// 여기서 확인 (paused): 결과 아래 [계속] [고쳐서 다시] + 고칠 점
-export function PlanPauseCard({ conv, onContinue, onRetry }) {
-  const [note, setNote] = useState('');
+// 여기서 확인 (paused, v6 U7e): [계속] 하나. 고칠 말은 채팅으로 (멈춤 = 사람 차례, 바로 그 단계에)
+// 멈춘 단계(묶음이면 깃발 단계들)가 보충 파일을 남기면 [보충 내용] = 계획 bar와 같은 버튼·같은 보기 창 (SuppView, 창 아래 고칠 점)
+export function PlanPauseCard({ conv, convId, ME, messages, onContinue, onFix, flash }) {
   const [busy, setBusy] = useState(false);
+  const supp = useSupp({ conv, convId, ME, flash, onFix });
   const run = conv?.run;
   if (run?.status !== 'paused') return null;
-  const node = (conv.plans || []).find((p) => p.id === run.planId)?.nodes.find((n) => n.id === run.paused);
-  const act = async (f) => { setBusy(true); try { await f(); setNote(''); } catch { /* 부르는 쪽이 알림 */ } finally { setBusy(false); } };
+  const plan = (conv.plans || []).find((p) => p.id === run.planId), node = plan?.nodes.find((n) => n.id === run.paused);
+  const card = node && stepCard(messages, plan.id, node.id);
+  const ids = card?.group?.length ? card.group.map((g) => g.nodeId) : node ? [node.id] : [];
+  const nums = plan ? planOrder(plan).num : {};
+  const files = conv.projectId ? ids.map((id) => plan.nodes.find((n) => n.id === id)).filter((n) => n && keepsFile(plan, n)) : [];
+  const act = async (f) => { setBusy(true); try { await f(); } catch { /* 부르는 쪽이 알림 */ } finally { setBusy(false); } };
   return (
     <div className="aw-msg" data-plan-pause-card={run.paused}>
       <div className="pl-pause-card">
-        <div className="pl-card-h"><IconFlag size={13} /><b>여기서 확인</b>{node?.name ? <span className="aw-ellipsis">{node.name}</span> : null}</div>
-        <textarea className="pl-note" data-plan-note rows={1} value={note} maxLength={2000} placeholder="고칠 점" title="고칠 점" onChange={(e) => setNote(e.target.value)} />
-        <div className="pl-pause-b">
-          <button className="aw-btn" data-plan-retry disabled={busy} title="같은 단계를 고칠 점과 함께 다시" onClick={() => act(() => onRetry(note.trim()))}>고쳐서 다시</button>
-          <button className="aw-btn pri" data-plan-continue disabled={busy} title="다음 단계로" onClick={() => act(onContinue)}>계속</button>
+        <div className="pl-card-h"><IconFlag size={13} /><b>여기서 확인</b>{node?.name ? <span className="aw-ellipsis">{node.name}</span> : null}
+          <span className="pl-pause-b">
+            {files.map((n) => (
+              <button key={n.id} className="aw-btn" data-plan-supp={n.id} title={files.length > 1 ? `${n.name || '단계'} · 이 단계가 남긴 자세한 결과` : '이 단계가 남긴 자세한 결과'}
+                onClick={() => supp.open(suppFile(messages, plan, n, convId, nums[n.id]))}><IconFile size={12} />보충 내용</button>
+            ))}
+            <button className="aw-btn pri" data-plan-continue disabled={busy} title="다음 단계로" onClick={() => act(onContinue)}><IconPlay size={12} />계속</button>
+          </span>
         </div>
+        {supp.err && <div className="pl-bar-err" data-plan-supp-err>{supp.err}</div>}
       </div>
+      {supp.view}
     </div>
   );
 }

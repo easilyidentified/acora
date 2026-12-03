@@ -7,8 +7,8 @@ export const UI_MAX_BYTES = 16 * 1024, UI_MAX_COMPONENTS = 60, UI_MAX_DEPTH = 4;
 export const UI_COMPONENTS = ['Text', 'Image', 'Row', 'Column', 'Card', 'List', 'Divider', 'Table', 'Grid', 'Metric', 'Link', 'Callout', 'Chart', 'Workflow']; // Workflow = workflow 조각 (11-28 S3, shared/plan.mjs 규격)
 export const WORKFLOW_MAX_BYTES = PART_BYTES_MAX; // workflow 묶음은 조각 하나 상한까지 (그 밖의 묶음 16KB)
 export const UI_FORM_COMPONENTS = ['TextField', 'ChoicePicker', 'CheckBox', 'Button']; // H2 작은 양식 (규격 8절): 버튼 = 주인이 이 값으로 보냄
-// 피싱 막기 (8절): 비밀번호·결제·카드·계좌·인증번호·주민번호 입력은 만들 수 없음
-export const PHISHING_RE = /비밀\s*번호|패스워드|password|passcode|\bpin\b|카드\s*번호|card\s*number|cvc|cvv|유효\s*기간|결제|계좌|인증\s*번호|otp|주민(등록)?\s*번호|보안\s*코드|security\s*code/i;
+// 피싱 막기 (8절): 비밀번호·결제·카드·계좌·인증번호·주민번호 입력은 만들 수 없음. 낱말 원본 = shared/genuiForm.mjs (양식 검사와 같이, v6 U7b)
+import { checkForm, formValue, PHISHING_RE, PHISHING_ERR } from '../../shared/genuiForm.mjs';
 import { cleanPlan } from '../../shared/plan.mjs';
 import { PART_BYTES_MAX } from '../../shared/parts.mjs';
 const MEDIA_RE = /^media:(m[0-9a-z]{6,20})$/;
@@ -79,25 +79,24 @@ function bundle(b, photos) {
       });
       out.unshift({ id: 'root', component: 'Column', children: kids }); return { components: out };
     }
-    case 'form': { // H2 작은 양식: 칸 1~6개 + 보내기 버튼. 값은 dataModel /form/<key>, 버튼 = 주인이 이 값으로 보냄
-      const fields = list(b.fields, 6); if (!fields.length) return { error: '양식 칸이 비었어요' };
+    case 'form': { // H2 작은 양식: 검사 = shared/genuiForm.mjs (ask_user 양식과 같은 원본, v6 U7b). 값은 dataModel /form/<key>, 버튼 = 주인이 이 값으로 보냄
+      const ck = checkForm(b); if (ck.error) return ck;
       const model = {}, kids = [], ctx = {};
-      fields.forEach((f, i) => {
-        const key = /^[a-z][\w]{0,30}$/i.test(f?.key || '') ? f.key : `f${i + 1}`, label = str(f?.label || key, 60), path = `/form/${key}`;
-        ctx[label] = { '@path': path };
+      for (const f of ck.form.fields) {
+        const path = `/form/${f.key}`, v = formValue(f);
+        ctx[f.label] = { '@path': path };
         if (f.type === 'choice' || f.type === 'multi') {
-          const options = list(f.options, 12).map((o) => (typeof o === 'string' ? { label: str(o, 60), value: str(o, 60) } : { label: str(o?.label, 60), value: str(o?.value ?? o?.label, 60) }));
-          model[key] = Array.isArray(f.value) ? f.value.map(String) : f.value ? [String(f.value)] : [];
-          kids.push(add({ id: nid('ch'), component: 'ChoicePicker', label, options, value: { '@path': path }, variant: f.type === 'multi' ? 'multipleSelection' : 'mutuallyExclusive', displayStyle: 'chips' }));
+          model[f.key] = Array.isArray(v) ? v : v ? [v] : [];
+          kids.push(add({ id: nid('ch'), component: 'ChoicePicker', label: f.label, options: f.options, value: { '@path': path }, variant: f.type === 'multi' ? 'multipleSelection' : 'mutuallyExclusive', displayStyle: 'chips' }));
         } else if (f.type === 'check') {
-          model[key] = !!f.value; kids.push(add({ id: nid('cb'), component: 'CheckBox', label, value: { '@path': path } }));
+          model[f.key] = v; kids.push(add({ id: nid('cb'), component: 'CheckBox', label: f.label, value: { '@path': path } }));
         } else {
-          model[key] = f.value != null ? String(f.value) : '';
-          kids.push(add({ id: nid('tf'), component: 'TextField', label, value: { '@path': path }, variant: f.type === 'long' ? 'longText' : f.type === 'number' ? 'number' : 'shortText', ...(f.placeholder ? { placeholder: str(f.placeholder, 80) } : {}) }));
+          model[f.key] = v;
+          kids.push(add({ id: nid('tf'), component: 'TextField', label: f.label, value: { '@path': path }, variant: f.type === 'long' ? 'longText' : f.type === 'number' ? 'number' : 'shortText', ...(f.placeholder ? { placeholder: f.placeholder } : {}) }));
         }
-      });
-      const btn = add({ id: nid('btn'), component: 'Button', child: text(str(b.submit || '보내기', 30)), variant: 'primary', action: { event: { name: 'submit', context: ctx } } });
-      const col = add({ id: nid('col'), component: 'Column', children: [...(b.title ? [text(`**${str(b.title, 80)}**`)] : []), ...kids, btn] });
+      }
+      const btn = add({ id: nid('btn'), component: 'Button', child: text(ck.form.submit || '보내기'), variant: 'primary', action: { event: { name: 'submit', context: ctx } } });
+      const col = add({ id: nid('col'), component: 'Column', children: [...(ck.form.title ? [text(`**${ck.form.title}**`)] : []), ...kids, btn] });
       out.unshift({ id: 'root', component: 'Card', child: col });
       return { components: out, dataModel: { form: model } };
     }
@@ -122,9 +121,9 @@ function check(comps, photos, forms = false) {
     if (!c0 || typeof c0 !== 'object' || typeof c0.id !== 'string' || !c0.id) return { error: '조각에 id가 없어요' };
     if (!UI_COMPONENTS.includes(c0.component) && !(forms && UI_FORM_COMPONENTS.includes(c0.component))) return { error: `쓸 수 없는 조각: ${str(c0.component, 40)}` };
     if (UI_FORM_COMPONENTS.includes(c0.component)) {
-      if (c0.component === 'TextField' && c0.variant === 'obscured') return { error: '비밀번호·결제·인증 입력은 만들 수 없어요' };
+      if (c0.component === 'TextField' && c0.variant === 'obscured') return { error: PHISHING_ERR };
       const words = [c0.label, c0.placeholder, ...(Array.isArray(c0.options) ? c0.options.map((o) => o?.label) : [])].filter((x) => typeof x === 'string').join(' ');
-      if (PHISHING_RE.test(words)) return { error: '비밀번호·결제·인증 입력은 만들 수 없어요' };
+      if (PHISHING_RE.test(words)) return { error: PHISHING_ERR };
       if (c0.component === 'Button' && c0.action && !c0.action.event) return { error: '버튼은 보내기(event)만 쓸 수 있어요' }; // 함수 호출(call) 금지
     }
     if (byId.has(c0.id)) return { error: `같은 id가 두 번: ${str(c0.id, 40)}` };

@@ -2,6 +2,7 @@
 // - 시각화 끔: 글만 (uiPlainText) · 사진 끔: 사진 조각 뺌 (expand.js)
 // - 오류(형식·허용 목록 밖·큰 블록): 코드 + 한 줄 오류 [data-ui-error]
 // - AI·앱이 보낸 테마는 쓰지 않음 (createSurface에 우리 카탈로그만, theme 없음) → Acora 토큰 (genui.css)
+// - 질문 카드 양식 (v6 U7a, QuestionCard): onSubmit(칸 값 {key: 값}) = 버튼이 대화로 보내는 대신 그 카드가 받음 · always = 시각화 끔이어도 그림 (답해야 하는 양식)
 import React, { useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -23,30 +24,34 @@ class Guard extends React.Component {
   render() { return this.state.err ? <div className="gu-err" data-ui-error><div className="gu-err-t">{`그리지 못했어요 (${this.state.err})`}</div></div> : this.props.children; }
 }
 export default function UiBlock(props) { return <Guard><UiBlockInner {...props} /></Guard>; }
-function UiBlockInner({ raw }) {
+function UiBlockInner({ raw, onSubmit, always = false }) {
   const prefs = useUiPrefs();
   const parsed = useMemo(() => parseUi(raw, { photos: prefs.photos }), [raw, prefs.photos]);
   const [code, setCode] = useState(false);
   const [zoom, zoomView] = useZoom(); // 조각 속 사진(PC 안 사진)을 누르면 크게
   const root = React.useRef(null);
   const [sent, setSent] = useState(''); // H2 양식: '' · 'sent' · 'nowhere'(대화 밖)
+  const sub = React.useRef(); sub.current = onSubmit;
+  const surf = React.useRef(null);
   // 버튼 동작 → 대화 화면(ConvPane)에 DOM 이벤트로 올림. AI는 누를 수 없음 (사람 클릭만). 받는 곳이 없으면(보드·실행 기록) 한 줄 안내
   const onAction = React.useCallback((a) => {
+    if (sub.current) { sub.current({ ...(surf.current?.dataModel.get('/form') || {}) }); return; }
     const ev = new CustomEvent('acora-ui-action', { bubbles: true, detail: { name: a.name, context: a.context || {}, handled: false } });
     root.current?.dispatchEvent(ev);
     setSent(ev.detail.handled ? 'sent' : 'nowhere');
   }, []);
-  const wfOnly = !parsed.error && parsed.components?.[0]?.component === 'Workflow'; // workflow는 꾸밈이 아니라 조각: 시각화 끔이어도 그림 (S3)
+  const keep = always || (!parsed.error && parsed.components?.[0]?.component === 'Workflow'); // workflow는 꾸밈이 아니라 조각: 시각화 끔이어도 그림 (S3)
   const surface = useMemo(() => {
-    if (parsed.error || (prefs.viz === 'off' && !wfOnly)) return { err: parsed.error };
+    if (parsed.error || (prefs.viz === 'off' && !keep)) return { err: parsed.error };
     try {
       const p = new MessageProcessor([acoraCatalog], (a) => onAction(a)), sid = `ui${++seq}`;
       p.processMessages([{ version: '1.0', createSurface: { surfaceId: sid, catalogId: ACORA_CATALOG_ID, components: parsed.components, ...(parsed.dataModel ? { dataModel: parsed.dataModel } : {}) } }]);
-      return { s: p.model.surfacesMap.get(sid) };
+      surf.current = p.model.surfacesMap.get(sid);
+      return { s: surf.current };
     } catch (e) { return { err: `그리지 못했어요 (${String(e?.message || e).split('\n')[0].slice(0, 120)})` }; }
-  }, [parsed, prefs.viz, onAction, wfOnly]);
+  }, [parsed, prefs.viz, onAction, keep]);
 
-  if (prefs.viz === 'off' && !parsed.error && !wfOnly) {
+  if (prefs.viz === 'off' && !parsed.error && !keep) {
     const t = uiPlainText(parsed.components);
     return t ? <div className="aw-bubble cm-md" data-ui-plain><Markdown remarkPlugins={[remarkGfm]}>{t}</Markdown></div> : null;
   }

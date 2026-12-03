@@ -100,14 +100,15 @@ function Stage({ url, file, kind, foot }) {
   return <pre className="fv-pre">{data.text}</pre>;
 }
 
-export default function FileViewer({ agentId, ME, file, where, pos, leaving, desk, onStep, onClose, onCopy, onAttach, onOpen, onReveal }) {
+// footer = 창 아래 칸 (보충 내용 창의 '고칠 점', SuppView.jsx). 그 안에서 글을 쓰는 동안 단축키(Space·←→·Ctrl+C)는 쓰지 않음, Esc만 닫기
+export default function FileViewer({ agentId, ME, file, where, pos, leaving, desk, onStep, onClose, onCopy, onAttach, onOpen, onReveal, footer = null }) {
   const box = useRef(null);
   const [foot, setFoot] = useState('');
   const kind = kindOf(file.name), url = fileUrl(agentId, ME, file.rel);
   const card = kind === 'other' || ((kind === 'md' || kind === 'text' || kind === 'sheet') && file.size > TEXT_MAX);
   useEffect(() => { box.current?.focus(); }, []);
   const key = (e) => {
-    if (e.target.closest('video, audio')) { if (e.key === 'Escape') onClose(); return; }
+    if (e.target.closest('video, audio, textarea, input, [contenteditable="true"]')) { if (e.key === 'Escape') onClose(); e.stopPropagation(); return; }
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Escape' || e.code === 'Space') { e.preventDefault(); onClose(); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); onStep(-1); }
@@ -142,6 +143,7 @@ export default function FileViewer({ agentId, ME, file, where, pos, leaving, des
         <button className="fv-nav l" data-viewer-prev disabled={pos.i <= 0} title="이전 파일 (←)" aria-label="이전 파일" onClick={() => onStep(-1)}><IconChevronL size={18} /></button>
         <button className="fv-nav r" data-viewer-next disabled={pos.i >= pos.n - 1} title="다음 파일 (→)" aria-label="다음 파일" onClick={() => onStep(1)}><IconChevron size={18} /></button>
       </div>
+      {footer}
       <div className="fv-foot"><span>{foot && `${foot} · `}</span><span data-viewer-pos>{pos.i + 1} / {pos.n}</span></div>
     </div>
     </div>,

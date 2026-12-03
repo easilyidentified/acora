@@ -11,6 +11,11 @@ MCP_ARGS.automation_create_unknown = { name: '옛 인자', flow: { steps: ['a'] 
 export const MCP_TOOL = { automation_create_str: 'automation_create', automation_create_badwhen: 'automation_create', automation_create_unknown: 'automation_create' };
 // P2 앱 도구: 질문 카드(ask_user, 내장 AskUserQuestion과 같은 질문) · 할 일(todo_set)
 MCP_ARGS.ask_user = { questions: TOOLS.AskUserQuestion.questions };
+// v6 U7a·U7h: 양식 질문 · 칸 7개(형식 오류) · 기다릴 분(wait)
+MCP_ARGS.ask_form = { form: { title: '조사 조건', fields: [{ key: 'topic', label: '주제', type: 'text' }, { key: 'hyp', label: '가설', type: 'long', value: '| 가설 | 근거 |\n|---|---|' }, { key: 'k', label: '분야', type: 'multi', options: ['AI', '로봇'] }], submit: '보내기' } };
+MCP_ARGS.ask_form7 = { form: { fields: Array.from({ length: 7 }, (_, i) => ({ key: 'f' + i, label: '칸' + i })) } };
+MCP_ARGS.ask_wait = { questions: TOOLS.AskUserQuestion.questions.slice(0, 1), wait: 1 };
+Object.assign(MCP_TOOL, { ask_form: 'ask_user', ask_form7: 'ask_user', ask_wait: 'ask_user' });
 export const todoArgs = (st) => ({ todos: [{ content: '자료 찾기', status: st[0], activeForm: '자료 찾는 중' }, { content: '표 만들기', status: st[1] }, { content: '정리하기', status: st[2] }] });
 // 12-01 E: 대화에서 아티팩트 저장 → 만든 대화(convId)가 적힘
 MCP_ARGS.artifact_save = { title: '대화 아티팩트', html: '<!DOCTYPE html><html><body><h1>대화에서 만든 표</h1></body></html>' };

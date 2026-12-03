@@ -189,6 +189,33 @@ const off9b = await until(`!document.querySelector('${b9b} [data-plan-waiting]')
 r.기다리는중_보충내용 = w9b === '기다리는 중' && !!noSuppB && supp9b?.startsWith('supp') && view9b?.kind === 'md' && view9b.name === '1-모으기.md' && view9b.table && !view9b.pop && !!closed9b && !!off9b;
 if (!r.기다리는중_보충내용) console.log({ w9b, noSuppB, supp9b, view9b, closed9b, off9b });
 
+// 9c. (v6 U2) 보충 파일 경로 = 단계 카드에 적힌 것 (회차·실행마다 폴더, shared/planOrder.mjs cardFile) → 같은 [보충 내용]이 그 파일을 엶
+const rel9c = `.acora/${c9b.id}/workflow/R1/1-모으기-2.md`;
+fs.mkdirSync(`${root9b}/.acora/${c9b.id}/workflow/R1`, { recursive: true }); fs.writeFileSync(`${root9b}/${rel9c}`, ['# 2회차 보충', '', '| H1 | H2 | H3 |', '|---|---|---|', '| 맞음 | 어긋남 |  |', ''].join('\n'));
+await fire('acora:test-msg', { convId: c9b.id, msg: { id: 'STEP9c', authorType: 'human', author: ME, text: '[계획 1/3] 모으기', planStep: { planId: P9b.id, nodeId: 'A', n: 1, N: 3, name: '모으기', items: [{ type: 'query', text: '자료 모으기' }], file: rel9c }, createdAt: at(160) } });
+await click(`${b9b} [data-plan-chip="A"]`);
+await until(`!!document.querySelector('${b9b} [data-plan-pop="A"] [data-plan-supp]')`, 2000);
+await click(`${b9b} [data-plan-supp]`);
+const view9c = await until(`document.querySelector('[data-viewer] .fv-t b')?.textContent`, 4000);
+await click('[data-viewer-close]'); await until(`!document.querySelector('[data-viewer]')`, 2000);
+r.보충파일_카드경로 = view9c === '1-모으기-2.md';
+if (!r.보충파일_카드경로) console.log({ view9c });
+
+// 9d. (v6 U7e) 깃발 카드 = [보충 내용] [계속] (고칠 점 칸 없음) → 보충 내용 = 같은 보기 창 + 아래 '고칠 점'(아티팩트 창과 같은 입력칸) → 보내면 그 파일이 붙은 말(파일 조각)로 이 대화에
+await fire('acora:test-conv', { convId: c9b.id, conv: { plans: [P9b], barPlan: P9b.id, run: { planId: P9b.id, at: 'B', done: [{ nodeId: 'A' }], status: 'paused', paused: 'A', startedAt: at(150) } } });
+const pc9d = await until(`(() => { const c = document.querySelector('${p9b} [data-plan-pause-card="A"]'); return c && { btns: [...c.querySelectorAll('button')].map((b) => b.textContent).join(','), note: !!c.querySelector('textarea') }; })()`);
+await click(`${p9b} [data-plan-pause-card="A"] [data-plan-supp="A"]`);
+const fx9d = await until(`(() => { const v = document.querySelector('[data-viewer]'), f = v?.querySelector('[data-supp-fix]'); return f && { name: v.querySelector('.fv-t b')?.textContent, part: f.querySelector('[data-supp-part]')?.textContent, ph: f.querySelector('textarea')?.placeholder, table: !!v.querySelector('.fv-stage table') }; })()`, 4000);
+await shot('bar_9d_pause_supp.png');
+await ev(`(() => { const e = document.querySelector('[data-supp-fix] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(e, 'H3 열을 채워 줘'); e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await until(`document.querySelector('[data-supp-fix] .aw-send')?.disabled === false`, 2000);
+await click('[data-supp-fix] .aw-send');
+const gone9d = await until(`!document.querySelector('[data-viewer]')`, 4000);
+const sent9d = await (async () => { for (let i = 0; i < 20; i++) { const m = ((await api('GET', `/api/convs/${c9b.id}/messages?as=${encodeURIComponent(ME)}`)).messages || []).find((x) => x.authorType === 'human' && x.text === 'H3 열을 채워 줘'); if (m) return m; await sleep(300); } return null; })();
+r.깃발카드_보충내용_고칠점 = pc9d?.btns === '보충 내용,계속' && !pc9d.note && fx9d?.name === '1-모으기-2.md' && fx9d.part === '1-모으기-2.md' && fx9d.ph === '고칠 점' && fx9d.table && !!gone9d
+  && sent9d?.parts?.length === 1 && sent9d.parts[0].type === 'file' && sent9d.parts[0].name === '1-모으기-2.md' && sent9d.parts[0].path.replace(/\\/g, '/').endsWith(rel9c);
+if (!r.깃발카드_보충내용_고칠점) console.log({ pc9d, fx9d, gone9d, sent9d });
+
 // 10. (12-02 T6) 갈래 '아님 → 다시': 시작 → C → Q(갈래) · 아님 → E(보충) → C · 맞음 → F. 아님 직후 E가 도는 동안 서버 run.again = [C, Q] (planAgain, plan_engine G17)
 //     → C·Q 칩은 '끝남'(done)이 아니라 '다시 돌 차례'(again) · F는 흐리지 않음(아직) · 팝오버 글 '다시 돌 차례'
 const c10 = (await api('POST', '/api/convs', { as: ME })).conv, p10 = `[data-pane="conv:${c10.id}"]`, b10 = `${p10} [data-plan-bar]`;

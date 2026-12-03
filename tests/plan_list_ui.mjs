@@ -187,6 +187,22 @@ const t9 = await until(`document.querySelector('${ed} [data-plan-node="a"] [data
 await click(`${ed} [data-plan-view="list"]`);
 r.I9_목록_글고치기 = !!t9 && !!(await until(`document.querySelector(${JSON.stringify(T9)})?.value === '이번 주 IT 뉴스 모으기'`, 3000));
 
+// I9b (v6 U8) 목록 보기의 칸 태그 = 캔버스와 같은 메뉴 (원본 6줄) → 빈칸(선택) = 같은 초안 (캔버스 태그도 바뀜) → 할 일로 되돌림
+const TY = `${ed} [data-list-row="a"] [data-plan-item="0"] [data-plan-type]`;
+await click(TY);
+const m9b = await until(`[...document.querySelectorAll('${ed} [data-plan-tag-menu] [data-plan-tag-pick]')].map((b) => b.textContent).join(',')`, 3000);
+await click(`${ed} [data-plan-tag-menu] [data-plan-tag-pick="blank?"]`);
+const l9b = await until(`document.querySelector(${JSON.stringify(TY)})?.dataset.planType === 'blank?' && !!document.querySelector('${ed} [data-list-row="a"] [data-plan-label]')`, 3000);
+await click(`${ed} [data-plan-view="canvas"]`);
+const c9b = await until(`document.querySelector('${ed} [data-plan-node="a"] [data-plan-item="0"] [data-plan-type]')?.textContent`, 3000);
+await click(`${ed} [data-plan-view="list"]`);
+await until(`!!document.querySelector(${JSON.stringify(TY)})`, 3000);
+await click(TY); await until(`!!document.querySelector('${ed} [data-plan-tag-menu]')`, 3000);
+await click(`${ed} [data-plan-tag-menu] [data-plan-tag-pick="query"]`);
+const b9b = await until(`document.querySelector(${JSON.stringify(TY)})?.dataset.planType === 'query'`, 3000);
+r.I9b_목록_태그메뉴 = m9b === '할 일,자료,규칙,결과,빈칸(필수),빈칸(선택)' && !!l9b && c9b === '빈칸(선택)' && !!b9b;
+if (!r.I9b_목록_태그메뉴) console.log({ m9b, l9b, c9b, b9b });
+
 // I10 줄 사이 + (마우스 따라감) → 단계 = a와 b3 사이에 끼움
 const lineSel = `${ed} [data-list-row="a"] [data-list-line]`;
 await see(lineSel); await sleep(100);

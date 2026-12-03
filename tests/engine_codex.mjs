@@ -9,7 +9,7 @@
 // X8 앱 도구 = http MCP 끝점 (출입증 머리, 세션이 끝나면 닫힘) · 스킬 폴더 넣기
 // X9 models·info·fastModel·status(로그인 = 종료 코드)·complete(글·형식) · capabilities
 // X11 Plugins (R5): config.toml 한 줄만 고치기(나머지 글·줄 끝 그대로) · 지금 있는 것(플러그인·안에 든 것·개인 제작 스킬·MCP 로그인 상태) · 켜고 끄기 = 임시 CODEX_HOME의 config.toml · 마켓 목록(GitHub 출처만 추가 가능)
-// X10 workspace 끝까지 (engine_contract와 같은 틀): 한 턴 · 승인 기록 · 앱 도구 → 할 일 bar · 병렬 묶음 = 단계 하나씩 차례로 (parallelSubagents 아님) · 사람의 허용(다시 묻지 않음)·거절 · Mode 바꾸기
+// X10 workspace 끝까지 (engine_contract와 같은 틀): 한 턴 · 승인 기록 · 앱 도구 → 할 일 bar · 병렬 묶음 = 단계 하나씩 차례로 (parallelSubagents 아님) · 사람의 허용(다시 묻지 않음)·거절 · Mode 바꾸기 · X10e 깃발 없는 단계의 엔진 질문 거절 (v6 U7c)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -400,6 +400,14 @@ try {
   log('X10d 사람의 허용(다시 묻지 않음) → 엔진의 제안 그대로 답 · 외부 도구 승인 기록에 정체(mcp) + 경고 → 거절 = 그 도구만 (턴은 계속) · Mode auto로 바꾸면 도는 세션의 다음 턴부터 (승인 카드 없음)',
     al4?.st === 200 && /도구 허용됨 규칙 .*execpolicy_amendment/.test(ok4?.text || '') && ap5?.tool === 'mcp__slack__send' && same(ap5.mcp, { server: 'slack', tool: 'send' }) && ap5.warn === '외부 서비스 변경 가능' && dn5?.st === 200 && no5?.text === '도구 거절됨:' && !no5.failed
     && ok6?.text === '도구 허용됨' && t6?.permissions === 'acora_ws' && t6.approvalsReviewer === 'auto_review' && !D.approvals.some((x) => x.convId === w4.id && x.status === 'pending'), JSON.stringify({ al4, ok4: ok4?.text, ap5, dn5, no5: no5?.text, ok6: ok6?.text, t6 }));
+  // X10e (v6 U7c) 엔진 질문 입구(requestUserInput)도 ask_user와 같은 거절: 깃발 없는 계획 단계 턴 → 승인 기록 없이 거절 → 단계는 이어 끝남
+  const w5 = await ws.newConv('@나');
+  appMode = 'manual'; ws.permChanged();
+  const pr5 = await ws.startPlan(w5.id, '@나', { nodes: [{ id: 's', kind: 'start' }, { id: 'a', kind: 'step', name: '묻기', items: [{ type: 'query', text: 'TOOL:AskUserQuestion 물어봐' }] }], edges: [E('s', 'a')] });
+  await poll(() => D.convs.find((x) => x.id === w5.id).run?.status === 'done', 15000);
+  const a5 = agentMsgs(w5);
+  log('X10e 깃발 없는 단계의 엔진 질문 = 거절 (카드 없음) · 단계 끝남', !!pr5?.plan && D.convs.find((x) => x.id === w5.id).run?.status === 'done' && a5.length === 1 && a5[0].text === '도구 거절됨:'
+    && !D.approvals.some((x) => x.convId === w5.id), JSON.stringify({ a5: a5.map((x) => x.text), ap: D.approvals.filter((x) => x.convId === w5.id).length }));
 
   // X11 Plugins: 임시 CODEX_HOME (대본 tests/fixtures/codex-cli/home의 사본) · 개인 스킬 폴더 ~/.agents/skills도 임시 사용자 폴더로 (진짜 ~/.codex·~/.agents는 안 읽음)
   {

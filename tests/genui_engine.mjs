@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseUi, uiPlainText } from '../src/genui/expand.js';
 import { genuiNote } from '../server/genui.mjs';
+import { checkForm, formAnswers, formByLabel, FORM_FIELDS_MAX, FORM_FORMAT } from '../shared/genuiForm.mjs';
 import { createMedia, sniffImage, MEDIA_RATE } from '../server/media.mjs';
 import { createAppTools } from '../server/agents/apptools.mjs';
 
@@ -55,9 +56,17 @@ log('U6 H2 양식', fm.components?.[0].component === 'Card' && fm.dataModel?.for
   && btn.action.event.context['검색어']?.['@path'] === '/form/q' && phish.every((x) => /비밀번호|보내기/.test(x.error || '')) && /양식/.test(noForm.error || ''),
   JSON.stringify({ fm: fm.dataModel, btn: btn?.action, phish: phish.map((x) => x.error), noForm }));
 
-// U2 (11-28 P1: workflow는 화면 요소가 아니라 workflow_draft 도구 → 지시문 어디에도 묶음 없음)
+// U6b (v6 U7b) 양식 검사 원본 하나 (shared/genuiForm.mjs): 화면 펼침(expand)과 서버(ask_user)가 같은 검사 · 칸 6개 넘으면 오류 (자르지 않음) · 형식 설명도 같은 상수
+const f7 = Array.from({ length: 7 }, (_, i) => ({ key: 'k' + i, label: '칸' + i })), ck7 = checkForm({ fields: f7 }), ck6 = checkForm({ fields: f7.slice(0, 6) });
+const ckl = checkForm({ title: '조사', fields: [{ key: 'h', label: '가설', type: 'long', value: '| a | b |\n|---|---|' }, { key: 'n', label: '개수', type: 'number' }, { key: 'm', label: '분야', type: 'multi', options: ['AI', '로봇'], value: ['로봇', 'x'] }] });
+log('U6b 양식 검사 공용 · 6개 넘으면 오류', /6개까지/.test(ck7.error || '') && P({ bundle: 'form', fields: f7 }).error === ck7.error && ck6.form?.fields.length === 6 && FORM_FIELDS_MAX === 6 && FORM_FORMAT.includes('6개까지')
+  && ckl.form?.fields[0].type === 'long' && ckl.form.fields[2].value.join() === '로봇' && checkForm({ fields: [{ label: '카드 번호' }] }).error === P({ bundle: 'form', fields: [{ label: '카드 번호' }] }).error
+  && formAnswers(ckl.form, { h: 'x', m: ['AI'], z: 1 }).m.join() === 'AI' && formAnswers(ckl.form, 'x') === null && JSON.stringify(formByLabel(ckl.form, { h: 'x', n: '3', m: [] })) === '{"가설":"x","개수":"3","분야":[]}',
+  JSON.stringify({ ck7, ck6: ck6.error, ckl }));
+
+// U2 (11-28 P1: workflow는 화면 요소가 아니라 workflow_draft 도구 → 지시문 어디에도 묶음 없음 · v6 U7a: 양식도 같음, 묻기 = ask_user 하나)
 const n0 = genuiNote({ viz: 'off' }), n1 = genuiNote({ viz: 'normal', photos: true }), n2 = genuiNote({ viz: 'more', photos: true }), n3 = genuiNote({ viz: 'normal', photos: false });
-log('U2 지시문 단계', /끔/.test(n0) && !/"bundle":"people"/.test(n0) && !/"bundle":"workflow"/.test(n0) && /보통/.test(n1) && /image_fetch\(\{url, page\}\)/.test(n1) && /"bundle":"people"/.test(n1) && /"bundle":"metrics"/.test(n1) && /"bundle":"chart"/.test(n1) && /"bundle":"form"/.test(n1) && /비밀번호·결제·카드/.test(n1) && /display="panel"/.test(n1)
+log('U2 지시문 단계', /끔/.test(n0) && !/"bundle":"people"/.test(n0) && !/"bundle":"workflow"/.test(n0) && /보통/.test(n1) && /image_fetch\(\{url, page\}\)/.test(n1) && /"bundle":"people"/.test(n1) && /"bundle":"metrics"/.test(n1) && /"bundle":"chart"/.test(n1) && ![n0, n1, n2].some((n) => /"bundle":"form"/.test(n)) && /비밀번호·결제·인증번호/.test(n1) && /display="panel"/.test(n1)
   && /많이/.test(n2) && /사진 포함: 꺼짐/.test(n3) && !/image_fetch\(\{url, page\}\)/.test(n3), [n0, n2.slice(0, 40), n3.slice(-80)].join(' | '));
 
 // U3

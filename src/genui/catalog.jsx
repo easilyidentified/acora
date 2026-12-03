@@ -4,11 +4,12 @@ import React from 'react';
 import { z } from 'zod';
 import { Catalog } from '@a2ui/web_core';
 import { CommonSchemas } from '@a2ui/web_core/v1_0';
-import { A2uiText, A2uiImage, A2uiRow, A2uiColumn, A2uiList, A2uiCard, A2uiDivider, A2uiTextField, A2uiChoicePicker, A2uiCheckBox, A2uiButton, BASIC_FUNCTIONS } from '@a2ui/web_core/catalogs/basic/v1';
+import { A2uiText, A2uiImage, A2uiRow, A2uiColumn, A2uiList, A2uiCard, A2uiDivider, TextFieldApi, A2uiChoicePicker, A2uiCheckBox, A2uiButton, BASIC_FUNCTIONS } from '@a2ui/web_core/catalogs/basic/v1';
 import { createComponentImplementation } from '@a2ui/react';
 import WidgetView from '../widgets/Widget.jsx';
 import { checkWidget } from '../widgets/parse.js';
 import WorkflowCard from '../slots/WorkflowCard.jsx';
+import MdField from './MdField.jsx';
 
 const Table = createComponentImplementation({
   name: 'Table',
@@ -69,5 +70,14 @@ const Workflow = createComponentImplementation({
   schema: z.object({ title: z.string().optional(), plan: z.any(), weight: z.number().optional() }),
 }, ({ props }) => (props.plan?.nodes ? <WorkflowCard title={props.title || '이름 없는 workflow'} plan={props.plan} /> : <div className="gu-callout warn"><span>workflow 형식이 맞지 않아요</span></div>));
 
+// 글 칸 (v6 9-1 #2): 양식이 그려지는 모든 곳(대화 속 양식 · 질문 카드)이 이 하나. 긴 글(longText) = md 글 칸 (MdField), 그 밖 = 한 줄·숫자 입력
+const TextField = createComponentImplementation(TextFieldApi, ({ props }) => (
+  <div className="gu-field" data-gu-field={props.variant || 'shortText'}>
+    {props.label ? <label className="gu-field-l">{props.label}</label> : null}
+    {props.variant === 'longText' ? <MdField value={props.value} onChange={(x) => props.setValue?.(x)} label={props.label} placeholder={props.placeholder} />
+      : <input className="gu-field-in" type={props.variant === 'number' ? 'number' : 'text'} value={props.value ?? ''} placeholder={props.placeholder || undefined} aria-label={props.label} onChange={(e) => props.setValue?.(e.target.value)} />}
+  </div>
+));
+
 export const ACORA_CATALOG_ID = 'acora:catalog/v0';
-export const acoraCatalog = new Catalog(ACORA_CATALOG_ID, '1.0', [A2uiText, A2uiImage, A2uiRow, A2uiColumn, A2uiList, A2uiCard, A2uiDivider, A2uiTextField, A2uiChoicePicker, A2uiCheckBox, A2uiButton, Table, Grid, Metric, Link, Callout, Chart, Workflow], BASIC_FUNCTIONS);
+export const acoraCatalog = new Catalog(ACORA_CATALOG_ID, '1.0', [A2uiText, A2uiImage, A2uiRow, A2uiColumn, A2uiList, A2uiCard, A2uiDivider, TextField, A2uiChoicePicker, A2uiCheckBox, A2uiButton, Table, Grid, Metric, Link, Callout, Chart, Workflow], BASIC_FUNCTIONS);

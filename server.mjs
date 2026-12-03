@@ -240,7 +240,7 @@ export function createAppServer() {
   wfCommunity ||= createWfCommunity({ dataDir: DATA_DIR, loadDomainStore }); // Community (11-27 J, 읽기 전용 목록 + 내려받기)
   apps ||= createApps({ loadDomainStore, dataDir: DATA_DIR, workspace });
   plugins ||= createPlugins({ dataDir: DATA_DIR, caps, engines });
-  if (!registry.toolsSet) { workspace.setTools(createAppTools({ loadDomainStore, port: () => PORT, projects: projects.tools, media, ui: () => settings.ui(), home: HOME, workAbs: (a) => workRoot(repo, a).abs, propose: (x) => workspace.propose(x), show: (x) => workspace.showParts(x), automations, resume: (convId, as) => workspace.resumePlan(convId, as), start: (convId, as, plan) => workspace.startPlan(convId, as, plan), ask: (x) => workspace.askUser(x), todos: (x) => workspace.setTodos(x) })); registry.toolsSet = true; }
+  if (!registry.toolsSet) { workspace.setTools(createAppTools({ loadDomainStore, port: () => PORT, projects: projects.tools, media, ui: () => settings.ui(), home: HOME, workAbs: (a) => workRoot(repo, a).abs, propose: (x) => workspace.propose(x), show: (x) => workspace.showParts(x), automations, resume: (convId, as) => workspace.resumePlan(convId, as), start: (convId, as, plan, title) => workspace.startPlan(convId, as, plan, { title }), ask: (x) => workspace.askUser(x), todos: (x) => workspace.setTodos(x) })); registry.toolsSet = true; }
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
