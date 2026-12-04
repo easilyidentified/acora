@@ -1,0 +1,40 @@
+/* md 편집기 (MdEditor.jsx, v7 W13 · 시안 1-1·1-2). 위 줄(머리 + 툴바)은 스크롤해도 붙어 있음. 모서리: 칸 6 · 메뉴 8 */
+.mde { display: flex; flex-direction: column; }
+.mde-top { position: sticky; top: 0; z-index: 3; background: var(--side); }
+.mde-tb { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 0 6px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.mde-b { display: inline-flex; align-items: center; justify-content: center; width: auto; min-width: 30px; height: 30px; padding: 0 4px; gap: 1px; }
+.mde-b.on { background: var(--accent-soft); color: var(--text); }
+.mde-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--line); }
+.mde-hwrap { position: relative; display: inline-flex; }
+.mde-menu { position: absolute; top: 34px; left: 0; z-index: 5; min-width: 120px; padding: 4px; display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-md); box-shadow: var(--shadow); }
+.mde-mi { height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mde-mi:hover { background: var(--hover); }
+.mde-mi.h1 { font-size: 15px; font-weight: 700; } .mde-mi.h2 { font-size: 14px; font-weight: 700; } .mde-mi.h3 { font-size: 13px; font-weight: 700; }
+
+/* CodeMirror 몸 (앱 색) */
+.mde-ed { padding: 4px 0; }
+.mde-ed .cm-editor { min-height: 320px; background: transparent; color: var(--text); }
+.mde-ed .cm-editor.cm-focused { outline: 0; }
+.mde-ed .cm-scroller { font-family: var(--mono); font-size: 12.5px; line-height: 1.75; overflow: visible; }
+.mde-ed .cm-content { caret-color: var(--text); padding: 4px 0; }
+.mde-ed .cm-cursor { border-left-color: var(--text); }
+.mde-ed .cm-selectionBackground, .mde-ed .cm-editor.cm-focused .cm-selectionBackground, .mde-ed .cm-content ::selection { background: var(--accent-soft) !important; }
+.mde-ed .cm-gutters { background: transparent; border: 0; color: var(--dim); }
+.mde-ed .cm-lineNumbers .cm-gutterElement { min-width: 22px; padding: 0 12px 0 0; }
+.mde-ed .cm-activeLine, .mde-ed .cm-activeLineGutter { background: transparent; }
+
+/* 라이브 모드: 글꼴 = 본문, 표시 글자 숨김 (MdEditor liveDecos) */
+.mde.live .cm-scroller { font-family: var(--font); font-size: 13.5px; line-height: 1.6; }
+.mde.live .cm-line { padding: 1px 4px; }
+.mde-h { font-weight: 700; padding-top: 10px !important; }
+.mde-h1 { font-size: 18px; } .mde-h2 { font-size: 15.5px; } .mde-h3 { font-size: 14px; }
+.mde-strong { font-weight: 700; } .mde-em { font-style: italic; } .mde-s { text-decoration: line-through; } .mde-u { text-decoration: underline; text-underline-offset: 3px; }
+.mde-code { font-family: var(--mono); font-size: 12.5px; padding: 1px 4px; background: var(--surface-2); border-radius: var(--r-ctl); }
+.mde-link { text-decoration: underline; text-underline-offset: 2px; }
+.mde-quote { border-left: 2px solid var(--border-2); padding-left: 12px !important; color: var(--muted); }
+.mde-bul { display: inline-block; width: 1em; color: var(--muted); }
+.mde-cb { display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; border: 1px solid var(--dim); border-radius: 4px; }
+.mde-cb.on { background: var(--accent); border-color: var(--accent); }
+.mde-hr { display: inline-block; width: 100%; height: 1px; vertical-align: middle; background: var(--border-2); }
+.mde-w { padding: 6px 4px; font-family: var(--font); font-size: 13.5px; line-height: 1.6; cursor: text; }
+.mde-w .aw-bubble { padding: 0; background: none; }

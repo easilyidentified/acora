@@ -317,13 +317,29 @@ ipcMain.handle('acora:app:pickFolder', async (e) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
-// 폴더에서 보기: '' = 작업 폴더 자체를 엶 · 그 밖 = 그 항목을 고른 채 탐색기·Finder
+// 위치 보이기 한 함수 (v9 K): 폴더 열기(openDir) = 그 폴더를 탐색기·Finder로 · 그 밖 = 그 항목을 고른 채. 없으면 false. 파일을 실행하지 않음 (openPath는 폴더에만)
+async function revealAbs(abs, openDir) {
+  let st; try { st = fs.statSync(abs); } catch { return false; }
+  if (openDir && st.isDirectory()) return (await shell.openPath(abs)) === '';
+  shell.showItemInFolder(abs); return true;
+}
+// 대화 속 file 링크 (v9 K2): 호스트가 빈 file:/// 주소만 → 이 PC 경로 (Windows C:\… · Mac /Users/… 같은 규칙). 다른 컴퓨터 주소(file://host/ · \\…)는 거절 = 탐색기가 로그인 정보를 보내지 않게
+const localOf = (u) => {
+  try { const x = new URL(u); if (x.protocol !== 'file:' || x.hostname) return null; const p = require('url').fileURLToPath(x); return path.isAbsolute(p) && !/^[\\/]{2}/.test(p) ? p : null; } catch { return null; }
+};
+ipcMain.handle('acora:app:revealPath', async (e, url) => {
+  if (!fromApp(e)) throw new Error('FORBIDDEN');
+  if (typeof url !== 'string' || url.length > 4096 || url.includes('\0')) return false;
+  const abs = localOf(url);
+  return abs ? revealAbs(abs, true) : false;
+});
+// 설정 > 데이터 폴더 [열기] (v9 R): 화면은 경로를 주지 않음, 메인이 아는 데이터 폴더
+ipcMain.handle('acora:app:openData', async (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); return revealAbs(DATA, true); });
+// 폴더에서 보기: '' = 작업 폴더 자체를 엶 · 그 밖 = 그 항목을 고른 채 탐색기·Finder (같은 revealAbs)
 ipcMain.handle('acora:app:revealWork', async (e, agentId, p) => {
   if (!fromApp(e)) throw new Error('FORBIDDEN');
   const abs = await resolveWork(agentId, p);
-  if (!abs) return false;
-  if (p === '') return (await shell.openPath(abs)) === '';
-  shell.showItemInFolder(abs); return true;
+  return abs ? revealAbs(abs, p === '') : false;
 });
 ipcMain.handle('acora:app:openWork', async (e, agentId, p) => {
   if (!fromApp(e)) throw new Error('FORBIDDEN');

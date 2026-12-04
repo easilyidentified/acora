@@ -93,3 +93,17 @@ export const IconMusic = (p) => <I {...p}><path d="M9 18V6l11-2v12" /><circle cx
 export const IconShrink = (p) => <I {...p}><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" /></I>;
 export const IconReveal = (p) => <I {...p}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 16v-5M9.5 13.5 12 11l2.5 2.5" /></I>;
 export const IconSpeaker = (p) => <I {...p}><path d="M11 5 6 9H3v6h3l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></I>;
+// md 편집기 툴바 (v7 W13, 시안 1-1): 글자 · 구조 · 블록 · 넣기 (표·코드·이미지·첨부·workflow는 위의 IconTable·IconCode·IconImage·IconClip·IconFlow)
+export const IconBold = (p) => <I {...p}><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" /></I>;
+export const IconItalic = (p) => <I {...p}><path d="M10 5h8M6 19h8M14 5l-4 14" /></I>;
+export const IconUnderline = (p) => <I {...p}><path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" /></I>;
+export const IconStrike = (p) => <I {...p}><path d="M5 12h14M16 7a4 3 0 0 0-4-2c-2.5 0-4 1.3-4 3 0 3.5 8 2.5 8 6.5 0 1.7-1.6 3.5-4.5 3.5A5 4 0 0 1 7 16" /></I>;
+export const IconHeading = (p) => <I {...p}><path d="M6 5v14M18 5v14M6 12h12" /></I>;
+export const IconNumList = (p) => <I {...p}><path d="M10 6h10M10 12h10M10 18h10M4 4.5h1.5V9M4 9h3M4 14.5a1.5 1.5 0 0 1 3 0c0 1.5-3 2-3 4h3" /></I>;
+export const IconTaskList = (p) => <I {...p}><path d="M4 5h5v5H4zM5.5 7.5l1 1 1.5-2M12 7.5h8M4 14h5v5H4zM12 16.5h8" /></I>;
+export const IconQuote = (p) => <I {...p}><path d="M5 5v14M10 8h9M10 12h9M10 16h6" /></I>;
+export const IconRule = (p) => <I {...p}><path d="M4 12h16M7 7h10M7 17h10" /></I>;
+export const IconCodeBlock = (p) => <I {...p}><path d="M4 5h16v14H4zM9 10l-2 2 2 2M15 10l2 2-2 2" /></I>;
+export const IconHtml = (p) => <I {...p}><path d="M4 5h16v14H4zM4 9h16M7 7h.01M9.5 7h.01M10 13l-2 2 2 2M14 13l2 2-2 2" /></I>;
+export const IconLink = (p) => <I {...p}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></I>;
+export const IconPencil = (p) => <I {...p}><path d="M4 20h4L19 9l-4-4L4 16z" /></I>;

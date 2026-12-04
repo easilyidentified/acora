@@ -1,6 +1,6 @@
 // 패널 대화 = agent 일반 대화 시험 (docs/specs/batch-night-1.md [가]). 진짜 claude는 부르지 않음: 가짜 claude(tests/fake-claude.mjs, 답 = '가짜 답: ' + 받은 글 끝 60자)
 // C1 옛 Automation 패널 맥락(ctx wf, 11-28 제거) → 맥락 없음 · C2 아티팩트 맥락(ctx artifact): 저장된 글은 그대로, 세션에는 맥락(끝에 아티팩트 id)이 붙음
-// C3 ctx 없음 → 맥락 없음 · C4 모르는 id·종류 → 맥락 없음 · C5 아티팩트 전용 대화(dashboardId)도 대화 목록에 보임 · C8 대화 origin
+// C3 ctx 없음 → 맥락 없음 · C4 모르는 id·종류 → 맥락 없음 · C5 아티팩트 전용 대화 없음(v9 S5: /conv 길 404, 아티팩트 탭 패널 = 만든 대화 또는 새 대화) · C8 대화 origin
 // 사용: node tests/panel_conv_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -57,18 +57,18 @@ try {
   const c4 = await ask(conv.id, '모르는 것', { kind: 'wf', id: hd.id });
   const c4b = await ask(conv.id, '이상한 종류', { kind: 'zzz', id: hd.id });
   log('C4 모르는 id·종류 → 맥락 없음', /모르는 것$/.test(c4.reply) && /이상한 종류$/.test(c4b.reply), `답 "${c4.reply}" / "${c4b.reply}"`);
-  // C5 아티팩트 전용 대화도 목록에 보임
-  const dc = (await api('POST', `/api/dashboards/${hd.id}/conv`, { as: ME })).body.conv;
+  // C5 아티팩트 전용 대화 길 없음 (v9 S5) · 대화 수 그대로
+  const n5 = ((await api('GET', `/api/convs?${Q}`)).body.convs || []).length;
+  const dc = await api('POST', `/api/dashboards/${hd.id}/conv`, { as: ME });
   const list = (await api('GET', `/api/convs?${Q}`)).body.convs || [];
-  log('C5 아티팩트 전용 대화 목록에 보임', !!dc && list.some((c) => c.id === dc.id && c.dashboardId === hd.id) && list.some((c) => c.id === conv.id), `${list.length}개`);
+  log('C5 아티팩트 전용 대화 길 없음', dc.status === 404 && list.length === n5 && !list.some((c) => c.dashboardId), `${dc.status} ${n5}→${list.length}`);
   // C6 대화 제목: 첫 말 앞 30자(줄바꿈 → 공백), agent 이름·'새 대화'·'아티팩트'일 때만 · 직접 붙인 제목은 둠 · 둘째 말은 안 바꿈
   const long = '첫 번째 말입니다\n둘째 줄까지 이어지는 아주 긴 글이라서 서른 자를 넘깁니다 정말로';
   const cA = (await api('POST', '/api/convs', { as: ME, projectId: ag.id })).body.conv, cB = (await api('POST', '/api/convs', { as: ME })).body.conv;
   await ask(cA.id, long); await ask(cA.id, '두 번째 말'); await ask(cB.id, '  안녕  ');
-  const dc2 = (await api('POST', `/api/dashboards/${hd.id}/conv`, { as: ME })).body.conv; await ask(dc2.id, '패널에서 한 말');
   const cE = (await api('POST', '/api/convs', { as: ME, projectId: ag.id })).body.conv; const tl = (await api('GET', `/api/convs?${Q}`)).body.convs || [];
   const T = (id) => tl.find((c) => c.id === id)?.title;
-  log('C6 대화 제목 = 첫 말', T(cA.id) === long.replace(/\s+/g, ' ').trim().slice(0, 30) && !/\n/.test(T(cA.id)) && T(cB.id) === '안녕' && T(dc2.id) === '패널에서 한 말' && T(cE.id) === ag.name, `${T(cA.id)} | ${T(cB.id)} | ${T(dc2.id)} | ${T(cE.id)}`);
+  log('C6 대화 제목 = 첫 말', T(cA.id) === long.replace(/\s+/g, ' ').trim().slice(0, 30) && !/\n/.test(T(cA.id)) && T(cB.id) === '안녕' && T(cE.id) === ag.name, `${T(cA.id)} | ${T(cB.id)} | ${T(cE.id)}`);
 
   // C8 시작한 곳(origin): 패널이 대화를 만들 때 {kind:'dash', id} 기록 → 목록에 돌려줌. 모양·소유 검증 (옛 kind 'wf'는 11-28부터 400)
   const oW = await api('POST', '/api/convs', { as: ME, projectId: ag.id, origin: { kind: 'wf', id: 'WF-옛것' } });
@@ -84,7 +84,7 @@ try {
   const dashDirP = artifactDirOf(DIR, hd.id), hadDir = !!dashDirP && fs.existsSync(dashDirP);
   const del = await api('DELETE', `/api/agents/${ag.id}?as=${encodeURIComponent(ME)}`);
   const st = (await readStore(DIR)), trashed = fs.readdirSync(path.join(DIR, 'home', '.deleted')).length === 1;
-  const left = (st.convs || []).filter((c) => c.projectId === ag.id).length, leftMsg = (st.messages || []).filter((m) => [conv.id, cA.id, dc2.id].includes(String(m.channelId).replace('conv:', ''))).length;
+  const left = (st.convs || []).filter((c) => c.projectId === ag.id).length, leftMsg = (st.messages || []).filter((m) => [conv.id, cA.id].includes(String(m.channelId).replace('conv:', ''))).length;
   log('C7 agent 지우면 대화·아티팩트도', del.status === 200 && hadDir && !fs.existsSync(dashDirP) && trashed && left === 0 && leftMsg === 0 && !(st.dashboards || []).some((x) => x.projectId === ag.id) && (st.convs || []).some((c) => c.id === cB.id),
     `${del.status} 폴더 ${hadDir} 남은 대화 ${left} 글 ${leftMsg}`);
 } catch (e) {

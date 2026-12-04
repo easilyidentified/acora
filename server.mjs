@@ -10,13 +10,13 @@ import { createWorkspace, pruneApprovals } from './server/agents/workspace.mjs';
 import { createAppTools } from './server/agents/apptools.mjs';
 import { createAutomations } from './server/automations.mjs';
 import { createProjects } from './server/agents/projects.mjs';
+import { watchArtifacts } from './server/artwatch.mjs';
 import { createWorkFolder, workRoot } from './server/agents/workfolder.mjs';
 import { createWfHelper } from './server/wfhelper.mjs';
 import { createPlanSimplify } from './server/plansimple.mjs';
 import { createWfCommunity } from './server/wfcommunity.mjs';
 import { createUpdate } from './server/update.mjs';
 import { createAvatars, AVATAR_BODY_MAX } from './server/agents/avatars.mjs';
-import { createWfCatalog } from './server/wfcatalog.mjs';
 import { createSettings } from './server/settings.mjs';
 import { createBackup } from './server/backup.mjs';
 import { createMedia } from './server/media.mjs';
@@ -33,14 +33,14 @@ let registry = null; // 사람·프로젝트(agent) 등록, 프로세스 상한
 let workspace = null; // Agent 작업공간 (대화)
 let automations = null; // Automation = 시작점에 '언제'가 걸린 workflow (server/automations.mjs, 11-28 C3)
 let projects = null; // 프로젝트 페이지·대시보드·공유
+let artWatch = null; // 아티팩트 파일 감시 (server/artwatch.mjs)
 let workFolder = null; // agent 작업 폴더 API (server/agents/workfolder.mjs, 12-02)
 let avatars = null; // agent 프로필 사진 (server/agents/avatars.mjs)
 let usageSse = null; // 엔진 '마지막 사용량' → SSE 구독 (한 번만)
-let wfCatalog = null; // Workflows 목록 (server/wfcatalog.mjs)
 let wfHelper = null; // Workflow 도우미 (server/wfhelper.mjs)
 let planSimplify = null; // 간단히 보기 노드 요약 (server/plansimple.mjs)
 const appUpdate = createUpdate(); // 새 버전 알림 (server/update.mjs)
-let wfCommunity = null; // Community 목록·내려받기 (server/wfcommunity.mjs)
+let wfCommunity = null; // Workflows 목록 하나 = 서버(Supabase) · Saved·신뢰 · 올리기 (server/wfcommunity.mjs)
 let settings = null; // 앱 설정: AI 권한 모드 (server/settings.mjs)
 let apps = null; // 설치 앱 실행: 앱 파일·앱 통로 /api/app-rpc (server/apps.mjs)
 let plugins = null; // 플러그인 화면: 받은 플러그인에서 MCP·스킬만 꺼내 capabilities에 (server/plugins.mjs)
@@ -234,13 +234,13 @@ export function createAppServer() {
   automations ||= createAutomations({ loadDomainStore, mutateDomain, broadcastSse, workspace }); // 정해진 때 전용 대화에 workflow를 보냄 (채팅과 같은 실행기)
   workFolder ||= createWorkFolder({ loadDomainStore, store: repo });
   projects ||= createProjects({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, store: repo, workspace });
-  wfCatalog ||= createWfCatalog({ loadDomainStore, mutateDomain, sendSseTo, dataDir: DATA_DIR }); workspace.setWfPacks(wfCatalog.find); // Workflows 목록·바로 써보기 (11-27)
-  wfHelper ||= createWfHelper({ dataDir: DATA_DIR, loadDomainStore, packs: wfCatalog.all, commPacks: () => wfCommunity.items() }); // Workflow 도우미 (11-27 I)
+  artWatch ||= watchArtifacts({ root: repo.agentsRoot, idAt: repo.artifactAt, onChange: (id) => projects.fileChanged(id) }); // 아티팩트 파일을 직접 고쳐도 기록·화면 알림 (v9 S6)
+  wfCommunity ||= createWfCommunity({ dataDir: DATA_DIR, loadDomainStore, mutateDomain, sendSseTo }); workspace.setWfPacks(wfCommunity); // Workflows 목록 하나 (v7 W0) · 바로 써보기 = 서버에서 꾸러미를 읽어 대화에 실음
+  wfHelper ||= createWfHelper({ dataDir: DATA_DIR, loadDomainStore, packs: wfCommunity.items }); // Workflow 도우미 (11-27 I, v7 목록 하나)
   planSimplify ||= createPlanSimplify({ dataDir: DATA_DIR, loadDomainStore }); // 간단히 보기 (12-01 G6): 노드마다 몇 단어, 판마다 한 번
-  wfCommunity ||= createWfCommunity({ dataDir: DATA_DIR, loadDomainStore }); // Community (11-27 J, 읽기 전용 목록 + 내려받기)
   apps ||= createApps({ loadDomainStore, dataDir: DATA_DIR, workspace });
   plugins ||= createPlugins({ dataDir: DATA_DIR, caps, engines });
-  if (!registry.toolsSet) { workspace.setTools(createAppTools({ loadDomainStore, port: () => PORT, projects: projects.tools, media, ui: () => settings.ui(), home: HOME, workAbs: (a) => workRoot(repo, a).abs, propose: (x) => workspace.propose(x), show: (x) => workspace.showParts(x), automations, resume: (convId, as) => workspace.resumePlan(convId, as), start: (convId, as, plan, title) => workspace.startPlan(convId, as, plan, { title }), ask: (x) => workspace.askUser(x), todos: (x) => workspace.setTodos(x) })); registry.toolsSet = true; }
+  if (!registry.toolsSet) { workspace.setTools(createAppTools({ loadDomainStore, port: () => PORT, projects: projects.tools, media, ui: () => settings.ui(), home: HOME, workAbs: (a) => workRoot(repo, a).abs, propose: (x) => workspace.propose(x), show: (x) => workspace.showParts(x), wfDraft: (x) => wfCommunity.aiDraft(x), automations, resume: (convId, as) => workspace.resumePlan(convId, as), start: (convId, as, plan, title) => workspace.startPlan(convId, as, plan, { title }), ask: (x) => workspace.askUser(x), todos: (x) => workspace.setTodos(x) })); registry.toolsSet = true; }
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
@@ -290,10 +290,9 @@ export function createAppServer() {
 
       if (await apps.route(req, res, url, { readJsonBody: (r, max) => readJsonBody(r, max || 1024 * 1024), sendJson })) return; // 앱 목록·파일·통로 (저장 1회 1MB, 전체 5MB) · 앱 설치 zip만 30MB
       if (await avatars.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, AVATAR_BODY_MAX), sendJson })) return; // 사진 5MB (base64)
-      if (await wfCatalog.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 16 * 1024), sendJson })) return;
       if (await wfHelper.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 8 * 1024), sendJson })) return;
       if (await planSimplify.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 512 * 1024), sendJson })) return;
-      if (await wfCommunity.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 8 * 1024), sendJson })) return;
+      if (await wfCommunity.route(req, res, url, { readJsonBody: (r, max) => readJsonBody(r, max || 16 * 1024), sendJson })) return; // 소개 글 1MB · 초안 파일 10MB(base64)
       if (await plugins.route(req, res, url, { readJsonBody: (r) => readJsonBody(r, 16 * 1024), sendJson })) return; // 플러그인 화면 (바꾸기는 사람·바탕화면 앱만)
       if (await settings.route(req, res, url, { readJsonBody, sendJson })) return; // 권한 모드·생성형 UI 설정 (사람만)
       if (await backup.route(req, res, url, { readJsonBody, sendJson })) return; // 앱 데이터 백업 GET 상태 · POST 지금 백업 (사람만)

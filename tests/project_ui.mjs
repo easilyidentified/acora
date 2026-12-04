@@ -140,7 +140,7 @@ r.이름_아티팩트_탭 = !!(await noDash(dpane)) && (await ev(`document.query
 r.조회수 = ((await api('GET', `/api/projects/${pj.id}/dashboards?as=%40나`)).find((x) => x.id === hd.id)?.views || 0) >= 1;
 await shot('2_dash_html.png');
 
-// 4. 주소 대시보드 추가 (화면) → dash 탭 (iframe 또는 새 창 안내)
+// 4. 주소 대시보드 추가 (화면) → dash 탭 (iframe 또는 '앱 안에서 열 수 없는 페이지' + [기본 브라우저에서 열기], v8 UrlView)
 await click(`.aw-side [data-project="${pj.id}"]`); // 11-27: 지금 탭에서 agent 페이지로 (탭이 하나씩만 남을 수 있음)
 await until(`!!document.querySelector('${pane} .ag-adddash') && document.querySelectorAll('${pane} .pp-dashrow').length > 0`);
 r.아티팩트줄_버전글없음 = await ev(`(() => { const rows = [...document.querySelectorAll('${pane} .pp-dashrow')]; return rows.length > 0 && rows.every((e) => !/\\bv\\d+\\b/.test(e.textContent) && !e.textContent.includes('조회')); })()`);
@@ -148,7 +148,7 @@ await click(`${pane} .ag-adddash`);
 await type(`${pane} .pp-form input`, 'https://example.com');
 await ev(`document.querySelector('${pane} .pp-form button.pri').click()`);
 const urlTab = await until(`(() => { const t = [...document.querySelectorAll('[data-tab^="dash:"]')].find((e) => e.dataset.tab !== 'dash:${hd.id}'); return t && t.dataset.tab; })()`);
-const urlOk = urlTab && await until(`(() => { const p = document.querySelector('[data-pane="${urlTab}"]'); return p && (!!p.querySelector('iframe') || p.textContent.includes('새 창으로 열기')); })()`, 12000);
+const urlOk = urlTab && await until(`(() => { const p = document.querySelector('[data-pane="${urlTab}"]'); return p && (!!p.querySelector('iframe') || !!p.querySelector('[data-url-view="blocked"] [data-url-out]')); })()`, 12000);
 r.주소대시보드 = !!urlOk;
 if (!r.주소대시보드) console.log('주소', { urlTab, form: await ev(`!!document.querySelector('${pane} .pp-form')`), tabs: await ev(`[...document.querySelectorAll('[data-tab]')].map((e) => e.dataset.tab).join()`), on: await ev(`document.querySelector('.aw-tab.on')?.dataset.tab`) });
 

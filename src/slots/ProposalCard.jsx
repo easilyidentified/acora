@@ -36,7 +36,7 @@ export default function ProposalCard({ msg, ME, onDone }) {
   return (
     <div className={`prop ${p.status} ${auto ? 'auto' : ''}`} data-proposal={p.id} data-status={p.status}>
       <div className="prop-h">{auto ? <IconClock size={15} /> : <IconGear size={15} />}<b>{auto && create ? 'Automation을 만들까요?' : p.title}</b>
-        {auto && <button type="button" className={`ib pl-ib ${big ? 'on' : ''}`} data-prop-big aria-pressed={big} title={big ? '작게' : '크게'} aria-label={big ? '작게' : '크게'} onClick={() => setBig((x) => !x)}><IconExpand size={14} /></button>}
+        {auto && <button type="button" className="ib pl-ib" data-prop-big aria-expanded={big} title={big ? '작게' : '크게'} aria-label={big ? '작게' : '크게'} onClick={() => setBig((x) => !x)}><IconExpand size={14} /></button>}
       </div>
       {auto && (
         <div className="prop-auto">

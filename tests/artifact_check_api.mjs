@@ -37,7 +37,7 @@ ok(names.includes('artifact_check'), '읽기 전용 대화에도 artifact_check 
 const ipc = fakeIpc(good);
 const r2 = await mk(ipc)(ag, { html: '<!DOCTYPE html><html><body>hi</body></html>' });
 const m = ipc.seen[0];
-ok(m.type === 'acora:check' && m.html.includes('data-theme="dark"') && m.csp.includes('sandbox allow-scripts') && m.csp.includes('http://127.0.0.1:4315/lib/') && m.csp.includes("connect-src 'none'"), 'IPC 요청: 앱 테마 + 아티팩트 CSP(sandbox·/lib만)', JSON.stringify(m).slice(0, 200));
+ok(m.type === 'acora:check' && m.html.includes('data-theme="dark"') && m.csp.includes('sandbox allow-scripts') && m.csp.includes('http://127.0.0.1:4315/lib/') && m.csp.includes("connect-src https://fonts.gstatic.com"), 'IPC 요청: 앱 테마 + 아티팩트 CSP(sandbox·/lib만)', JSON.stringify(m).slice(0, 200));
 ok(r2.content[0].type === 'image' && r2.content[0].mimeType === 'image/png' && r2.content[0].data === 'AAAA' && r2.content[1].type === 'text' && JSON.parse(r2.content[1].text).warnings[0] === 'w1', '응답: image(png base64) + text(JSON)');
 
 // 3) id 로 저장본 검사 · 기본 비서 id 거절 · 빈 입력

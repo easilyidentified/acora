@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { IconCompass, IconClock, IconPlay, IconFlow } from './icons.jsx';
-import { packBlanks, timeText, timeTip } from '../../shared/wfpack.mjs';
+import { packBlanks, timeText } from '../../shared/wfpack.mjs';
 import { itemOptional } from '../../shared/plan.mjs';
 import './wfStart.css';
 
@@ -24,7 +24,7 @@ export default function WfStart({ msg, conv, onStart, onEdit }) {
   const go = async () => { setBusy(true); try { const r = await onStart(fill(w.plan, vals), msg.id); if (r?.card) setBusy(false); } catch { setBusy(false); /* 오류 알림은 onStart가 띄움 */ } };
   return (
     <div className="wfs" data-wf-start={w.id || ''}>
-      <div className="wfs-h"><IconCompass size={15} /><b>{w.title}</b>{w.time && <span className="wfs-time" title={timeTip(w)}><IconClock size={12} />{timeText(w)}</span>}</div>
+      <div className="wfs-h"><IconCompass size={15} /><b>{w.title}</b>{w.id && <span className="wfs-time" title="작성자 예상"><IconClock size={12} />{timeText(w.time)}</span>}</div>
       {w.summary && <div className="wfs-sum">{w.summary}</div>}
       <ol className="wfs-steps">{steps.map((n, i) => <li key={n.id}><span className="wfs-num">{i + 1}</span>{n.name || '단계'}{n.pause && <span className="wfs-chk" title="이 단계 뒤 멈추고 확인">확인</span>}</li>)}</ol>
       {blanks.length > 0 && (

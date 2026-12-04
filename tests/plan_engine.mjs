@@ -3,11 +3,9 @@
 // G5 공식 꾸러미 8개 통과 · G6 첫 묶음(시작점 병렬·옛 계획) · G7 번호·지도에 시작점 · G8 언제 형식 · G9 화살표 꺾임 보존 · G10 배치 · G12 도구 입력 스키마 ↔ 검사 같은 판정
 // G16 답변 형식 칸 answer (12-02 T7) · G17 '다시 돌 차례' run.again (12-02 T6) · G18 보충 내용 파일 지시·앞 단계 결과·파일 이름·옛 첨부 경로 (v5 S6)
 // G19 실제 계획 b1·b2 함께 · G20 지름길 · G21 옛 태그 별칭 · G22 회차 이름 (v6 U7f·U8·U2)
-import fs from 'node:fs';
-import path from 'node:path';
 import { checkPlan, cleanPlan, cleanWhen, whenText, layoutPlan, nodeHeight, START_GAP, PLAN_SCHEMA, WHEN_SCHEMA } from '../shared/plan.mjs';
 import { planOrder, planStart, planBack, stepFile, keepsFile, CONV_DIR } from '../shared/planOrder.mjs';
-import { checkPack, planWithResult } from '../shared/wfpack.mjs';
+import { checkPack } from '../shared/wfpack.mjs';
 import { planFirst, planMap, planPick, planNexts, planAdvance, LOOP_MAX, loopError, partsToAI, stepText, groupText, judgeText, attPath } from '../server/agents/workspace.mjs';
 import { ANSWER, handoff } from '../shared/terms.mjs';
 import { checkAuto } from '../server/automations.mjs';
@@ -47,15 +45,6 @@ const empty = checkPlan({ nodes: [{ id: 'a', kind: 'step', items: [] }], edges: 
 log('G4 말없이 안 바꿈', /닿지 않는 노드: b\(정리\)/.test(lost.error) && dup?.edges.length === 2 && /출구는 yes·no/.test(badPort.error) && /도착 노드 "zz"/.test(noTo.error) && /자기 자신/.test(self.error)
   && /id/.test(badId.error) && /중복/.test(dupId.error) && /kind/.test(badKind.error) && /할 일 글/.test(empty.error) && cleanPlan({ nodes: [], edges: [] }) === null,
   [lost.error, badPort.error, noTo.error].join(' | '));
-
-// G5 공식 꾸러미
-const B = path.join(import.meta.dirname, '..', 'workflows', 'built'), packs = [];
-for (const id of fs.readdirSync(B)) for (const v of fs.readdirSync(path.join(B, id))) {
-  const c = checkPack(JSON.parse(fs.readFileSync(path.join(B, id, v, 'workflow.json'), 'utf8')), { official: true, id, version: v });
-  const ck = c.error ? { error: c.error } : checkPlan(planWithResult(c)), again = ck.plan && checkPlan(ck.plan); // 한 번 고친 것을 다시 넣어도 같음
-  packs.push(`${id}: ${ck.error || (JSON.stringify(again.plan) === JSON.stringify(ck.plan) ? 'ok' : '다시 넣으면 달라짐')}`);
-}
-log('G5 공식 꾸러미 8개 통과', packs.length === 8 && packs.every((x) => x.endsWith(': ok')), packs.filter((x) => !x.endsWith(': ok')).join(' | ') || `${packs.length}개`);
 
 // G6 첫 묶음
 const p6 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('a'), st('b'), br('q'), st('d')], edges: [E('s', 'out', 'a'), E('s', 'out', 'b'), E('s', 'out', 'q'), E('a', 'out', 'd'), E('b', 'out', 'd'), E('q', 'yes', 'd')] });
@@ -188,13 +177,13 @@ log('G19 실제 계획: a 뒤 b1·b2 함께 · 번호 2·2 · 되돌아감 = g�
 const p20 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, st('A'), st('B'), st('C')], edges: [E('s', 'out', 'A'), E('A', 'out', 'B'), E('B', 'out', 'C'), E('s', 'out', 'C')] });
 const pick20 = planPick(p20, { done: [], queue: ['A', 'C'] }), o20 = planOrder(p20);
 log('G20 지름길: C가 B를 기다림 · 번호 1·2·3', pick20.join() === 'A' && !planBack(p20).size && o20.num.A === 1 && o20.num.B === 2 && o20.num.C === 3, `${pick20} ${JSON.stringify(o20.num)}`);
-// G21 (v6 U8) 옛 태그 별칭: url → 자료 · ban → 규칙으로 읽음 (단계 글) · 공식 꾸러미(옛 태그 파일 그대로)도 검사 통과 + 새 태그로 바뀜 · 결과 틀 = out
+// G21 (v6 U8) 옛 태그 별칭: url → 자료 · ban → 규칙으로 읽음 (단계 글) · 꾸러미(옛 태그 그대로)도 검사 통과 + 새 태그로 바뀜
 const p21 = cleanPlan({ nodes: [{ id: 's', kind: 'start' }, { id: 'a', kind: 'step', items: [{ type: 'query', text: 'a' }, { type: 'url', text: 'https://x.kr' }, { type: 'ban', text: '추측' }, { type: 'out', text: '표' }, { type: 'blank', label: '주제', text: 'AI' }] }], edges: [E('s', 'out', 'a')] });
-const t21 = stepText(p21, p21.nodes[1]), raw21 = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'workflows', 'built', 'acora.company-memo', '1.0.0', 'workflow.json'), 'utf8'));
-const old21 = raw21.plan.nodes.flatMap((n) => n.items.map((i) => i.type)), pk21 = checkPack(raw21, { official: true }), new21 = pk21.plan?.nodes.flatMap((n) => n.items) || [];
-log('G21 옛 태그 별칭 (단계 글 · 공식 꾸러미)', t21 === '[계획 단계 1/1]\n- 할 일: a\n- 자료: https://x.kr\n- 규칙: 추측\n- 결과: 표\n- 주제: AI'
+const t21 = stepText(p21, p21.nodes[1]), raw21 = { id: 'kim.memo', version: '1.0.0', title: '메모', time: null, plan: { nodes: [{ id: 'a', kind: 'step', items: [{ type: 'url', text: 'https://x.kr' }, { type: 'ban', text: '추측' }, { type: 'blank', label: '회사(선택)', text: '' }] }], edges: [] } };
+const old21 = raw21.plan.nodes.flatMap((n) => n.items.map((i) => i.type)), pk21 = checkPack(raw21), new21 = pk21.plan?.nodes.flatMap((n) => n.items) || [];
+log('G21 옛 태그 별칭 (단계 글 · 꾸러미)', t21 === '[계획 단계 1/1]\n- 할 일: a\n- 자료: https://x.kr\n- 규칙: 추측\n- 결과: 표\n- 주제: AI'
   && old21.some((t) => t === 'url' || t === 'ban') && !pk21.error && new21.every((i) => ['query', 'ref', 'rule', 'out', 'blank'].includes(i.type)) && new21.filter((i) => i.type === 'blank').every((i) => typeof i.optional === 'boolean')
-  && planWithResult(pk21).nodes.some((n) => n.items.at(-1)?.type === 'out'), `${t21.replace(/\n/g, '/')} | ${pk21.error || ''}`);
+  && pk21.plan.nodes[0].items.map((i) => i.type).join() === 'ref,rule,blank' && pk21.plan.nodes[0].items[2].optional === true, `${t21.replace(/\n/g, '/')} | ${pk21.error || ''}`);
 // G22 (v6 U2) 보충 파일 회차 이름: 1회차 접미사 없음 · 2회차부터 -k
 log('G22 보충 파일 회차 이름', stepFile(2, 'b1') === '2-b1.md' && stepFile(2, 'b1', 1) === '2-b1.md' && stepFile(2, 'b1', 2) === '2-b1-2.md' && stepFile(3, '', 3) === '3-단계-3.md');
 // G23 (v6 U7g) Automation 등록: 빈칸(필수)이 비면 한 줄 오류 (물을 사람 없음) · 빈칸(선택)은 비어도 됨

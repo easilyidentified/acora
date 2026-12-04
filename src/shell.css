@@ -109,7 +109,7 @@
 @keyframes m-swap { from { translate: 0 4px; opacity: 0; } }      /* 탭 내용: 4px 올라오며 바뀜 */
 @keyframes m-drop-in { from { translate: 0 -8px; opacity: 0; } } /* 알림: 위에서 내려옴 */
 @keyframes m-drop-out { to { opacity: 0; } }
-@keyframes m-panel-in { from { margin-right: calc(-1 * var(--panel-w)); } } /* 옆 패널: 오른쪽에서, 본문은 폭만 줄어듦 */
+@keyframes m-panel-in { from { translate: 100% 0; } } /* 옆 패널: 패널만 오른쪽에서 (본문 폭은 한 번에 바뀜 = 프레임마다 다시 배치 안 함, v9 S4 실측: 배치 10회 124~176ms → 5회 60~76ms) */
 @keyframes m-panel-body { from { translate: 16px 0; opacity: 0; } }
 @keyframes m-spin { to { rotate: 360deg; } }
 [data-leaving] { pointer-events: none; }
@@ -136,9 +136,9 @@
 .m-tabs > [role="tab"] { border-bottom-color: transparent !important; }
 .m-tabs > [role="tab"]::after { content: none !important; }
 .m-swap { animation: m-swap var(--d-mid) var(--e-out); }
-/* 채팅 옆 패널 · 아티팩트 패널: 오른쪽에서 밀려 들어옴, 본문은 폭만 줄어듦 (--panel-w = 패널 너비, 부모는 overflow-x: clip) */
+/* 채팅 옆 패널 · 아티팩트 패널: 오른쪽에서 밀려 들어옴 (부모는 overflow-x: clip) */
 :is(.csp, .av-panel, .aw-artpanel) { animation: m-panel-in var(--d-slow) var(--e-out); }
-:is(.csp, .av-panel, .aw-artpanel) > * { animation: m-panel-body var(--d-slow) var(--e-out); }
+:is(.csp, .av-panel) > *, .aw-artpanel > .aw-artbody { animation: m-panel-body var(--d-slow) var(--e-out); } /* 아티팩트 창: 바깥 칸·본문은 panel이 있는 동안 그대로 = 다른 아티팩트로 바꿔도 다시 안 돎 (v9 S3) */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 

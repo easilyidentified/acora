@@ -1,0 +1,6 @@
+/* 코드 상자 복사 단추 (v9 I): 상자 오른쪽 위, 마우스를 올리면 보임 (키보드로 오면 보임) */
+.md-code { position: relative; }
+.md-code > pre { margin-bottom: 10px; }
+.md-copy { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--muted); opacity: 0; transition: opacity .12s; cursor: pointer; }
+.md-code:hover .md-copy, .md-copy:focus-visible { opacity: 1; }
+@media (hover: none) { .md-copy { opacity: 1; } }

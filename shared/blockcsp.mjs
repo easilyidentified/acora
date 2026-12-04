@@ -21,19 +21,26 @@ export function blockCsp({ base, allow = [], sandbox = false }) {
 }
 // 블록 파일 주소의 폴더 부분 (id·version은 [\w.-]만이라 그대로 씀)
 export const blockBase = (origin, ref) => { const [id, ver] = String(ref).split('@'); return `${origin}/api/blocks/${id}/${ver}/`; };
-// 아티팩트(AI가 만든 단일 HTML) 격리 규칙: 인터넷 끊김 + 앱 내장 라이브러리(origin/lib/)만. origin = 'http://127.0.0.1:포트'
-// 채팅 속 iframe(srcdoc의 meta + iframe csp 속성)과 서버 /raw 응답 헤더(sandbox: true)가 같은 문자열을 쓰게
+// 아티팩트(AI가 만든 단일 HTML) 규칙 = Claude 아티팩트와 같은 접속 (v9 A1): 지침 원문(server/agents/artifact-guide/pages.md "What a page may load")의 호스트만
+//   + 앱 내장 라이브러리(origin/lib/, 저장된 옛 아티팩트가 참조 · 지침에는 안내 안 함, A4). connect-src = Claude 실측(12-04: fetch는 fonts.gstatic만 됨)
+// 채팅 속 iframe(srcdoc의 meta + iframe csp 속성)·서버 /raw 응답 헤더(sandbox: true)·확인 창이 같은 문자열을 씀. origin = 'http://127.0.0.1:포트'
+export const ARTIFACT_HOSTS = {
+  script: ['https://cdnjs.cloudflare.com', 'https://cdn.jsdelivr.net/npm/', 'https://cdn.jsdelivr.net/pyodide/', 'https://cdn.jsdelivr.net/gh/python-visualization/', 'https://unpkg.com', 'https://cdn.tailwindcss.com', 'https://code.jquery.com', 'https://cdn.plot.ly'],
+  style: ['https://fonts.googleapis.com'],
+  font: ['https://fonts.gstatic.com'],
+  connect: ['https://fonts.gstatic.com'],
+};
 export function artifactCsp(origin, { sandbox = false } = {}) {
-  const lib = `${origin}/lib/`;
+  const lib = `${origin}/lib/`, H = ARTIFACT_HOSTS;
   return [
     sandbox && 'sandbox allow-scripts',
     "default-src 'none'",
-    `script-src 'unsafe-inline' ${lib}`,
-    `style-src 'unsafe-inline' ${lib}`,
+    `script-src 'unsafe-inline' ${lib} ${H.script.join(' ')}`,
+    `style-src 'unsafe-inline' ${lib} ${H.style.join(' ')}`,
     `img-src data: blob: ${lib}`,
-    `font-src data: ${lib}`,
+    `font-src data: ${lib} ${H.font.join(' ')}`,
     'media-src data: blob:',
-    "connect-src 'none'",
+    `connect-src ${H.connect.join(' ')}`,
     "form-action 'none'",
   ].filter(Boolean).join('; ');
 }

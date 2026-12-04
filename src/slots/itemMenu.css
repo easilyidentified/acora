@@ -36,3 +36,5 @@
 .aw-dd.im-menu .im-noic { width: 16px; flex: none; }
 .aw-dd.im-menu button kbd { margin-left: auto; padding-left: 16px; font: inherit; font-size: 11px; color: var(--faint); }
 .aw-dd.im-menu button:disabled { color: var(--faint); opacity: .6; pointer-events: none; }
+/* 앱 밖으로 나가는 일 (v8 X12, act.out): 글 오른쪽 끝 작은 ↗ */
+.aw-dd.im-menu button > span + svg.ic { margin-left: auto; padding-left: 12px; box-sizing: content-box; color: var(--faint); }

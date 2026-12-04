@@ -60,6 +60,8 @@ const t3b = await top(), g3 = await gap();
 await shot('scroll_1_up.png');
 r.S3_위로_올리면_안끌려감 = t3a === 200 && Math.abs(t3b - 200) <= 2 && g3 > 500;
 if (!r.S3_위로_올리면_안끌려감) console.log({ t3a, t3b, g3 });
+// S6a (v9 N) 위로 올린 채 답하는 중 = 맨 아래로 단추가 점 3개
+r.S6a_위면_단추_답중점 = !!(await until(`document.querySelector('${pane} [data-jump-bottom]')?.dataset.working === '1' && !!document.querySelector('${pane} [data-jump-bottom]').querySelector('.jb-dots')`, 3000));
 
 // S4 맨 아래로 내리면 다시 따라감
 await ev(`(() => { const s = ${SC}; s.scrollTop = s.scrollHeight; })(), true`); await sleep(300);
@@ -67,7 +69,16 @@ await live({ partial: lines(110) }); await until(`(document.querySelector('${pan
 const g4 = await gap();
 r.S4_맨아래로_다시_따라감 = g4 <= 2;
 if (!r.S4_맨아래로_다시_따라감) console.log({ g4 });
+r.S6b_맨아래면_단추없음 = !!(await until(`!document.querySelector('${pane} [data-jump-bottom]')`, 3000));
 await live({ working: false });
+
+// S6c (v9 N) 답이 끝난 뒤 위로 = ↓ 단추 · 누르면 맨 아래 · 단추 사라짐
+await ev(`${SC}.scrollTop = 0; true`); await sleep(300);
+const j6 = await until(`document.querySelector('${pane} [data-jump-bottom]')?.dataset.working === '0' && !!document.querySelector('${pane} [data-jump-bottom]').querySelector('svg')`, 3000);
+await ev(`document.querySelector('${pane} [data-jump-bottom]').click(), true`); await sleep(300);
+const g6 = await gap(), j6b = await until(`!document.querySelector('${pane} [data-jump-bottom]')`, 2000);
+r.S6c_단추누르면_맨아래 = !!j6 && g6 <= 2 && !!j6b;
+if (!r.S6c_단추누르면_맨아래) console.log({ j6, g6, j6b });
 
 // S5 위로 올린 채 내가 보내면 맨 아래로 (보낸 글이 보임)
 await ev(`${SC}.scrollTop = 0; true`); await sleep(300);

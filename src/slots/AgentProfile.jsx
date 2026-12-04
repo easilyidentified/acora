@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MD_PLUGINS, CodeBlock } from '../md.jsx';
 import { api, when, q, onSse } from './awUtil.js';
 import { MODE_ITEMS } from './Composer.jsx';
 import AiPick from './AiPick.jsx';
@@ -196,7 +196,7 @@ function Memory({ id, as, memory, edit, setEdit, onSaved }) {
   );
   return (
     <div className="ap-pane">
-      <div className="ap-md">{text ? <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown> : <div className="ap-empty">비어 있음</div>}</div>
+      <div className="ap-md">{text ? <Markdown remarkPlugins={MD_PLUGINS} components={{ pre: CodeBlock }}>{text}</Markdown> : <div className="ap-empty">비어 있음</div>}</div>
       <div className="ap-acts">
         <span className="ap-meta" title="마지막 갱신">{memory.updatedAt ? when(memory.updatedAt) : ''}</span>
         {s.view}

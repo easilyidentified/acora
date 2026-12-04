@@ -14,6 +14,7 @@ import './artifactView.css';
 import './panelChat.css';
 import { useRise } from '../motion.js';
 import { useStickToBottom } from './useStickToBottom.js';
+import JumpBottom from './JumpBottom.jsx';
 import { LimitLine } from './LimitLine.jsx'; // 한도 기다림 줄 (v5 S3)
 
 /**
@@ -21,7 +22,7 @@ import { LimitLine } from './LimitLine.jsx'; // 한도 기다림 줄 (v5 S3)
  * - 대화 = 그 Workflow/아티팩트가 속한 agent의 일반 대화(conv). 대화 목록·agent 화면·최근 대화에 보임
  * - 왼쪽 위 시계 버튼: 이 agent의 대화 목록(GET /api/convs 중 projectId 같은 것) → 골라 이어 하기 · '새 대화'(보낼 때 만듦)
  *   이 패널(이 Workflow·아티팩트)에서 시작한 대화(conv.origin {kind:'wf'|'dash', id}, 아티팩트 전용 대화는 dashboardId)가 먼저, 나머지는 '모든 채팅 보기' 행을 눌러 펼침 (origin 없는 옛 대화는 나머지 쪽)
- * - 패널별 마지막 대화 기억: localStorage[storeKey] = convId | '-'(새 대화). 없으면 fallback()(아티팩트: 전용 대화) 또는 새 대화
+ * - 패널별 마지막 대화 기억: localStorage[storeKey] = convId | '-'(새 대화). 없으면 fallback()(아티팩트: 만든 대화 dashboard.convId) 또는 새 대화. 고른 대화가 없어졌거나 다른 agent 것 = 다음 차례
  * - fixed = 대화 id 하나로 고정 (Automation 화면 = 그 Automation 전용 대화, A3): 기억·시계 버튼 없음
  * - via = 보낸 화면 (서버 conv.surface, 없으면 agent). Automation 화면 = 'automation' → 전용 대화가 대화 목록에 안 나옴 그대로 (12-01 C)
  * - 보내는 말마다 ctx {kind:'wf'|'artifact'|'automation', id} → 서버가 세션에만 짧은 맥락을 붙임 (대화 기록 글에는 없음)
@@ -79,33 +80,37 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
   const [partial, setPartial] = useState('');
   const [list, setList] = useState(null); // 히스토리 목록 (열림이면 배열)
   const [allOpen, setAllOpen] = useState(false); // '모든 채팅 보기' 펼침
-  const [scrollBox, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
+  const [scrollBox, toBottom, stuck] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
   useEffect(() => { toBottom(); }, [convId, toBottom]); // 다른 대화로 바꿈 = 맨 아래부터
   const msgsBox = useRef(null);
   useRise(msgsBox, !!data.conv); // 새 메시지만 올라옴 (src/motion.js)
   const seq = useRef(0);
   const histRef = useRef(null);
 
-  const pick = useCallback((id) => { setConvId(id); writeKey(storeKey, id || '-'); setList(null); setAllOpen(false); }, [storeKey]);
-  useEffect(() => {
-    let off = false;
-    const k = fixed ? '' : readKey(storeKey);
-    if (fixed) setConvId(fixed);
-    else if (k) setConvId(k === '-' ? '' : k);
-    else if (fallback) fallback().then((id) => { if (!off) setConvId(id || ''); }).catch(() => { if (!off) setConvId(''); });
-    else setConvId('');
-    return () => { off = true; };
+  // 대화 고르는 순서 하나 (v9 S5): 기억한 대화(사람이 고른 새 대화 '-' 포함) → fallback()(아티팩트 = 만든 대화) → 새 대화('' = 첫 말을 보낼 때 생김)
+  //   지금 대화가 지워졌거나 다른 agent 것이면 다음 차례로 (from = 다음 차례 번호). stage = 지금 대화가 몇째 차례에서 왔나
+  const stage = useRef(0), turn = useRef(0);
+  const resolve = useCallback((from = 0) => {
+    const n = ++turn.current, set = (s, id) => { if (n === turn.current) { stage.current = s; setConvId(id); } };
+    if (fixed) { set(0, fixed); return; }
+    const k = from <= 0 ? readKey(storeKey) : '';
+    if (k) set(0, k === '-' ? '' : k);
+    else if (from <= 1 && fallback) fallback().then((id) => set(id ? 1 : 2, id || '')).catch(() => set(2, ''));
+    else set(2, '');
   }, [storeKey, fixed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = useCallback((id) => { ++turn.current; stage.current = 0; setConvId(id); writeKey(storeKey, id || '-'); setList(null); setAllOpen(false); }, [storeKey]);
+  const next = useCallback(() => { if (fixed) { pick(''); return; } if (stage.current === 0) writeKey(storeKey, ''); resolve(stage.current + 1); }, [fixed, pick, resolve, storeKey]);
+  useEffect(() => { resolve(0); }, [resolve]);
 
   const load = useCallback(() => {
     const n = ++seq.current;
     if (!convId) { setData(EMPTY); setPartial(''); return Promise.resolve(); }
     return api('GET', `/api/convs/${convId}/messages?${q(ME)}`).then((d) => {
       if (n !== seq.current) return;
-      if ((d.conv?.projectId || null) !== (agentId || null)) { pick(''); return; } // 다른 agent 대화(Workflow를 옮김 등) → 새 대화
+      if ((d.conv?.projectId || null) !== (agentId || null)) { next(); return; } // 다른 agent 대화(Workflow를 옮김 등) → 다음 차례
       setData(d); setPartial(d.working ? d.partial || '' : '');
-    }).catch((e) => { if (n === seq.current && (e.status === 404 || e.status === 403)) pick(''); }); // 지운 대화 → 새 대화
-  }, [convId, ME, pick, agentId]);
+    }).catch((e) => { if (n === seq.current && (e.status === 404 || e.status === 403)) next(); }); // 지운 대화 → 다음 차례
+  }, [convId, ME, next, agentId]);
   useEffect(() => { setTestMsgs([]); load(); }, [load]);
   useEffect(() => {
     if (!testMode() || !convId) return undefined;
@@ -210,7 +215,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
     <div className="av-chat pc" ref={rootRef} data-pc data-conv={convId || ''} data-conv-view={convId || ''}>
       <div className="pc-h">
         {!fixed && <div className="pc-hist" ref={histRef}>
-          <button className={`ib wf-ib pc-ib ${list ? 'on' : ''}`} data-pc-history aria-expanded={!!list} title="대화 기록" aria-label="대화 기록" onClick={openList}><IconClock size={15} /></button>
+          <button className="ib wf-ib pc-ib" data-pc-history aria-haspopup="menu" aria-expanded={!!list} title="대화 기록" aria-label="대화 기록" onClick={openList}><IconClock size={15} /></button>
           {list && (
             <div className="pc-menu" role="menu" aria-label="대화 기록" data-pc-list>
               <button role="menuitem" className="pc-new" data-pc-new title="새 대화" onClick={() => pick('')}><IconPlus size={14} /><span>새 대화</span></button>
@@ -245,6 +250,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
           {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
         </div>
       </div>
+      <JumpBottom stuck={stuck} working={!!data.working} onClick={toBottom} />
       <div className="av-composer">
         <Composer convId={convId || null} conv={data.conv} agent={null} started={(data.messages || []).length > 0} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText} onSend={send} onStop={stop} working={data.working}
           placeholder={placeholder} flash={flash} onChanged={load} inputProps={{ 'data-pc-input': '', disabled: convId === null, title: tip }} sendProps={{ 'data-pc-send': '' }}

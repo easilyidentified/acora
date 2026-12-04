@@ -39,8 +39,8 @@ const openSettings = async () => {
 let g0 = null; for (let i = 0; i < 40; i++) { g0 = await get(); if (g0.count >= 1) break; await sleep(250); } // 시작 때 자동 백업
 await openSettings();
 const u1 = await until(`(() => { const s = document.querySelector('${S}'), l = s?.querySelector('[data-backup-last]'); return l && l.textContent !== '확인 중…' && { sec: s.querySelector('.st-k').textContent, tip: s.querySelector('.st-k').title, last: l.textContent,
-  now: s.querySelector('[data-backup-now]')?.textContent, open: !!s.querySelector('[data-backup-open]'), muted: s.querySelectorAll('.aw-muted').length, after: !!document.querySelector('[data-settings] [data-set-row="datadir"] [data-datadir]') }; })()`);
-r.U1_줄 = g0.count >= 1 && u1?.sec === '자동 백업' && u1.tip === TIP && u1.last === fmt(g0.last) && u1.now === '지금 백업' && !u1.open && u1.muted === 0 && u1.after;
+  now: s.querySelector('[data-backup-now]')?.textContent, open: !!s.querySelector('[data-backup-open]'), muted: s.querySelectorAll('.aw-muted').length, after: !!document.querySelector('[data-settings] [data-set-row="datadir"] [data-datadir]'), dataOpen: !!document.querySelector('[data-datadir-open]') }; })()`);
+r.U1_줄 = g0.count >= 1 && u1?.sec === '자동 백업' && u1.tip === TIP && u1.last === fmt(g0.last) && u1.now === '지금 백업' && !u1.open && u1.muted === 0 && u1.after && !u1.dataOpen; // 브라우저 = 데이터 폴더 [열기] 없음 (v9 R)
 if (!r.U1_줄) console.log({ g0, u1 });
 
 // U2
@@ -51,12 +51,15 @@ r.U2_지금백업 = g1.count === g0.count + 1 && u2 === fmt(g1.last);
 if (!r.U2_지금백업) console.log({ g0, g1, u2 });
 
 // U3 바탕화면 앱 다리 흉내 (이 시험만, 끝나면 뺌)
-const { identifier } = (await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.acoraDesktop = { openBackups: () => { window.__openedBackups = (window.__openedBackups || 0) + 1; return Promise.resolve(true); } };` })).result;
+const { identifier } = (await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.acoraDesktop = { openBackups: () => { window.__openedBackups = (window.__openedBackups || 0) + 1; return Promise.resolve(true); }, openData: () => { window.__openedData = (window.__openedData || 0) + 1; return Promise.resolve(true); } };` })).result;
 await openSettings();
 await until(`!!document.querySelector('${S} [data-backup-open]')`);
 const label = await ev(`document.querySelector('${S} [data-backup-open]').textContent`);
 await ev(`document.querySelector('${S} [data-backup-open]').click(), true`);
 const opened = await until(`window.__openedBackups === 1`);
+// v9 R 데이터 폴더 [열기] = 같은 다리 규칙 (메인이 아는 데이터 폴더)
+await ev(`document.querySelector('[data-datadir-open]')?.click(), true`);
+r.R_데이터폴더_열기 = !!(await until(`window.__openedData === 1 && document.querySelector('[data-datadir-open]').textContent === '열기'`, 3000));
 await call('Page.removeScriptToEvaluateOnNewDocument', { identifier });
 await go(`${BASE}/?mode=agent`);
 r.U3_폴더열기_다리 = label === '폴더 열기' && opened === true;

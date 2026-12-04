@@ -98,6 +98,18 @@ try {
   const pt = await api('PATCH', `/api/dashboards/${dash.id}`, { as: '@나', title: '매출 현황 (주간)' });
   const v9 = await api('GET', `/api/dashboards/${dash.id}?as=${me}&v=9`);
   log('P5d 제목 변경·옛 ?v= 무시', pt.status === 200 && pt.body.dashboard.title === '매출 현황 (주간)' && v9.status === 200 && v9.body.html === h1, `patch ${pt.status} v9 ${v9.status}`);
+  // P5e 바깥 주소 아티팩트 (v8 X1·X10·X11): 같은 주소(정규화한 href) = 같은 항목, 제목은 덮어쓰지 않음 · 사람이 바꾼 이름 유지 · 지우기 = 목록에서만
+  const ext = 'https://claude.ai/public/artifacts/abc-123';
+  const e1 = await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'url', title: 'AI가 지은 이름', url: ext });
+  const e2 = await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'url', title: '다른 이름', url: 'https://CLAUDE.ai/public/artifacts/abc-123' });
+  const eRn = await api('PATCH', `/api/dashboards/${e1.body.dashboard?.id}`, { as: '@나', title: '사람이 바꾼 이름' });
+  const e3 = await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'url', title: 'AI가 또 지음', url: ext });
+  const eList = (await api('GET', `/api/projects/${A.id}/dashboards?as=${me}`)).body.filter((x) => x.url === ext);
+  const eDel = await api('DELETE', `/api/dashboards/${e1.body.dashboard?.id}?as=${me}`);
+  const eGone = (await api('GET', `/api/dashboards/${e1.body.dashboard?.id}?as=${me}&meta=1`)).status;
+  log('P5e 같은 주소 = 같은 항목 · 제목 유지 · 이름 바꾸기 · 빼기', e1.status === 201 && e2.body.dashboard?.id === e1.body.dashboard?.id && e2.body.dashboard?.title === 'AI가 지은 이름'
+    && eRn.status === 200 && e3.body.dashboard?.id === e1.body.dashboard?.id && e3.body.dashboard?.title === '사람이 바꾼 이름' && eList.length === 1 && eList[0].title === '사람이 바꾼 이름'
+    && eDel.status === 200 && eGone === 404, `추가 ${e1.status}·${e2.body.dashboard?.title}·${e3.body.dashboard?.title} 목록 ${eList.length} 지움 ${eDel.status}→${eGone}`);
   // P5e 버전 기록 없음: 같은 id로 저장 = 덮어씀 (파일 하나, 기록 1개)
   const ow = await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'html', id: dash.id, html: h2 });
   const g2 = (await api('GET', `/api/dashboards/${dash.id}?as=${me}`)).body;

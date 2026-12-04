@@ -1,17 +1,27 @@
-// 가짜 Supabase (시험 전용): Acora가 쓰는 만큼만 흉내 — 익명·이메일 코드 로그인, workflows·likes 표와 행 보안 규칙(supabase/schema.sql)
+// 가짜 Supabase (시험 전용): Acora가 쓰는 만큼만 흉내 — 익명·이메일 코드 로그인, workflows·likes·profiles 표와 행 보안 규칙(supabase/schema.sql · 002 · 003 · 004),
+//   profiles(id, nickname) = 읽기 공개 · 쓰기 자기 행 · 같은 이름(대소문자 무시) 23505 · 금지 이름 23514 · workflows 넣기 = 내 profiles 행이 있어야 (004 insert guard)
+//   써 본 횟수 함수 rpc/wf_tried · Storage 버킷 wf-media (올리기 = 이메일 로그인한 사람의 자기 폴더만 · 10MB · 허용 형식 · 공개 읽기)
 // 메일 코드는 항상 123456. 관리자 승인 = approve(id). 사용: const fk = await startFakeSupabase(port); … fk.close()
 import http from 'node:http';
 import crypto from 'node:crypto';
 
+const TYPES = ['research', 'marketing', 'sales', 'ops', 'dev'];
+const MIMES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'];
+
 export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
-  const users = new Map(), tokens = new Map(), refresh = new Map(), workflows = new Map(), likes = new Set();
+  const users = new Map(), tokens = new Map(), refresh = new Map(), workflows = new Map(), likes = new Set(), files = new Map(), profiles = new Map();
   const issue = (u) => { const at = 't' + crypto.randomBytes(8).toString('hex'), rt = 'r' + crypto.randomBytes(8).toString('hex'); tokens.set(at, u.id); refresh.set(rt, u.id);
     return { access_token: at, refresh_token: rt, expires_in: 3600, user: { id: u.id, email: u.email || '', is_anonymous: !u.email } }; };
   const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body === undefined ? '' : JSON.stringify(body)); };
   const pick = (row, sel) => (sel === '*' ? row : Object.fromEntries(sel.split(',').map((k) => [k, row[k]])));
   const srv = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'), M = req.method;
-    let raw = ''; for await (const ch of req) raw += ch; const body = raw ? JSON.parse(raw) : {};
+    const chunks = []; for await (const ch of req) chunks.push(ch); const buf = Buffer.concat(chunks);
+    const body = /json/.test(req.headers['content-type'] || '') && buf.length ? JSON.parse(buf.toString('utf8')) : {};
+    // Storage 공개 읽기 (공개 버킷은 키 없이도 됨)
+    const pub = u.pathname.match(/^\/storage\/v1\/object\/public\/wf-media\/(.+)$/);
+    if (pub && M === 'GET') { const f = files.get(decodeURIComponent(pub[1])); if (!f) return send(res, 400, { error: 'not_found', message: 'Object not found' }); res.writeHead(200, { 'content-type': f.type, 'content-length': f.buf.length }); return res.end(f.buf); }
     if (req.headers.apikey !== key) return send(res, 401, { message: 'no apikey' });
     const bearer = String(req.headers.authorization || '').replace(/^Bearer /, ''), uid = tokens.get(bearer) || null, me = uid && users.get(uid);
     const q = (k) => { const v = u.searchParams.get(k); return v && v.startsWith('eq.') ? v.slice(3) : null; };
@@ -25,6 +35,33 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
     }
     if (u.pathname === '/auth/v1/token' && M === 'POST') { const id = refresh.get(body.refresh_token); if (!id) return send(res, 400, { msg: 'Invalid Refresh Token' }); refresh.delete(body.refresh_token); return send(res, 200, issue(users.get(id))); }
     if (u.pathname === '/auth/v1/logout' && M === 'POST') { tokens.delete(bearer); return send(res, 204); }
+    // Storage 올리기 (003 규칙): 이메일 로그인 · 첫 폴더 = 내 id · 10MB · 허용 형식 · 덮어쓰기 없음
+    const up = u.pathname.match(/^\/storage\/v1\/object\/wf-media\/(.+)$/);
+    if (up && M === 'POST') {
+      const k = decodeURIComponent(up[1]);
+      if (!me || !me.email || k.split('/')[0] !== uid) return send(res, 403, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' });
+      if (buf.length > 10485760) return send(res, 413, { statusCode: '413', error: 'Payload too large', message: 'The object exceeded the maximum allowed size' });
+      const type = String(req.headers['content-type'] || '').split(';')[0];
+      if (!MIMES.includes(type)) return send(res, 415, { statusCode: '415', error: 'invalid_mime_type', message: `mime type ${type} is not supported` });
+      if (files.has(k)) return send(res, 409, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' });
+      files.set(k, { buf, type, owner: uid }); return send(res, 200, { Key: `wf-media/${k}` });
+    }
+    // 써 본 횟수 (003 wf_tried): 공개된 것만 +1, 로그인 없이
+    if (u.pathname === '/rest/v1/rpc/wf_tried' && M === 'POST') { const w = workflows.get(body.wf_id); if (w && w.status === 'approved') w.tries++; return send(res, 204); }
+    // profiles 표 (004): 읽기 = id=eq. 또는 id=in.(…) · 쓰기 = upsert 자기 행 (on_conflict=id, merge-duplicates)
+    if (u.pathname === '/rest/v1/profiles') {
+      if (M === 'GET') {
+        const eq = q('id'), inn = (u.searchParams.get('id') || '').match(/^in\.\((.*)\)$/), ids = eq ? [eq] : inn ? inn[1].split(',') : [...profiles.keys()];
+        return send(res, 200, ids.filter((id) => profiles.has(id)).map((id) => pick({ id, nickname: profiles.get(id) }, u.searchParams.get('select') || '*')));
+      }
+      if (M === 'POST') {
+        if (!me || !me.email || body.id !== uid) return send(res, 403, { message: 'new row violates row-level security policy', code: '42501' });
+        const n = String(body.nickname || '');
+        if (n.length < 2 || n.length > 20 || /(acora|아코라|공식|official|anthropic|claude)/i.test(n)) return send(res, 400, { message: 'new row violates check constraint "nickname_ok"', code: '23514' });
+        if ([...profiles].some(([id, x]) => id !== uid && x.toLowerCase() === n.toLowerCase())) return send(res, 409, { message: 'duplicate key value violates unique constraint "profiles_nickname_lower"', code: '23505' });
+        profiles.set(uid, n); return send(res, 201);
+      }
+    }
     // workflows 표
     if (u.pathname === '/rest/v1/workflows') {
       if (M === 'GET') {
@@ -35,9 +72,12 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
         return send(res, 200, rows.map((w) => pick(w, sel)));
       }
       if (M === 'POST') {
-        if (!me || !me.email) return send(res, 403, { message: 'new row violates row-level security policy', code: '42501' });
+        if (!me || !me.email || !profiles.has(uid)) return send(res, 403, { message: 'new row violates row-level security policy', code: '42501' }); // 004 insert guard = 닉네임 있어야
         if (workflows.has(body.id)) return send(res, 409, { message: 'duplicate key', code: '23505' });
-        workflows.set(body.id, { reviewed: false, review_note: '', ...body, author_id: uid, status: 'pending', likes: 0, created_at: new Date().toISOString() });
+        const bad = !(Array.isArray(body.types) ? body.types : []).every((t) => TYPES.includes(t)) || Buffer.byteLength(JSON.stringify(body.pack || {})) > 1048576 || JSON.stringify(body.map || {}).length > 16384
+          || [body.time_min, body.time_max].some((t) => t != null && !(t >= 1 && t <= 600)) || (body.time_min != null && body.time_max != null && body.time_min > body.time_max); // 003 types_known · pack_small · map_small · 시간
+        if (bad) return send(res, 400, { message: 'new row violates check constraint', code: '23514' });
+        workflows.set(body.id, { types: [], map: { nodes: [], edges: [] }, time_min: null, industries: [], time_max: null, step_names: [], ...body, reviewed: false, review_note: '', author_id: uid, status: 'pending', likes: 0, tries: 0, created_at: new Date().toISOString() });
         return send(res, 201);
       }
     }
@@ -53,9 +93,10 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
   });
   await new Promise((r) => srv.listen(port, '127.0.0.1', r));
   return {
-    url: `http://127.0.0.1:${port}`, key, workflows, likes, users,
+    url: `http://127.0.0.1:${port}`, key, workflows, likes, users, files, profiles,
     approve: (id, reviewed = true) => { const w = workflows.get(id); if (w) { w.status = 'approved'; w.reviewed = reviewed; } return !!w; },
-    seed: (row, authorId = crypto.randomUUID()) => workflows.set(row.id, { summary: '', industries: [], unit: '', setup: [], author_name: '', reviewed: false, review_note: '', likes: 0, status: 'approved', created_at: new Date().toISOString(), author_id: authorId, ...row }),
+    seed: (row, authorId = crypto.randomUUID()) => workflows.set(row.id, { summary: '', types: [], map: { nodes: [], edges: [] }, time_min: null, time_max: null, author_name: '', reviewed: false, review_note: '', likes: 0, tries: 0, status: 'approved', created_at: new Date().toISOString(), author_id: authorId, ...row }),
+    putFile: (k, buf, type) => files.set(k, { buf, type }), // 시험: 이미 올라간 파일
     close: () => new Promise((r) => srv.close(r)),
   };
 }

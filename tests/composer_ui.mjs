@@ -193,7 +193,7 @@ await click('[data-set-cat="wf"]');
 const lm0 = await until(`(() => { const e = document.querySelector('[data-settings] [data-loop-max]'); const k = e?.closest('[data-set-row]')?.querySelector('.st-k'); return e && e.value === '10' && { v: e.value, tip: k.title, sec: k.textContent }; })()`);
 await ev(`(() => { const e = document.querySelector('[data-settings] [data-loop-max]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '3'); e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 const lm1 = await (async () => { for (let i = 0; i < 25; i++) { const d = await api('GET', '/api/settings/plan'); if (d.loopMax === 3) return d.loopMax; await sleep(200); } return null; })();
-const me8 = await ev(`(() => { const b = document.querySelector('.aw-side-foot .aw-me'); return { menu: !!document.querySelector('.aw-me-menu'), svgs: [...b.querySelectorAll('svg')].filter((x) => !x.closest('[data-perm-auto]')).length, on: b.classList.contains('on') }; })()`);
+const me8 = await ev(`(() => { const b = document.querySelector('.aw-side-foot .aw-me'); return { menu: !!document.querySelector('.aw-me-menu'), svgs: [...b.querySelectorAll('svg')].filter((x) => !x.closest('[data-perm-auto]')).length, on: b.getAttribute('aria-expanded') === 'true' && !b.classList.contains('on') }; })()`); // v9 L: 설정 = 보이는 것만 바꿈 → aria-expanded, 켜짐 색 없음
 r.K8b_반복상한_설정 = lm0?.sec === '반복 상한' && /반복이 이 횟수를 넘으면 멈춤/.test(lm0.tip) && lm1 === 3 && !me8.menu && me8.svgs === 0 && me8.on;
 if (!r.K8b_반복상한_설정) console.log({ lm0, lm1, me8 });
 
@@ -263,7 +263,8 @@ const aPlan = await widths(AP);
 await shot('start_r8_agent_workflow.png');
 await click(`${AP} [data-mode-toggle]`); await until(`!!document.querySelector('${AP} textarea')`);
 await ev(`document.querySelector('${AP} textarea').focus(), true`); await until(`document.querySelector('${AP}')?.dataset.cmpOpen === '1'`);
-r.R8_agent화면_넓이_같음 = aText.box === wText.box && aPlan.box === wPlan.box && aPlan.box > aText.box;
+// v9 P (v6 U3): agent 페이지 첫 입력칸 = 페이지 열 끝에서 끝 → 글·workflow 같은 넓이, 대화 안(760)보다 넓음
+r.R8_agent화면_넓이_같음 = Math.abs(aText.box - aPlan.box) <= 16 /* workflow 상자가 길어 페이지 스크롤 막대가 생기면 그만큼 */ && aText.xs[0] === aPlan.xs[0] && aText.box > wText.box + 200;
 if (!r.R8_agent화면_넓이_같음) console.log('R8 재기', { aText, aPlan, wText, wPlan });
 await click(`${AP} [data-cmp-mode]`);
 const g6c = await menuAt(AP, 'mode');
@@ -289,6 +290,30 @@ await click(`${CA} .aw-send`);
 const vsent = amade && await (async () => { for (let i = 0; i < 25; i++) { const d = await api('GET', `/api/convs/${amade.id}/messages?as=${encodeURIComponent(ME)}`); const m = (d.messages || []).find((x) => x.authorType === 'human' && x.parts?.[0]?.type === 'workflow'); if (m) return m; await sleep(200); } return null; })();
 r.A1_입력칸_붙여넣기_칩 = v1?.stopped === true && v1.value === '' && !!vchip && v2?.stopped === false && vsent?.text === '' && vsent.parts[0].title === '붙여넣기 시험';
 if (!r.A1_입력칸_붙여넣기_칩) console.log({ v1, vchip, v2, vsent });
+// M (v9) 긴 글 붙여넣기 = 인용 조각 '붙여넣은 글' (claude.ai 실측: 4096자부터) · 4095자 = 보통 붙여넣기 · 칩 누르면 글 전체 · Esc 닫힘
+const { PASTE_ATTACH } = await import('../shared/parts.mjs');
+const m1 = await pasteTo(`${CA} textarea`, 'ㄱ'.repeat(PASTE_ATTACH - 1));
+const m2 = await pasteTo(`${CA} textarea`, 'ㄴ'.repeat(PASTE_ATTACH));
+const mchip = await until(`(() => { const c = document.querySelector('${CA} [data-cmp-attach] [data-part="quote"]'); return c && c.textContent.includes('붙여넣은 글'); })()`);
+await click(`${CA} [data-cmp-attach] [data-part="quote"] .part-qt`);
+const mview = await until(`document.querySelector('[data-part-view]')?.textContent.length === ${PASTE_ATTACH}`, 2000);
+await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true`);
+const mshut = await until(`!document.querySelector('[data-part-view]')`, 2000);
+await click(`${CA} [data-cmp-attach] [data-part="quote"] [data-part-remove]`);
+r.M_긴글_붙여넣기_인용 = m1?.stopped === false && m2?.stopped === true && m2.value === '' && !!mchip && !!mview && !!mshut;
+if (!r.M_긴글_붙여넣기_인용) console.log({ m1, m2, mchip, mview, mshut });
+// J (v9) 입력 중인 글 = 이 PC에 저장: 다시 열어도 남음 · 보내면 지워짐 · 열쇠 = 대화 id
+await ev(`document.querySelector('${CA} textarea').focus(), true`);
+await call('Input.insertText', { text: '쓰다 만 글' });
+await sleep(300);
+await go(`${BASE}/?mode=agent`);
+await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: ${JSON.stringify(amade?.id)} } })), true`);
+const j1 = await until(`document.querySelector('${CA} textarea')?.value === '쓰다 만 글'`);
+const jkey = await ev(`Object.keys(JSON.parse(localStorage.getItem('acora.drafts') || '{}')).includes(${JSON.stringify(amade?.id)})`);
+await click(`${CA} .aw-send`);
+const j2 = await until(`document.querySelector('${CA} textarea')?.value === '' && !Object.keys(JSON.parse(localStorage.getItem('acora.drafts') || '{}')).includes(${JSON.stringify(amade?.id)})`);
+r.J_입력글_저장 = !!j1 && jkey && !!j2;
+if (!r.J_입력글_저장) console.log({ j1, jkey, j2 });
 // 탭이 하나도 없으면 같은 시작 화면 · [Workflows 둘러보기] = Workflows 화면
 await ev(`localStorage.removeItem('acora.tabs.v2'), true`); await go(`${BASE}/?mode=agent`);
 const e0 = await until(`!document.querySelector('.aw-tab') && document.querySelector('.aw-main > [data-start] h1')?.textContent === '무엇을 맡길까요' && document.querySelector('.aw-main > [data-start] [data-composer]')?.dataset.cmpOpen === '0'`);

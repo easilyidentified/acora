@@ -262,7 +262,7 @@ export default function WorkFolder({ id, ME, flash }) {
       </> : <><IconFolder size={14} />작업 폴더</>}
       <div className="wf-crumb">
         <button className="wf-root" data-wf-crumb="" data-wf-root title={root?.abs || ''} onClick={() => go('')}><IconFolder size={14} /><span className="aw-ellipsis">{root?.name || ''}</span></button>
-        <button className="ib wf-dd" data-wf-dd title="작업 폴더 바꾸기" aria-label="작업 폴더 바꾸기" aria-expanded={pop} onClick={() => setPop(!pop)}><IconDown size={12} /></button>
+        <button className="ib wf-dd" data-wf-dd title="작업 폴더 바꾸기" aria-label="작업 폴더 바꾸기" aria-haspopup="menu" aria-expanded={pop} onClick={() => setPop(!pop)}><IconDown size={12} /></button>
         {crumbs.map((c) => <React.Fragment key={c.rel}><span className="wf-sl">›</span><button data-wf-crumb={c.rel} onClick={() => go(c.rel)}><span className="aw-ellipsis">{c.name}</span></button></React.Fragment>)}
       </div>
       {big.on && desk.openWork && <button className="ib ag-act" data-wf-openapp title="기본 앱에서 열기" aria-label="기본 앱에서 열기" disabled={!picked.some((x) => !x.dir)} onClick={() => openApp(picked.find((x) => !x.dir).rel)}><IconOpen size={16} /></button>}

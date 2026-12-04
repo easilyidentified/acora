@@ -47,7 +47,7 @@ const orig = await api('GET', `/api/dashboards/${HD.id}?as=${meQ}`);
 const pickText = await rawPick.text();
 r.고르기_앱이넣음 = pickText.includes('acoraPickReady') && pickText.includes('cursor:default!important') && pickText.lastIndexOf('acoraPickReady') < pickText.toLowerCase().lastIndexOf('</html>')
   && !(await rawPlain.text()).includes('acoraPick') && !String(orig.html || '').includes('acoraPick')
-  && /sandbox allow-scripts/.test(rawPick.headers.get('content-security-policy') || '') && /connect-src 'none'/.test(rawPick.headers.get('content-security-policy') || '');
+  && /sandbox allow-scripts/.test(rawPick.headers.get('content-security-policy') || '') && (rawPick.headers.get('content-security-policy') || '').includes('connect-src https://fonts.gstatic.com');
 
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.removeItem('acora.artifactPanel'); localStorage.setItem('acora.test', '1'); true`);
@@ -62,11 +62,12 @@ const frameSrc = () => ev(`document.querySelector('${dp} iframe')?.getAttribute(
 
 // 1. 배치: 왼쪽 격리 iframe(sandbox allow-scripts만, pick=1) · 오른쪽 AI 패널
 r.iframe = !!(await until(`(() => { const f = document.querySelector('${dp} .av-left iframe.db-frame'); return !!f && f.getAttribute('sandbox') === 'allow-scripts' && f.getAttribute('src').includes('/api/dashboards/${HD.id}/raw') && f.getAttribute('src').includes('pick=1'); })()`));
-const convId = await until(`document.querySelector('${dp} [data-av-panel] [data-pc]')?.dataset.conv || ''`);
+const nConv0 = ((await api('GET', `/api/convs?as=${meQ}`)).convs || []).length; // 탭을 연 뒤 대화 수 (v9 S5: 열기만으로 대화가 생기지 않음)
+const conv0 = await until(`(() => { const e = document.querySelector('${dp} [data-av-panel] [data-pc]'); return e ? 'x' + (e.dataset.conv || '') : ''; })()`);
 const lay = await ev(`(() => { const f = document.querySelector('${dp} iframe').getBoundingClientRect(), a = document.querySelector('${dp} [data-av-panel]').getBoundingClientRect(), p = document.querySelector('${dp}').getBoundingClientRect();
   return { fr: f.right, fw: f.width, al: a.left, ar: a.right, aw: a.width, pr: p.right }; })()`);
-r.배치_왼쪽아티팩트_오른쪽패널 = !!convId && !!lay && lay.al >= lay.fr - 1 && Math.abs(lay.ar - lay.pr) <= 1 && lay.aw >= 280 && lay.fw > lay.aw;
-if (!r.배치_왼쪽아티팩트_오른쪽패널) console.log('배치', lay, convId);
+r.배치_왼쪽아티팩트_오른쪽패널 = !!conv0 && !!lay && lay.al >= lay.fr - 1 && Math.abs(lay.ar - lay.pr) <= 1 && lay.aw >= 280 && lay.fw > lay.aw;
+if (!r.배치_왼쪽아티팩트_오른쪽패널) console.log('배치', lay, conv0);
 
 // 2. 옛 버튼 없음 ('새 창으로'·'고쳐 달라'·내보내기·버전), 기본 앱에서 보기·메모·패널 아이콘 있음, 패널 아이콘 = Workflow '대화'와 같은 말풍선
 r.옛버튼없음 = await ev(`(() => { const p = document.querySelector('${dp}'); return !p.querySelector('.db-fix, .db-export, [data-ver], [data-ver-prev], [data-ver-next], select') && ![...p.querySelectorAll('button')].some((b) => b.textContent.includes('새 창으로'))
@@ -84,31 +85,28 @@ r.기본앱보기 = !!opened && new URL(opened).pathname === `/api/dashboards/${
   && !opened.includes('pick=1') && outRes.status === 200 && /sandbox allow-scripts/.test(outCsp) && (await outRes.text()).includes('월별 매출 1판');
 if (!r.기본앱보기) console.log('기본 앱', opened, outRes?.status, outCsp);
 
-// 3. 패널 처음 대화 = 전용 대화(dashboardId): 대화 목록·agent 대화 목록에 보임 (11-23 [가] 숨김 제거), 같은 대화를 다시 줌, 주인만
-const convs = (await api('GET', `/api/convs?as=${meQ}`)).convs || [];
-const pconvs = (await api('GET', `/api/projects/${AG.id}?as=${meQ}`)).convs || [];
-const msgs0 = await api('GET', `/api/convs/${convId}/messages?as=${meQ}`);
-const again = await api('POST', `/api/dashboards/${HD.id}/conv`, { as: ME });
-const member = await api('POST', `/api/dashboards/${HD.id}/conv`, { as: '@동료' });
-const byTool = await api('POST', `/api/dashboards/${HD.id}/conv`, { as: ME }, { 'X-Agent-Id': AG.id });
-r.대화_목록에보임 = convs.some((c) => c.id === convId) && pconvs.some((c) => c.id === convId) && msgs0.conv?.dashboardId === HD.id && msgs0.conv?.projectId === AG.id;
-r.대화_하나만_주인만 = again.conv?.id === convId && member.status === 403 && byTool.status === 403;
-r.왼쪽패널_대화보임 = !!(await until(`[...document.querySelectorAll('.aw-side .aw-convrow')].some((e) => e.textContent.trim().startsWith('아티팩트'))`)); // 전용 대화 제목 = '아티팩트'
+// 3. 패널 처음 대화 (v9 S5): 사람이 저장한 것 = 만든 대화 없음 → 빈 새 대화 · 열기만으로 대화가 생기지 않음 · 전용 대화 길 없음
+const convs0 = (await api('GET', `/api/convs?as=${meQ}`)).convs || [];
+const gone = await api('POST', `/api/dashboards/${HD.id}/conv`, { as: ME });
+r.열기만으론_대화없음 = conv0 === 'x' && convs0.length === nConv0 && !convs0.some((c) => c.dashboardId) && gone.status === 404;
+if (!r.열기만으론_대화없음) console.log('처음 대화', conv0, nConv0, convs0.length, gone.status);
 
-// 4. 패널에 AI 글 (시험 고리) + 패널에서 보내기 → 그 대화에 저장
-await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(convId)}, msg: { id: 'AT1', authorType: 'agent', author: 'AI', text: '제목을 바꿨어요', steps: [] } } })); true`);
-r.패널_AI글 = !!(await until(`!!document.querySelector('${dp} [data-av-panel] [data-msg="AT1"]')`));
+// 4. 패널에서 첫 말 보내기 → 그때 대화가 생김(이 아티팩트에서 시작) · 그 대화에 AI 글 (시험 고리)
 await type(`${dp} [data-pc-input]`, '표를 더 크게');
 await click(`${dp} [data-pc-send]`);
+const convId = await until(`document.querySelector('${dp} [data-av-panel] [data-pc]')?.dataset.conv || ''`);
 let sent = false;
-for (let t = 0; t < 5000 && !sent; t += 250) { sent = ((await api('GET', `/api/convs/${convId}/messages?as=${meQ}`)).messages || []).some((m) => m.authorType === 'human' && m.text === '표를 더 크게'); if (!sent) await sleep(250); }
-r.패널_보내기 = sent; // 글 그대로 (맥락은 세션에만)
+for (let t = 0; t < 5000 && !sent && convId; t += 250) { sent = ((await api('GET', `/api/convs/${convId}/messages?as=${meQ}`)).messages || []).some((m) => m.authorType === 'human' && m.text === '표를 더 크게'); if (!sent) await sleep(250); }
+const made = ((await api('GET', `/api/convs?as=${meQ}`)).convs || []).find((c) => c.id === convId);
+r.패널_보내기 = sent && made?.projectId === AG.id && made?.origin?.kind === 'dash' && made.origin.id === HD.id; // 글 그대로 (맥락은 세션에만)
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(convId)}, msg: { id: 'AT1', authorType: 'agent', author: 'AI', text: '제목을 바꿨어요', steps: [] } } })); true`);
+r.패널_AI글 = !!(await until(`!!document.querySelector('${dp} [data-av-panel] [data-msg="AT1"]')`));
 await shot('1_layout.png');
 
 // 5. 패널 접기 → 아티팩트가 넓어짐, 다시 열기
 await click(`${dp} [data-panel-toggle]`);
 r.패널접기 = !!(await until(`(() => { const a = document.querySelector('${dp} [data-av-panel]'); const f = document.querySelector('${dp} iframe').getBoundingClientRect(); return a.style.display === 'none' && f.width > ${lay.fw} + 200; })()`))
-  && (await ev(`localStorage.getItem('acora.artifactPanel') === '0' && document.querySelector('${dp} [data-panel-toggle]').getAttribute('aria-pressed') === 'false'`));
+  && (await ev(`localStorage.getItem('acora.artifactPanel') === '0' && document.querySelector('${dp} [data-panel-toggle]').getAttribute('aria-expanded') === 'false'`));
 await click(`${dp} [data-panel-toggle]`);
 r.패널열기 = !!(await until(`document.querySelector('${dp} [data-av-panel]').style.display !== 'none' && !!document.querySelector('${dp} [data-av-panel] [data-msg="AT1"]')`));
 
@@ -212,7 +210,7 @@ r.멤버_데이터중계없음 = !(await frameSrc()).includes('data=live');
 // 10. 아티팩트 지워도 패널 대화(agent 일반 대화)는 남음
 const del = await api('DELETE', `/api/dashboards/${HD.id}?as=${meQ}`);
 const after = await api('GET', `/api/convs/${convId}/messages?as=${meQ}`);
-r.지워도_대화남음 = del.status === 200 && after.status === 200 && !after.conv?.dashboardId;
+r.지워도_대화남음 = del.status === 200 && after.status === 200;
 r.지우면_데이터삭제 = !dfile || !fs.existsSync(dfile);
 
 // 11. (12-02 R5·R6) 저장 안 한 아티팩트 = 대화 옆 창. AI 답 글은 시험 고리 POST /api/convs/:id/messages/_test (서버에 저장 = raw 길로 읽힘)
@@ -271,7 +269,7 @@ r.U_메모_대화로 = !!memo2 && memo2.text.includes('"결과지 1판"') && mem
 if (!r.U_메모_대화로) console.log('메모 글', memo2);
 // AI 패널 = 고칠 점 입력칸 → 이 대화에 인용 첨부
 await click(`${W} [data-panel-toggle]`);
-r.U_고칠점칸 = !!(await until(`(() => { const f = document.querySelector('${cp} [data-art-fix] textarea'); return !!f && f.placeholder === '고칠 점' && document.querySelector('${W} [data-panel-toggle]').getAttribute('aria-pressed') === 'true'; })()`));
+r.U_고칠점칸 = !!(await until(`(() => { const f = document.querySelector('${cp} [data-art-fix] textarea'); return !!f && f.placeholder === '고칠 점' && document.querySelector('${W} [data-panel-toggle]').getAttribute('aria-expanded') === 'true'; })()`));
 await shot('4_unsaved_fix.png');
 await type(`${cp} [data-art-fix] textarea`, '사례 2를 먼저');
 await click(`${cp} [data-art-fix] .aw-send`);
@@ -285,6 +283,65 @@ const R2 = (await api('POST', `/api/convs/${C2.id}/messages/_test`, { as: ME, re
 r.U_답으로_창바뀜 = !!R2 && !!(await until(`(() => { const p = document.querySelector('${W}'); return !!p && p.querySelector('.cm-art-title')?.textContent === '권리분석 결과지 새 판' && (p.querySelector('iframe')?.getAttribute('src') || '').includes('/messages/${R2.id}/art/1/raw'); })()`))
   && (await ev(`!!document.querySelector('${cp} [data-msg="${A1.id}"] [data-art-card]') && document.querySelectorAll('${cp} .aw-artpanel').length === 1`));
 await shot('5_unsaved_new.png');
+
+// 12. (v9 S1·S2·S3) 저장한 아티팩트도 대화 옆 창에서 고침: 도구 5개 · 메모·AI 패널 보내기 = 글 + 맥락 ctx (HTML 인용 없음 → 300KB도 됨) · 크게 보기 = /raw
+//     다른 agent 것 = 보기 도구만 · 다른 아티팩트로 바꿔도 바깥 칸(.aw-artpanel)은 같은 요소(움직임 다시 안 돎) · 닫고 다시 열면 새 요소
+const AG2 = (await api('POST', '/api/agents', { as: ME, name: '남의창' + Date.now().toString(36).slice(-4), role: '', visibility: 'public' })).agent;
+const S1 = (await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', title: '큰 표', html: page2('큰 표 1판').replace('</body>', `<!-- ${'가'.repeat(100000)} --></body>`) })).dashboard;
+const S2 = (await api('POST', `/api/projects/${AG2.id}/dashboards`, { as: ME, kind: 'html', title: '남의 표', html: page2('남의 표') })).dashboard;
+const L1 = (await api('POST', `/api/convs/${C2.id}/messages/_test`, { as: ME, text: `[큰 표](acora:artifact/${AG.id}/${S1.id}) · [남의 표](acora:artifact/${AG2.id}/${S2.id})` })).message;
+await until(`document.querySelectorAll('${cp} [data-msg="${L1.id}"] [data-art-card]').length === 2`);
+await ev(`window.__bodies = []; window.__f0 = window.fetch; window.fetch = (u, o) => { if (o && o.body && /\\/messages$/.test(String(u))) window.__bodies.push(JSON.parse(o.body)); return window.__f0(u, o); }; true`);
+await click(`${cp} [data-msg="${L1.id}"] [data-art-card]`);
+const DW = `${cp} .aw-artpanel [data-dash-win="${S1.id}"]`;
+r.S_창열림 = !!(await until(`(document.querySelector('${DW} iframe')?.getAttribute('src') || '').includes('/api/dashboards/${S1.id}/raw')`));
+await ev(`window.__ap = document.querySelector('${cp} .aw-artpanel'); true`);
+const icons = (sel) => ev(`[...document.querySelectorAll('${sel} .cm-art-bar button')].map((x) => Object.keys(x.dataset).join(',')).join('|')`);
+const ic1 = await icons(DW);
+r.S_도구5개 = ic1 === 'artBig|openOut|memoToggle|panelToggle|artClose' && (await ev(`(document.querySelector('${DW} iframe').getAttribute('src') || '').includes('pick=1')`));
+if (!r.S_도구5개) console.log('저장본 창 도구', ic1);
+await click(`${DW} [data-art-big]`);
+r.S_크게보기_raw = !!(await until(`(document.querySelector('[data-art-bigview] iframe')?.getAttribute('src') || '').includes('/api/dashboards/${S1.id}/raw')`));
+await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
+await until(`!document.querySelector('[data-art-bigview]')`);
+// AI 패널: 고칠 점 → 글 + ctx (조각 없음)
+await click(`${DW} [data-panel-toggle]`);
+await until(`!!document.querySelector('${cp} [data-art-fix] textarea')`);
+await type(`${cp} [data-art-fix] textarea`, '열 너비를 넓게');
+await click(`${cp} [data-art-fix] .aw-send`);
+const fixS = await humanBy((m) => m.text === '열 너비를 넓게');
+const b1 = await ev(`window.__bodies.find((b) => b.text === '열 너비를 넓게') || null`);
+r.S_AI패널_맥락 = !!fixS && !fixS.parts?.length && b1?.ctx?.kind === 'artifact' && b1.ctx.id === S1.id && !b1.parts && !!(await until(`!document.querySelector('${cp} [data-art-fix]')`));
+if (!r.S_AI패널_맥락) console.log('AI 패널 보냄', b1, fixS);
+// 메모: 요소 고름 → 글 + ctx
+await sleep(800);
+await click(`${DW} [data-memo-toggle]`);
+await until(`!!document.querySelector('${DW} .cm-art-view.picking')`);
+const fr3 = await ev(`(() => { const b = document.querySelector('${DW} iframe').getBoundingClientRect(); return { x: b.left, y: b.top }; })()`);
+{ const x = Math.round(fr3.x + 80), y = Math.round(fr3.y + 40);
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+  await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); }
+await until(`(document.querySelector('${cp} [data-memo-target]')?.textContent || '').includes('큰 표 1판')`);
+await type(`${cp} [data-memo-input]`, '제목 줄여');
+await click(`${cp} [data-memo-send]`);
+const memoS = await humanBy((m) => m.text.startsWith('이 부분(') && m.text.endsWith('제목 줄여'));
+const b2 = await ev(`window.__bodies.find((b) => String(b.text).endsWith('제목 줄여')) || null`);
+r.S_메모_맥락 = !!memoS && memoS.text.includes('"큰 표 1판"') && b2?.ctx?.id === S1.id && !b2.parts;
+// 다른 agent의 아티팩트로 바꿈 → 보기 도구만 · 바깥 칸 같은 요소
+await ev(`document.querySelectorAll('${cp} [data-msg="${L1.id}"] [data-art-card]')[1].click(); true`);
+const DW2 = `${cp} .aw-artpanel [data-dash-win="${S2.id}"]`;
+await until(`!!document.querySelector('${DW2} iframe')`);
+const ic2 = await icons(DW2);
+r.S_남의것_보기만 = ic2 === 'artBig|openOut|artClose' && !(await ev(`(document.querySelector('${DW2} iframe').getAttribute('src') || '').includes('pick=1')`));
+r.S_바꿔도_같은칸 = await ev(`document.querySelector('${cp} .aw-artpanel') === window.__ap`);
+if (!r.S_남의것_보기만 || !r.S_바꿔도_같은칸) console.log('남의 것', ic2);
+await click(`${DW2} [data-art-close]`);
+await until(`!document.querySelector('${cp} .aw-artpanel')`);
+await click(`${cp} [data-msg="${L1.id}"] [data-art-card]`);
+await until(`!!document.querySelector('${DW} iframe')`);
+r.S_다시열면_새칸 = await ev(`!!document.querySelector('${cp} .aw-artpanel') && document.querySelector('${cp} .aw-artpanel') !== window.__ap`);
+await ev(`window.fetch = window.__f0; true`);
 
 ws.close();
 console.log(r);

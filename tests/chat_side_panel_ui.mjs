@@ -39,13 +39,13 @@ await open();
 r.대화탭 = !!(await until(`document.querySelector('${pane}')?.style.display === 'flex' && !!document.querySelector('${btn}')`));
 
 // P1 열기 · 크기 · 기억
-r.P1_처음닫힘 = await ev(`!document.querySelector('${panel}') && document.querySelector('${btn}').getAttribute('aria-pressed') === 'false'`);
+r.P1_처음닫힘 = await ev(`!document.querySelector('${panel}') && document.querySelector('${btn}').getAttribute('aria-expanded') === 'false'`);
 await click(btn);
 const geo = await until(`(() => { const p = document.querySelector('${panel}'), c = document.querySelector('${pane} .aw-chat'); if (!p) return null; const a = p.getBoundingClientRect(), b = c.getBoundingClientRect(); return { w: Math.round(a.width), chatW: Math.round(b.width), right: b.right <= a.left + 1 }; })()`);
 r.P1_열림_400 = !!geo && Math.abs(geo.w - 400) <= 2 && geo.chatW > 400 && geo.right;
 r.T4_탭순서_처음SubAgent = await ev(`[...document.querySelectorAll('${panel} [data-side-tab]')].map((b) => b.dataset.sideTab).join() === 'btw,arts,agents' && document.querySelector('${panel} [aria-selected="true"]')?.dataset.sideTab === 'agents'`);
 await go(`${BASE}/?mode=agent`); await open();
-r.P1_기억 = !!(await until(`!!document.querySelector('${panel}') && document.querySelector('${btn}').getAttribute('aria-pressed') === 'true'`));
+r.P1_기억 = !!(await until(`!!document.querySelector('${panel}') && document.querySelector('${btn}').getAttribute('aria-expanded') === 'true'`));
 
 // P2·P3 하위 agent 네 개 (셋 끝남 · 하나 도는 중)
 r.P2_점없음 = await ev(`!document.querySelector('${btn} [data-side-dot]')`);
@@ -100,10 +100,10 @@ r.T8_대화카드와_같은길 = !!(await artWin('큰 비교표')) && !!(await u
 await click(`${pane} .aw-msgs [data-art-card]`); await sleep(200);
 r.T8_대화카드_같은창 = await ev(`document.querySelectorAll('${pane} .aw-artpanel').length === 1 && document.querySelector('${AP} .cm-art-title')?.textContent === '큰 비교표'`);
 await click(`${AP} [data-art-close]`);
-// 저장한 것 = 대화의 acora: 링크 [열기]와 같은 길 (아티팩트 탭)
+// 저장한 것 = 대화의 acora: 카드와 같은 길 (대화 옆 창, v8 X6 · 탭 안 바뀜)
 await click(`${panel} [data-art-item="${DB.id}"]`);
-r.T8_저장본_대화와같은길 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'dash:${DB.id}'`)) && await ev(`!document.querySelector('${panel} [data-art-view]')`);
-await open(); await until(`document.querySelector('${pane}')?.style.display === 'flex' && !!document.querySelector('${panel}')`); // 저장본 = 지금 탭에서 아티팩트 → 대화 다시 열기
+r.T8_저장본_대화와같은길 = !!(await until(`!!document.querySelector('${pane} [data-dash-win="${DB.id}"][data-art-panel]') && document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${conv.id}'`)) && await ev(`!document.querySelector('${panel} [data-art-view]')`);
+await click(`${pane} [data-dash-win] [data-art-close]`);
 await click(`${panel} [data-side-close]`);
 r.P4_닫기 = !!(await until(`!document.querySelector('${panel}') && localStorage.getItem('acora.chatSidePanel') === '0'`));
 

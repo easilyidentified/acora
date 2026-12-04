@@ -41,6 +41,8 @@ else if (/^https?:$/.test(location.protocol)) {
     onNotifyClick: (cb) => { ipcRenderer.on('acora:app:notify-click', (_e, id) => cb(String(id || ''))); }, // 알림 누름 → 그 대화 열기
     // F6 작업 폴더 다리: 화면은 agent id + 작업 폴더 안 상대 경로만 줌. 메인이 서버 resolve로 확인한 절대 경로만 씀 (확인 안 되면 아무것도 안 함)
     pickFolder: () => ipcRenderer.invoke('acora:app:pickFolder'), // OS 폴더 고르기 창 → 경로 | null
+    revealPath: (url) => ipcRenderer.invoke('acora:app:revealPath', url), // 대화 속 file:/// 링크 = 폴더 열기·파일 고른 채 보이기 (v9 K, 실행 없음)
+    openData: () => ipcRenderer.invoke('acora:app:openData'), // 설정 데이터 폴더 [열기] (v9 R)
     revealWork: (agentId, p) => ipcRenderer.invoke('acora:app:revealWork', agentId, p), // 탐색기·Finder에서 보이기 ('' = 작업 폴더 자체 열기)
     openWork: (agentId, p) => ipcRenderer.invoke('acora:app:openWork', agentId, p), // 기본 앱으로 열기
     trashWork: (agentId, paths) => ipcRenderer.invoke('acora:app:trashWork', agentId, paths), // OS 휴지통 → {ok, n}

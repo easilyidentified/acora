@@ -54,6 +54,7 @@
 .csp-ar:hover { background: var(--hover); }
 .csp-ic { width: 28px; height: 28px; flex: none; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--muted); display: flex; align-items: center; justify-content: center; }
 .csp-meta { margin-left: auto; padding-left: 6px; font-size: 11px; color: var(--faint); white-space: nowrap; flex: none; }
+.csp-ar .uv-host { margin-left: auto; padding-left: 6px; } .csp-ar .uv-host + .csp-meta { margin-left: 0; } /* url 줄 호스트 (v8 X8) */
 .csp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .csp-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-card); overflow: hidden; background: transparent; padding: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; }
 .csp-card:hover { border-color: var(--border-2); }

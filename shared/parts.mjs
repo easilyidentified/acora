@@ -7,6 +7,7 @@ import { cleanPlan } from './plan.mjs';
 
 export const PARTS_MAX = 20; // 글 하나에 붙는 조각 수
 export const PART_BYTES_MAX = 256 * 1024; // 조각 하나 (workflow 그림 포함)
+export const PASTE_ATTACH = 4096; // 이 글자 수 이상 붙여넣으면 입력 글 대신 인용 조각 (v9 M1, claude.ai 실측 12-04: 4096자부터 첨부)
 export const MSG_BODY_MAX = 6 * 1024 * 1024; // 글 + 조각 전체 요청 크기 (서버 readJsonBody)
 const MEDIA_ID = /^m[0-9a-z]{6,20}$/; // 사진 미리보기 = 앱 사진 저장소 번호 (server/media.mjs, /api/media/<id>)
 

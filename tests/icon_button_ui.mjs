@@ -33,20 +33,22 @@ const SCAN = `(() => {
   const probe = (v) => { const d = document.createElement('div'); d.style.background = 'var(' + v + ')'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; };
   const acc = probe('--accent'), soft = probe('--accent-soft');
   const seen = (b) => { const x = b.getBoundingClientRect(), s = getComputedStyle(b); return x.width > 0 && x.height > 0 && s.visibility !== 'hidden' && !b.closest('[inert]'); };
-  const out = { n: 0, noIb: [], border: [], on: [], onBad: [] };
+  const out = { n: 0, noIb: [], border: [], on: [], onBad: [], open: [], openBad: [] };
   for (const b of document.querySelectorAll('button')) {
     if (!seen(b) || !b.querySelector('svg') || b.textContent.trim()) continue;
     const s = getComputedStyle(b);
-    if (s.backgroundColor === acc || s.borderTopLeftRadius === '50%' || b.matches('[data-plan-fold]')) continue; // 다른 종류
+    if (s.backgroundColor === acc || s.borderTopLeftRadius === '50%' ) continue; // 다른 종류
     const name = b.className + ' ' + Object.keys(b.dataset).join(',');
     out.n++;
     if (!b.classList.contains('ib')) out.noIb.push(name);
     if (['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(s['border' + k + 'Width']) > 0)) out.border.push(name);
-    if (b.classList.contains('on') || b.getAttribute('aria-pressed') === 'true') { out.on.push(name); if (s.backgroundColor !== soft) out.onBad.push(name + ' ' + s.backgroundColor); }
+    if (b.getAttribute('aria-pressed') === 'true') { out.on.push(name); if (s.backgroundColor !== soft) out.onBad.push(name + ' ' + s.backgroundColor); }
+    // v9 L: 보이는 것·크기만 바꾸는 단추(aria-expanded, 떠 있는 메뉴 아님) = 열려 있어도 켜짐 색 없음
+    if (b.getAttribute('aria-expanded') === 'true' && !b.hasAttribute('aria-haspopup')) { out.open.push(name); if (s.backgroundColor === soft) out.openBad.push(name); }
   }
   return out;
 })()`;
-const okScan = (x) => !!x && x.n > 0 && !x.noIb.length && !x.border.length && !x.onBad.length;
+const okScan = (x) => !!x && x.n > 0 && !x.noIb.length && !x.border.length && !x.onBad.length && !x.openBad.length;
 
 // 준비: agent + 저장된 html 아티팩트 · 대화 (내 말 · 아티팩트 답 · workflow 카드)
 const AG = (await api('POST', '/api/agents', { as: ME, name: '아이콘' + Date.now().toString(36).slice(-4), role: '' })).agent;
@@ -89,8 +91,8 @@ await shot('icon_2_conv.png');
 r.B1_대화_아티팩트_카드 = okScan(s2) && !!want2;
 if (!r.B1_대화_아티팩트_카드) console.log('대화', s2, want2);
 
-// B2 켜짐 한 가지: 메모 켬 · AI 패널 켬(aria-pressed) → 각각 accent-soft 바탕
-const pressedOf = (k) => `document.querySelector('${W} [data-${k}-toggle]')?.getAttribute('aria-pressed') === 'true'`;
+// B2 켜짐 한 가지: 메모 켬(aria-pressed) → accent-soft 바탕 · AI 패널 열림(aria-expanded) → 색 없음 (v9 L)
+const pressedOf = (k) => `document.querySelector('${W} [data-${k}-toggle]')?.getAttribute(${JSON.stringify(k === 'panel' ? 'aria-expanded' : 'aria-pressed')}) === 'true'`;
 await click(`${W} [data-memo-toggle]`);
 await until(pressedOf('memo'), 3000);
 const s3 = await ev(SCAN);
@@ -99,7 +101,7 @@ await until(`!(${pressedOf('memo')})`, 3000);
 if (!(await ev(pressedOf('panel')))) await click(`${W} [data-panel-toggle]`);
 await until(pressedOf('panel'), 3000);
 const s4 = await ev(SCAN);
-r.B2_켜짐_accent_soft = okScan(s3) && s3.on.some((x) => x.includes('memoToggle')) && okScan(s4) && s4.on.some((x) => x.includes('panelToggle'));
+r.B2_켜짐_accent_soft = okScan(s3) && s3.on.some((x) => x.includes('memoToggle')) && okScan(s4) && s4.open.some((x) => x.includes('panelToggle')) && !s4.on.some((x) => x.includes('panelToggle'));
 if (!r.B2_켜짐_accent_soft) console.log('켜짐', s3, s4);
 
 // B1c Workflows 화면 (카드 아이콘 · 머리 + · 도우미 · 저장 켬)

@@ -1,10 +1,16 @@
-// Workflows 화면 시험 (11-27 F·G, src/apps/WorkflowsPage.jsx · src/slots/WfStart.jsx). 진짜 claude 없음
-// 실행: node tests/run.mjs wf_ui
-// U1 사이드바 → 화면 · 탭(Saved·추천·업종 2) · 카드 · 오른쪽 패널 전체 내용 · U2 Save = 고정 → Saved 탭 · 빈 화면 · U3 업종 (+) · U4 검색칸 없음·카드 모양 · U5 크게 보기
-// U6 바로 써보기: agent 고르기 → 새 대화 → agent가 먼저 말 거는 카드(단계·빈칸) → 빈칸 채워 이대로 시작 · U7 이어서 → 단계 고치기 = 입력칸 workflow 편집
-// U8 결과물 예시(H) = 패널에 실제 화면 요소로 · U9 Workflow 도우미(I, 가짜 답): 말 → 카드 → 열기 · 바로 써보기 · U10 Community 받기(J, 가짜 Supabase): 목록 → 좋아요 → 다운로드 → 업종 탭에 섞임 → 지우기 · W1 'Community에서 더 보기' 없음 · U11 올리기: 이메일 코드 로그인 → 고르기 → 검수 대기
+// Workflows 화면 시험 (v7 Z2, src/apps/WorkflowsPage.jsx · WfCard.jsx · src/slots/WfStart.jsx · 시안 docs/mockups/v7-workflows). 진짜 claude 없음
+// 실행: node tests/run.mjs wf_ui   (가짜 Supabase 씨앗 = tests/run.mjs: park.hypo-check(소개·그림 2장·```workflow·병렬·되돌아감) · kim.weekly-report)
+// V1 사이드바 → 화면 · 탭 7(Saved·추천·유형 5) · 카드 칸(지도·유형·제목·설명·시간·닉네임·♥·써 본 횟수) · Verified·설정 칩·다운로드 없음
+// V2 패널 = 소개(readme) 렌더: 제목·표·넘겨 보기(Storage 그림)·첨부 링크(내려받기)·```workflow = 지도 + [캔버스 펼치기]
+// V3 Saved 고정 → Saved 탭 · 풀기 → 빈 화면 · V4 유형 탭 · V5 크게 보기: 캔버스 펼치기 → 읽기 전용 캔버스(실행·가져오기·복사 없음) · 아래 줄 고정
+// V6 [바로 써보기] → 신뢰 창(취소·다시 묻지 않음 꺼짐) → [신뢰하고 써보기] → 고르기(agent + 구분선 + 독립 대화) → 독립 대화 새 대화 → 시작 카드 · tries +1 (서버)
+// V7 '다시 묻지 않음' 켜고 → agent 새 대화 → 빈칸 채워 시작 · 다시 [바로 써보기] = 신뢰 창 없이 고르기 → 이어서 = 같은 대화 → 단계 고치기
+// V8 크게 보기 [바로 써보기] → 신뢰 창 → 고르기(크게 보기 아래 줄) → 독립 대화 이어서 = 같은 대화
+// V9 도우미: 말 → 카드 → 열기 · 바로 써보기(같은 신뢰 문) · V10 카드 우클릭 'workflow 바로 복사' → 신뢰 창 [신뢰하고 복사] → 클립보드 → 입력칸 칩 · 신뢰한 것은 창 없이
+// V11 대화 렌더(한 렌더러): 그림 2장 문단 = 넘겨 보기 · ```workflow = 코드 블록 그대로 · V12 올리기 아이콘 = 올리기 창
 import fs from 'node:fs';
 import { reduceMotionOn } from './reduce-motion.mjs';
+import { clipToPart } from '../shared/parts.mjs';
 const SHOTS = process.env.SHOTS;
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -21,197 +27,228 @@ const api = async (method, url, body) => { const r = await fetch(BASE + url, { m
 const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
 const typeIn = (sel, v) => ev(`(() => { const t = document.querySelector(${JSON.stringify(sel)}); if (!t) return false; const set = Object.getOwnPropertyDescriptor(t.constructor.prototype, 'value').set; set.call(t, ${JSON.stringify(v)}); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+const rclick = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect();
+  return !e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + b.height / 2 })); })()`);
+const fire = (name, detail) => ev(`window.dispatchEvent(new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })), true`);
 const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const x = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${SHOTS}/${name}`, Buffer.from(x.result.data, 'base64')); };
-const count = (sel) => ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
 await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같은 길, tests/reduce-motion.mjs)
-const ME = '@나', r = {};
+const ME = '@나', Q = `as=${encodeURIComponent(ME)}`, r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.removeItem('acora.app.last.${ME}'); localStorage.setItem('acora.test', '1'); true`);
 await go(`${BASE}/?mode=agent`);
-// agent는 화면을 Agent로 되돌린 뒤 만듦 (앞 시험이 Bots 화면을 남기면 Bots가 새 봇 대화를 만듦)
 const ag = (await api('POST', '/api/agents', { as: ME, name: '써보기agent' })).agent;
-const convsOf = async () => ((await api('GET', `/api/convs?as=${encodeURIComponent(ME)}`)).convs || []).filter((c) => c.projectId === ag.id);
-const before = (await convsOf()).map((c) => c.id); // 시험을 여러 개 이어 돌리면 이미 대화가 있을 수 있음
-const P = '[data-workflows-page]';
+const allConvs = async () => (await api('GET', `/api/convs?${Q}`)).convs || [];
+const before = (await allConvs()).map((c) => c.id); // 시험을 여러 개 이어 돌리면 이미 대화가 있을 수 있음
+const soloBefore = (await allConvs()).filter((c) => !c.projectId).length;
+const fresh = async () => api('GET', `/api/wf-community?${Q}&fresh=1`);
+const P = '[data-workflows-page]', H = 'park.hypo-check', K = 'kim.weekly-report';
+const panelIs = (id) => until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === '${id}'`);
+const visible = (sel) => `[...document.querySelectorAll('${sel}')].find((e) => e.offsetParent)`;
+const pn = `${P} [data-wf-panel="${H}"]`, pk7 = `${P} [data-wf-panel="${K}"]`;
 
-// U1 사이드바 첫 줄 Workflows → 화면
+// V1 사이드바 첫 줄 Workflows → 화면 · 탭 7 · 카드 칸
 const first = await ev(`document.querySelector('.aw-quick .aw-row')?.hasAttribute('data-side-workflows')`);
 await click('[data-side-workflows]');
-await until(`document.querySelectorAll('${P} [data-wf-card]').length >= 5 && !!document.querySelector('${P} [data-wf-tab="blog"]')`); // 목록을 불러온 뒤
+await until(`document.querySelectorAll('${P} [data-wf-card]').length >= 2`);
 const tabs = await ev(`[...document.querySelectorAll('${P} [data-wf-tab]')].map((e) => e.dataset.wfTab).join()`);
-const recN = await count(`${P} [data-wf-card]`);
-const panel = await ev(`(() => { const p = document.querySelector('${P} [data-wf-panel]'); return p && { id: p.dataset.wfPanel, steps: p.querySelectorAll('[data-wf-step]').length, blank: !!p.querySelector('.wfp-tg.bl'), table: !!p.querySelector('table'), does: p.querySelectorAll('.wfp-pr').length, time: p.textContent.includes('분') }; })()`);
+const card = await ev(`(() => { const c = document.querySelector('${P} [data-wf-card="${H}"]'), m = c?.querySelector('[data-plan-map][data-card]'); return c && {
+  order: [...document.querySelectorAll('${P} [data-wf-card]')].map((e) => e.dataset.wfCard).join(), map: !!m && m.offsetHeight === 24 && m.offsetWidth === 150, start: !!m?.querySelector('circle.st'), back: !!m?.querySelector('[data-back]'), rects: m?.querySelectorAll('rect').length,
+  border: m && getComputedStyle(m).borderTopWidth, types: c.querySelector('[data-wf-types]')?.textContent, title: c.querySelector('.wfp-ct')?.textContent, sum: c.querySelector('[data-wf-sum]')?.textContent,
+  time: c.querySelector('[data-wf-time]')?.textContent, by: c.querySelector('[data-wf-by] .aw-ellipsis')?.textContent, likes: c.querySelector('[data-wf-likes]')?.textContent, tries: c.querySelector('[data-wf-tries]')?.textContent,
+  dead: document.querySelectorAll('${P} .wfp-ver, ${P} .wfp-set, ${P} [data-wfc-dl], ${P} [data-wf-community], ${P} [data-wf-tab-add]').length, kimTime: document.querySelector('${P} [data-wf-card="${K}"] [data-wf-time]')?.textContent }; })()`);
 await shot('wf1-list.png');
-r.U1_화면 = first === true && tabs === 'saved,rec,invest,blog' && recN >= 5 && panel?.steps === 3 && panel.blank && panel.table && panel.does >= 3 && panel.time
-  && (await ev(`document.querySelector('[data-app-view="agent"]').hidden === false && !!document.querySelector('.aw-tab.on[data-tab="page:workflows"]')`)) === true; // 11-27: Agent 탭 안의 화면
-if (!r.U1_화면) console.log({ first, tabs, recN, panel });
+r.V1_화면_탭7_카드 = first === true && tabs === 'saved,rec,research,marketing,sales,ops,dev' && card?.order === `${H},${K}` && card.map && card.start && card.back && card.rects === 5 && card.border === '0px'
+  && card.types === '리서치 · 운영' && card.title === '가설 검증 리서치' && card.sum === '그 주장을 결정의 근거로 써도 되는지' && card.time === '요청에 따라 다름' && card.by === 'insight_lab' && card.likes === '3' && card.tries === '7'
+  && card.dead === 0 && card.kimTime === '~3분' && (await ev(`!!document.querySelector('.aw-tab.on[data-tab="page:workflows"]')`)) === true;
+if (!r.V1_화면_탭7_카드) console.log('V1', { first, tabs, card });
 
-// U2 Save = 고정: 카드 고르기 → 저장 → Saved 탭 1개 · 카드 표시 → 풀기 → 빈 화면 + 추천 보기
-await click(`${P} [data-wf-card="acora.doc-summary"]`);
-const sw = await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'acora.doc-summary'`);
-await click(`${P} [data-wf-save]`);
+// V2 패널 = 소개 렌더 (대화와 같은 렌더러)
+await panelIs(H);
+const v2 = await until(`(() => { const p = document.querySelector('${pn}'), car = p?.querySelector('[data-wf-readme] [data-carousel="2"]'), img = car?.querySelector('img'), f = p?.querySelector('[data-file-link]'), w = p?.querySelector('[data-readme-wf]');
+  return p && car && img?.complete && img.naturalWidth > 0 && { h2: [...p.querySelectorAll('[data-wf-readme] h2')].map((e) => e.textContent).join(), table: !!p.querySelector('[data-wf-readme] table'), src: img.getAttribute('src'), at: car.querySelector('[data-car-at]').textContent,
+    file: f && { href: f.getAttribute('href'), dl: f.hasAttribute('download') }, wf: w?.textContent, wfMap: !!w?.querySelector('[data-plan-map][data-card]'), like: p.querySelector('[data-wf-like]')?.textContent, by: p.querySelector('.wfp-pnt .wfp-muted')?.textContent }; })()`);
+await click(`${pn} [data-car-next]`);
+const v2next = await until(`document.querySelector('${pn} [data-carousel] [data-car-at]')?.textContent === '2 / 2'`);
+await shot('wf2-panel.png');
+r.V2_패널_소개 = !!v2 && v2.h2 === '활용 목적,결과물 미리보기,단계 상세' && v2.table && v2.src.startsWith('/api/wf-file/community/11111111-2222-3333-4444-555555555555/park.hypo-check/') && v2.at === '1 / 2'
+  && v2.file?.dl && v2.file.href.startsWith('/api/wf-file/community/') && v2.wf === '캔버스 펼치기 · 4단계' && v2.wfMap && v2.like === '3' && v2.by === 'insight_lab' && !!v2next;
+if (!r.V2_패널_소개) console.log('V2', v2, v2next);
+
+// V3 Saved 고정 → Saved 탭 1개 → 풀기 → 빈 화면 + 추천 보기
+await click(`${pn} [data-wf-save]`);
 await until(`document.querySelector('${P} [data-wf-save]')?.getAttribute('aria-pressed') === 'true'`);
-const marked = await ev(`!!document.querySelector('${P} [data-wf-card="acora.doc-summary"][data-saved]')`);
 await click(`${P} [data-wf-tab="saved"]`);
-const savedCards = await until(`document.querySelectorAll('${P} [data-wf-card]').length === 1 && document.querySelector('${P} [data-wf-tab="saved"] .wfp-cnt')?.textContent === '1'`);
-const srv1 = (await api('GET', `/api/wf-catalog?as=${encodeURIComponent(ME)}`)).saved?.join();
+const savedCards = await until(`document.querySelectorAll('${P} [data-wf-card]').length === 1 && !!document.querySelector('${P} [data-wf-card="${H}"][data-saved]') && document.querySelector('${P} [data-wf-tab="saved"] .wfp-cnt')?.textContent === '1'`);
+const srv1 = (await api('GET', `/api/wf-community?${Q}`)).saved?.join();
 await click(`${P} [data-wf-save]`);
 const empty = await until(`!!document.querySelector('${P} [data-wf-empty] [data-wf-go-rec]')`);
 await click(`${P} [data-wf-go-rec]`);
 const back = await until(`document.querySelector('${P} [data-wf-tab="rec"]')?.classList.contains('on')`);
-r.U2_Saved고정 = !!sw && !!marked && !!savedCards && srv1 === 'acora.doc-summary' && !!empty && !!back;
-if (!r.U2_Saved고정) console.log({ sw, marked, savedCards, srv1, empty, back });
+r.V3_Saved고정 = !!savedCards && srv1 === H && !!empty && !!back;
+if (!r.V3_Saved고정) console.log('V3', { savedCards, srv1, empty, back });
 
-// U3 업종 (+): 사모펀드 켜기 → 탭 · 회사 첫 검토 메모 → 끄기
-await click(`${P} [data-wf-tab-add]`);
-await until(`!!document.querySelector('${P} [data-wf-ind="pe"]')`);
-await click(`${P} [data-wf-ind="pe"]`);
-const peTab = await until(`!!document.querySelector('${P} [data-wf-tab="pe"]')`);
-await click(`${P} [data-wf-tab="pe"]`);
-const peCards = await until(`[...document.querySelectorAll('${P} [data-wf-card]')].map((e) => e.dataset.wfCard).join() === 'acora.company-memo'`);
-if (!(await ev(`!!document.querySelector('${P} [data-wf-ind="pe"]')`))) await click(`${P} [data-wf-tab-add]`); // 업종 창은 고른 뒤에도 열려 있음 (여러 개 고르기)
-await until(`!!document.querySelector('${P} [data-wf-ind="pe"]')`);
-await click(`${P} [data-wf-ind="pe"]`);
-const peGone = await until(`!document.querySelector('${P} [data-wf-tab="pe"]') && document.querySelector('${P} [data-wf-tab="rec"]').classList.contains('on')`);
-r.U3_업종탭 = !!peTab && !!peCards && !!peGone && ((await api('GET', `/api/wf-catalog?as=${encodeURIComponent(ME)}`)).tabs || []).join() === 'invest,blog';
-if (!r.U3_업종탭) console.log({ peTab, peCards, peGone });
+// V4 유형 탭: 마케팅 = 주간 보고서만 · 영업·고객 = 빈 화면 · 운영 = 가설 검증
+await click(`${P} [data-wf-tab="marketing"]`);
+const mk = await until(`[...document.querySelectorAll('${P} [data-wf-card]')].map((e) => e.dataset.wfCard).join() === '${K}'`);
+await click(`${P} [data-wf-tab="sales"]`);
+const sl = await until(`!!document.querySelector('${P} [data-wf-empty]') && !document.querySelector('${P} [data-wf-card]')`);
+await click(`${P} [data-wf-tab="ops"]`);
+const op = await until(`[...document.querySelectorAll('${P} [data-wf-card]')].map((e) => e.dataset.wfCard).join() === '${H}'`);
+await click(`${P} [data-wf-tab="rec"]`);
+r.V4_유형탭 = !!mk && !!sl && !!op;
 
-// U4 검색칸 없음 (11-27 사용자 정정) · 카드: 업종 작게 · 공식 = 제목 옆 인증 표시
-const u4 = await ev(`({ search: !!document.querySelector('${P} input'), ver: !!document.querySelector('${P} [data-wf-card="acora.morning-brief"] .wfp-ct .wfp-ver'), ind: document.querySelector('${P} [data-wf-card="acora.morning-brief"] .wfp-inds-s')?.textContent })`);
-r.U4_검색없음_카드 = u4.search === false && u4.ver && u4.ind === '투자';
-if (!r.U4_검색없음_카드) console.log('U4', u4);
-
-// U5 크게 보기
-await click(`${P} [data-wf-expand]`);
-const big = await until(`document.querySelectorAll('[data-wf-big] [data-wf-step]').length === 3`);
-await shot('wf2-big.png');
+// V5 크게 보기: 패널 [캔버스 펼치기] → 크게 보기 = 읽기 전용 캔버스(실행·가져오기·복사 없음) · 본문만 스크롤 · 아래 줄 고정
+await panelIs(H);
+await click(`${pn} [data-readme-wf]`);
+const v5 = await until(`(() => { const b = document.querySelector('[data-wf-big]'), body = b?.querySelector('.wfp-big-body'), cv = b?.querySelector('[data-readme-canvas]'), f = b?.querySelector('[data-wf-big-foot]');
+  return b && cv && cv.querySelectorAll('[data-plan-node]').length === 5 && { no: b.querySelectorAll('[data-wf-run], [data-wf-import], [data-wf-copy]').length, footOut: !body.contains(f), scroll: getComputedStyle(body).overflowY, tryIn: !!f.querySelector('[data-wf-try]'),
+    carousel: !!body.querySelector('[data-carousel="2"]'), w: f.querySelector('[data-wf-try]').offsetWidth / f.clientWidth }; })()`, 10000);
+await shot('wf3-big.png');
+if (!v5) console.log('V5 캔버스', await ev(`document.querySelector('[data-wf-big] [data-readme-canvas]')?.querySelectorAll('[data-plan-node]').length`));
+const v5b = await ev(`(() => { const b = document.querySelector('[data-wf-big]'), body = b.querySelector('.wfp-big-body'), f = b.querySelector('[data-wf-big-foot]'), y0 = f.getBoundingClientRect().bottom; body.scrollTop = 1e6; const y1 = f.getBoundingClientRect().bottom; return { same: Math.abs(y0 - y1) < 1, atEnd: Math.abs(y1 - b.getBoundingClientRect().bottom) < 3 }; })()`);
+await sleep(400); await shot('wf3b-big-canvas.png');
 await click('[data-wf-big] .bi-x');
-r.U5_크게보기 = !!big && (await until(`!document.querySelector('[data-wf-big]')`));
+const closed = await until(`!document.querySelector('[data-wf-big]')`);
+await click(`${pn} [data-wf-expand]`);
+const viaExpand = await until(`!!document.querySelector('[data-wf-big] [data-readme-canvas]')`);
+await click('[data-wf-big] .bi-x'); await until(`!document.querySelector('[data-wf-big]')`);
+r.V5_크게보기 = !!v5 && v5.no === 0 && v5.footOut && v5.scroll === 'auto' && v5.tryIn && v5.carousel && v5.w > 0.9 && v5b?.same && v5b.atEnd && !!closed && !!viaExpand;
+if (!r.V5_크게보기) console.log('V5', v5, v5b, { closed, viaExpand });
 
-// U6 바로 써보기 → 새 대화: 회의록 → 할 일
-await click(`${P} [data-wf-card="acora.meeting-todo"]`);
-await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'acora.meeting-todo'`);
-await click(`${P} [data-wf-try]`);
-const pk = await until(`!!document.querySelector('[data-wf-new="${ag.id}"]')`);
-await shot('wf3-picker.png');
-const contOff = (await ev(`document.querySelector('[data-wf-cont="${ag.id}"]').disabled`)) === !before.length;
-await click(`[data-wf-new="${ag.id}"]`);
-const card = await until(`(() => { const v = document.querySelector('[data-app-view="agent"]'); const c = [...document.querySelectorAll('[data-wf-start="acora.meeting-todo"]')].find((e) => e.offsetParent); return !v.hidden && c && c.querySelectorAll('.wfs-steps li').length === 3 && !!c.querySelector('[data-wf-blank]'); })()`, 10000);
-await shot('wf4-card.png');
-const convs1 = (await convsOf()).filter((c) => !before.includes(c.id)); // 새 대화 하나
-const goOff = await ev(`[...document.querySelectorAll('[data-wf-start] [data-wf-go]')].find((e) => e.offsetParent)?.disabled`);
-await typeIn('[data-wf-start] [data-wf-blank]', '회의/주간회의.txt');
-await until(`[...document.querySelectorAll('[data-wf-start] [data-wf-go]')].find((e) => e.offsetParent)?.disabled === false`);
-await ev(`[...document.querySelectorAll('[data-wf-start] [data-wf-go]')].find((e) => e.offsetParent).click(), true`);
-const sentPlan = await (async () => { for (let i = 0; i < 30; i++) { const d = await api('GET', `/api/convs/${convs1[0]?.id}/messages?as=${encodeURIComponent(ME)}`); const p = d.conv?.plans?.[0]; if (p) return p; await sleep(300); } return null; })();
-const started = await until(`!![...document.querySelectorAll('[data-wf-started]')].find((e) => e.offsetParent)`);
-r.U6_바로써보기 = !!pk && contOff && !!card && convs1.length === 1 && goOff === true && sentPlan?.nodes[1]?.items[0].text === '회의/주간회의.txt' && sentPlan.nodes[0].kind === 'start' && sentPlan.nodes.every((x) => x.kind === 'start' || x.est > 0) && !!started;
-if (!r.U6_바로써보기) console.log((await convsOf()).map((c) => [c.id, c.title, c.createdAt, c.origin, c.via]));
-if (!r.U6_바로써보기) console.log({ pk, contOff, card, convs: convs1.length, goOff, sentPlan: sentPlan?.nodes?.[0], started });
+// V6 [바로 써보기] → 신뢰 창 → 취소 → 다시 → [신뢰하고 써보기] → 고르기 → 독립 대화 새 대화 → 시작 카드 · tries +1
+await click(`${pn} [data-wf-try]`);
+const t1 = await until(`(() => { const t = document.querySelector('[data-wf-trust="${H}"]'); return t && { h: t.querySelector('h4').textContent, w: t.querySelector('.wfp-ask-w').textContent, again: t.querySelector('[data-wf-trust-again]').checked, ok: t.querySelector('[data-wf-trust-ok]').textContent }; })()`);
+await shot('wf4-trust.png');
+await click('[data-wf-trust-cancel]');
+const cancelled = await until(`!document.querySelector('[data-wf-trust]') && !document.querySelector('[data-wf-picker]')`);
+await click(`${pn} [data-wf-try]`);
+await until(`!!document.querySelector('[data-wf-trust-ok]')`);
+await click('[data-wf-trust-ok]');
+const pk = await until(`(() => { const p = document.querySelector('${pn} [data-wf-picker]'); if (!p || !p.querySelector('[data-wf-agent="${ag.id}"]')) return null; const rows = [...p.querySelectorAll('[data-wf-agent]')]; const last = rows[rows.length - 1];
+  return { agent: !!p.querySelector('[data-wf-agent="${ag.id}"] .aw-agav'), last: last?.dataset.wfAgent, name: last?.querySelector('.wfp-pk-name')?.textContent, sep: last?.previousElementSibling?.getAttribute('role') === 'separator', cont: p.querySelector('[data-wf-cont="solo"]').disabled }; })()`);
+await shot('wf5-picker.png');
+await click(`${pn} [data-wf-new="solo"]`);
+const soloCard = await until(`(() => { const v = document.querySelector('[data-app-view="agent"]'); const c = ${visible(`[data-wf-start="${H}"]`)}; return !v.hidden && c && !!c.querySelector('[data-wf-blank]'); })()`, 10000);
+const solo = (await allConvs()).filter((c) => !before.includes(c.id) && !c.projectId);
+const f6 = await fresh();
+const tries6 = f6.items?.find((w) => w.id === H)?.tries;
+r.V6_신뢰창_독립대화 = t1?.h === '이 사용자와 workflow를 신뢰하시나요?' && t1.w.includes('insight_lab') && t1.w.includes('가설 검증 리서치') && t1.again === false && t1.ok === '신뢰하고 써보기' && !!cancelled
+  && pk?.agent && pk.last === 'solo' && pk.name === '독립 대화' && pk.sep && pk.cont === !soloBefore && !!soloCard && solo.length === 1 && tries6 === 8 && !(f6.trusted || []).includes(H);
+if (!r.V6_신뢰창_독립대화) console.log('V6', { t1, cancelled, pk, soloCard, solo: solo.length, tries6, trusted: f6.trusted });
 
-// U7 이어서 → 단계 고치기: 같은 대화에 카드 하나 더 → 입력칸이 workflow 편집으로, 단계 3개
+// V7 다시 묻지 않음 → agent 새 대화 → 빈칸 채워 시작 · 다시 [바로 써보기] = 신뢰 창 없이 고르기 → 이어서 → 단계 고치기
 await click('[data-side-workflows]');
-await until(`!!document.querySelector('${P} [data-wf-card="acora.doc-summary"]')`); // 화면을 다시 열면 목록을 새로 불러옴
-await click(`${P} [data-wf-card="acora.doc-summary"]`);
-await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'acora.doc-summary'`);
-await click(`${P} [data-wf-try]`);
-await until(`document.querySelector('[data-wf-cont="${ag.id}"]')?.disabled === false`);
-await click(`[data-wf-cont="${ag.id}"]`);
-const card2 = await until(`!![...document.querySelectorAll('[data-wf-start="acora.doc-summary"]')].find((e) => e.offsetParent)`, 10000);
-const convs2 = (await convsOf()).filter((c) => !before.includes(c.id)); // 이어서 = 새 대화 안 만듦
-await ev(`[...document.querySelectorAll('[data-wf-start="acora.doc-summary"] [data-wf-edit]')].find((e) => e.offsetParent).click(), true`);
-const ed = await until(`(() => { const e = [...document.querySelectorAll('[data-plan-editor]')].find((x) => x.offsetParent); return e && e.querySelectorAll('[data-plan-node]').length === 3; })()`);
-await shot('wf5-edit.png');
-r.U7_단계고치기 = !!card2 && convs2.length === 1 && !!ed;
-if (!r.U7_단계고치기) console.log({ card2, convs: convs2.length, ed, dom: await ev(`[...document.querySelectorAll('[data-wf-start]')].map((e) => e.dataset.wfStart + ':' + !!e.offsetParent).join()`), msgs: ((await api('GET', `/api/convs/${convs1[0]?.id}/messages?as=${encodeURIComponent(ME)}`)).messages || []).map((m) => m.wfStart?.id || m.authorType).join() });
-
-// U8 결과물 예시: 패널에 숫자 묶음·표가 실제로 그려짐 (값은 예시)
+await until(`!!document.querySelector('${P} [data-wf-card="${K}"]')`);
+await click(`${P} [data-wf-card="${K}"]`);
+await panelIs(K);
+await click(`${pk7} [data-wf-try]`);
+await until(`!!document.querySelector('[data-wf-trust="${K}"] [data-wf-trust-again]')`);
+await click('[data-wf-trust-again]');
+await until(`document.querySelector('[data-wf-trust-again]').checked`);
+await click('[data-wf-trust-ok]');
+await until(`!!document.querySelector('${pk7} [data-wf-new="${ag.id}"]')`);
+const trusted7 = (await api('GET', `/api/wf-community?${Q}`)).trusted || [];
+await click(`${pk7} [data-wf-new="${ag.id}"]`);
+const card7 = await until(`!!${visible(`[data-wf-start="${K}"] [data-wf-blank]`)}`, 10000);
+const agConvs = async () => (await allConvs()).filter((c) => c.projectId === ag.id && !before.includes(c.id));
+const conv7 = (await agConvs())[0];
+await ev(`(() => { const t = ${visible(`[data-wf-start="${K}"] [data-wf-blank]`)}; const set = Object.getOwnPropertyDescriptor(t.constructor.prototype, 'value').set; set.call(t, '월 회의, 화 고객 미팅'); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await until(`${visible(`[data-wf-start="${K}"] [data-wf-go]`)}?.disabled === false`);
+await ev(`${visible(`[data-wf-start="${K}"] [data-wf-go]`)}.click(), true`);
+const sentPlan = await (async () => { for (let i = 0; i < 30; i++) { const d = await api('GET', `/api/convs/${conv7?.id}/messages?${Q}`); const p = d.conv?.plans?.[0]; if (p) return p; await sleep(300); } return null; })();
 await click('[data-side-workflows]');
-await until(`!!document.querySelector('${P} [data-wf-card="acora.meeting-todo"]')`);
-await click(`${P} [data-wf-tab="rec"]`); await click(`${P} [data-wf-card="acora.meeting-todo"]`);
-const ex = await until(`(() => { const e = document.querySelector('${P} [data-wf-panel] [data-wf-ex]'); return e && e.querySelector('table') && e.textContent.includes('담당 미정') && !e.textContent.includes('\`\`\`'); })()`);
-await shot('wf6-example.png');
-r.U8_결과물예시 = !!ex;
+await until(`!!document.querySelector('${P} [data-wf-card="${K}"]')`);
+await click(`${P} [data-wf-card="${K}"]`); await panelIs(K); // 화면을 다시 열면 첫 카드가 골라짐
+await click(`${pk7} [data-wf-try]`);
+const direct = await until(`!!document.querySelector('${pk7} [data-wf-picker]') && !document.querySelector('[data-wf-trust]')`);
+await until(`document.querySelector('${pk7} [data-wf-cont="${ag.id}"]')?.disabled === false`);
+await click(`${pk7} [data-wf-cont="${ag.id}"]`);
+await until(`document.querySelectorAll('[data-pane="conv:${conv7?.id}"] [data-wf-start="${K}"]').length === 2`, 10000);
+const sameConv = (await agConvs()).length === 1;
+await ev(`[...document.querySelectorAll('[data-pane="conv:${conv7?.id}"] [data-wf-start="${K}"] [data-wf-edit]')].pop()?.click(), true`);
+const ed = await until(`(() => { const e = ${visible('[data-plan-editor]')}; return e && e.querySelectorAll('[data-plan-node]').length >= 1; })()`);
+r.V7_다시묻지않음_agent = trusted7.includes(K) && !!card7 && !!sentPlan?.nodes?.some((x) => x.items?.some((it) => it.text === '월 회의, 화 고객 미팅')) && !!direct && sameConv && !!ed;
+if (!r.V7_다시묻지않음_agent) console.log('V7', { trusted7, card7, sent: !!sentPlan, direct, sameConv, ed });
 
-// U9 도우미: 아이콘 → 창 → 말 보내기 → 카드 → 열기(패널) · 바로 써보기(agent 고르기)
+// V8 크게 보기 [바로 써보기] → 신뢰 창 → 고르기(크게 보기 아래 줄) → 독립 대화 이어서 = 같은 대화
+await click('[data-side-workflows]');
+await until(`!!document.querySelector('${P} [data-wf-card="${H}"]')`);
+await click(`${P} [data-wf-card="${H}"]`); await panelIs(H);
+await click(`${pn} [data-wf-expand]`);
+await until(`!!document.querySelector('[data-wf-big-foot] [data-wf-try]')`);
+await click('[data-wf-big-foot] [data-wf-try]');
+await until(`!!document.querySelector('[data-wf-trust="${H}"]')`);
+await click('[data-wf-trust-ok]');
+const pk8 = await until(`document.querySelector('[data-wf-big-foot] [data-wf-picker] [data-wf-cont="solo"]')?.disabled === false`);
+await shot('wf5b-big-picker.png');
+await click('[data-wf-big-foot] [data-wf-cont="solo"]');
+const soloTwo = await until(`!document.querySelector('[data-wf-big]') && document.querySelectorAll('[data-pane="conv:${solo[0]?.id}"] [data-wf-start="${H}"]').length === 2`, 10000);
+r.V8_크게보기_써보기 = !!pk8 && !!soloTwo && (await allConvs()).filter((c) => !before.includes(c.id) && !c.projectId).length === 1;
+if (!r.V8_크게보기_써보기) console.log('V8', { pk8, soloTwo });
+
+// V9 도우미: 말 → 카드 → 열기(패널) · 바로 써보기 = 같은 신뢰 문 (가설 검증 = 아직 묻는 것)
+await click('[data-side-workflows]');
+await until(`!!document.querySelector('${P} [data-wf-card="${K}"]')`);
+await click(`${P} [data-wf-card="${K}"]`); await panelIs(K);
 await click(`${P} [data-wf-ai]`);
 const hOpen = await until(`!!document.querySelector('[data-wf-helper] [data-wfh-input]')`);
-await typeIn('[data-wfh-input]', '긴 계약서 요약해 줘');
+await typeIn('[data-wfh-input]', '가설 검증');
 await click('[data-wfh-send]');
-const hCard = await until(`!!document.querySelector('[data-wf-helper] [data-wfh-pick="acora.doc-summary"]')`);
-await shot('wf7-helper.png');
-await ev(`document.querySelector('[data-wfh-pick="acora.doc-summary"] [data-wfh-open]').click(), true`);
-const hPanel = await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'acora.doc-summary'`);
-await click(`${P} [data-wf-card="acora.meeting-todo"]`); // 다른 것을 골라 둔 뒤 도우미 [바로 써보기] → 그 workflow로 바뀌고 agent 고르기
-await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'acora.meeting-todo'`);
-await ev(`document.querySelector('[data-wfh-pick="acora.doc-summary"] [data-wfh-try]').click(), true`);
-const hTry = await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'acora.doc-summary' && !!document.querySelector('[data-wf-picker]')`);
-const hKept = ((await api('GET', `/api/wf-helper?as=${encodeURIComponent(ME)}`)).messages || []).length === 2;
-r.U9_도우미 = !!hOpen && !!hCard && !!hPanel && !!hTry && hKept;
-if (!r.U9_도우미) console.log({ hOpen, hCard, hPanel, hTry, hKept });
-await click('[data-wf-helper] .bi-x');
-
-// U10 Community 받기: 버튼 → 같은 화면(제목·버튼만 바뀜, 패널에 단계) → 좋아요 → 다운로드 → 받음 → 돌아가기 → 마케팅 탭에 섞임 → 패널 지우기
-await click(`${P} [data-wf-community]`);
-const cList = await until(`!!document.querySelector('${P}[data-wf-mode="comm"] [data-wf-card="kim.weekly-report"] [data-wfc-dl]') && document.querySelector('${P} h1').textContent === 'Community' && document.querySelector('${P} [data-wf-community]').textContent === 'Workflows' && !!document.querySelector('${P} [data-wf-panel="kim.weekly-report"] [data-wf-step]') && !!document.querySelector('${P} [data-wf-dl]')`);
-await ev(`document.querySelector('[data-wf-card="kim.weekly-report"] [data-wfc-like]').click(), true`);
-const cLike = await until(`(() => { const b = document.querySelector('[data-wf-card="kim.weekly-report"] [data-wfc-like]'); return b.getAttribute('aria-pressed') === 'true' && b.textContent.trim() === '1'; })()`);
-await shot('wf8-community.png');
-await ev(`document.querySelector('[data-wf-card="kim.weekly-report"] [data-wfc-dl]').click(), true`);
-const cTrust = await until(`!!document.querySelector('[data-wf-trust="kim.weekly-report"] [data-wf-trust-step]') && document.querySelector('[data-wf-trust-ok]')?.disabled === false`); // 신뢰 확인 창 (전체 글)
-await shot('wf8b-trust.png');
+const hCard = await until(`!!document.querySelector('[data-wf-helper] [data-wfh-pick="${H}"] [data-wfh-try]')`);
+await ev(`document.querySelector('[data-wfh-pick="${H}"] [data-wfh-open]').click(), true`);
+const hPanel = await panelIs(H);
+await click(`${P} [data-wf-card="${K}"]`); await panelIs(K);
+await ev(`document.querySelector('[data-wfh-pick="${H}"] [data-wfh-try]').click(), true`);
+const hTrust = await until(`!!document.querySelector('[data-wf-trust="${H}"]')`);
 await click('[data-wf-trust-ok]');
-const cHave = await until(`!!document.querySelector('[data-wf-card="kim.weekly-report"] [data-wfc-have]')`);
-await click(`${P} [data-wf-community]`); await until(`document.querySelector('${P}').dataset.wfMode === 'local'`);
-await click(`${P} [data-wf-tab-add]`); await until(`!!document.querySelector('${P} [data-wf-ind="marketing"]')`);
-if (!(await ev(`document.querySelector('${P} [data-wf-ind="marketing"]').getAttribute('aria-pressed') === 'true'`))) await click(`${P} [data-wf-ind="marketing"]`);
-await until(`!!document.querySelector('${P} [data-wf-tab="marketing"]')`); await click(`${P} [data-wf-tab="marketing"]`);
-const cMixed = await until(`!!document.querySelector('${P} [data-wf-card="kim.weekly-report"]') && !document.querySelector('${P} [data-wf-comm-more]')`); // W1: 아래 'Community에서 더 보기' 없음 (위 Community 버튼만)
-await click(`${P} [data-wf-card="kim.weekly-report"]`);
-await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'kim.weekly-report'`);
-await click(`${P} [data-wf-remove]`);
-const cGone = await until(`!document.querySelector('${P} [data-wf-card="kim.weekly-report"]')`);
-r.U10_Community받기 = !!cList && !!cLike && !!cTrust && !!cHave && !!cMixed && !!cGone;
-if (!r.U10_Community받기) console.log({ cList, cLike, cHave, cMixed, cGone });
-
-// U11 Community 올리기: [올리기] → 이메일 → 코드 → 로그인 → 대화에서 보낸 workflow 고르기 → 제목 → 올리기 → 검수 대기
-await click(`${P} [data-wf-community]`);
-await until(`!!document.querySelector('[data-wf-upload]:not([disabled])')`);
-await click('[data-wf-upload]');
-await until(`!!document.querySelector('[data-wfc-email]')`);
-await typeIn('[data-wfc-email]', 'me@example.com'); await until(`document.querySelector('[data-wfc-send-code]')?.disabled === false`); await click('[data-wfc-send-code]');
-await until(`!!document.querySelector('[data-wfc-code]')`);
-await typeIn('[data-wfc-code]', '123456'); await until(`document.querySelector('[data-wfc-verify]')?.disabled === false`); await click('[data-wfc-verify]');
-const uMe = await until(`document.querySelector('[data-wfc-me]')?.textContent.includes('me@example.com') && !!document.querySelector('[data-wfc-draft]')`);
-await click('[data-wfc-draft]');
-await until(`!!document.querySelector('[data-wfc-title]')`);
-await typeIn('[data-wfc-title]', '내 회의록 정리'); await click('[data-wfc-uind="hr"]');
-await shot('wf9-upload.png');
-await until(`document.querySelector('[data-wfc-submit]')?.disabled === false`); await click('[data-wfc-submit]');
-const uDone = await until(`!!document.querySelector('[data-wfc-done]') && document.querySelector('[data-wfc-mine]')?.dataset.status === 'pending'`);
-r.U11_Community올리기 = !!uMe && !!uDone;
-if (!r.U11_Community올리기) console.log({ uMe, uDone, err: await ev(`document.querySelector('[data-wfc-err]')?.textContent`) });
-await click('[data-wfc-up] .bi-x');
-
-// U12 Community AI (W2): Community 화면에도 ✦ = 같은 도우미 (Community 목록에서 고름, 기록 따로) → 카드 [열기]만 (받기 전이라 저장·바로 써보기 없음) → 그 workflow 패널
-await until(`document.querySelector('${P}').dataset.wfMode === 'comm'`);
-const cAiBtn = await ev(`!!document.querySelector('${P} [data-wf-ai]') && !!document.querySelector('${P} [data-wf-upload]')`);
-await click(`${P} [data-wf-ai]`);
-await until(`!!document.querySelector('[data-wf-helper] [data-wfh-input]')`);
-const cAiEmpty = await count('[data-wf-helper] [data-wfh-msg]') === 0; // 내 Workflows 도우미 기록과 따로
-await typeIn('[data-wfh-input]', '주간 보고서 쓰는 것');
-await click('[data-wfh-send]');
-const cAiCard = await until(`!!document.querySelector('[data-wf-helper] [data-wfh-pick="kim.weekly-report"] [data-wfh-open]') && !document.querySelector('[data-wf-helper] [data-wfh-save], [data-wf-helper] [data-wfh-try]')`);
-await shot('wf10-community-ai.png');
-await ev(`document.querySelector('[data-wfh-pick="kim.weekly-report"] [data-wfh-open]').click(), true`);
-const cAiOpen = await until(`document.querySelector('${P}').dataset.wfMode === 'comm' && document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === 'kim.weekly-report'`);
-const cAiKept = ((await api('GET', `/api/wf-helper?as=${encodeURIComponent(ME)}&scope=comm`)).messages || []).length === 2 && ((await api('GET', `/api/wf-helper?as=${encodeURIComponent(ME)}`)).messages || []).length === 2;
-r.U12_Community_AI = !!cAiBtn && cAiEmpty && !!cAiCard && !!cAiOpen && cAiKept;
-if (!r.U12_Community_AI) console.log({ cAiBtn, cAiEmpty, cAiCard, cAiOpen, cAiKept });
+const hTry = await until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === '${H}' && !!document.querySelector('${pn} [data-wf-picker]')`);
+r.V9_도우미 = !!hOpen && !!hCard && !!hPanel && !!hTrust && !!hTry;
+if (!r.V9_도우미) console.log('V9', { hOpen, hCard, hPanel, hTrust, hTry });
 await click('[data-wf-helper] .bi-x');
+await click(`${pn} [data-wf-picker] .bi-x`);
+
+// V10 카드 우클릭 'workflow 바로 복사' → 신뢰 창 [신뢰하고 복사] → 클립보드 = workflow 조각 → 입력칸 칩 · 신뢰한 것(주간 보고서)은 창 없이
+await call('Browser.grantPermissions', { origin: new URL(BASE).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+await call('Page.bringToFront');
+await ev(`navigator.clipboard.writeText('-').then(() => true)`);
+await rclick(`${P} [data-wf-card="${H}"]`);
+const menu = await until(`(() => { const m = document.querySelector('[data-item-menu="workflow"]'); return m && [...m.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent).join(); })()`);
+await shot('wf6-menu.png');
+await click('[data-item-menu="workflow"] [data-item-act="copy"]');
+const t10 = await until(`document.querySelector('[data-wf-trust="${H}"] [data-wf-trust-ok]')?.textContent`);
+await click('[data-wf-trust-ok]');
+const clip = await until(`navigator.clipboard.readText().then((t) => (t && t !== '-' ? t : null)).catch(() => null)`);
+const part = clipToPart(clip);
+await ev(`navigator.clipboard.writeText('-').then(() => true)`);
+await rclick(`${P} [data-wf-card="${K}"]`);
+await until(`!!document.querySelector('[data-item-menu="workflow"] [data-item-act="copy"]')`);
+await click('[data-item-menu="workflow"] [data-item-act="copy"]');
+const clip2 = await until(`navigator.clipboard.readText().then((t) => (t && t !== '-' ? t : null)).catch(() => null)`);
+const noAsk = !(await ev(`!!document.querySelector('[data-wf-trust]')`)) && clipToPart(clip2)?.title === '주간 보고서 쓰기';
+await fire('mmp:open-conv', { id: solo[0]?.id });
+const C = `[data-pane="conv:${solo[0]?.id}"] [data-composer]`;
+await until(`!!${visible(`${C} textarea`)}`);
+await ev(`(() => { const el = ${visible(`${C} textarea`)}; el.focus(); const dt = new DataTransfer(); dt.setData('text/plain', ${JSON.stringify(clip || '')}); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true; })()`);
+const chip = await until(`(() => { const c = document.querySelector('${C} [data-cmp-attach] [data-part="workflow"]'); return c && c.textContent.includes('가설 검증 리서치'); })()`);
+await shot('wf7-chip.png');
+r.V10_우클릭복사 = menu === 'workflow 바로 복사' && t10 === '신뢰하고 복사' && part?.type === 'workflow' && part.title === '가설 검증 리서치' && part.plan.nodes.length === 6 && noAsk && !!chip;
+if (!r.V10_우클릭복사) console.log('V10', { menu, t10, part: part && { type: part.type, title: part.title, n: part.plan?.nodes?.length }, noAsk, chip });
+
+// V11 대화 렌더 (한 렌더러): 그림만 2장인 문단 = 넘겨 보기 · ```workflow = 코드 블록 (소개 밖)
+await fire('acora:test-msg', { convId: solo[0]?.id, msg: { id: 'CAR', authorType: 'agent', author: 'AI', text: '사진 두 장\n\n![가](media:m1234567)\n![나](media:m7654321)\n\n```workflow\n```\n\n끝' } });
+const v11 = await until(`(() => { const m = document.querySelector('[data-pane="conv:${solo[0]?.id}"] [data-msg="CAR"]'); return m && { car: !!m.querySelector('[data-carousel="2"]'), code: !!m.querySelector('pre code.language-workflow'), wf: !!m.querySelector('[data-readme-wf]') }; })()`);
+r.V11_대화렌더 = !!v11?.car && v11.code && !v11.wf;
+if (!r.V11_대화렌더) console.log('V11', v11);
+
+// V12 올리기 아이콘 = 올리기 창 (Z3가 다시 씀)
+await click('[data-side-workflows]');
+await until(`!!document.querySelector('${P} [data-wf-upload]:not([disabled])')`);
+await click(`${P} [data-wf-upload]`);
+r.V12_올리기창 = !!(await until(`!!document.querySelector('[data-wfc-up]')`));
+await click('[data-wfc-up] .bi-x');
 
 ws.close();
 console.log(r);

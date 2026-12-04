@@ -35,6 +35,9 @@ export async function uiHeaders() {
 }
 export const testMode = () => { try { return localStorage.getItem('acora.test') === '1'; } catch { return false; } }; // 시험 고리 켜짐 (11-27 Composer도 씀)
 // 앱 공용 복사 (11-29 G): 바탕화면 앱은 권한 요청을 모두 거절해 navigator.clipboard가 막힘 → preload 다리(메인 프로세스 clipboard.writeText). 그 밖에는 브라우저 클립보드. 실패면 throw
+// 바깥 주소 아티팩트 (v8): 주소 이름 = www. 뺀 호스트 (대화 카드·목록 두 곳·옆 창 머리·탭이 같이 씀) · 기본 브라우저로 열기 (바탕화면 앱은 새 창을 기본 브라우저로 넘김)
+export const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+export const openExt = (url) => { window.open(url, '_blank', 'noopener'); };
 export async function copyText(text) {
   const t = String(text ?? '');
   if (typeof window.acoraDesktop?.copyText === 'function') { if (await window.acoraDesktop.copyText(t)) return; throw new Error('COPY_FAILED'); }

@@ -21,6 +21,16 @@ export function sniffImage(b) {
   if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
   return null;
 }
+// workflow 소개 파일 판정 (v7 W7 ②·W13): 그림 = 앞 바이트(sniffImage) · 첨부 = 허용 형식(shared/wfpack.mjs WF_FILES)만 + 앞 바이트 확인. zip·SVG·그 밖 = null
+//   pdf = %PDF · xlsx·docx·pptx = 오피스 묶음(PK) · csv = 글 (NUL 없음)
+export function sniffFile(b, ext) {
+  const img = sniffImage(b); if (img) return img;
+  if (!b || !b.length) return null;
+  if (ext === 'pdf') return b.toString('ascii', 0, 5) === '%PDF-' ? 'pdf' : null;
+  if (['xlsx', 'docx', 'pptx'].includes(ext)) return b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04 ? ext : null;
+  if (ext === 'csv') return b.subarray(0, 8192).includes(0) ? null : 'csv';
+  return null;
+}
 const err = (code, msg) => Object.assign(new Error(msg), { statusCode: code });
 
 export function createMedia({ dataDir }) {

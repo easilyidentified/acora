@@ -2,7 +2,7 @@
 // 바깥 약속은 그대로: server.mjs loadDomainStore()/mutateDomain(). 이 모듈은 그 밑에서 읽기(load = 파일 → 도메인)·쓰기(save = 바뀐 것만 파일로)만 함
 //
 // 사용자 자산 HOME (보이는 폴더)                         앱 내부 상태 DATA (숨은 폴더)
-//   agents\<agent 이름>\agent.json  {schema,id,name,…}    state.json        {schema, home(정해진 HOME), people, wfSaved, wfTabs, …그 밖 작은 칸}
+//   agents\<agent 이름>\agent.json  {schema,id,name,…}    state.json        {schema, home(정해진 HOME), people, wfSaved, wfTrust, …그 밖 작은 칸}
 //                       지침.md     (agent.instructions)   convs\<agent id | _assistant>\index.json  {schema, convs:[대화 기록]}
 //                       memory\MEMORY.md                                              <대화 id>.jsonl  한 줄 = 글 기록 (고침도 덧붙임, 같은 id는 마지막 것)
 //                       workflows\<이름>.json {schema,id,title,plan}  (Automation의 workflow)   automations.json  {schema, items:[켜짐·다음·마지막 실행, workflow 경로]}
@@ -104,6 +104,8 @@ export function createRepo({ dataDir, home, recordHome = home, migrations = MIGR
 
   const agentDir = (id) => { const x = st.agents.get(id); return x && !x.gone ? path.join(agentsRoot, x.name) : null; };
   const artifactDir = (id) => { const x = st.arts.get(id), a = x && !x.gone && agentDir(x.parent); return a ? path.join(a, 'artifacts', x.name) : null; };
+  // 폴더 이름 → 아티팩트 id (파일 감시 server/artwatch.mjs가 씀). 모르는 폴더 = null
+  const artifactAt = (agentName, artName) => { for (const [id, x] of st.arts) if (!x.gone && x.name === artName && st.agents.get(x.parent)?.name === agentName && !st.agents.get(x.parent)?.gone) return id; return null; };
   const wfDir = (agentId) => (agentId ? (agentDir(agentId) ? path.join(agentDir(agentId), 'workflows') : null) : path.join(home, 'workflows'));
   const wfFile = (id) => { const x = st.wfs.get(id), d = x && wfDir(x.parent); return d ? path.join(d, x.name) : null; };
   const convDir = (group) => path.join(dataDir, 'convs', safeName(group, ASSISTANT));
@@ -372,5 +374,5 @@ export function createRepo({ dataDir, home, recordHome = home, migrations = MIGR
   };
   // 지침.md 지금 글 (손으로 고친 것 포함, 없으면 null). 세션을 열 때마다 읽음 (workspace freshInstructions, P2)
   const readInstructions = (id) => { const dir = agentDir(id); return dir ? readText(path.join(dir, '지침.md')) : null; };
-  return { load, save, agentDir, agentPaths, artifactDir, readInstructions, assistantDir: () => path.join(home, 'files'), home, dataDir, ops };
+  return { load, save, agentDir, agentPaths, artifactDir, artifactAt, agentsRoot, readInstructions, assistantDir: () => path.join(home, 'files'), home, dataDir, ops };
 }

@@ -1,8 +1,8 @@
 // 항목 메뉴 · 삭제 확인 창 시험 (12-01 G3, src/slots/ItemMenu.jsx · 시안 9~11·13). CDP · headless Edge. 진짜 claude 없음
 //   실행: node tests/run.mjs item_menu_ui
-// D1 agent 화면 아티팩트 줄 우클릭 = [새 창에서 열기][삭제(빨강)] · 새 창에서 열기 = 새 탭 (agent 탭 그대로)
+// D1 agent 화면 아티팩트 줄 우클릭 = [새 창에서 열기][이름 바꾸기][삭제(빨강)] (v8 X9) · 새 창에서 열기 = 새 탭 (agent 탭 그대로)
 // D2 확인 창 = "'이름' 아티팩트 삭제" + 한 줄 · Esc · 바깥 누름 · [취소] = 그대로
-// D3 아티팩트 보기 ⋮ = [삭제]만 → 확인 → 서버에서 없어짐 · 탭 닫힘 · 목록에서 빠짐
+// D3 아티팩트 보기 ⋮ = [이름 바꾸기][삭제] → 확인 → 서버에서 없어짐 · 탭 닫힘 · 목록에서 빠짐
 // D4 갤러리 카드 우클릭 → 삭제 → 없어짐
 // D5 agent 화면 Automation 줄 우클릭 → 새 창에서 열기 → Automation 화면 ⋮ ([지금 실행] 오른쪽) → 삭제 → 탭 닫힘 · 줄 빠짐
 // D6 Automation 목록 화면 줄 우클릭 → 삭제 → 줄 빠짐
@@ -82,7 +82,7 @@ const m1 = await until(`!!document.querySelector('[data-item-menu]')`, 3000) && 
 await shot('item_menu_rightclick.png');
 await click('[data-item-menu] [data-item-open]');
 const d1tab = await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'dash:${A1.id}'`, 5000);
-r.D1_우클릭_메뉴_새탭 = d1prevent === true && m1?.kind === 'artifact' && m1.items.join('|') === '새 창에서 열기|삭제' && m1.inside && m1.w === 180 && m1.r === '12px' && m1.red
+r.D1_우클릭_메뉴_새탭 = d1prevent === true && m1?.kind === 'artifact' && m1.items.join('|') === '새 창에서 열기|이름 바꾸기|삭제' && m1.inside && m1.w === 180 && m1.r === '12px' && m1.red
   && !!d1tab && (await hasTab(`project:${ag.id}`)) && !(await ev(`!!document.querySelector('[data-item-menu]')`));
 if (!r.D1_우클릭_메뉴_새탭) console.log({ d1prevent, m1, d1tab, on: await tabOn() });
 
@@ -105,7 +105,7 @@ r.D2_확인창_취소 = a2?.kind === 'artifact' && a2.title === "'주간 소식'
   && !!esc && !!outside && !!cancel && (await dashOnSrv(A2.id)) && (await ev(`!!document.querySelector('${pp} [data-dash="${A2.id}"]')`));
 if (!r.D2_확인창_취소) console.log({ a2, esc, outside, cancel });
 
-// D3 아티팩트 보기 ⋮ = 삭제만 → 확인 → 없어짐 · 탭 닫힘
+// D3 아티팩트 보기 ⋮ = 이름 바꾸기·삭제 → 확인 → 없어짐 · 탭 닫힘
 await click(`.aw-tab[data-tab="dash:${A1.id}"]`);
 const dp = `[data-pane="dash:${A1.id}"]`;
 const more = await until(`(() => { const b = document.querySelector('${dp} .db-bar [data-item-more]'); return b && b === b.parentElement.lastElementChild && b.title === '더 보기'; })()`, 5000);
@@ -117,7 +117,7 @@ await until(`!!document.querySelector('[data-del-ask="artifact"]')`, 3000);
 await click('[data-del-ask] [data-del-ok]');
 const d3 = await until(`!document.querySelector('[data-del-ask]') && !document.querySelector('[data-tab="dash:${A1.id}"]')`, 6000);
 const d3list = await until(`!document.querySelector('${pp} [data-dash="${A1.id}"]')`, 6000);
-r.D3_보기_더보기_삭제_탭닫힘 = !!more && m3?.items.join('|') === '삭제' && !!d3 && !!d3list && !(await dashOnSrv(A1.id));
+r.D3_보기_더보기_삭제_탭닫힘 = !!more && m3?.items.join('|') === '이름 바꾸기|삭제' && !!d3 && !!d3list && !(await dashOnSrv(A1.id));
 if (!r.D3_보기_더보기_삭제_탭닫힘) console.log({ more, m3, d3, d3list, on: await tabOn() });
 
 // D4 갤러리 카드 우클릭 → 삭제

@@ -29,3 +29,8 @@
 
 /* 보낸 말풍선 위 조각 (ChatMessage) */
 .aw-msg.me .part-list { justify-content: flex-end; margin-bottom: 6px; }
+
+/* 인용 글 전체 보기 (v9 M2) */
+.part.quote { cursor: pointer; }
+.part-view { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, .45); cursor: default; }
+.part-view-b { width: min(760px, 90vw); max-height: 80vh; overflow: auto; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }

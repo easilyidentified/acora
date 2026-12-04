@@ -12,7 +12,7 @@ import { setPermMode } from './ApprovalCard.jsx';
 import { notifyOn, setNotifyOn, askNotifyPermission } from '../status.jsx';
 import { CommunityLogin } from '../apps/WfUpload.jsx';
 import { RELEASES } from '../../shared/community-config.mjs';
-import { IconX, IconUser, IconContrast, IconSpark, IconFlow, IconBell, IconFolder, IconInfo, IconOpen, IconPipette } from './icons.jsx';
+import { IconX, IconUser, IconContrast, IconSpark, IconFlow, IconBell, IconFolder, IconInfo, IconOpen, IconPipette, IconLock } from './icons.jsx';
 
 /**
  * 설정 창 (v3 S1, docs/specs/next-build-v3.md 9절): 앱 위에 뜨는 창 · 왼쪽 범주 · 오른쪽 줄마다 '이름 | 값' · 설명은 툴팁만
@@ -226,7 +226,8 @@ function NotifyRow() {
 }
 
 // ---------- 데이터 · 정보 ----------
-const DataDirRow = ({ c }) => <code className="st-path" data-datadir>{c.info ? c.info.dataDir || '알 수 없음' : '확인 중…'}</code>;
+// 데이터 폴더 [열기] (v9 R) = 바탕화면 앱 다리만 (백업 줄과 같은 규칙: 브라우저는 단추 없음)
+const DataDirRow = ({ c }) => { const open = window.acoraDesktop?.openData; return <><code className="st-path" data-datadir>{c.info ? c.info.dataDir || '알 수 없음' : '확인 중…'}</code>{open && <button className="aw-btn" data-datadir-open onClick={() => open()}>열기</button>}</>; };
 // 앱 데이터 백업 (G7): GET /api/backup {last, count, dir} · POST (사람만) = 지금 백업. 폴더 열기 = 바탕화면 앱 다리만 (브라우저는 버튼 없음)
 const fmtTime = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 function BackupRow({ c }) {
@@ -258,10 +259,11 @@ function VersionRow({ c }) {
 const Ext = (href, text, hook) => function ExtLink() { return <a className="aw-btn" href={href} target="_blank" rel="noreferrer" {...{ [`data-${hook}`]: '' }}>{text}<IconOpen size={13} /></a>; };
 
 // ---------- 계정 ----------
-// Community 계정 (workflow 올리기·받기): GET /api/wf-community → me · 로그인 = 올리기 창과 같은 CommunityLogin
+// Community 계정 (workflow 올리기·받기, v9 B6 시안 보드 5): GET /api/wf-community → me {email, nickname}
+//   닉네임 [바꾸기] · 이메일(자물쇠, 나만 보임) · 로그아웃. 로그인·닉네임 정하기 = 올리기 창과 같은 CommunityLogin (닉네임 없는 계정 = 닉네임 단계)
 function CommunityRow({ c }) {
   const [st, setSt] = useState(null); // {on, me}
-  const [login, setLogin] = useState(false);
+  const [login, setLogin] = useState(false); // 로그인 또는 닉네임 바꾸기 중
   const [err, setErr] = useState('');
   const load = useCallback(() => api('GET', `/api/wf-community?as=${encodeURIComponent(c.ME)}`).then((d) => setSt({ on: d.on !== false, me: d.me || null })).catch(() => setSt({ on: false, me: null })), [c.ME]);
   useEffect(() => { load(); }, [load]);
@@ -269,7 +271,12 @@ function CommunityRow({ c }) {
   if (!st) return <span className="st-ext">확인 중…</span>;
   if (!st.on) return <span className="st-ext" data-community-off>열리지 않음</span>;
   return (<>
-    {st.me ? <><span className="st-ext" data-community-me>{st.me.email}</span><button className="aw-btn" data-community-logout onClick={logout}>로그아웃</button></>
+    {st.me ? <div className="st-acct">
+      {st.me.nickname && !login && <div className="st-acct-r"><span className="aw-agav" aria-hidden="true">{st.me.nickname.slice(0, 1).toUpperCase()}</span><b data-community-nick>{st.me.nickname}</b><button className="aw-btn" data-community-rename onClick={() => setLogin(true)}>바꾸기</button></div>}
+      {(!st.me.nickname || login) && <CommunityLogin ME={c.ME} me={st.me} onDone={() => { setLogin(false); load(); }} />}
+      <div className="st-acct-r" title="나만 보임"><span className="st-ext" data-community-me>{st.me.email}</span><IconLock size={13} /></div>
+      <div className="st-acct-r"><button className="aw-btn" data-community-logout onClick={logout}>로그아웃</button></div>
+    </div>
       : !login && <><span className="st-ext">로그인 안 됨</span><button className="aw-btn" data-community-login onClick={() => setLogin(true)}>로그인</button></>}
     {!st.me && login && <div className="st-full"><CommunityLogin ME={c.ME} onDone={() => { setLogin(false); load(); }} /></div>}
     {err && <div className="aw-error st-err">{err}</div>}
@@ -305,8 +312,8 @@ const ROWS = [
 ];
 let lastCat = 'acct'; // 다시 열면 마지막으로 본 범주
 
-export default function SettingsWindow({ ME, perm, onPerm, onClose }) {
-  const [cat, setCatRaw] = useState(lastCat);
+export default function SettingsWindow({ ME, perm, onPerm, start, onClose }) {
+  const [cat, setCatRaw] = useState(() => (start && CATS.some((x) => x[0] === start) ? (lastCat = start) : lastCat));
   const setCat = (k) => { lastCat = k; setCatRaw(k); };
   const [theme, setThemeRaw] = useState(loadTheme);
   const [rtheme, setRtheme] = useState(renderedTheme);

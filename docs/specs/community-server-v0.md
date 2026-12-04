@@ -1,6 +1,7 @@
 # Community 서버 v0 (2026-11-27, Supabase)
 
-원칙: 서버에는 Community에 올린 workflow와 좋아요만. 대화·agent·메모리·파일·실행·내려받은 사본·Saved는 모두 사용자 PC
+원칙: 서버에는 올린 workflow(소개 글의 그림·첨부 포함)와 좋아요·써 본 횟수만. 대화·agent·메모리·파일·실행·Saved·신뢰 기억·임시 저장은 모두 사용자 PC
+(v7 12-03: Community 화면은 없어지고 Workflows 목록 하나 = 이 서버. 받기·설치 없음. 약속 = docs/specs/next-build-v7.md 5절)
 
 ## 구조
 
@@ -10,23 +11,23 @@
 | Supabase | `workflows` 표 (올린 workflow·검수 상태·좋아요 수) · `likes` 표 (기기마다 하나) · 로그인 사용자 |
 
 - 표·권한 규칙: supabase/schema.sql (행 보안 규칙 RLS — 앱에는 공개 키만)
-- 앱 쪽: server/wfcommunity.mjs (모든 호출은 PC의 Acora 서버가 함, 화면은 Supabase를 직접 부르지 않음) · src/apps/WfCommunity.jsx
+- 앱 쪽: server/wfcommunity.mjs (모든 호출은 PC의 Acora 서버가 함, 화면은 Supabase를 직접 부르지 않음 · 그림·첨부도 서버가 받아 흘려보냄)
 - 주소·공개 키: shared/community-config.mjs (환경변수 ACORA_SUPABASE_URL · ACORA_SUPABASE_ANON_KEY 우선)
 
 ## 흐름
 
-- 받기: 목록(공개된 것만) → [다운로드] → PC에 workflow.json (받을 때 규격 다시 검사) → 그 업종 탭
+- 쓰기: 목록(공개된 것만, 카드 정보) → 패널(꾸러미 전체, 규격 다시 검사) → [바로 써보기] → 서버에서 읽어 대화에 실음 (PC에 저장 안 함) · 시작마다 rpc wf_tried로 써 본 횟수 +1
 - 좋아요: 로그인 없이. Supabase 익명 로그인 = 기기 신원 하나, workflow마다 하나. 재설치하면 새 기기 (부풀리기 가능, 판매 단계에서 로그인 방식 검토)
-- 올리기: 이메일 코드 로그인 → 내가 대화에서 보낸 workflow 고르기 → 제목·설명·업종·시간·작성자 이름 → 검수 대기(pending)
+- 올리기: 이메일 코드 로그인 → 내가 대화에서 보낸 workflow 고르기 → 제목·설명·작업 유형·시간·닉네임·소개 글(md) → 소개 속 그림·첨부를 Storage wf-media/<사용자 id>/<꾸러미 id>/ 에 올림 → 검수 대기(pending)
     - 빈칸에 넣었던 값(파일 경로 등)은 비우고 올림. 단계 글은 그대로 (사람이 보고 올림)
     - 이메일은 공개 안 함 (작성자 이름만)
 - 검수: 관리자가 Supabase 대시보드 Table Editor → workflows → status를 approved (반려 = rejected + review_note). reviewed = '검수됨' 표시
-- 작성자가 고치면 다시 검수 대기 (서버 trigger)
+- 올린 뒤 고치기 없음 (002_security.sql). 고치려면 지우고 새로 올림 (새 id)
 
 ## 처음 설정 (주인이 할 일)
 
 1. Supabase 대시보드 → New project · Region = Northeast Asia (Seoul) · 플랜 Free · DB 비밀번호는 비밀번호 관리자에 저장
-2. SQL Editor → supabase/schema.sql 내용을 붙여 넣고 Run
+2. SQL Editor → supabase/schema.sql → 002_security.sql → 003_readme.sql 차례로 붙여 넣고 Run
 3. Authentication → Sign In / Providers
     - Email 켬 (기본)
     - Allow anonymous sign-ins 켬 (좋아요용)

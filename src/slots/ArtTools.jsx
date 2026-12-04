@@ -15,14 +15,14 @@ const I = ({ size = 14, children }) => (
 );
 export const IconMemo = (p) => <I {...p}><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" /><polyline points="20 15 15 15 15 20" /><line x1="8" y1="9" x2="16" y2="9" /><line x1="8" y1="12.5" x2="12" y2="12.5" /></I>;
 
-// big·out·close = 누르면 할 일 · memo·fix = {on, toggle, tip?}
-export function ArtTools({ big, out, memo, fix, close }) {
+// big·out·close = 누르면 할 일 · memo·fix = {on, toggle, tip?} · outTip = out 툴팁 (바깥 주소 = '기본 브라우저에서 열기')
+export function ArtTools({ big, out, outTip = '기본 앱에서 보기', memo, fix, close }) {
   const b = 'ib db-ib';
   return <>
     {big && <button className={b} data-art-big title="크게 보기" aria-label="크게 보기" onClick={big}><IconExpand size={15} /></button>}
-    {out && <button className={`${b} av-out`} data-open-out title="기본 앱에서 보기" aria-label="기본 앱에서 보기" onClick={out}><IconOpen size={15} /></button>}
-    {memo && <button className={`${b} ${memo.on ? 'on' : ''}`} data-memo-toggle aria-pressed={!!memo.on} title="메모 · 화면에서 요소를 눌러 고름" aria-label="메모" onClick={memo.toggle}><IconMemo size={15} /></button>}
-    {fix && <button className={`${b} ${fix.on ? 'on' : ''}`} data-panel-toggle aria-pressed={!!fix.on} title={fix.tip || (fix.on ? 'AI 패널 접기' : 'AI 패널 열기')} aria-label="AI 패널" onClick={fix.toggle}><IconChat size={15} /></button>}
+    {out && <button className={`${b} av-out`} data-open-out title={outTip} aria-label={outTip} onClick={out}><IconOpen size={15} /></button>}
+    {memo && <button className={b} data-memo-toggle aria-pressed={!!memo.on} title="메모 · 화면에서 요소를 눌러 고름" aria-label="메모" onClick={memo.toggle}><IconMemo size={15} /></button>}
+    {fix && <button className={b} data-panel-toggle aria-expanded={!!fix.on} title={fix.tip || (fix.on ? 'AI 패널 접기' : 'AI 패널 열기')} aria-label="AI 패널" onClick={fix.toggle}><IconChat size={15} /></button>}
     {close && <button className={b} data-art-close title="닫기" aria-label="닫기" onClick={close}><IconX size={15} /></button>}
   </>;
 }

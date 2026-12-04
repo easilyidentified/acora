@@ -246,8 +246,9 @@ await fire('acora:test-conv', { convId: c10.id, conv: { plans: [P10], barPlan: P
 const f2 = await until(`(() => { const x = ${tab11}; return x?.folded && x.barH <= 1 && x; })()`, 3000);
 await click(`${p10} [data-plan-fold]`);
 const f3 = await until(`(() => { const x = ${tab11}, b = document.querySelector('${b10}'); return x && !x.folded && x.barH >= 30 && !!b.querySelector('[data-plan-chip="E"]')?.offsetParent && localStorage.getItem('acora.planBar.folded') === '0' && x; })()`, 2000);
+// v9 L3: 손잡이 = .ib, 접혀도 색 그대로 (켜짐 색 없음)
 r.접기_손잡이탭_줄전체_기억 = !!f0 && !f0.folded && f0.hang && f0.left >= 8 && f0.left <= 20 && f0.tabH >= 12 && f0.exp === 'true' && f0.title === '진행 줄 접기' && !f0.inert
-  && !!f1 && f1.hang && f1.tabH === f0.tabH && f1.exp === 'false' && f1.title === '진행 줄 펼치기' && f1.color !== f0.color && f1.inert
+  && !!f1 && f1.hang && f1.tabH === f0.tabH && f1.exp === 'false' && f1.title === '진행 줄 펼치기' && f1.color === f0.color && f1.inert
   && saved11 === '1' && !!f2 && !!f3 && f3.exp === 'true';
 if (!r.접기_손잡이탭_줄전체_기억) console.log({ f0, f1, saved11, f2, f3 });
 

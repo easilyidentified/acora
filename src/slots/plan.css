@@ -197,6 +197,4 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-barwrap > .pl-bar { min-height: 0; animation: pl-clip var(--d-mid); } /* 펼치는 동안 줄 안이 밖으로 비치지 않게 */
 .pl-barwrap[data-folded] > .pl-bar { overflow: hidden; border-bottom-width: 0; animation: none; }
 @keyframes pl-clip { from, to { overflow: hidden; } }
-.pl-fold { position: absolute; top: 100%; left: 14px; width: 34px; height: 16px; padding: 0; display: grid; place-items: center; border: 1px solid var(--border-2); border-top: 0; border-radius: 0 0 var(--r-md) var(--r-md); background: var(--surface-2); color: var(--faint); cursor: pointer; transition: background var(--d-fast) var(--e-out), color var(--d-fast) var(--e-out); }
-.pl-fold:hover { background: var(--hover); color: var(--text); }
-.pl-barwrap[data-folded] .pl-fold { color: var(--warn); }
+.pl-fold { position: absolute; top: 100%; left: 14px; width: 34px; height: 16px; padding: 0; display: grid; place-items: center; } /* 손잡이 = .ib (테두리·바탕·켜짐 색 없음, v9 L3) */

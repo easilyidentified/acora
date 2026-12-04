@@ -1,11 +1,11 @@
-// 사진 크게 보기 (생성형 UI 규격 5절 5번): 화면 위 겹침 창 + 출처(/api/media/<번호>/info). 누르면 닫힘, Esc도
+// 사진 크게 보기 (생성형 UI 규격 5절 5번): 화면 위 겹침 창 + 출처(/api/media/<번호>/info, AI가 받은 사진만 · workflow 소개 그림은 출처 없음). 누르면 닫힘, Esc도
 import React, { useEffect, useState } from 'react';
 
 export function useZoom() {
   const [z, setZ] = useState(null); // {src, alt, page}
   const open = (src, alt = '') => {
     setZ({ src, alt });
-    fetch(`${src}/info`).then((r) => r.json()).then((d) => setZ((x) => (x && x.src === src ? { ...x, page: d.page || d.src } : x))).catch(() => {});
+    if (src.startsWith('/api/media/')) fetch(`${src}/info`).then((r) => r.json()).then((d) => setZ((x) => (x && x.src === src ? { ...x, page: d.page || d.src } : x))).catch(() => {});
   };
   useEffect(() => {
     if (!z) return undefined;

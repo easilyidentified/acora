@@ -19,15 +19,6 @@
 .cm-md td a { display: inline-block; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .cm-md hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 
-/* acora: 링크 = 열기 카드 */
-.cm-link { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 32px; margin: 2px 0; padding: 0 6px 0 10px; vertical-align: middle;
-  border: 1px solid var(--border-2); background: var(--surface); color: var(--text); border-radius: var(--r-md); font: inherit; font-size: 13px; cursor: pointer; }
-.cm-link:hover { background: var(--hover); }
-.cm-link .ic { flex: none; color: var(--muted); }
-.cm-link-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.cm-link-open { flex: none; padding: 2px 8px; border-radius: var(--r-ctl); background: var(--btn); color: var(--muted); font-size: 12px; }
-.cm-link:hover .cm-link-open { color: var(--text); }
-
 /* 아티팩트 */
 .cm-art { border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); overflow: hidden; }
 .cm-art-bar { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); color: var(--muted); }
@@ -45,6 +36,7 @@
 .cm-art-card b { flex: 1; min-width: 0; color: var(--text); font-weight: 600; }
 .cm-art-card:hover { background: var(--hover); }
 .cm-art-card.on { border-color: var(--accent); }
+.cm-art-host { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; } /* 바깥 주소 카드 호스트 (v8 X5) */
 .cm-art-card-ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--surface-2); color: var(--text); }
 .cm-art.fill { height: 100%; display: flex; flex-direction: column; border-radius: 0; border-width: 0 0 0 1px; }
 .cm-art.fill .cm-art-frame { flex: 1; min-height: 0; }
@@ -82,3 +74,27 @@ button.cm-live .ic { flex: none; transition: transform var(--d-fast) var(--e-out
 .aw-msg:hover > .cm-act, .cm-act:focus-within, .cm-ai:not(:has(~ .cm-ai)) > .cm-act { opacity: 1; }
 .cm-act-b { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; transition: background var(--d-fast) var(--e-out), color var(--d-fast) var(--e-out); }
 .cm-act-t { margin-left: 6px; font-size: 12px; color: var(--faint); cursor: default; white-space: nowrap; }
+/* 넘겨 보기 (v7 W7 ①): 문단 안이 그림 2개 이상뿐 · 한 장씩 · 좌우 버튼 · 점 + n / N */
+.cm-car { position: relative; margin: 6px 0; border: 1px solid var(--border-2); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.cm-car-v { height: 170px; display: grid; place-items: center; background: var(--panel); }
+.cm-car-v .gu-img { width: 100%; height: 170px; object-fit: contain; border-radius: 0; background: none; }
+.cm-car-nav { position: absolute; top: 70px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; }
+.cm-car-nav.l { left: 8px; } .cm-car-nav.r { right: 8px; }
+.cm-car-dots { display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; font-size: 11px; color: var(--faint); }
+.cm-car-dots i { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--dim); }
+.cm-car-dots i.on { background: var(--text); }
+.cm-car-dots span { margin-left: 6px; font-variant-numeric: tabular-nums; }
+/* workflow 소개 속 ```workflow (v7 W7 ③): 패널 = 접힌 줄(지도) → 크게 보기 · 크게 보기 = 읽기 전용 캔버스 */
+.cm-rwf { display: flex; align-items: center; gap: 6px; width: 100%; height: 36px; margin: 6px 0; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.cm-rwf:hover { background: var(--hover); color: var(--text); }
+.cm-rwf > span:first-of-type { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-rwf-map { flex: none; display: flex; }
+.cm-rwf.big { display: block; height: auto; padding: 0; overflow: hidden; cursor: default; }
+
+/* 이 PC 위치 링크 (v9 K) */
+.cm-loc { display: inline-flex; align-items: center; gap: 4px; }
+.cm-loc svg { flex: none; }
+.cm-loc-miss { margin-left: 6px; font-size: 12px; color: var(--err); }
+/* 올리기 양식 카드 (v9 G2) */
+.cm-wfup { display: flex; align-items: center; gap: 10px; max-width: 520px; margin: 6px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted); }
+.cm-wfup b { flex: 1; color: var(--text); font-weight: 600; font-size: 13px; }

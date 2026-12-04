@@ -8,7 +8,8 @@
 .cm-art.fill .cm-art-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cm-art-view.picking { box-shadow: inset 0 0 0 2px #3b82f6; }
 .aw-artwin { position: relative; }
-.aw-artwin > .cm-art.fill { flex: 1; min-height: 0; height: auto; }
+.aw-artbody { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; } /* 바깥 칸 바로 아래 본문 (AgentWorkspace) */
+.aw-artbody > .cm-art.fill { flex: 1; min-height: 0; height: auto; }
 .aw-artfix { flex: none; padding: 8px 12px 12px; border-left: 1px solid var(--border); border-top: 1px solid var(--border); background: var(--bg); }
 .aw-artfix .aw-composer { max-width: none; }
 
@@ -38,3 +39,10 @@
 .au-when { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border-2); border-radius: var(--r-md); font-size: 12px; color: var(--muted); }
 .au-canvas .pl-grid { flex: 1; height: auto; min-height: 0; border: 0; border-radius: 0; }
 .au-acts { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 7; display: flex; gap: 8px; }
+
+/* 바깥 주소 아티팩트 (v8 UrlView): 띄울 수 없는 페이지 = 가운데 제목 + [기본 브라우저에서 열기] · 머리 = 아이콘 칸(.csp-ic 같은 것) · 제목 · 호스트 */
+.uv-na { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.uv-na h3 { margin: 0; font-size: 20px; font-weight: 600; color: var(--text); }
+.uv-na .aw-btn { height: 40px; padding: 0 18px; font-size: 14px; }
+.uv-host { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.uv-head .cm-art-title { flex: 0 1 auto; }

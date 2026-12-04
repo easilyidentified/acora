@@ -200,7 +200,7 @@ function KeysButton() {
   }, [open]);
   return (
     <div className="pl-keys" ref={ref}>
-      <button type="button" className={`ib pl-ib ${open ? 'on' : ''}`} data-plan-keys aria-expanded={open} title="단축키" aria-label="단축키" onClick={() => setOpen((x) => !x)}><IconBulb size={14} /></button>
+      <button type="button" className="ib pl-ib" data-plan-keys aria-haspopup="dialog" aria-expanded={open} title="단축키" aria-label="단축키" onClick={() => setOpen((x) => !x)}><IconBulb size={14} /></button>
       {open && <div className="pl-keys-pop" data-plan-keys-pop role="dialog" aria-label="단축키">{KEYS.map(([l, k]) => <div className="pl-key" key={l}><span>{l}</span><kbd>{kbd(k)}</kbd></div>)}</div>}
     </div>
   );
@@ -518,7 +518,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
         </>}
       </Ctx.Provider>
       <div className="pl-tools">
-        {!ro && <><button type="button" className={`ib pl-ib pl-ans-btn ${ans?.el.hasAttribute('data-plan-ans-btn') ? 'on' : ''}`} data-plan-ans-btn aria-haspopup="menu" title="답변 형식 (고른 단계 · 안 고르면 모든 단계)" aria-label="답변 형식"
+        {!ro && <><button type="button" className="ib pl-ib pl-ans-btn" data-plan-ans-btn aria-haspopup="menu" aria-expanded={!!ans?.el.hasAttribute('data-plan-ans-btn')} title="답변 형식 (고른 단계 · 안 고르면 모든 단계)" aria-label="답변 형식"
           onClick={(e) => { const sel = latest.current.nodes.filter((n) => n.selected && n.data.node.kind === 'step').map((n) => n.id); openAns(sel.length ? sel : null, e.currentTarget); }}><AnsIcon size={14} /><IconDown size={10} /></button>
           <span className="pl-tsep" aria-hidden="true" /></>}
         {view === 'canvas' && <button type="button" className={`ib pl-ib ${simple ? 'on' : ''}`} data-plan-simple aria-pressed={!!simple} title="간단히 보기" aria-label="간단히 보기" disabled={!nodes.some((n) => !isStart(n))} onClick={toggleSimple}>
@@ -526,7 +526,7 @@ function Editor({ dkey, onSend, card = false, readOnly = false, height, onWhen, 
         {view === 'canvas' && <button type="button" className="ib pl-ib" data-plan-fit title="맞춤 (노드가 다 보이게)" aria-label="맞춤" onClick={() => rf.fitView({ ...FIT, duration: 200 })}><IconFitView size={14} /></button>}
         <button type="button" className="ib pl-ib" data-plan-view={view === 'canvas' ? 'list' : 'canvas'} title={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'} aria-label={view === 'canvas' ? '목록으로 보기' : '캔버스로 보기'}
           onClick={() => setView(view === 'canvas' ? 'list' : 'canvas')}>{view === 'canvas' ? <IconList size={14} /> : <IconFlow size={14} />}</button>
-        <button type="button" className={`ib pl-ib ${full ? 'on' : ''}`} data-plan-full aria-pressed={full} title={full ? '작게 (Esc)' : '전체 화면'} aria-label={full ? '작게' : '전체 화면'} onClick={toggleFull}>{full ? <IconShrink size={14} /> : <IconExpand size={14} />}</button>
+        <button type="button" className="ib pl-ib" data-plan-full aria-expanded={full} title={full ? '작게 (Esc)' : '전체 화면'} aria-label={full ? '작게' : '전체 화면'} onClick={toggleFull}>{full ? <IconShrink size={14} /> : <IconExpand size={14} />}</button>
       </div>
       {!ro && <KeysButton />}
       {simpleErr && <div className="pl-simple-err" data-plan-simple-err role="alert">{simpleErr}</div>}
@@ -885,7 +885,7 @@ export function PlanBar({ conv, convId, ME, onStop, onResume, queued = 0, messag
       {supp.view}
       {list && <PromptList entries={entries} views={views} idx={idx} onPick={pick} listRef={listRef} />}
     </div>
-    <button className="pl-fold" data-plan-fold aria-expanded={!fold} title={fold ? '진행 줄 펼치기' : '진행 줄 접기'} aria-label={fold ? '진행 줄 펼치기' : '진행 줄 접기'} onClick={() => setFold(!fold)}>
+    <button className="ib pl-fold" data-plan-fold aria-expanded={!fold} title={fold ? '진행 줄 펼치기' : '진행 줄 접기'} aria-label={fold ? '진행 줄 펼치기' : '진행 줄 접기'} onClick={() => setFold(!fold)}>
       {fold ? <IconDown size={12} /> : <IconUp size={12} />}
     </button>
     </div>

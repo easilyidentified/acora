@@ -73,7 +73,6 @@ button.ag-av:hover { border-color: var(--dim); }
 .ag-box .pp-dashrow { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; outline: 0; }
 .ag-box .pp-dashrow:focus-visible { background: var(--hover); }
 .ag-box .pp-dashrow-t { flex: 1; min-width: 0; flex-direction: column; gap: 0; }
-.ag-box .pp-dashrow-t small { font-size: 11px; color: var(--faint); }
 .ag-box .pp-dashwin { width: 24px; height: 24px; opacity: 0; }
 .ag-box .pp-dashrow:hover .pp-dashwin, .ag-box .pp-dashwin:focus-visible { opacity: 1; }
 .ag-box .pp-form { padding: 4px 6px 8px; }

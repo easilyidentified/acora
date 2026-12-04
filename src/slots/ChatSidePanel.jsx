@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './chatSidePanel.css';
-import { api, onSse, ago, fullTime } from './awUtil.js';
+import { api, onSse, ago, fullTime, hostOf } from './awUtil.js';
 import { AiText, splitArtifacts, useArtSrcdoc } from './ChatMessage.jsx';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
 import { toolWord } from './ApprovalCard.jsx';
@@ -9,6 +9,7 @@ import { IconChart, IconGlobe, IconGrid, IconList, IconX } from './icons.jsx';
 import Composer from './Composer.jsx';
 import { PlanEditor } from './Plan.jsx';
 import { useStickToBottom } from './useStickToBottom.js';
+import JumpBottom from './JumpBottom.jsx';
 import { partsLabel } from '../../shared/parts.mjs';
 
 /**
@@ -16,7 +17,7 @@ import { partsLabel } from '../../shared/parts.mjs';
  * - Sub Agent 탭: 위 = 이 대화의 하위 agent 목록 (3줄까지 보이고 스크롤) · 아래 = 고른 하위 agent의 대화 그대로 (읽기만: 사람이 하위 agent에게 말할 길은 엔진에 없음, 메인 agent만 말함)
  *     원본 = 서버 conv.agents (번역기 agent_* 이벤트, GET /api/convs/:id/agents) 하나
  * - 아티팩트 탭: '이 대화' = 이 대화에서 저장한 것(dashboards[].convId) + 이 대화 답 안 artifact 블록(저장 안 한 것, ChatMessage와 같은 splitArtifacts) · '<agent> agent' = 그 agent의 나머지 (GET /api/projects/:id/dashboards)
- *     목록/갤러리 (기억) · 갤러리 미리보기 = 아티팩트 보기와 같은 격리 iframe을 작게, 보일 때만 · 목록만: 누르면 대화와 같은 여는 길 (답 안 블록 = 대화 옆 아티팩트 창, 저장한 것 = 대화의 [열기], 12-02 T8)
+ *     목록/갤러리 (기억) · 갤러리 미리보기 = 아티팩트 보기와 같은 격리 iframe을 작게, 보일 때만 · 목록만: 누르면 대화와 같은 여는 길 (답 안 블록 = 대화 옆 아티팩트 창, 저장한 것 = 대화의 acora: 카드와 같이 대화 옆 창, 12-02 T8·v8 X6) · url 줄 = 지구 + 호스트 (v8 X8)
  * - btw 탭 (12-01 G5): Claude Code /btw 입구 (엔진 자체 곁 질문 = session.side). 이 대화를 보고 답함 · 도구 없음 · 메인 대화에 안 남음 · 메인이 일하는 중에도 바로
  *     원본 = 서버 conv.btw (GET/POST /api/convs/:id/btw) 하나 · 입력칸 = Composer lite (+ · workflow · 마이크) · 곁 질문이 없는 엔진(Codex) = 한 줄
  * 열림 상태·보기 방식 = 앱 하나 (localStorage)
@@ -53,7 +54,7 @@ const Dot = ({ status }) => <span className={`csp-dot ${status}`} data-agent-dot
 function AgentsTab({ agents, onOpen, ME }) {
   const [sel, setSel] = useState(null);
   const cur = agents.find((a) => a.id === sel) || [...agents].reverse().find((a) => a.status === 'running') || agents[agents.length - 1] || null;
-  const [scrollBox, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
+  const [scrollBox, toBottom, stuck] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
   useEffect(() => { toBottom(); }, [cur?.id, toBottom]); // 다른 Sub Agent = 맨 아래부터
   if (!agents.length) return <div className="csp-empty" data-agents-empty>Sub Agent 없음</div>;
   return (
@@ -83,6 +84,7 @@ function AgentsTab({ agents, onOpen, ME }) {
           }))}
           {cur.status === 'running' && <div className="csp-tool live"><Dot status="running" /></div>}
         </div>
+        <JumpBottom stuck={stuck} working={cur.status === 'running'} onClick={toBottom} />
       </>}
     </>
   );
@@ -134,14 +136,14 @@ function ArtifactsTab({ convId, ME, agentId, agentName, messages, dashes, onOpen
   const here = [...dashes.filter((x) => x.convId === convId).map(fromDash), ...blocks];
   const rest = dashes.filter((x) => x.convId !== convId).map(fromDash);
   const all = [...here, ...rest];
-  // 여는 길 = 대화와 같은 손잡이 (12-02 T8): 답 안 블록 = 대화 옆 아티팩트 창(onPanel, 대화 카드와 같은 key) · 저장한 것 = 대화의 acora: 링크 [열기](onOpen)
+  // 여는 길 = 대화와 같은 손잡이 (12-02 T8): 답 안 블록 = 대화 옆 아티팩트 창(onPanel, 대화 카드와 같은 key) · 저장한 것 = 대화의 acora: 카드(onOpen → 대화 옆 창, v8 X6)
   const pick = (x) => (x.dash ? onOpen('artifact', x.dash.id, { agentId }) : onPanel({ key: x.key, title: x.title, html: x.html }));
   const group = (label, items, gid) => items.length > 0 && (
     <div className="csp-grp" data-art-group={gid}>
       <div className="csp-lbl">{label}</div>
       {view === 'gallery'
         ? <div className="csp-grid">{items.map((x) => <ArtCard key={x.key} item={x} ME={ME} data-art-item={x.key} onClick={() => pick(x)} />)}</div>
-        : items.map((x) => <button key={x.key} className="csp-ar" data-art-item={x.key} title={x.title} onClick={() => pick(x)}><span className="csp-ic">{x.kind === 'url' ? <IconGlobe size={14} /> : <IconChart size={14} />}</span><span className="aw-ellipsis">{x.title}</span><span className="csp-meta" title={fullTime(x.at)}>{ago(x.at)}</span></button>)}
+        : items.map((x) => <button key={x.key} className="csp-ar" data-art-item={x.key} title={x.title} onClick={() => pick(x)}><span className="csp-ic">{x.kind === 'url' ? <IconGlobe size={14} /> : <IconChart size={14} />}</span><span className="aw-ellipsis">{x.title}</span>{x.kind === 'url' && <span className="uv-host" data-art-host>{hostOf(x.dash.url)}</span>}<span className="csp-meta" title={fullTime(x.at)}>{ago(x.at)}</span></button>)}
     </div>
   );
   return (
@@ -177,7 +179,7 @@ function useBtw(convId, ME) {
 
 function BtwTab({ convId, conv, ME, btw, flash, onOpen }) {
   const [mode, setMode] = useState('text'), [text, setText] = useState('');
-  const [scrollBox, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
+  const [scrollBox, toBottom, stuck] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
   if (!btw.side) return <div className="csp-empty" data-btw-none title="Claude Code /btw">이 엔진은 btw 없음</div>;
   const ask = async (t, parts = []) => {
     toBottom();
@@ -196,6 +198,7 @@ function BtwTab({ convId, conv, ME, btw, flash, onOpen }) {
           </React.Fragment>
         ))}
       </div>
+      <JumpBottom stuck={stuck} working={btw.list.some((x) => x.status !== 'done' && x.status !== 'failed')} onClick={toBottom} />
       <div className="csp-cmp">
         <Composer lite convId={convId} conv={conv} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText} placeholder="btw" flash={flash}
           onSend={(t, parts) => { ask(t, parts).catch(() => {}); }} inputId={`btw-${convId}`}

@@ -48,7 +48,7 @@ export default function WorkflowCard({ title, plan, dkey: key0 }) {
   return (
     <div className={`gu-wf ${big ? 'big' : ''}`} ref={ref} data-ui-workflow>
       <div className="gu-wf-h"><IconFlow size={14} /><b className="aw-ellipsis">{title}</b><span className="gu-wf-n">단계 {steps}</span>
-        <button type="button" className={`ib pl-ib ${big ? 'on' : ''}`} data-wf-big aria-pressed={big} title={big ? '작게' : '크게'} aria-label={big ? '작게' : '크게'} onClick={() => setBig((x) => !x)}><IconExpand size={14} /></button>
+        <button type="button" className="ib pl-ib" data-wf-big aria-expanded={big} title={big ? '작게' : '크게'} aria-label={big ? '작게' : '크게'} onClick={() => setBig((x) => !x)}><IconExpand size={14} /></button>
       </div>
       <CardCanvas dkey={dkey} plan={plan} big={big} />
       <div className="gu-wf-a">

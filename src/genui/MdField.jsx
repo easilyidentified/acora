@@ -6,7 +6,7 @@
 // selector: [data-md-field] [data-md-s] [data-md-row][data-md-col] [data-md-cell-in] [data-md-src] [data-md-addrow] [data-md-more]
 import React, { createContext, useContext, useState } from 'react';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MD_PLUGINS, CodeBlock } from '../md.jsx';
 
 // 표 줄 원문 → 칸 자리 [{s, e}] (줄 안 위치). 앞뒤 | 는 경계일 뿐 칸이 아님 (GFM)
 export function rowCells(line) {
@@ -64,8 +64,8 @@ const Table = ({ node, children, ...p }) => (
   <div className="md-grid"><table {...p}>{children}</table>
     <button type="button" className="md-addrow" data-md-addrow={`${p['data-md-s']}:${p['data-md-e']}`} title="줄 더하기" aria-label="줄 더하기">+</button></div>
 );
-const COMPONENTS = { td: Cell, th: Cell, table: Table, a: ({ children }) => <span>{children}</span>, img: () => null };
-const MdView = ({ src, base }) => <Markdown remarkPlugins={[remarkGfm, mdPos(base)]} urlTransform={() => ''} components={COMPONENTS}>{src}</Markdown>;
+const COMPONENTS = { pre: CodeBlock, td: Cell, th: Cell, table: Table, a: ({ children }) => <span>{children}</span>, img: () => null };
+const MdView = ({ src, base }) => <Markdown remarkPlugins={[...MD_PLUGINS, mdPos(base)]} urlTransform={() => ''} components={COMPONENTS}>{src}</Markdown>;
 
 export default function MdField({ value, onChange, label, placeholder }) {
   const v = String(value ?? '');

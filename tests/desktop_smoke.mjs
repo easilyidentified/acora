@@ -245,14 +245,15 @@ try {
     await until(() => m.ev(`document.readyState === 'complete'`));
     ok((await m.ev(`typeof window.acora`)) === 'undefined', '앱 화면에는 preload 기능 없음');
     const desk = await m.ev(`JSON.stringify({ keys: Object.keys(window.acoraDesktop || {}).sort(), wco: navigator.windowControlsOverlay?.visible })`);
-    ok(desk === JSON.stringify({ keys: ['clipboardFiles', 'copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openBackups', 'openEngineSetup', 'openWork', 'pathOfDropped', 'pickFolder', 'revealWork', 'setTheme', 'trashWork', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 16개만(설정 2 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름 + 백업 폴더 열기 + 작업 폴더 다리 6) + 창 틀 없음(창 버튼 오버레이)', desk);
+    ok(desk === JSON.stringify({ keys: ['clipboardFiles', 'copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openBackups', 'openData', 'openEngineSetup', 'openWork', 'pathOfDropped', 'pickFolder', 'revealPath', 'revealWork', 'setTheme', 'trashWork', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 18개만(설정 2 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름 + 백업 폴더 열기 + 데이터 폴더 열기 + 위치 링크 + 작업 폴더 다리 6) + 창 틀 없음(창 버튼 오버레이)', desk);
     // F6 작업 폴더 다리: 메인은 서버 resolve가 확인한 경로만 씀 → 확인 안 되는 경로(밖·절대·없는 agent·잘못된 모양)는 아무것도 안 하고 거절. 폴더 창은 열지 않음(있음만)
     const victim = path.join(TMP, 'victim.txt'); fs.writeFileSync(victim, 'keep');
     const wf = await m.ev(`(async () => { const D = window.acoraDesktop, org = await fetch('/api/org?as=%40%EB%82%98').then((r) => r.json()).catch(() => ({})), id = org.agents?.[0]?.id || 'AG-none';
       const bad = [['../victim.txt'], [${JSON.stringify(victim)}], ['..\\\\..\\\\victim.txt'], [''], []];
       const trash = []; for (const ids of [id, 'AG-none']) for (const p of bad) trash.push(await D.trashWork(ids, p));
       trash.push(await D.trashWork(123, 'x'), await D.trashWork(id, [42]));
-      const opens = [await D.openWork(id, '../victim.txt'), await D.openWork(id, ${JSON.stringify(victim)}), await D.revealWork(id, '../victim.txt'), await D.revealWork('../x', ''), await D.openWork({}, 1)];
+      const opens = [await D.openWork(id, '../victim.txt'), await D.openWork(id, ${JSON.stringify(victim)}), await D.revealWork(id, '../victim.txt'), await D.revealWork('../x', ''), await D.openWork({}, 1),
+        await D.revealPath('file://server/share/x'), await D.revealPath('file:////server/share/x'), await D.revealPath('https://example.com/'), await D.revealPath('file:///' + 'Z:/acora-no-such/x.txt'), await D.revealPath(42)]; // v9 K: 다른 컴퓨터·웹 주소·없는 위치 = 거절
       const clip = await D.clipboardFiles();
       return JSON.stringify({ real: id !== 'AG-none', trash: trash.every((r) => r && r.ok === false && r.n === 0), opens: opens.every((x) => x === false), clip: Array.isArray(clip) && clip.every((x) => typeof x === 'string'), pick: typeof D.pickFolder, drop: D.pathOfDropped('x') }); })()`);
     const wfo = JSON.parse(wf || '{}');

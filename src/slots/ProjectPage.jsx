@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, when, q, onSse } from './awUtil.js';
-import { IconPlus, IconChat, IconChart, IconOpen, IconFlow, IconPlay } from './icons.jsx';
+import { api, when, q, onSse, hostOf } from './awUtil.js';
+import { IconPlus, IconChat, IconChart, IconOpen, IconFlow, IconPlay, IconGlobe } from './icons.jsx';
 import AgentProfile from './AgentProfile.jsx';
 import WorkFolder from './WorkFolder.jsx';
 import { BigGrid } from './BigBox.jsx';
@@ -280,7 +280,7 @@ function AutoRow({ a, st, onOpen, onToggle, onRun, menu }) {
   );
 }
 
-// 아티팩트 목록: 줄 = 열기(탭), 오른쪽 아이콘 = 새 창. 위에 '주소로 추가' 입력(머리의 +). 갤러리 = 패널과 같은 카드
+// 아티팩트 목록: 줄 = 아이콘(url 지구 · html 차트) · 이름 · url 호스트(v8 X8) · 시각 = 열기(탭), 오른쪽 아이콘 = 새 창. 위에 '주소로 추가' 입력(머리의 +). 갤러리 = 패널과 같은 카드
 // 줄·카드 하나 = 요소 하나 (data-dash = 아티팩트 id)
 const ART_VIEW_KEY = 'acora.agentPage.artView';
 function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, owner, menuOf }) {
@@ -306,7 +306,9 @@ function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, o
         <div className="csp-grid">{list.map((b) => <ArtCard key={b.id} item={{ key: b.id, title: b.title, kind: b.kind, dash: b, at: b.updatedAt }} ME={ME} data-dash={b.id} onClick={() => openRow(b)} {...menu(b)} />)}</div>
       ) : list.map((b) => (
         <div key={b.id} className="pp-dashrow" data-dash={b.id} role="button" tabIndex={0} onClick={() => openRow(b)} onKeyDown={(e) => { if (e.key === 'Enter') openRow(b); }} {...menu(b)}>
-          <span className="pp-dashrow-t"><span className="aw-ellipsis">{b.title}</span>{b.kind === 'url' && <small>외부 주소</small>}</span>
+          <span className="csp-ic">{b.kind === 'url' ? <IconGlobe size={14} /> : <IconChart size={14} />}</span>
+          <span className="pp-dashrow-t"><span className="aw-ellipsis">{b.title}</span></span>
+          {b.kind === 'url' && <span className="aw-muted" data-dash-host>{hostOf(b.url)}</span>}
           <span className="aw-muted" title="마지막 갱신">{when(b.updatedAt)}</span>
           <button className="ib ag-act pp-dashwin" title="새 창" aria-label="새 창" onClick={(e) => { e.stopPropagation(); win(b); }}><IconOpen size={13} /></button>
         </div>

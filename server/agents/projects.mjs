@@ -70,7 +70,7 @@ export async function sendRaw(req, res, url, html, data) {
   html = withData(html, data);
   const host = String(req.headers.host || ''); // 서버가 이미 127.0.0.1/localhost:포트만 받지만 CSP에 넣기 전에 한 번 더 형식 확인
   if (!/^(127\.0\.0\.1|localhost):\d{1,5}$/.test(host)) throw Object.assign(new Error('BAD_HOST'), { statusCode: 400 });
-  // 아티팩트 격리: 인터넷 끊김 + 앱 내장 라이브러리(/lib/)만 (shared/blockcsp.mjs artifactCsp, 채팅 속 iframe과 같은 규칙)
+  // 아티팩트 격리: Claude 아티팩트와 같은 접속 + 앱 내장 라이브러리(/lib/) (shared/blockcsp.mjs artifactCsp, 채팅 속 iframe과 같은 규칙)
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': artifactCsp('http://' + host, { sandbox: true }), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
   res.end(html); return true;
 }
@@ -83,6 +83,9 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
   const dashDir = (id) => { const d = store.artifactDir(id); if (!d) throw err(404, 'DASHBOARD_NOT_FOUND'); return d; };
   // 아티팩트 = HTML 파일 하나(index.html), 저장마다 덮어씀 (버전 기록 없음, 11-22). 기록의 versions(늘 1개, v=1)는 화면 호환
   const htmlFile = (id) => path.join(dashDir(id), 'index.html');
+  // 저장 표시 하나 (v9 S6): 판 기록·고친 때·내용 해시. artifact_save(saveHtml)와 파일 직접 고침(fileChanged)이 같이 씀. 해시 = 감시가 자기 쓰기를 알아보는 값 (옛 기록은 없음 = 첫 감시 때 채움)
+  const sha = (s) => crypto.createHash('sha1').update(s).digest('hex');
+  const stamp = (x, hash, by, note = '') => { const at = now(); x.versions = [{ v: 1, at, note: String(note || '').slice(0, 200), by }]; x.updatedAt = at; x.hash = hash; };
   const now = () => new Date().toISOString();
 
   // ---------- 신원·역할 ----------
@@ -142,25 +145,36 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       let x;
       if (dashId) { x = (d.dashboards || []).find((y) => y.id === dashId && y.projectId === projectId); if (!x) throw err(404, 'DASHBOARD_NOT_FOUND'); if (x.kind !== 'html') throw err(400, 'NOT_HTML'); }
       else { x = { id: makeId('DB'), projectId, title: cleanTitle(title), kind: 'html', ...(convId ? { convId } : {}), versions: [], views: 0, lastViewedAt: null, createdAt: now(), updatedAt: now() }; (d.dashboards ||= []).push(x); }
-      const at = now();
-      x.versions = [{ v: 1, at, note: String(note || '').slice(0, 200), by: ['agent', 'workflow'].includes(by) ? by : 'human' }];
+      stamp(x, sha(html), ['agent', 'workflow'].includes(by) ? by : 'human', note);
       if (dashId && title) x.title = cleanTitle(title);
-      x.updatedAt = at;
       return x;
     });
     await dataLock(result.id, () => writeAtomic(htmlFile(result.id), html)); // 폴더는 저장소가 기록을 쓸 때 만듦 (새 아티팩트는 그 뒤에야 자리가 정해짐). 지우기·데이터 쓰기와 같은 줄
     after(domain, result, true);
     return result;
   }
+  // 같은 주소(정규화한 href) = 같은 항목 (v8 X1): 새로 만들지 않고 그 항목을 돌려줌 (updatedAt만). 제목은 덮어쓰지 않음 = Acora 이름은 사람이 바꾼 것이 주인
   async function addUrl(projectId, { title, url }, host, convId = null) {
     const href = checkUrl(url, host);
     const { domain, result } = await mutateDomain((d) => {
       getProject(d, projectId);
+      const old = (d.dashboards || []).find((y) => y.projectId === projectId && y.kind === 'url' && y.url === href);
+      if (old) { old.updatedAt = now(); return old; }
       const x = { id: makeId('DB'), projectId, title: cleanTitle(title), kind: 'url', url: href, ...(convId ? { convId } : {}), versions: [], views: 0, lastViewedAt: null, createdAt: now(), updatedAt: now() };
       (d.dashboards ||= []).push(x); return x;
     });
     after(domain, result, false);
     return result;
+  }
+  // 파일을 밖에서 고침 (server/artwatch.mjs): 내용이 기록한 해시와 다를 때만 기록(by 'file') + 화면 알림. 같으면(Acora 자신의 저장·폴더 옮김) 조용히
+  async function fileChanged(id) {
+    let html; try { html = fs.readFileSync(htmlFile(id), 'utf8'); } catch { return false; }
+    if (!html.trim()) return false;
+    const h = sha(html), x0 = ((await loadDomainStore()).dashboards || []).find((y) => y.id === id);
+    if (!x0 || x0.kind !== 'html' || x0.hash === h) return false;
+    const { domain, result } = await mutateDomain((d) => { const x = (d.dashboards || []).find((y) => y.id === id); if (!x || x.hash === h) return null; stamp(x, h, 'file'); return x; });
+    if (result) after(domain, result, true);
+    return !!result;
   }
   const after = (d, x, saved) => {
     broadcastSse({ type: 'DOMAIN_MUTATED', version: d.version, originId: 'projects', mutation: 'DASHBOARDS_UPDATED', entity: { id: x.id } });
@@ -294,17 +308,9 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       return false;
     }
 
-    const dm = p.match(/^\/api\/dashboards\/([^/]+)(\/raw|\/conv|\/data)?$/);
+    const dm = p.match(/^\/api\/dashboards\/([^/]+)(\/raw|\/data)?$/);
     if (dm) {
       const { x, a } = getDash(d, dec(dm[1])), r = role(d, a, as);
-      // 아티팩트 보기 화면의 AI 패널 = 이 아티팩트 전용 대화 (주인만, 없으면 만듦). 대화 목록에서는 숨김
-      if (dm[2] === '/conv' && M === 'POST') {
-        if (req.headers?.['x-agent-id']) throw err(403, 'NOT_SELF');
-        need(r, ['owner']);
-        if (x.kind !== 'html') throw err(400, 'NOT_HTML');
-        if (!workspace?.dashConv) throw err(503, 'NO_WORKSPACE');
-        return ok({ conv: await workspace.dashConv(as, a.id, x.id) });
-      }
       if (M === 'GET' && dm[2] === '/raw') {
         need(r, ['owner', 'member']);
         // 데이터 칸 도우미 Acora.data: 아티팩트 보기 화면(data=live, 주인)은 부모 창이 중계, 그 밖(기본 앱에서 보기·보드 칸)은 읽기 전용 사본. 데이터는 주인만
@@ -359,7 +365,7 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     dashRead: async (id, dashId) => {
       const x = (dashesOf(await loadDomainStore(), id)).find((y) => y.id === dashId);
       if (!x) throw new Error('이 agent의 아티팩트가 아님: ' + dashId);
-      return { id: x.id, title: x.title, html: readHtml(x) };
+      return { id: x.id, title: x.title, html: readHtml(x), file: htmlFile(x.id) };
     },
     // 데이터 칸 (이 agent 아티팩트만): AI 도구 artifact_data_* · Workflow 저장 단계 data-add
     dataRead: async (id, dashId) => { await mineDash(id, dashId); return dataRead(dashId); },
@@ -371,5 +377,5 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     if (x.kind !== 'html') throw new Error('웹 주소 아티팩트에는 데이터 칸이 없음');
     return x;
   }
-  return { route, tools, removeDash }; // removeDash = agent 지우기 (server.mjs B3b)
+  return { route, tools, removeDash, fileChanged }; // removeDash = agent 지우기 (server.mjs B3b)
 }

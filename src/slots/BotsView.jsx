@@ -129,7 +129,7 @@ export default function BotsView({ ME = '@나' }) {
             <button className="bots-name" title={`봇 상세 (${kbd('Ctrl+Shift+I')})`} onClick={() => setDetails((x) => !x)}><BotFace look={look(cur.id)} state={curRow ? stateOf(curRow) : 'idle'} size={22} name={cur.name} /><b>{cur.name}</b></button>
           </div>
           {convId && <ConvPane key={convId} bare via="bots" convId={convId} ME={ME} agents={agents} flash={flash} placeholder={`${cur.name}에게 메시지`}
-            onOpenProject={() => {}} onOpenDash={() => {}} onPromoted={() => {}} onAssigned={() => {}} />}
+            onOpenProject={() => {}} onPromoted={() => {}} onAssigned={() => {}} />}
         </> : <div className="bots-empty-main"><button className="aw-btn pri" onClick={() => setDlg({ name: '', shape: 'circle', color: COLORS[0][0] })}><IconPlus size={14} /> 새 봇</button></div>}
       </main>
       {details && cur && <BotDetails ME={ME} agent={cur} look={look(cur.id)} onClose={() => setDetails(false)} />}

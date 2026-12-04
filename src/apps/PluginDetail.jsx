@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MD_PLUGINS, CodeBlock } from '../md.jsx';
 import '../slots/chatMessage.css'; // 마크다운 모양 = 대화 글과 같은 것 (cm-md: 표·코드·목록)
 import { api } from '../slots/awUtil.js';
 import { IconExpand, IconBack, IconFit, IconOpen, IconChat } from '../slots/icons.jsx';
@@ -134,7 +134,7 @@ function SkillText({ k, fallback }) {
   useEffect(() => { let live = true; api('GET', `/api/plugins/skill-text?key=${encodeURIComponent(k)}`).then((r) => live && setS(r.ok ? { text: r.text, error: '' } : { text: '', error: r.error || '읽지 못했어요' })).catch((e) => live && setS({ text: '', error: e.message })); return () => { live = false; }; }, [k]);
   if (s.text === null) return <p className="pg-p pg-faint">불러오는 중</p>;
   if (!s.text) return <>{fallback && <p className="pg-p">{fallback}</p>}{s.error && <div className="am-err">{s.error}</div>}</>;
-  return <div className="pg-md cm-md" data-pg-skilltext><Markdown remarkPlugins={[remarkGfm]}>{s.text}</Markdown></div>;
+  return <div className="pg-md cm-md" data-pg-skilltext><Markdown remarkPlugins={MD_PLUGINS} components={{ pre: CodeBlock }}>{s.text}</Markdown></div>;
 }
 // 전체 화면: 머리 + 두 칸 (내용 · 옆 정보)
 export function DetailFull({ d, ctx, onBack, onSmall }) {

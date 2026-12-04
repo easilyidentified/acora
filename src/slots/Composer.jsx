@@ -3,7 +3,8 @@ import { api, testMode, when } from './awUtil.js';
 import { modKey, kbd } from './keys.js';
 import { IconSend, IconPlus, IconFlow, IconKeyboard, IconMic, IconClip, IconSlash, IconCheck, IconDown } from './icons.jsx';
 import { PartList } from './PartCard.jsx';
-import { KINDS, clipToPart } from '../../shared/parts.mjs';
+import { KINDS, clipToPart, PASTE_ATTACH, PART_BYTES_MAX } from '../../shared/parts.mjs';
+import { useComposerDraft } from './useComposerDraft.js';
 import { useEngines, loadInfo, engineLabel } from './engines.js';
 import './composer.css';
 import { useExit } from '../motion.js';
@@ -17,7 +18,8 @@ import { useExit } from '../motion.js';
  *   data-mode = 누르면 갈 쪽 ('plan'|'text') · data-mode-toggle aria-pressed = workflow 켜짐
  * - 펼침 목록(cmp-menu 전부): 열 때 위·아래 보이는 높이를 재서 넓은 쪽으로 (data-side=up|down), 최대 높이 = 그 높이, 넘치면 목록 안 스크롤
  * - +: 파일·사진 올리기(Ctrl+U, 붙여넣기·끌어 놓기도) → POST /api/convs/:id/files → 첨부 조각(파일·사진, 11-28 S3 shared/parts.mjs) · 명령·스킬(/) 목록 (Claude Code initialize의 commands)
- * - Ctrl+V: 복사한 조각(workflow 카드 [복사]·캔버스 Ctrl+C의 partToClip 글)이면 글 대신 칩으로 (A1)
+ * - Ctrl+V: 복사한 조각(workflow 카드 [복사]·캔버스 Ctrl+C의 partToClip 글)이면 글 대신 칩으로 (A1) · PASTE_ATTACH자 이상 글 = 인용 조각 '붙여넣은 글' (v9 M)
+ * - 입력 중인 글 = 이 PC에 저장 (v9 J, useComposerDraft): 열쇠 = 입력칸 정체 (붙이는 길 열쇠 slot, 곁 입력칸은 'btw:' 앞붙임 = 같은 대화 메인 칸과 따로)
  * - 첨부 = 조각 목록. 보내면 onSend(글, 조각들). 붙이는 길 하나 = window 'acora:attach' {convId, part?, text?}: 조각은 칩으로, 글은 입력 글로 (붙여넣기 대상 '입력칸', 구조 2 · A2)
  *   그 대화 입력칸이 아직 안 떠 있으면(막 연 대화) 들고 있다가 뜰 때 넘김 (attachWait). 보내지는 않음
  *   대화 전 입력칸(시작 입력칸)은 attachKey가 받는 열쇠 (agent 화면 = 'start:<agent id>': 작업 폴더 칸 [대화에 첨부], 12-02 F9)
@@ -76,6 +78,7 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   }, [fold, open]);
   const addPart = (p) => setFiles((l) => [...l, { ...p, key: `${Date.now()}-${l.length}` }]);
   const slot = convId || attachKey; // 붙이는 길의 받는 열쇠
+  useComposerDraft(slot ? `${lite ? 'btw:' : ''}${slot}` : '', text, setText);
   useEffect(() => { // 붙여넣기 대상 '입력칸' (S3·S4·A2): 이 대화로 온 조각 = 칩, 글 = 입력 글. 뜨기 전에 온 몫도 받음
     if (!slot || lite) return undefined;
     const take = (d) => { const k = KINDS[d.part?.type], p = k && k(d.part); if (p) addPart(p); if (typeof d.text === 'string' && d.text) setText(d.text); };
@@ -146,7 +149,13 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   };
   const onPaste = (e) => { // 파일·사진 = 올리기 · 복사한 조각(workflow 등, partToClip) = 칩 (A1) · 그 밖 = 보통 붙여넣기
     const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); upload(fs); return; }
-    const part = clipToPart(e.clipboardData?.getData('text/plain')); if (part) { e.preventDefault(); addPart(part); }
+    const s = e.clipboardData?.getData('text/plain') || '';
+    const part = clipToPart(s); if (part) { e.preventDefault(); addPart(part); return; }
+    if (s.length >= PASTE_ATTACH) { // 긴 글 = 인용 조각 (칩 미리보기·AI에게 펼치기 = 있는 quote 그대로)
+      e.preventDefault();
+      if (new TextEncoder().encode(s).length > PART_BYTES_MAX) { flash?.(`붙여넣은 글이 너무 길어요 (${PART_BYTES_MAX / 1024}KB까지)`); return; }
+      addPart(KINDS.quote({ text: s, source: '붙여넣은 글' }));
+    }
   };
   const onDrop = (e) => { const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) { e.preventDefault(); upload(fs); } };
   const voice = () => { ta.current?.focus(); window.acoraDesktop?.voiceType?.(); };
@@ -183,7 +192,7 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
         )}
       </div>
       <div className="aw-composer-b cmp-bar">
-        <button className="ib cmp-ib" data-cmp-plus aria-label="파일·명령 추가" title="파일·명령 추가" aria-expanded={menu === 'plus'} onClick={() => toggleMenu('plus')}><IconPlus size={17} /></button>
+        <button className="ib cmp-ib" data-cmp-plus aria-label="파일·명령 추가" title="파일·명령 추가" aria-haspopup="menu" aria-expanded={menu === 'plus'} onClick={() => toggleMenu('plus')}><IconPlus size={17} /></button>
         <button className={`ib cmp-ib cmp-wf ${plan ? 'on' : ''}`} data-mode-toggle data-mode={plan ? 'text' : 'plan'} aria-pressed={plan}
           title={plan ? '글로 쓰기' : 'workflow로 쓰기'} aria-label={plan ? '글로 쓰기' : 'workflow로 쓰기'} onClick={() => setMode(plan ? 'text' : 'plan')}>
           {plan ? <IconKeyboard size={17} /> : <IconFlow size={17} />}

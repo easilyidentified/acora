@@ -31,11 +31,11 @@ const ME = '@나';
 const tools = createAppTools({ loadDomainStore: async () => ({ people: [], agents: [] }), port: () => PORT, projects: {} });
 const ag = { id: 'PJ-x', name: 'x', owner: ME };
 const list = async (o) => (await tools(ag, o)({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).result.tools.map((t) => t.name);
-const call = async (o) => (await tools(ag, o)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'artifact_guide', arguments: {} } })).result;
-const full = await list(), ro = await list({ readOnly: true }), g1 = await call(), g2 = await call({ readOnly: true });
+const call = async (o, args = {}) => (await tools(ag, o)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'artifact_guide', arguments: args } })).result;
+const full = await list(), ro = await list({ readOnly: true }), g1 = await call(), g2 = await call({ readOnly: true }, { topic: 'pages' });
 const allow = READONLY_TOOLS.map((t) => 'mcp__acora__' + t); // 읽기 전용 대화 허용 = 이 목록 (server/capabilities.mjs claude readOnly)
 log('L1 artifact_guide 도구', full.includes('artifact_guide') && ro.includes('artifact_guide') && !ro.includes('artifact_save') && !g1.isError && !g2.isError
-  && g1.content[0].text.includes('/lib/acora-artifact.css') && g1.content[0].text.includes('사용자') && allow.includes('mcp__acora__artifact_guide') && APP_TOOLS_PERSONA.includes('artifact_guide'),
+  && g1.content[0].text.includes('diagrams') && g2.content[0].text.includes('cdnjs.cloudflare.com') && allow.includes('mcp__acora__artifact_guide') && APP_TOOLS_PERSONA.includes('artifact_guide'),
   `전체 ${full.length} 읽기 ${ro.join(',')} 본문 ${g1.content[0].text.length}자`);
 
 // L2 themeHtml: 있는 <html>에 넣음(기존 값 바꿈) · 없으면 감쌈(DOCTYPE 앞 유지) · 모르는 값 = dark
@@ -75,7 +75,7 @@ try {
   const shapes = ['/api/dashboards/DB-1/raw', `/api/convs/${CV}/messages/MSG-a1/art/1/raw`].every((x) => RAW_PATH.test(x))
     && !['/api/convs/x/messages/y/art/z/raw', '/api/convs/x/messages/y/raw', '/api/convs/x/messages/y/art/1/raw/x', '/api/dashboards/../raw/x', '/api/convs/x/messages/y/art/1234/raw'].some((x) => RAW_PATH.test(x));
   log('L5 메시지 속 아티팩트 raw: 같은 CSP·sandbox · 원본 그대로(고르기 없음) · pick=1 = 고르기 스크립트(</html> 앞)·theme · 주인만(403) · 아티팩트 아닌 조각·없는 번호·사람 글·다른 대화 = 404 · 주소 모양 하나',
-    a.status === 200 && /text\/html/.test(a.headers.get('content-type') || '') && /sandbox allow-scripts/.test(csp) && /connect-src 'none'/.test(csp) && aText.includes('<h1 id="v">판정</h1>') && !aText.includes('acoraPick')
+    a.status === 200 && /text\/html/.test(a.headers.get('content-type') || '') && /sandbox allow-scripts/.test(csp) && csp.includes('connect-src https://fonts.gstatic.com') && aText.includes('<h1 id="v">판정</h1>') && !aText.includes('acoraPick')
     && pk.includes('acoraPickReady') && pk.lastIndexOf('acoraPickReady') < pk.toLowerCase().lastIndexOf('</html>') && /data-theme="light"/.test(pk)
     && other.status === 403 && nf.every((x) => x.status === 404 || x.status === 403) && nfJ.slice(0, 4).every((j) => j.error === 'ARTIFACT_NOT_FOUND') && nf[4].status === 403 && shapes,
     `${a.status} ${csp.slice(0, 60)} | ${other.status} | ${nf.map((x) => x.status).join(',')} ${nfJ.map((j) => j.error).join(',')} | 모양 ${shapes}`);

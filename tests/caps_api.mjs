@@ -134,6 +134,8 @@ try {
   await api('POST', `/api/convs/${c5.id}/messages`, { as: ME, text: '지침 확인' });
   await reply(c5.id, /가짜 답/);
   const sys5 = V.last()?.system || '';
+  const roots5 = EID === 'claude' ? V.last().raw.flatMap((x, i, r) => (x === '--add-dir' ? [path.resolve(r[i + 1]).toLowerCase()] : [])) : null;
+  if (roots5) log('A5b agent 대화 = 그 agent 아티팩트 폴더를 엔진이 읽고 고침 (--add-dir, v9 S6)', roots5.includes(path.resolve(adir, 'artifacts').toLowerCase()) && fs.existsSync(path.join(adir, 'artifacts')), JSON.stringify(roots5));
   const shown = (await api('GET', `/api/projects/${ag.id}?${Q}`)).body.project?.instructions;
   log('A5 지침.md·메모리를 손으로 고치면 다음 세션 지시문에 · 화면 지침도 그 글', sys5.includes('손으로 고친 지침 XYZ') && !sys5.includes('화면에서 쓴 지침') && sys5.includes('손으로 쓴 기억 MEM1') && shown === '손으로 고친 지침 XYZ',
     JSON.stringify({ shown, has: sys5.includes('XYZ'), mem: sys5.includes('MEM1') }));

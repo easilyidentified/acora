@@ -1,5 +1,5 @@
-// 채팅 HTML 아티팩트 화면 시험 (CDP, headless Edge): ```artifact 블록 = 격리 iframe (allow-same-origin 없음, CSP: 인터넷 끊김 + /lib/만) · 높이 자동 · 도구 줄([agent에 저장] | 크게 보기·기본 앱에서 보기, 코드 보기 없음 12-02 R6)
-// · 'agent에 저장' → 저장됨 + 열기 탭 · acora: 링크 = 열기 카드 → 탭 · 블록 밖 HTML은 글자로만
+// 채팅 HTML 아티팩트 화면 시험 (CDP, headless Edge): ```artifact 블록 = 격리 iframe (allow-same-origin 없음, CSP: Claude 아티팩트와 같은 접속 + /lib/, 그 밖 fetch 막힘) · 높이 자동 · 도구 줄([agent에 저장] | 크게 보기·기본 앱에서 보기, 코드 보기 없음 12-02 R6)
+// · 'agent에 저장' → 저장됨 + 열기 = 대화 옆 창 · acora: 링크 = 아티팩트 카드 → 대화 옆 창 (v8 X6) · 블록 밖 HTML은 글자로만
 // 실서버(4200)에 쓰지 말 것. 시험 서버(agent 가짜) + 시험 창을 먼저 띄운 뒤 실행 (dist 서빙: 쓰기 API가 같은 출처여야 함)
 //   서버: PORT=4315 ACORA_DATA_DIR=<임시 폴더> DIST_DIR=<임시 dist> CLAUDE_BIN=<없는 경로> LLM_PREWARM=0 APP_AUTO_EXIT_MS=0 WORKFLOW_AGENT_MOCK=1 node server.mjs
 //   창:   msedge --headless=new --remote-debugging-port=9338 --user-data-dir=<임시> --window-size=1500,950 about:blank
@@ -24,7 +24,6 @@ const until = async (js, ms = 8000) => { for (let t = 0; t < ms; t += 200) { con
 const shot = async (name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const r = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${SHOTS}/${name}`, Buffer.from(r.result.data, 'base64')); };
 const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
-const cclick = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })); return true; })()`); // Ctrl+클릭 = 새 탭 (11-27: 기본은 지금 탭)
 const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
 const r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
@@ -66,7 +65,7 @@ r.글표시 = !!(await until(`!!document.querySelector('${msg}')`));
 // 1. 아티팩트 = 격리 iframe (sandbox allow-scripts만, srcdoc에 CSP)
 r.iframe = await until(`(() => { const f = document.querySelector('${msg} .cm-art-frame'); return !!f && f.getAttribute('sandbox') === 'allow-scripts'; })()`);
 r.sameOrigin없음 = await ev(`!document.querySelector('${msg} .cm-art-frame').getAttribute('sandbox').includes('allow-same-origin')`);
-r.CSP = await ev(`(() => { const s = document.querySelector('${msg} .cm-art-frame').getAttribute('srcdoc'); return s.includes('Content-Security-Policy') && s.includes("connect-src 'none'") && s.includes(location.origin + '/lib/'); })()`);
+r.CSP = await ev(`(() => { const s = document.querySelector('${msg} .cm-art-frame').getAttribute('srcdoc'); return s.includes('Content-Security-Policy') && s.includes("connect-src https://fonts.gstatic.com") && s.includes('https://cdnjs.cloudflare.com') && s.includes(location.origin + '/lib/'); })()`);
 r.제목 = await ev(`document.querySelector('${msg} .cm-art-title')?.textContent === ${JSON.stringify(TITLE)}`);
 // 2. 내장 라이브러리 읽힘 + 격리 (부모·바깥 인터넷·앱 API 모두 막힘)
 const probe = await until(`window.__probe`, 10000);
@@ -88,22 +87,24 @@ r.크게닫기 = !!(await until(`!document.querySelector('[data-art-bigview]')`)
 r.HTML글자 = await ev(`!document.querySelector('#rawb') && !document.querySelector('#rawimg') && document.querySelector('${msg} .cm-md').textContent.includes('<b id="rawb">')`);
 r.위험링크없음 = await ev(`![...document.querySelectorAll('${msg} a')].some((a) => /^javascript:/i.test(a.getAttribute('href') || ''))`);
 r.바깥링크새창 = await ev(`[...document.querySelectorAll('${msg} a')].some((a) => a.getAttribute('href') === 'https://example.com/' && a.target === '_blank')`);
-// 6. acora: 링크 = 아티팩트만 열기 카드 → 탭. 옛 acora:wf·board 링크(11-28 제거)는 글자만 (카드·링크 없음)
-r.카드 = await ev(`!!document.querySelector('${msg} .cm-link[data-acora="artifact:${DB.id}"]') && document.querySelectorAll('${msg} .cm-link').length === 1
+// 6. acora: 링크 = 아티팩트만 카드(차트 아이콘, 큰 아티팩트 카드와 같은 부품) → 대화 옆 창 (탭 안 바뀜, v8 X6). 옛 acora:wf·board 링크(11-28 제거)는 글자만 (카드·링크 없음)
+r.카드 = await ev(`!!document.querySelector('${msg} [data-art-card][data-acora="artifact:${DB.id}"]') && document.querySelectorAll('${msg} [data-acora]').length === 1
   && /옛 Automation.*옛 보드/.test([...document.querySelectorAll('${msg} .cm-md')].map((e) => e.textContent).join(' ')) && ![...document.querySelectorAll('${msg} a')].some((a) => /^acora:/i.test(a.getAttribute('href') || ''))`);
-await cclick(`${msg} .cm-link[data-acora="artifact:${DB.id}"]`);
+await click(`${msg} [data-acora="artifact:${DB.id}"]`);
 if (!r.카드) console.log('카드', DB?.id, await ev(`[...document.querySelectorAll('${msg} .cm-md')].map((e) => e.innerHTML).join(' | ').slice(-900)`));
-r.아티팩트링크탭 = !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'dash:${DB.id}'`));
+r.아티팩트링크옆창 = !!(await until(`!!document.querySelector('${pane} [data-dash-win="${DB.id}"] iframe.cm-art-frame') && document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${conv.id}' && document.querySelector('${msg} [data-acora]').classList.contains('on')`));
+await click(`${pane} [data-dash-win] [data-art-close]`);
 await click(`.aw-tab[data-tab="conv:${conv.id}"]`); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
-// 7. agent에 저장 → 저장됨 표시 + 서버 목록에 생김 + 열기 → 아티팩트 탭
+// 7. agent에 저장 → 저장됨 표시 + 서버 목록에 생김 + 열기 → 대화 옆 창 (v8 X6)
 await click(`${msg} [data-art-save]`);
 r.저장됨 = !!(await until(`!!document.querySelector('${msg} [data-art-saved]')`));
 const list = await (await fetch(`${BASE}/api/projects/${AG.id}/dashboards?as=${meQ}`)).json(); // 배열 응답 (api()는 객체로 펼쳐 버림)
 const saved = (Array.isArray(list) ? list : list.dashboards || []).find((x) => x.title === TITLE);
 r.서버저장 = !!saved;
 await shot('2_saved.png');
-await cclick(`${msg} [data-art-opensaved]`);
-r.저장본열기 = !!saved && !!(await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'dash:${saved.id}'`));
+await click(`${msg} [data-art-opensaved]`);
+r.저장본열기 = !!saved && !!(await until(`!!document.querySelector('${pane} [data-dash-win="${saved.id}"] iframe') && document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${conv.id}'`));
+await click(`${pane} [data-dash-win] [data-art-close]`);
 // 8. 저장본 원본(/raw)도 /lib/ 를 읽을 수 있음 (같은 앱 주소)
 r.lib제공 = (await fetch(`${BASE}/lib/chart.umd.js`)).headers.get('content-type')?.includes('javascript') || false;
 

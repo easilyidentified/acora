@@ -18,7 +18,6 @@ import { badAgentName, agentNameTaken, freeAgentName } from './registry.mjs';
 import { humanOnly } from '../uisecret.mjs';
 import { planStart, planOrder, planBack, CONV_DIR, stepFile, keepsFile } from '../../shared/planOrder.mjs';
 import { callModel } from '../ai/llm.mjs';
-import { planWithResult } from '../../shared/wfpack.mjs';
 import { toolName, answerOf, handoff } from '../../shared/terms.mjs';
 import { checkParts, partsLabel, MSG_BODY_MAX, PART_BYTES_MAX } from '../../shared/parts.mjs';
 import { cleanPlan, checkPlan, whenText, ITEM_DEFS, itemType, itemName, emptyBlanks } from '../../shared/plan.mjs';
@@ -36,10 +35,8 @@ const BTW_MAX = 50, BTW_REPLAY = 20, BTW_TEXT_MAX = 4000;
 const log = (e) => console.error('[workspace]', e?.message || e);
 // 승인 기록 줄이기: 대기(pending)는 모두, 처리된 것은 7일 안 최근 200개만 (처리된 것의 detail은 없앰)
 const APV_KEEP = 200, APV_DAYS = 7;
-// 대화가 보이는 화면 (conv.surface, 없으면 agent). 대화 목록은 '같은 화면 것만' 한 규칙 (12-01 C)
-//   agent = 기본 agent 앱 · bots = Bots 화면 · automation = Automation 전용 대화 (Automation 화면 오른쪽에서만)
-export const SURFACES = ['agent', 'bots', 'automation'];
-export function surfaceOf(c) { return c?.surface || 'agent'; }
+import { SURFACES, surfaceOf } from './surface.mjs'; // 대화가 보이는 화면 규칙 하나
+export { SURFACES, surfaceOf };
 export function pruneApprovals(list) {
   const all = Array.isArray(list) ? list : [], since = new Date(Date.now() - APV_DAYS * 86400000).toISOString();
   const done = all.filter((x) => x.status !== 'pending' && (x.resolvedAt || x.createdAt || '') >= since).slice(-APV_KEEP);
@@ -378,8 +375,9 @@ export function createWorkspace(ctx) {
   // AI가 대화에 보여 주는 조각 (11-28 P1, apptools workflow_draft): agent 글 = 글 + 조각. 지금은 workflow만. 실행·저장 없음 (사람이 [가져오기]로 캔버스에)
   async function showParts(x) {
     const d = await loadDomainStore(), c = findConv(d, x.convId); if (!c) throw new Error('대화를 찾을 수 없음');
-    const cp = checkParts(x.parts); if (cp.error || !cp.parts.length) throw new Error(cp.error || '보여 줄 조각이 없음');
-    const m = await addMessage(c, { author: x.agentName || 'AI', authorType: 'agent', ...(x.agentId && x.agentId !== 'assistant' ? { agentId: x.agentId } : {}), text: '', parts: cp.parts });
+    const cp = checkParts(x.parts); if (cp.error || (!cp.parts.length && !x.wfUpload)) throw new Error(cp.error || '보여 줄 조각이 없음');
+    const m = await addMessage(c, { author: x.agentName || 'AI', authorType: 'agent', ...(x.agentId && x.agentId !== 'assistant' ? { agentId: x.agentId } : {}), text: '', ...(cp.parts.length ? { parts: cp.parts } : {}),
+      ...(x.wfUpload ? { wfUpload: { planId: String(x.wfUpload.planId) } } : {}) }); // wfUpload = [올리기 창 열기] 카드 (v9 G2, AI 도구 workflow_upload_draft)
     return m.id;
   }
   const setPropStatus = (id, status, extra = {}) => mutateDomain((dd) => {
@@ -418,7 +416,8 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     let system = persona(a, ph) + (tools ? '\n' + appToolsPersona(ph) : '') + (wf ? `\n이 대화는 Automation 실행 전용이다. 앱 쓰기 도구는 없고 읽기 도구와 ${ph.webTools}만 있다. 명령 실행·파일 쓰기는 할 수 없다. 주인에게 질문하지 말고 가장 무난한 가정으로 진행한다 (가정은 한 줄로 밝힘). 결과는 답 글로만 낸다. ${AGENT_DATA_NOTE}` : '');
     if (!wf) system += '\n' + genuiNote(uiPrefs()); // 생성형 UI 형식·시각화 정도 (docs/specs/generative-ui-v0.md)
     const addDirs = [];
-    if (conv.dashboardId && a && !wf) { system += '\n' + dashNote(conv.dashboardId, ph); const df = dashFolder(conv.dashboardId); if (df) addDirs.push(df); } // 아티팩트 보기 화면의 AI 패널 대화 (위치를 모르면 폴더를 열지 않음)
+    const ad = a && store.agentDir(a.id); // 그 agent의 아티팩트 폴더 = 엔진이 읽고 고칠 수 있게 (v9 S6, 대화 종류 무관 한 규칙. 기본 비서 = 없음). 고친 파일은 server/artwatch.mjs가 알아챔
+    if (ad) { const dir = path.join(ad, 'artifacts'); try { fs.mkdirSync(dir, { recursive: true }); addDirs.push(dir); } catch (e) { log(e); } }
     const mode = modeFor(conv, a);
     const o = optsOf(conv, a);
     const s = eng.start({ convId: conv.id, cwd, system, addDirs, mode, resume: sessOf(eid)[key] || null, engineOpts: engOptsOf(conv),
@@ -689,20 +688,6 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     const c = { ...extra, id: makeId('CONV'), title, projectId, owner, engine: extra.engine || engineFor(d, projectId), createdAt: now, updatedAt: now };
     (d.convs ||= []).push(c); return c;
   });
-  // 아티팩트 전용 대화 (아티팩트 보기 화면 AI 패널의 처음 기본 대화): 아티팩트 × 주인마다 하나. conv.dashboardId로 묶음. 대화 목록에도 보임 (11-23 [가]: 숨김 규칙 제거)
-  // 권한(그 agent 주인인지)은 부르는 쪽(projects.mjs /api/dashboards/:id/conv)이 확인
-  const dashFolder = (id) => store.artifactDir(id); // projects.mjs dashDir와 같은 위치 (agent 폴더\artifacts\<제목>), 모르면 null (폴더를 열지 않음)
-  const dashNote = (id, ph) => `이 대화는 아티팩트 ${id} 전용이다(주인이 그 아티팩트를 보면서 옆 패널에서 말함). 주인이 고쳐 달라고 하면 그 말이 곧 저장 요청이다: 고친 HTML 문서 전체를 artifact_save에 id="${id}"를 넣어 같은 아티팩트에 덮어써 저장한다(새 아티팩트를 만들지 않음, 대화 답 안 artifact 블록으로 대신하지 않음, 옛 내용은 남지 않음). ${dashFolder(id) ? `지금 내용 = ${path.join(dashFolder(id), 'index.html')} (${ph.readFile}).` : '지금 내용은 artifact_read로 읽음.'} "이 부분(…): 메모" 꼴의 글은 주인이 화면에서 고른 요소(글·위치)에 단 메모다. 질문이면 저장하지 않고 답만 한다. 저장했으면 바뀐 점만 한두 줄로 답한다.`;
-  async function dashConv(owner, projectId, dashboardId) {
-    const find = (d) => (d.convs || []).find((c) => c.dashboardId === dashboardId && c.owner === owner);
-    const c0 = find(await loadDomainStore()); if (c0) return c0;
-    return mutate('CONVS_UPDATED', (d) => {
-      const c1 = find(d); if (c1) return c1;
-      const now = new Date().toISOString();
-      const c = { id: makeId('CONV'), title: '아티팩트', projectId, owner, dashboardId, engine: engineFor(d, projectId), createdAt: now, updatedAt: now };
-      (d.convs ||= []).push(c); return c;
-    });
-  }
   // 패널 맥락 (docs/specs/batch-night-1.md [가]): 아티팩트 보기 패널에서 보낸 말 → 세션에만 붙임 (저장되는 글에는 없음)
   // ctx {kind:'artifact', id} · {kind:'automation', id} · 주인 것만 (아니면 빈 글). 끝에 붙임: 이름·id가 글 끝에 오게
   const one = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -711,7 +696,9 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     if (!id) return '';
     if (ctx.kind === 'artifact') {
       const x = (d.dashboards || []).find((y) => y.id === id); if (!x || !(d.agents || []).some((a) => a.id === x.projectId && a.owner === as)) return '';
-      return `\n\n[맥락] 이 아티팩트를 고쳐 달라는 말이면 artifact_read로 지금 내용을 읽고, 고친 HTML 전체를 artifact_save에 id="${x.id}"를 넣어 덮어써 저장한다(새로 만들지 않음). "이 부분(…): 메모" 꼴은 주인이 화면에서 고른 요소에 단 메모다. 주인이 지금 보는 화면: 아티팩트 "${one(x.title, 60)}" (${x.id})`;
+      // 경로는 매번 지금 것 (이름을 바꾸면 폴더가 옮겨짐). 고치기 = 그 파일을 엔진 도구로 일부만 (v9 S8, apptools 지시와 같은 문장)
+      const dir = store.artifactDir(x.id), file = dir && x.kind === 'html' ? path.join(dir, 'index.html') : '';
+      return `\n\n[맥락] 이 아티팩트를 고쳐 달라는 말이면 ${file ? `그 파일(${file})을 읽기·고치기 도구로 열어 필요한 부분만 고친다 (저장 기록·화면 갱신은 Acora가 알아서 함). 전부 새로 쓸 때만 artifact_save에 id="${x.id}"를 넣어 덮어쓴다` : `artifact_read로 읽고 artifact_save에 id="${x.id}"를 넣어 덮어쓴다`}. "이 부분(…): 메모" 꼴은 주인이 화면에서 고른 요소에 단 메모다. 주인이 지금 보는 화면: 아티팩트 "${one(x.title, 60)}" (${x.id})`;
     }
     if (ctx.kind === 'automation') { // Automation 화면 패널 (A3): 고치기 = 제안 카드 [적용] (AI가 화면 편집기를 직접 고치는 통로 없음). 지금 저장된 workflow를 함께 줌 (완성본 전체로 제안하게)
       const x = (d.automations || []).find((y) => y.id === id && y.owner === as); if (!x) return '';
@@ -999,7 +986,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     return { plan, run: prun };
   }
   // 빈칸 카드 하나 (바로 써보기 11-27 G · v6 U7g [실행]·workflow_start): agent가 먼저 말 거는 글 = 단계 그림 + 빈칸 양식 (msg.wfStart). 진짜 AI 호출 없음
-  //   wfStart = {title, plan} (+ 꾸러미면 id·version·summary·time·unit). 카드 [시작] = startPlan(채운 plan, fromMsg = 이 글). 빈 새 대화 제목 = workflow 이름
+  //   wfStart = {title, plan} (+ 꾸러미면 id·version·summary·time). 카드 [시작] = startPlan(채운 plan, fromMsg = 이 글). 빈 새 대화 제목 = workflow 이름
   async function wfStartCard(c, wfStart) {
     const d = await loadDomainStore(), a = c.projectId && (d.agents || []).find((x) => x.id === c.projectId);
     if (!(d.messages || []).some((x) => x.channelId === 'conv:' + c.id) && isAutoTitle(d, c)) await mutate('CONVS_UPDATED', (dd) => { const cc = findConv(dd, c.id); if (cc) { cc.title = wfStart.title.slice(0, 30); cc.autoTitle = cc.title; } return cc; });
@@ -1065,7 +1052,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
 
   // ---------- HTTP ----------
   const person = (d, as) => { if (!(d.people || []).some((x) => x.handle === as)) throw err(400, 'INVALID_AS'); return as; };
-  let wfPacks = () => null; // Workflows 꾸러미 찾기 (server/wfcatalog.mjs find, server.mjs가 넣음)
+  let wfPacks = null; // Workflows 꾸러미 (server/wfcommunity.mjs startPack·tried, server.mjs가 넣음)
   const ownConv = (d, id, as) => {
     const c = (d.convs || []).find((x) => x.id === id); if (!c) throw err(404, 'CONV_NOT_FOUND');
     if (c.owner !== person(d, as)) throw err(403, 'NOT_OWNER'); return c;
@@ -1146,12 +1133,15 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     }
     // 계획 보내기·중단 (docs/specs/prompt-viz.md C1): POST /api/convs/:id/plan {as, plan} → 201 {plan, run} · 도는 중 409 PLAN_RUNNING · 보낼 글 없음 400 INVALID_PLAN
     // POST /api/convs/:id/plan/stop {as} → 지금 단계 턴 멈춤 + status 'stopped' ({stopped: 0|1})
-    // 바로 써보기 (11-27 G): POST /api/convs/:id/wf-start {as, id} → agent가 먼저 말 거는 글 (단계 그림 + 빈칸 양식 카드, msg.wfStart). 진짜 AI 호출 없음
+    // 바로 써보기 (11-27 G, v7 W5·W9): POST /api/convs/:id/wf-start {as, id, trust?} → 서버(Supabase)에서 꾸러미를 읽어 agent가 먼저 말 거는 글 (단계 그림 + 빈칸 양식 카드, msg.wfStart). 진짜 AI 호출 없음 · PC에 설치 없음
+    //   신뢰: trust:true(이번에 [신뢰하고 써보기]) 또는 '다시 묻지 않음' 목록에 있어야 함, 아니면 409 WF_UNTRUSTED · 없는 꾸러미 404 · 서버 꺼짐 503
+    //   써 본 횟수(tries) +1 = 여기 한 곳 (패널·크게 보기·도우미 어느 입구든). 세기 실패는 시작을 막지 않음
     const wsm = p.match(/^\/api\/convs\/([^/]+)\/wf-start$/);
     if (wsm && M === 'POST') {
-      const b = await readJsonBody(req), c = ownConv(await loadDomainStore(), wsm[1], b.as);
-      const pk = typeof b.id === 'string' ? wfPacks(b.id) : null; if (!pk) throw err(404, 'WF_PACK_NOT_FOUND');
-      const m = await wfStartCard(c, { id: pk.id, version: pk.version, title: pk.title, summary: pk.summary, time: pk.time, unit: pk.unit, plan: planWithResult(pk) }); // 끝 단계에 결과물 틀 (H)
+      const b = await readJsonBody(req), d = await loadDomainStore(), c = ownConv(d, wsm[1], b.as);
+      const pk = await wfPacks.startPack(d, b.as, b.id, b.trust === true);
+      const m = await wfStartCard(c, { id: pk.id, version: pk.version, title: pk.title, summary: pk.summary, time: pk.time, plan: pk.plan });
+      wfPacks.tried(pk.id);
       sendJson(res, 201, { ok: true, message: m }); return true;
     }
     const plm = p.match(/^\/api\/convs\/([^/]+)\/plan(?:\/(stop|continue|resume))?$/);
@@ -1562,5 +1552,5 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   const stopByConv = (convId) => { const q = [...procs.values()].find((x) => x.convId === convId); return !!q && stopConv(q, true); };
   const renameConv = (convId, title) => mutate('CONVS_UPDATED', (d) => { const c = (d.convs || []).find((x) => x.id === convId); if (!c) return null; c.title = title; delete c.autoTitle; return c; }); // 직접 붙인 제목은 자동 제목이 덮지 않음
   const uiChanged = () => { for (const q of [...procs.values()]) arm(q); }; // 생성형 UI 설정이 바뀜: 쉬는 세션은 지금 끝냄, 일하는 세션은 이 턴 뒤 (다음 말부터 새 지시)
-  return { startPlan, resumePlan, limitTick, propose, showParts, askUser, setTodos, setWfPacks: (f) => { wfPacks = f; }, uiChanged, route, quit, dashConv, dropConvs, deleteConv, permChanged, newConv, appSay, stopByConv, renameConv, modeFor, setTools: (f) => { tools = f; }, convWorking: (id) => [...procs.values()].some((q) => q.convId === id && busy(q)) };
+  return { startPlan, resumePlan, limitTick, propose, showParts, askUser, setTodos, setWfPacks: (f) => { wfPacks = f; }, uiChanged, route, quit, dropConvs, deleteConv, permChanged, newConv, appSay, stopByConv, renameConv, modeFor, setTools: (f) => { tools = f; }, convWorking: (id) => [...procs.values()].some((q) => q.convId === id && busy(q)) };
 }

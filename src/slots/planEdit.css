@@ -18,6 +18,12 @@
 .pl-map-n.br.on { fill: transparent; stroke: var(--muted); }
 .pl-map-n.st.on { fill: var(--text); }
 .pl-map-view { fill: rgba(237, 237, 239, .05); stroke: var(--accent); stroke-width: 1; pointer-events: none; }
+/* 카드 지도 (v7 W4, Workflows 카드): 테두리·바탕 없음 · 회색 하나 · 시작 = 원 */
+.pl-map.card { border: 0; border-radius: 0; background: none; box-shadow: none; cursor: inherit; }
+.pl-map.card .pl-map-e { stroke: var(--faint); opacity: 1; }
+.pl-map.card .pl-map-n { fill: var(--faint); opacity: 1; }
+.pl-map.card .pl-map-n.st { fill: var(--muted); }
+.pl-map.card .pl-map-n.br { fill: transparent; stroke: var(--faint); }
 
 /* 화살표 + (PlanEdge.jsx): 마우스를 따라 선 위를 움직임 */
 .pl-grid .pl-ehit { pointer-events: stroke; cursor: pointer; }

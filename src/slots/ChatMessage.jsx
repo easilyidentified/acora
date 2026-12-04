@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MD_PLUGINS, CodeBlock } from '../md.jsx';
 import './chatMessage.css';
-import { api, copyText, ago, fullTime } from './awUtil.js';
+import { api, copyText, ago, fullTime, hostOf } from './awUtil.js';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
-import { IconBox, IconChart, IconCheck, IconChevron, IconCopy, IconGrid, IconOpen, IconSpeaker, IconX } from './icons.jsx';
+import { IconBox, IconChart, IconCheck, IconChevron, IconChevronL, IconCopy, IconGlobe, IconGrid, IconOpen, IconReveal, IconSpeaker, IconUpload, IconX } from './icons.jsx';
 import { ArtTools, openOut } from './ArtTools.jsx';
 import { termName } from '../../shared/terms.mjs';
 import { toolWord } from './ApprovalCard.jsx';
@@ -16,19 +16,28 @@ import { useAppTheme } from '../widgets/theme.js';
 import { themeHtml } from '../../shared/artifactTheme.mjs';
 import { withData } from '../../shared/artifactData.mjs';
 import { PartList } from './PartCard.jsx';
-import WorkflowCard from './WorkflowCard.jsx';
+import WorkflowCard, { CardCanvas } from './WorkflowCard.jsx';
+import { CardMap } from './PlanMap.jsx';
+import { addrOf, packMap } from '../../shared/wfpack.mjs';
 import { legacyAttachments } from '../../shared/parts.mjs';
 import { splitArtifacts } from '../../shared/artblocks.mjs';
 
 /**
  * 채팅 글 하나 (계약: docs/specs/batch-e-u-html.md)
  * - 사람 글 = 글자 그대로 / AI 글 = 마크다운 (HTML은 글자로만 보임, dangerouslySetInnerHTML 없음)
- * - ```artifact title="..."``` 블록 = 격리 iframe (sandbox="allow-scripts"만, srcdoc + CSP: 인터넷 끊김, 앱 /lib/만) + 도구 줄 [agent에 저장] | 크게 보기 · 기본 앱에서 보기 (12-02 R6, 코드 보기·blob 새 창 없앰)
+ * - ```artifact title="..."``` 블록 = 격리 iframe (sandbox="allow-scripts"만, srcdoc + CSP: Claude 아티팩트와 같은 접속 + 앱 /lib/) + 도구 줄 [agent에 저장] | 크게 보기 · 기본 앱에서 보기 (12-02 R6, 코드 보기·blob 새 창 없앰)
  * - ```widget``` 블록 = JSON {type, title?, data} → 앱 부품(src/widgets: chart·table·image·ui) + 코드. 틀리면 코드 + 한 줄 오류
- * - 링크 acora:artifact/<agentId>/<dashId> = '열기' 카드 → onOpen(kind, id, extra). 옛 acora:automation·wf·board 링크(11-28 제거)는 글자만
+ * - 링크 acora:artifact/<agentId>/<dashId> = 아티팩트 카드 (큰 아티팩트 카드와 같은 ArtifactCard) → onOpen(kind, id, extra). 옛 acora:automation·wf·board 링크(11-28 제거)는 글자만
+ *   종류는 서버 기록(GET /api/dashboards/:id?meta=1, 한 번 읽어 둠)으로: url = 지구 + 호스트 · html·못 읽음(지워짐) = 차트 (v8 X5, 주소 모양으로 추정 안 함) · 대화 옆 창에서 보는 중 = 켜짐 (panelKey `dash:<id>`)
  * - msg.steps(AI가 한 단계, 글 배열) = 답 위 접힌 줄 "단계 N개" → 누르면 목록 (0개면 줄 없음)
  * - acts = 글 아래 줄 (v4 R4): 복사 · 소리 내어 읽기(AI 답만) · 시간. 대화 화면(ConvPane·PanelChat)만 줌 (Workflows 예시 등은 없음). 옛 ⋯ 메뉴는 archive/msg-more/
  * - live = 흘려보내는 중인 부분 답 (아티팩트는 다 올 때까지 iframe 대신 이름 줄만)
+ * - 그림·첨부 주소 = 주소 종류 표 하나 shared/wfpack.mjs addrOf (media: · draft:<planId>/<이름> · community:<key>) → 같은 출처 서버 길. 모르는 주소·인터넷 사진 = 설명 글만
+ *   그림 아닌 주소(첨부) = 내려받기 링크 · 링크 [글](주소)도 같은 표 (v7 W7 ②)
+ * - 문단 안이 그림 2개 이상뿐 = 넘겨 보기 (v7 W7 ①, 누르면 크게 = useZoom)
+ * - wf = workflow 소개(readme)에서만 {id, plan, big, onExpand}: 빈 ```workflow 블록 = 이 꾸러미 plan. 패널 = 지도 + [캔버스 펼치기](onExpand) · 크게 보기 = 읽기 전용 캔버스
+ *   (실행·가져오기·복사 없음 = 신뢰 확인을 피할 길 없음). 대화에서는(wf 없음) 코드 블록 그대로 (v7 W7 ③)
+ * 선택자: [data-media=id] [data-addr=media|draft|community] [data-img-alt] [data-file-link] [data-carousel=n] [data-car-prev] [data-car-next] [data-car-at] [data-readme-wf] [data-readme-canvas]
  */
 const MAX_H = 640, MIN_H = 80;
 
@@ -54,10 +63,10 @@ export const BIG_ART = 5000;
 export const isBigArt = (html) => String(html || '').length > BIG_ART;
 // 패널로 갈지 (생성형 UI 규격 5절): AI가 display를 적으면 그대로, 없으면 크기 기준 (예비)
 export const artInPanel = (art) => (art?.display === 'panel' ? true : art?.display === 'inline' ? false : isBigArt(art?.html));
-function ArtifactCard({ title, active, onClick }) {
+function ArtifactCard({ title, active, onClick, icon, host, ...rest }) {
   return (
-    <button type="button" className={`cm-art-card ${active ? 'on' : ''}`} data-art-card aria-pressed={!!active} title={active ? '오른쪽 패널에서 보는 중' : '오른쪽 패널에서 열기'} onClick={onClick}>
-      <span className="cm-art-card-ic"><IconChart size={16} /></span><b className="aw-ellipsis">{title}</b><IconOpen size={13} />
+    <button type="button" className={`cm-art-card ${active ? 'on' : ''}`} data-art-card aria-pressed={!!active} title={active ? '오른쪽 패널에서 보는 중' : '오른쪽 패널에서 열기'} onClick={onClick} {...rest}>
+      <span className="cm-art-card-ic">{icon || <IconChart size={16} />}</span><b className="aw-ellipsis">{title}</b>{host && <span className="cm-art-host">{host}</span>}<IconOpen size={13} />
     </button>
   );
 }
@@ -66,6 +75,27 @@ function ArtifactCard({ title, active, onClick }) {
 export const useArtSrcdoc = (html) => { const theme = useAppTheme(); return useMemo(() => buildSrcdoc(withData(themeHtml(html, theme), null)), [html, theme]); };
 // 대화 메시지 속 아티팩트 raw 주소 (서버 GET /api/convs/:id/messages/:mid/art/:i/raw, 저장본 /raw와 같은 응답). src = {convId, msgId, i}
 export const artRaw = (src, as, more = '') => `/api/convs/${encodeURIComponent(src.convId)}/messages/${encodeURIComponent(src.msgId)}/art/${src.i}/raw?as=${encodeURIComponent(as)}${more}`;
+// 크게 보기 덮개 하나 (v9 S2): 답 안 블록(srcdoc) · 저장한 아티팩트(src = /raw 주소)가 같이 씀. Esc·바깥 누름 = 닫기
+export function BigView({ title, srcdoc, src, onClose }) {
+  const csp = useMemo(() => artifactCsp(window.location.origin), []);
+  const close = useRef(onClose); close.current = onClose;
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') close.current(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  return (
+    <div className="cm-big" role="dialog" aria-label={title} data-art-bigview onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="cm-big-box">
+        <div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{title}</b>
+          <button className="ib db-ib" aria-label="닫기" title="닫기 (Esc)" onClick={onClose}><IconX size={15} /></button></div>
+        {src ? <iframe className="cm-big-frame" title={title} sandbox="allow-scripts" src={src} />
+          : <iframe className="cm-big-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} />}
+      </div>
+    </div>
+  );
+}
+
 // 도구 줄 (12-02 R6): [agent에 저장](글만) | 아이콘 = ArtTools (저장본 탭과 같은 부품): 크게 보기 · 기본 앱에서 보기(src 있을 때) · 메모·AI 패널(대화 옆 창이 줄 때) · 닫기
 // src 있는 창(fill) = iframe이 raw 길(?pick=1, 메모 고르기 스크립트) · 그 밖 = srcdoc. frameRef = 메모 고르기(usePick)용
 export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill = false, onClose, src = null, frameRef, memo, fix, picking = false }) {
@@ -87,12 +117,6 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
     window.addEventListener('message', on);
     return () => window.removeEventListener('message', on);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!big) return undefined;
-    const k = (e) => { if (e.key === 'Escape') setBig(false); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [big]);
   const save = async () => {
     if (!agentId || saving) return;
     setSaving(true); setErr('');
@@ -126,15 +150,7 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
         {raw ? <iframe ref={frame} key={raw} className="cm-art-frame" title={title} sandbox="allow-scripts" src={raw} />
           : <iframe ref={frame} className="cm-art-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} style={fill ? undefined : { height: h }} />}
       </div>
-      {big && (
-        <div className="cm-big" role="dialog" aria-label={title} data-art-bigview onClick={(e) => { if (e.target === e.currentTarget) setBig(false); }}>
-          <div className="cm-big-box">
-            <div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{title}</b>
-              <button className="ib db-ib" aria-label="닫기" title="닫기 (Esc)" onClick={() => setBig(false)}><IconX size={15} /></button></div>
-            <iframe className="cm-big-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} />
-          </div>
-        </div>
-      )}
+      {big && <BigView title={title} srcdoc={srcdoc} onClose={() => setBig(false)} />}
     </div>
   );
 }
@@ -144,40 +160,95 @@ export function parseAcora(href) {
   const m = String(href || '').match(/^acora:artifact\/([^/?#\s]+)\/([^/?#\s]+)$/i);
   return m ? { kind: 'artifact', id: decodeURIComponent(m[2]), extra: { agentId: decodeURIComponent(m[1]) } } : null;
 }
-const KIND = { artifact: ['아티팩트', IconChart] };
-const urlTransform = (u) => (/^(acora|media):/i.test(u) ? u : defaultUrlTransform(u));
-// 마크다운 속 사진 (A층): media:<번호>만 그림 (PC 안 /api/media). 인터넷 주소 사진은 설명 글만 (외부 접속·추적 막기). 제목 "s|m|l" = 크기. 누르면 크게 + 출처
-const MEDIA_ID = /^media:(m[0-9a-z]{6,20})$/;
+// 저장한 아티팩트 기록 (종류·주소): 아티팩트마다 한 번만 읽음 (못 읽음 = null)
+const metas = new Map();
+const dashMeta = (id, as) => {
+  const k = `${as}:${id}`;
+  if (!metas.has(k)) metas.set(k, api('GET', `/api/dashboards/${encodeURIComponent(id)}?as=${encodeURIComponent(as || '')}&meta=1`).then((x) => x.dashboard || null).catch(() => null));
+  return metas.get(k);
+};
+function AcoraCard({ t, children, as, onOpen, openKey }) {
+  const [d, setD] = useState(null);
+  useEffect(() => { let off = false; dashMeta(t.id, as).then((x) => { if (!off) setD(x); }); return () => { off = true; }; }, [t.id, as]);
+  const url = d?.kind === 'url';
+  return <ArtifactCard title={children} active={openKey === `dash:${t.id}`} icon={url ? <IconGlobe size={16} /> : null} host={url ? hostOf(d.url) : ''}
+    data-acora={`${t.kind}:${t.id}`} data-acora-kind={d?.kind || ''} onClick={() => onOpen?.(t.kind, t.id, t.extra)} />;
+}
+const urlTransform = (u) => (/^acora:/i.test(u) || /^file:\/\/\//i.test(u) || addrOf(u) ? u : defaultUrlTransform(u)); // file:/// = 이 PC 위치 링크 (FileLoc, v9 K) // 주소 종류 표의 주소는 그대로 두고 부품(MdImage·a)이 서버 길로 바꿈
+// 첨부 링크 (그림 아닌 주소·링크 글): 서버가 attachment로 보냄 → 내려받기 (앱 화면을 떠나지 않음)
+// 이 PC 위치 링크 (v9 K): file:///… → 누르면 폴더 열기·파일은 고른 채 탐색기·Finder (실행 없음, 메인 revealPath). 바탕화면 앱만 링크, 브라우저 = 글자
+function FileLoc({ href, children }) {
+  const [miss, setMiss] = useState(false);
+  const go = window.acoraDesktop?.revealPath;
+  if (!go) return <span data-file-loc="">{children}</span>;
+  return <a href={href} className="cm-loc" data-file-loc={href} title={decodeURI(href.replace(/^file:\/\/\/?/i, ''))} onClick={(e) => { e.preventDefault(); go(href).then((ok) => setMiss(!ok), () => setMiss(true)); }}>
+    <IconReveal size={13} />{children}{miss && <span className="cm-loc-miss" data-file-loc-miss>찾을 수 없는 위치</span>}</a>;
+}
+const FileLink = ({ a, children }) => <a href={a.url} download data-file-link data-addr={a.kind}>{children}</a>;
+// 마크다운 속 사진 (A층): 주소 종류 표의 그림만 (PC 안 서버 길). 인터넷 주소 사진은 설명 글만 (외부 접속·추적 막기). 제목 "s|m|l" = 크기. 누르면 크게 (+ media:는 출처)
+//   사진 포함 설정(prefs)은 AI가 받은 사진(media:)만 — workflow 소개 그림(draft:·community:)은 쓴 사람 것
 function MdImage({ src, alt, title }) {
   const prefs = useUiPrefs();
   const [open, zoomView] = useZoom();
-  const m = String(src || '').match(MEDIA_ID);
-  if (!m || !prefs.photos || prefs.viz === 'off') return alt ? <span className="gu-alt" data-img-alt>{`(사진: ${alt})`}</span> : null;
-  const url = `/api/media/${m[1]}`, size = ['s', 'm', 'l'].includes(title) ? title : 'm';
+  const a = addrOf(src);
+  if (!a || (a.kind === 'media' && (!prefs.photos || prefs.viz === 'off'))) return alt ? <span className="gu-alt" data-img-alt>{`(사진: ${alt})`}</span> : null;
+  if (!a.image) return <FileLink a={a}>{alt || a.value.split('/').pop()}</FileLink>;
+  const size = ['s', 'm', 'l'].includes(title) ? title : 'm';
   return <>
-    <img className={`gu-img ${size}`} src={url} alt={alt || ''} title={alt || ''} data-media={m[1]} loading="lazy" onClick={() => open(url, alt)} />
+    <img className={`gu-img ${size}`} src={a.url} alt={alt || ''} title={alt || ''} data-addr={a.kind} {...(a.kind === 'media' ? { 'data-media': a.value } : {})} loading="lazy" onClick={() => open(a.url, alt)} />
     {zoomView}
   </>;
 }
+// 넘겨 보기 (v7 W7 ①): 문단 안이 그림 2개 이상뿐일 때. 한 장씩 = 같은 MdImage (누르면 크게)
+const onlyImgs = (node) => {
+  const kids = (node?.children || []).filter((c) => !(c.type === 'text' && !c.value.trim()));
+  return kids.length >= 2 && kids.every((c) => c.type === 'element' && c.tagName === 'img') ? kids.map((c) => c.properties) : null;
+};
+function Carousel({ imgs }) {
+  const [i, setI] = useState(0), n = imgs.length;
+  return (
+    <div className="cm-car" data-carousel={n}>
+      <div className="cm-car-v"><MdImage key={i} src={imgs[i].src} alt={imgs[i].alt} title="l" /></div>
+      <button type="button" className="cm-car-nav l" data-car-prev title="이전" aria-label="이전" onClick={() => setI((i + n - 1) % n)}><IconChevronL size={16} /></button>
+      <button type="button" className="cm-car-nav r" data-car-next title="다음" aria-label="다음" onClick={() => setI((i + 1) % n)}><IconChevron size={16} /></button>
+      <div className="cm-car-dots">{imgs.map((_, j) => <i key={j} className={j === i ? 'on' : ''} />)}<span data-car-at>{i + 1} / {n}</span></div>
+    </div>
+  );
+}
+// workflow 소개 속 ```workflow 블록 (v7 W7 ③): 패널 = 지도 + [캔버스 펼치기] → 크게 보기 · 크게 보기 = 읽기 전용 캔버스 (ProposalCard·대화 카드와 같은 CardCanvas)
+const codeText = (c) => (c.children || []).map((x) => x.value || '').join('');
+function ReadmeWf({ wf }) {
+  if (wf.big) return <div className="cm-rwf big" data-readme-wf data-readme-canvas><CardCanvas dkey={`readme:${wf.id}`} plan={wf.plan} readOnly /></div>;
+  const steps = wf.plan.nodes.filter((n) => n.kind === 'step').length;
+  return (
+    <button type="button" className="cm-rwf" data-readme-wf title="캔버스 펼치기 (크게 보기)" onClick={wf.onExpand}>
+      <IconChevron size={14} /><span>캔버스 펼치기 · {steps}단계</span><span className="cm-rwf-map"><CardMap map={packMap(wf.plan)} /></span>
+    </button>
+  );
+}
 
-export function AiText({ text, onOpen, as }) {
+export function AiText({ text, onOpen, as, wf, openKey }) {
   const components = useMemo(() => ({
     a: ({ href, children }) => {
       if (/^acora:/i.test(href || '')) {
         const t = parseAcora(href);
         if (!t) return <span>{children}</span>;
-        const [label, Icon] = KIND[t.kind];
-        return (
-          <button type="button" className="cm-link" data-acora={`${t.kind}:${t.id}`} title={`${label} 열기`} onClick={() => onOpen?.(t.kind, t.id, t.extra)}>
-            <Icon size={14} /><span className="cm-link-name">{children}</span><span className="cm-link-open">열기</span>
-          </button>
-        );
+        return <AcoraCard t={t} as={as} onOpen={onOpen} openKey={openKey}>{children}</AcoraCard>;
       }
+      if (/^file:\/\/\//i.test(href || '')) return <FileLoc href={href}>{children}</FileLoc>;
+      const f = addrOf(href);
+      if (f) return <FileLink a={f}>{children}</FileLink>;
       return href ? <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> : <span>{children}</span>;
     },
     img: MdImage,
-  }), [onOpen, as]);
-  return <Markdown remarkPlugins={[remarkGfm]} urlTransform={urlTransform} components={components}>{text}</Markdown>;
+    p: ({ node, children }) => { const imgs = onlyImgs(node); return imgs ? <Carousel imgs={imgs} /> : <p>{children}</p>; },
+    pre: ({ node, children }) => {
+      const c = node?.children?.[0];
+      if (wf && c?.tagName === 'code' && [].concat(c.properties?.className || []).includes('language-workflow') && !codeText(c).trim()) return <ReadmeWf wf={wf} />;
+      return <CodeBlock node={node}>{children}</CodeBlock>;
+    },
+  }), [onOpen, as, wf, openKey]);
+  return <Markdown remarkPlugins={MD_PLUGINS} urlTransform={urlTransform} components={components}>{text}</Markdown>;
 }
 
 // 끝난 답의 단계: 접힌 줄 하나, 누르면 펼침
@@ -209,6 +280,16 @@ function HumanBody({ msg }) {
 // 11-29 C6: workflow 카드 = 입력칸과 같은 편집기, 고친 판은 글·조각마다 따로 기억 (dkey card:<글 id>:<i>)
 function AgentParts({ parts, msgId }) {
   return <>{parts.map((p, i) => (p.type === 'workflow' ? <WorkflowCard key={i} title={p.title} plan={p.plan} dkey={`card:${msgId}:${i}`} /> : <PartList key={i} parts={[p]} />))}</>;
+}
+
+// 올리기 양식 카드 (v9 G2, AI 도구 workflow_upload_draft → msg.wfUpload {planId}): [올리기 창 열기] = Workflows 화면 + 그 workflow가 골라진 올리기 창 (올리기는 사람이 누름)
+function WfUploadCard({ planId }) {
+  return (
+    <div className="cm-wfup" data-wf-upload-card={planId}>
+      <IconUpload size={15} /><b>workflow 올리기 양식</b>
+      <button className="aw-btn pri" data-wf-upload-open title="채운 양식을 보고 직접 올림" onClick={() => window.dispatchEvent(new CustomEvent('acora:wf-upload', { detail: { planId } }))}>올리기 창 열기</button>
+    </div>
+  );
 }
 
 // 글 아래 줄 (v4 R4): AI 답 = 복사 · 소리 내어 읽기 · 시간 / 내 말 = 복사 · 시간. 마우스를 올리면 보임, 마지막 AI 답은 늘 보임 (chatMessage.css)
@@ -253,7 +334,7 @@ function MsgActs({ msg, human, readable }) { // readable = 읽을 마크다운 �
   );
 }
 
-function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel, panelKey, acts = false, convId }) {
+function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel, panelKey, acts = false, convId, wf }) {
   const human = msg.authorType === 'human';
   const parts = useMemo(() => (human ? [] : splitArtifacts(msg.text)), [human, msg.text]);
   return (
@@ -261,6 +342,7 @@ function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel,
       {msg.steps?.length > 0 && <Steps steps={msg.steps} />}
       {human && msg.viaApp && <div className="cm-via" data-via-app={msg.viaApp} title={`${msg.viaApp} 앱에서 보냄`}><IconBox size={12} /><span>{msg.viaApp}</span></div>}
       {!human && msg.parts?.length > 0 && <AgentParts parts={msg.parts} msgId={msg.id} />}
+      {!human && msg.wfUpload && <WfUploadCard planId={msg.wfUpload.planId} />}
       {human ? <HumanBody msg={msg} /> : parts.map((p, i) => (p.ui !== undefined
         ? (live ? <div key={i} className="cm-wg" data-ui-pending><div className="cm-art-bar"><IconGrid size={14} /><b className="cm-art-title">화면 요소</b></div></div>
           : <WidgetCard key={i} bare raw={JSON.stringify({ type: 'ui', title: '화면 요소', data: { raw: p.ui } })} as={as} />)
@@ -271,7 +353,7 @@ function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel,
         ? (live ? <div key={i} className="cm-art"><div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{p.art.title}</b></div></div>
           : onPanel && artInPanel(p.art) ? <ArtifactCard key={i} title={p.art.title} active={panelKey === `${msg.id}:${i}`} onClick={() => onPanel({ key: `${msg.id}:${i}`, ...p.art })} />
           : <ArtifactBlock key={i} {...p.art} agentId={agentId} as={as} onOpen={onOpen} onSaved={onSaved} src={convId ? { convId, msgId: msg.id, i } : null} />)
-        : p.md.trim() ? <div key={i} className="aw-bubble cm-md"><AiText text={p.md} onOpen={onOpen} as={as} /></div> : null))}
+        : p.md.trim() ? <div key={i} className="aw-bubble cm-md"><AiText text={p.md} onOpen={onOpen} as={as} wf={wf} openKey={panelKey} /></div> : null))}
       {acts && !live && String(msg.text || '').trim() && <MsgActs msg={msg} human={human} readable={parts.some((p) => p.md?.trim())} />}
     </div>
   );
@@ -280,7 +362,7 @@ function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel,
 // 보장은 이 파일 한 곳에서: 자료 칸만 비교하고, 손잡이(onOpen·onSaved·onPanel)는 늘 같은 함수로 바꿔 넘김(안에서 부른 쪽의 최신 손잡이를 부름)
 //   → 부르는 쪽이 손잡이를 어떻게 만들든(useCallback 없어도) 같게 동작
 const HANDLERS = ['onOpen', 'onSaved', 'onPanel'];
-const DATA = ['msg', 'agentId', 'as', 'live', 'panelKey', 'acts', 'convId'];
+const DATA = ['msg', 'agentId', 'as', 'live', 'panelKey', 'acts', 'convId', 'wf'];
 const sameRow = (a, b) => DATA.every((k) => a[k] === b[k]) && HANDLERS.every((k) => !a[k] === !b[k]);
 const Row = React.memo(ChatMessage, sameRow);
 export default function ChatMessageRow(props) {

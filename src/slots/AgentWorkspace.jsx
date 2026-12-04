@@ -15,6 +15,7 @@ import { PlanEditor, PlanBar, PlanMsg, PlanPauseCard, usePlanTestConv, loadPlanD
 import Composer, { uploadPart } from './Composer.jsx';
 import { StartScreen } from './StartComposer.jsx';
 import WorkflowsPage from '../apps/WorkflowsPage.jsx';
+import AgentAv from './AgentAv.jsx'; // agent 얼굴 (Workflows 고르기와 같이 씀)
 import PluginsPage from '../apps/PluginsPage.jsx';
 import AutomationsPage from '../apps/AutomationsPage.jsx';
 import { ItemMenuHost, ItemMore, menuProps, convItem, agentItem } from './ItemMenu.jsx'; // 항목 메뉴(⋮·우클릭)·삭제 확인 창 하나 (12-01 G3)
@@ -27,6 +28,7 @@ import { LiveLine, QueuedMsg, splitQueued } from './PanelChat.jsx';
 import ChatSidePanel, { useSidePanelOpen, useConvAgents } from './ChatSidePanel.jsx'; // 채팅 옆 패널 (12-01 E)
 import { IconPanelR } from './icons.jsx';
 import { useStickToBottom } from './useStickToBottom.js';
+import JumpBottom from './JumpBottom.jsx';
 import { LimitLine } from './LimitLine.jsx'; // 한도 기다림 줄 (v5 S3)
 import { IconPlus, IconX, IconChat, IconAgent, IconChevron, IconShield, IconPlug, IconCompass, IconClock } from './icons.jsx';
 import { convState, autoState, seenOf, loadSeen, useSeen, markConvSeen, winFocused, convVisible, visibleConvs, notifyChanges, openConv, StatusMark } from '../status.jsx';
@@ -44,12 +46,6 @@ const TABS_KEY = 'acora.tabs.v2'; // { [ME]: { tabs, active } } 열린 탭 복�
 const KIND = { conv: '채팅', project: 'agent', dash: '아티팩트', auto: 'Automation', page: '화면', blank: '새 탭' }; // blank = 탭 줄 끝 + 로 연 새 탭 (11-29) = 시작 화면 (S1)
 // 11-27: Workflows·Plugins는 탭 안의 화면(page). 왼쪽 줄을 누르면 지금 탭에서 열림, Ctrl+클릭 = 새 탭 (12-01 App 관리 = archive/app-manage/)
 const PAGES = { workflows: 'Workflows', plugins: 'Plugins', automations: 'Automation' };
-// agent 줄의 작은 얼굴: 사진(avatarV)이 있으면 사진, 없거나 못 읽으면 첫 글자
-function AgentAv({ a }) {
-  const [bad, setBad] = useState(false);
-  const src = a.avatarV && !bad ? `/api/agents/${encodeURIComponent(a.id)}/avatar?v=${encodeURIComponent(a.avatarV)}` : '';
-  return src ? <img className="aw-agav" src={src} alt="" onError={() => setBad(true)} /> : <span className="aw-agav" aria-hidden="true">{(a.name || '?').slice(0, 1)}</span>;
-}
 // 새 agent 기본 이름 (서버 규칙: 2~20자, 공백·기호 없음, 'AI'로 시작 금지)
 const agentName = (n) => (n === 1 ? '새agent' : `새agent${n}`);
 // 새 탭으로 열기 의도: 직전 클릭이 Ctrl(Cmd)+클릭·가운데 클릭이었는지 (화면 안 링크·목록 어디서든 같은 규칙. 비동기 열기도 0.8초 안이면 인정)
@@ -89,7 +85,8 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
   const recentBox = useRef(null);
   const recent = useExitList(convs.slice(0, 30), (c) => c.id, recentBox); // 지운 대화 줄 = 흐려진 뒤 빠짐 (src/motion.js)
   const [ddShown, ddLeaving, ddBox] = useExit(dd);
-  const [settings, setSettings] = useState(false); // 설정 창 (앱 위에 뜸, 탭 아님)
+  const [settings, setSettings] = useState(false); // 설정 창 (앱 위에 뜸, 탭 아님) · 글자 = 처음 볼 범주 ('acora:open-settings' {cat})
+  const [wfUp, setWfUp] = useState(null); // 채팅 [올리기 창 열기] 카드 → Workflows 화면의 올리기 창 {planId, n} ('acora:wf-upload', v9 G2)
   const settingsRef = useRef(false); settingsRef.current = settings;
   const closeSettings = useCallback(() => setSettings(false), []);
   const [tree, setTree] = useState({}); // 프로젝트 줄 펼침 (그 프로젝트 대화 보기)
@@ -229,18 +226,26 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
     open('conv', d.conv.id, projectId ? { g: projectId } : undefined, nw); // 새로 만들기도 지금 탭 (Ctrl+클릭 = 새 탭, 11-27)
     return d.conv;
   };
-  // 바로 써보기 (11-27 G, Workflows 화면 → App이 'acora:wf-try' {agentId, convId|null, id}): 새 대화면 만들고, 그 대화에 agent가 먼저 말 거는 글(단계 그림 + 빈칸 양식)
+  // 바로 써보기 (11-27 G · v7 W9, Workflows 화면 → 'acora:wf-try' {agentId|null, convId|null, id, trust?}): 새 대화면 만들고, 그 대화에 agent가 먼저 말 거는 글(단계 그림 + 빈칸 양식)
+  //   agentId null = 독립 대화 (newConv(null)) · trust = 방금 [신뢰하고 써보기]를 누름 (서버 wf-start가 신뢰를 봄, 써 본 횟수도 서버가 셈)
   useEffect(() => {
     const on = async (e) => {
-      const { agentId, convId, id } = e.detail || {}; if (!agentId || !id) return;
+      const { agentId = null, convId = null, id, trust } = e.detail || {}; if (!id) return;
       try {
         const cid = convId || (await newConv(agentId, false)).id;
-        if (convId) open('conv', convId, { g: agentId }, false); // Workflows 화면이 있던 탭에서 (뒤로 = Workflows)
-        await api('POST', `/api/convs/${cid}/wf-start`, { as: ME, id });
+        if (convId) open('conv', convId, agentId ? { g: agentId } : undefined, false); // Workflows 화면이 있던 탭에서 (뒤로 = Workflows)
+        await api('POST', `/api/convs/${cid}/wf-start`, { as: ME, id, ...(trust ? { trust: true } : {}) });
       } catch (err) { flash(`시작하지 못했어요 (${err.message})`); }
     };
     window.addEventListener('acora:wf-try', on);
     return () => window.removeEventListener('acora:wf-try', on);
+  });
+  // 다른 화면에서 여는 창 (v9): 설정 범주 (올리기 창 계정 칩 → 계정) · 올리기 창 (채팅 카드 → 그 workflow가 골라진 창)
+  useEffect(() => {
+    const st = (e) => setSettings(e.detail?.cat || true);
+    const up = (e) => { setWfUp({ planId: String(e.detail?.planId || ''), n: Date.now() }); open('page', 'workflows'); };
+    window.addEventListener('acora:open-settings', st); window.addEventListener('acora:wf-upload', up);
+    return () => { window.removeEventListener('acora:open-settings', st); window.removeEventListener('acora:wf-upload', up); };
   });
   // 시작 입력칸(새 탭·첫 화면·agent 페이지, S1)에서 보냄: 고른 값(picks)과 함께 대화를 만들고 → 채팅 탭 → 첫 글(또는 workflow)
   //   projectId null = 기본 비서. 대화는 이미 생겼으니 첫 글이 실패해도 탭은 엶. 대화 전에 붙인 파일(조각의 file)은 여기서 그 대화에 올림
@@ -441,7 +446,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
             </section>
           </nav>
           <div className="aw-side-foot">
-            <button className={`aw-me ${settings ? 'on' : ''}`} title="설정" aria-pressed={settings} onClick={() => { setSettings(!settings); setDd(false); }}>
+            <button className="aw-me" title="설정" aria-expanded={settings} onClick={() => { setSettings(!settings); setDd(false); }}>
               <span className="aw-avatar">나</span>
               <span className="aw-who"><b>나</b><span>이 PC에만 저장</span></span>
               {perm === 'auto' && <span className="aw-perm-auto" data-perm-auto title="자동 모드: AI가 도구를 묻지 않고 실행 · 설정에서 바꿈"><IconShield size={14} /></span>}
@@ -458,14 +463,14 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
           {tabs.map((t) => (
             <div key={key(t)} className="aw-pane" data-pane={key(t)} style={{ display: active === key(t) ? 'flex' : 'none' }}>
               {t.kind === 'conv' && <ConvPane convId={t.id} ME={ME} agents={agents} flash={flash}
-                onOpenProject={openProject} onOpenDash={openDash}
+                onOpenProject={openProject}
                 onPromoted={async (a, cid) => { setTabs((ts) => ts.map((x) => (x.kind === 'conv' && x.id === cid ? { ...x, g: a.id } : x))); await Promise.all([loadConvs(), loadAgents(), loadProjects()]); open('project', a.id, undefined, true); open('conv', cid, { g: a.id }); flash(`"${a.name}" agent를 만들었어요`); }}
                 onAssigned={async (a, cid) => { setTabs((ts) => ts.map((x) => (x.kind === 'conv' && x.id === cid ? { ...x, g: a.id } : x))); await Promise.all([loadConvs(), loadProjects()]); flash(`"${a.name}"에게 할당했어요`); }} />}
               {t.kind === 'project' && (
                 <ProjectPage id={t.id} ME={ME} flash={flash} stOf={stOf} onStart={startConv} onOpenConv={(cid) => open('conv', cid, { g: t.id })} onOpenDash={openDash} onOpenAuto={openAuto}
                   onGone={() => { close(t); flash('열 수 없는 agent라 탭을 닫았어요'); }} />
               )}
-              {t.kind === 'page' && t.id === 'workflows' && <div className="aw-page"><WorkflowsPage ME={ME} onTry={(x) => window.dispatchEvent(new CustomEvent('acora:wf-try', { detail: x }))} /></div>}
+              {t.kind === 'page' && t.id === 'workflows' && <div className="aw-page"><WorkflowsPage ME={ME} upload={wfUp} onTry={(x) => window.dispatchEvent(new CustomEvent('acora:wf-try', { detail: x }))} /></div>}
               {t.kind === 'page' && t.id === 'plugins' && <div className="aw-page"><PluginsPage ME={ME} /></div>}
               {t.kind === 'page' && t.id === 'automations' && <div className="aw-page"><AutomationsPage ME={ME} flash={flash} stOf={stOf} nameOf={projName} onOpenAuto={openAuto} /></div>}
               {t.kind === 'blank' && startScreen(`start:${t.id}`)}
@@ -485,7 +490,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
         </div>
       </div>
     </div>
-    {settings && <SettingsWindow ME={ME} perm={perm} onPerm={setPerm} onClose={closeSettings} />}
+    {settings && <SettingsWindow ME={ME} perm={perm} onPerm={setPerm} start={typeof settings === 'string' ? settings : undefined} onClose={closeSettings} />}
     </ItemMenuHost>
   );
 }
@@ -503,7 +508,7 @@ const PROMOTE_ERR = { ...ERR, CONV_BUSY: 'AI가 일하는 중이에요. 끝난 �
 const testMode = () => { try { return localStorage.getItem('acora.test') === '1'; } catch { return false; } };
 
 // bare (11-25 Bots 화면): 머리 줄 없이 · placeholder = 입력칸 안내
-export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash, onPromoted, onAssigned, bare = false, placeholder = '무엇이든 맡기세요', via }) {
+export function ConvPane({ convId, ME, agents, flash, onOpenProject, onPromoted, onAssigned, bare = false, placeholder = '무엇이든 맡기세요', via }) {
   const [promo, setPromo] = useState(null);
   const [asg, setAsg] = useState(false); // agent 할당 목록 열림 // 프로젝트로 만들기 이름 입력 (null = 닫힘)
   const [data, setData] = useState({ conv: null, messages: [], approvals: [], working: false, steps: [], queue: [], doing: '' });
@@ -511,7 +516,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
   const [mode, setMode] = useState('text'); // 입력칸: 글 | 단계(계획 그리드)
   const [testMsgs, setTestMsgs] = useState([]);
   const [partial, setPartial] = useState(''); // 흘려보내는 중인 답 글
-  const [scrollBox, toBottom] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
+  const [scrollBox, toBottom, stuck] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
   const msgsBox = useRef(null);
   useRise(msgsBox, !!data.conv); // 새 메시지·새 줄만 6px 아래에서 올라옴 (src/motion.js)
   useEffect(() => {
@@ -566,8 +571,8 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
   }, [data.messages, testMsgs, data.conv]);
 
   // 이 대화에 글 보내기 하나 (입력칸 · 아티팩트 창 고치기): 보낸 사람 글을 돌려줌
-  const post = async (t, parts = []) => {
-    const r = await api('POST', `/api/convs/${convId}/messages`, { as: ME, text: t, ...(parts.length ? { parts } : {}), ...(via ? { via } : {}) });
+  const post = async (t, parts = [], ctx = null) => { // ctx = 패널 맥락 {kind, id} (저장한 아티팩트 창, v9 S1): 서버가 세션에만 붙임
+    const r = await api('POST', `/api/convs/${convId}/messages`, { as: ME, text: t, ...(parts.length ? { parts } : {}), ...(ctx ? { ctx } : {}), ...(via ? { via } : {}) });
     setData((d) => ({ ...d, working: true })); load(); return r.message;
   };
   const send = async (body, parts = []) => { // 입력칸(Composer): 글 + 첨부 조각 (11-28 S3 shared/parts.mjs)
@@ -576,7 +581,8 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
     try { await post(t, parts); }
     catch (err) { flash(`보내지 못했어요 (${err.message})`); setText(typed); }
   };
-  const fix = async (t, parts) => { const m = await post(String(t || '').trim(), parts); fixFor.current = m?.id || null; };
+  // 아티팩트 창 보내기: 블록(인용) = 답의 새 판으로 창을 바꿈(fixFor) · 저장한 것(ctx) = 파일이 바뀌면 창이 다시 읽음 (fixFor 없음)
+  const fix = async (t, parts, ctx = null) => { const m = await post(String(t || '').trim(), parts, ctx); if (!ctx) fixFor.current = m?.id || null; };
   // H2 생성형 UI 양식 버튼 (src/genui/UiBlock acora-ui-action): 주인이 이 값으로 보낸 글로 대화에 남기고 agent에게 (AI는 누를 수 없음 — 사람 클릭만)
   const wrapRef = useRef(null);
   useEffect(() => {
@@ -637,7 +643,8 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
   const mine = agents.filter((a) => a.owner === ME);
   const proj = data.conv?.projectId && agents.find((a) => a.id === data.conv.projectId);
   const agentId = data.conv?.projectId || null;
-  const onOpen = (kind, id, extra) => (kind === 'artifact' ? onOpenDash({ id, projectId: extra?.agentId || agentId }) : null);
+  // 대화 안의 저장 아티팩트(acora: 카드 · 블록 [열기] · 채팅 옆 창 목록) = 종류 무관 대화 옆 창 (v8 X6, 맥락 중심). 대화 밖(agent 칸·사이드바)은 탭
+  const onOpen = (kind, id) => (kind === 'artifact' ? setPanel({ key: `dash:${id}`, dash: { id } }) : null);
   const pending = data.approvals.filter((a) => a.status === 'pending');
   // 진행 중: 한 줄만 바뀜 (LiveLine, 서버 doing). 끝난 단계 목록은 답 위 "단계 N개"(ChatMessage). 대기 중인 말은 맨 아래 흐리게
   const [shown, queued] = splitQueued([...data.messages, ...testMsgs], data.queue);
@@ -662,7 +669,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
                 </span>}
             </div>}
           </span>}
-          {data.conv && <button className={`ib aw-side-btn ${side ? 'on' : ''}`} data-side-toggle aria-pressed={side} aria-label="패널" title="패널 (Sub Agent · 아티팩트 · btw)" onClick={() => setSide(!side)}>
+          {data.conv && <button className="ib aw-side-btn" data-side-toggle aria-expanded={side} aria-label="패널" title="패널 (Sub Agent · 아티팩트 · btw)" onClick={() => setSide(!side)}>
             <IconPanelR size={16} />{subAgents.some((a) => a.status === 'running') && <span className="csp-badge" data-side-dot />}</button>}
           {data.conv && <ItemMore item={convItem(data.conv, ME, mine)} />}
         </div>}
@@ -683,13 +690,14 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onOpenDash,
             {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
           </div>
         </div>
+        <JumpBottom stuck={stuck} working={!!data.working} onClick={toBottom} />
         <div className="aw-composer-wrap">
           <Composer convId={convId} conv={data.conv} agent={(agents || []).find((a) => a.id === data.conv?.projectId) || null} started={data.messages.length > 0} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText}
             onSend={send} onStop={stop} working={data.working} placeholder={placeholder} inputId={`msg-${convId}`} flash={flash} onChanged={load}
             planEditor={<PlanEditor dkey={`conv:${convId}`} onSend={sendPlan} />} />
         </div>
       </div>
-      {panel && <ArtWindow key={panel.key} panel={panel} convId={convId} conv={data.conv} agentId={agentId} ME={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} onClose={() => setPanel(null)} onFix={fix} flash={flash} />}
+      {panel && <div className="aw-artpanel aw-artwin"><div className="aw-artbody"><ArtWindow key={panel.key} panel={panel} convId={convId} conv={data.conv} agentId={agentId} canFix={!!agentId && (agents || []).some((a) => a.id === agentId)} ME={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} onClose={() => setPanel(null)} onFix={fix} flash={flash} /></div></div>}
       {!bare && side && data.conv && <ChatSidePanel convId={convId} conv={data.conv} ME={ME} agents={subAgents} agentId={agentId} agentName={proj?.name || ''} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
         onClose={() => setSide(false)} onOpen={onOpen} onPanel={setPanel} flash={flash} />}
     </div>

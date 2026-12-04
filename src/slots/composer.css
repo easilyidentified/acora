@@ -1,6 +1,7 @@
 /* 입력칸 (11-27 C단계, Composer.jsx). Claude Code 앱처럼: 한 줄 상자 + 아래 작은 줄. 모서리 8/12px (시안 v2) */
 .cmp { --cmp-w: 760px; --cmp-plan-w: 1100px; position: relative; max-width: var(--cmp-w); margin: 0 auto; display: flex; flex-direction: column; gap: 4px; } /* 넓이 값 둘 = 여기 한 곳 (12-02 T1): 아래 줄 = 두 모드 모두 --cmp-w, workflow 상자만 --cmp-plan-w */
 .cmp.cmp-plan { max-width: var(--cmp-plan-w); }
+.pp-new .cmp { --cmp-w: 100%; --cmp-plan-w: 100%; } /* agent 페이지 첫 입력칸 = 페이지 열 끝에서 끝 (v6 U3 → v9 P): 같은 두 값을 이 자리에서만 덮음. 아이콘 줄도 같이 벌어짐, workflow를 켜도 그대로 */
 .cmp .aw-composer.cmp-box { position: relative; max-width: none; margin: 0; flex-direction: row; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 6px; }
 .cmp .aw-composer.cmp-box.pl-on { align-items: stretch; }
 .cmp-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-self: center; }

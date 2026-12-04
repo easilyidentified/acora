@@ -5,7 +5,7 @@
 // - 질문 카드 양식 (v6 U7a, QuestionCard): onSubmit(칸 값 {key: 값}) = 버튼이 대화로 보내는 대신 그 카드가 받음 · always = 시각화 끔이어도 그림 (답해야 하는 양식)
 import React, { useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MD_PLUGINS, CodeBlock } from '../md.jsx';
 import { MessageProcessor } from '@a2ui/web_core';
 import { A2uiSurface, MarkdownComponentContext } from '@a2ui/react';
 import { acoraCatalog, ACORA_CATALOG_ID } from './catalog.jsx';
@@ -14,7 +14,7 @@ import { useUiPrefs } from './prefs.js';
 import { useZoom } from './Zoom.jsx';
 import './genui.css';
 
-const Md = ({ markdown }) => <Markdown remarkPlugins={[remarkGfm]} urlTransform={(u) => (/^https?:/i.test(u) ? u : '')} components={{ img: () => null, a: ({ href, children }) => (href ? <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> : <span>{children}</span>) }}>{markdown}</Markdown>;
+const Md = ({ markdown }) => <Markdown remarkPlugins={MD_PLUGINS} urlTransform={(u) => (/^https?:/i.test(u) ? u : '')} components={{ pre: CodeBlock, img: () => null, a: ({ href, children }) => (href ? <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> : <span>{children}</span>) }}>{markdown}</Markdown>;
 let seq = 0;
 
 // 그리다 생긴 오류가 앱 전체를 멈추지 않게 (AI가 쓴 블록 하나만 오류 표시)
@@ -53,7 +53,7 @@ function UiBlockInner({ raw, onSubmit, always = false }) {
 
   if (prefs.viz === 'off' && !parsed.error && !keep) {
     const t = uiPlainText(parsed.components);
-    return t ? <div className="aw-bubble cm-md" data-ui-plain><Markdown remarkPlugins={[remarkGfm]}>{t}</Markdown></div> : null;
+    return t ? <div className="aw-bubble cm-md" data-ui-plain><Markdown remarkPlugins={MD_PLUGINS} components={{ pre: CodeBlock }}>{t}</Markdown></div> : null;
   }
   if (surface.err) {
     return (
