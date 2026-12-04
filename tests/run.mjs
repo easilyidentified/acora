@@ -76,6 +76,8 @@ UI.push('plan_list_ui'); // workflow 편집 구조 (11-29 Track I): 화살표 + 
 UI.push('status_ui'); // 상태 4종 + 알림 2단계 (P6): 대화 목록·agent 줄·배지·OS 알림(나를 기다림·실패만)·workflow 칩·Automation 줄
 UI.push('card_editor_ui'); // 대화 속 workflow 카드·Automation 제안 카드 = 입력칸과 같은 편집기 (11-29 C6·C7): 고쳐서 실행·가져오기·적용, 가져온 뒤 화면 맞춤, 안 이은 노드 표시
 UI.push('automation_ui'); // Automation 화면 (A3): agent 페이지 줄 → 탭 · workflow 전체 편집·저장·되돌리기 · 전용 대화 · 제안 [적용] 뒤 캔버스 · 스위치·지금 실행
+UI.push('part_preview_ui'); // v10 D 첨부 미리보기: 파일 조각 → 보기 창 · 없으면 한 줄 오류
+UI.push('resize_ui'); // v10 B 패널 폭 끌기: 옆 패널 최소·최대·기억·두 번 누르면 기본 · 왼쪽 메뉴
 UI.push('chat_side_panel_ui'); // 채팅 옆 패널 (12-01 E): 머리 아이콘·열림 기억·도는 점·Sub Agent 3줄·제목 줄·대화 그대로(읽기만)·아티팩트 두 묶음·목록/갤러리·패널 안 보기·크게
 UI.push('btw_ui'); // btw 탭 (12-01 G5): 세 번째 탭 · 입력칸 + · workflow만 · 질문 → 도는 점 → 답 · 메인 대화에 없음 · 붙이기 메인만 · 없는 엔진 한 줄
 UI.push('backup_ui'); // 설정 '백업' 줄 (12-01 G7): 마지막 시각·툴팁·[지금 백업] · 브라우저 = 폴더 열기 없음 · 바탕화면 다리 있으면 폴더 열기

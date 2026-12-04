@@ -48,6 +48,14 @@ export function clipToPart(text) {
   try { const j = JSON.parse(String(text || '')); if (j?.acora !== 'part' || j.v !== 1) return null; const k = KINDS[j.part?.type]; return (k && k(j.part)) || null; } catch { return null; }
 }
 
+// 글 하나의 조각 원본 (v10 D): 새 글 = msg.parts · 옛 글 = 글 끝 "첨부:" 목록. 화면 미리보기와 서버 첨부 바이트 주소가 같은 i를 씀
+export const msgParts = (msg) => (msg?.parts?.length ? { text: msg.text, parts: msg.parts } : legacyAttachments(msg?.text));
+// 첨부 바이트 주소 (v10 D3): 그 글의 i번째 file·image 조각 경로만 내어 줌 (서버 workspace.mjs GET /api/convs/:id/parts/file)
+export const partFileUrl = (convId, msgId, i, as) => `/api/convs/${encodeURIComponent(convId)}/parts/file?as=${encodeURIComponent(as)}&msg=${encodeURIComponent(msgId)}&i=${i}`;
+
+// 보내기 전 칩 (v11): 그 대화 작업 폴더 안 경로만 (서버가 검사)
+export const draftFileUrl = (convId, p, as) => `/api/convs/${encodeURIComponent(convId)}/parts/file?as=${encodeURIComponent(as)}&path=${encodeURIComponent(p)}`;
+
 // 옛 글 읽기: 11-27 입력칸이 글 끝에 붙이던 "첨부:\n- 경로" → 파일 조각 (화면이 같은 미리보기로 그림)
 export function legacyAttachments(text) {
   const m = String(text || '').match(/\n\n첨부:\n((?:- [^\n]+\n?)+)$/);

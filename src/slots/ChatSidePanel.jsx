@@ -11,6 +11,7 @@ import { PlanEditor } from './Plan.jsx';
 import { useStickToBottom } from './useStickToBottom.js';
 import JumpBottom from './JumpBottom.jsx';
 import { partsLabel } from '../../shared/parts.mjs';
+import ResizeEdge from './ResizeEdge.jsx';
 
 /**
  * 채팅 옆 패널 (12-01 E, 시안 https://claude.ai/artifact/PUrjrL9nDcWUUS8YBnJLcX '고친 시안'): 대화 오른쪽 ~400px, 대화를 가리지 않음
@@ -209,11 +210,12 @@ function BtwTab({ convId, conv, ME, btw, flash, onOpen }) {
 }
 
 export default function ChatSidePanel({ convId, conv, ME, agents, agentId, agentName, messages, onClose, onOpen, onPanel, flash }) {
-  const [tab, setTab] = useState('agents');
+  const [tab, setTab] = useState('btw'); // v10 A1: 열면 btw 먼저 (pickle 메모 3)
   const dashes = useDashes(agentId, ME), btw = useBtw(convId, ME);
   const nArts = dashes.length + messages.filter((m) => m.authorType === 'agent').reduce((n, m) => n + splitArtifacts(m.text).filter((p) => p.art).length, 0);
   return (
     <aside className="csp" data-side-panel aria-label="패널">
+      <ResizeEdge name="csp" cssVar="--panel-w" min={400} grow=".aw-chat" label="패널 폭" />
       <div className="csp-pt" role="tablist">
         <button className={`csp-tab ${tab === 'btw' ? 'on' : ''}`} role="tab" aria-selected={tab === 'btw'} data-side-tab="btw" title="곁 질문 (Claude Code /btw): 이 대화를 보고 답함 · 도구 없음 · 메인 대화에 안 남음" onClick={() => setTab('btw')}>btw{btw.side && <span className="csp-n">{btw.list.length}</span>}</button>
         <button className={`csp-tab ${tab === 'arts' ? 'on' : ''}`} role="tab" aria-selected={tab === 'arts'} data-side-tab="arts" onClick={() => setTab('arts')}>아티팩트 <span className="csp-n">{nArts}</span></button>

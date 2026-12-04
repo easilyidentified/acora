@@ -42,9 +42,6 @@
 .cm-art.fill .cm-art-frame { flex: 1; min-height: 0; }
 
 /* 새 창이 막힌 환경(앱 창): 화면 안 크게 보기 */
-.cm-big { position: fixed; inset: var(--tb, 0px) 0 0 0; z-index: 1000; display: flex; padding: 32px; background: var(--overlay); }
-.cm-big-box { flex: 1; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); overflow: hidden; box-shadow: var(--shadow); }
-.cm-big-frame { flex: 1; width: 100%; border: 0; background: #fff; }
 
 /* 단계: 끝난 답 위 접힌 줄 "단계 N개" (누르면 목록) · 진행 중 한 줄 (ConvPane .cm-live) */
 .cm-steps { display: flex; flex-direction: column; gap: 4px; }
@@ -98,3 +95,17 @@ button.cm-live .ic { flex: none; transition: transform var(--d-fast) var(--e-out
 /* 올리기 양식 카드 (v9 G2) */
 .cm-wfup { display: flex; align-items: center; gap: 10px; max-width: 520px; margin: 6px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted); }
 .cm-wfup b { flex: 1; color: var(--text); font-weight: 600; font-size: 13px; }
+
+/* 단계 펼치기 (v10 E5): 중간 말 = 흐린 글 · 단계 줄 누르면 보낸 내용 / 결과 (코드 상자 = 대화와 같은 CodeBox) · 실패 = 빨간 표시 */
+.cm-step-say { color: var(--faint); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.cm-step-h { display: inline-flex; align-items: flex-start; gap: 4px; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.cm-step-h { cursor: pointer; }
+button.cm-step-h:hover .cm-step-t { color: var(--text); }
+.cm-step-h .ic { flex: none; margin-top: 5px; transition: transform var(--d-fast) var(--e-out); }
+.cm-step-h[aria-expanded="true"] .ic { transform: rotate(90deg); }
+div.cm-step-h { padding-left: 15px; }
+.cm-step-err { flex: none; margin-left: 6px; color: var(--danger, #e5484d); }
+.cm-step-io { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px 15px; }
+.cm-step-k { font-size: 11px; color: var(--faint); }
+.cm-step-io .md-code pre { max-height: 240px; overflow: auto; margin: 0; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; word-break: break-word; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.cm-steps-list:has(.cm-step) { list-style: none; padding-left: 14px; }

@@ -7,6 +7,7 @@ import { StatusMark, tipOf } from '../status.jsx';
 import { whenText } from '../../shared/plan.mjs';
 import { ItemMore, autoItem } from './ItemMenu.jsx';
 import './artifactView.css';
+import ResizeEdge from './ResizeEdge.jsx';
 
 /**
  * Automation 화면 (A3, docs/specs/engine-neutral-build-v1.md). agent 페이지·Automation 목록 화면의 줄 → 이 탭 (kind 'auto')
@@ -77,6 +78,7 @@ export default function AutomationTab({ id, ME, flash, stOf = () => ({ s: '' }),
           </div>
         </div>
         <aside className="av-panel" data-av-panel style={{ display: 'flex' }}>
+          <ResizeEdge name="av" cssVar="--panel-w" min={320} grow=".av-left" label="AI 패널 폭" />
           <PanelChat agentId={a.agentId} ctx={{ kind: 'automation', id }} storeKey={`acora.panelConv.auto.${id}`} fixed={a.convId} via="automation" ME={ME} flash={flash}
             placeholder="이 Automation에 말하기" tip="Enter 보내기 · Shift+Enter 줄바꿈 · 고쳐 달라고 하면 [적용] 카드가 뜸" />
         </aside>

@@ -6,8 +6,8 @@ import { AiText } from './ChatMessage.jsx';
 import { IconFile, IconFolder, IconImage, IconTable, IconCode, IconPlay, IconMusic, IconOpen, IconReveal, IconClip, IconCopy, IconX, IconChevronL, IconChevron } from './icons.jsx';
 
 /**
- * 작업 폴더 보기 창 (12-02 F9, docs/specs/workfolder-build-v1.md) — 작은 칸·큰 칸 공용 하나 (WorkFolder.jsx가 띄움)
- * - 바이트 = GET /api/agents/:id/work/file?path= (Range 지원: 영상·소리)
+ * 파일 보기 창 (12-02 F9, docs/specs/workfolder-build-v1.md) — 작업 폴더 칸 · 보충 내용 · 대화 첨부(v10 D, PartCard)가 같이 씀
+ * - 입력 = 바이트 주소 url 하나 (작업 폴더 = fileUrl · 첨부 = shared/parts.mjs partFileUrl, Range 지원: 영상·소리) · 받은 손잡이만 버튼으로 (onStep 없으면 ← → 없음)
  * - 종류마다 안을 그대로: 그림 · PDF(Electron에 든 Chromium PDF 보기, iframe) · 표(xlsx = read-excel-file 필요할 때만 불러옴 · csv = 같은 표 부품) · md(대화와 같은 글 그리기 AiText) · 텍스트·코드(pre) · 영상·소리(기본 태그) · 그 밖 = 이름·크기 + [기본 앱에서 열기]
  * - 가운데 팝업 (12-03 v5 S7): 바탕 어둡게, 맨 위 창 버튼 줄(--tb)은 가리지 않음 · 바깥 누르기·Esc·Space 닫기
  * - 위 줄 = 이름·정보 · 아이콘만 [기본 앱에서 열기] [폴더에서 보기] (바탕화면 다리 있을 때만) [대화에 첨부] [복사] · [닫기] · ← → 같은 폴더 다음 파일
@@ -101,19 +101,19 @@ function Stage({ url, file, kind, foot }) {
 }
 
 // footer = 창 아래 칸 (보충 내용 창의 '고칠 점', SuppView.jsx). 그 안에서 글을 쓰는 동안 단축키(Space·←→·Ctrl+C)는 쓰지 않음, Esc만 닫기
-export default function FileViewer({ agentId, ME, file, where, pos, leaving, desk, onStep, onClose, onCopy, onAttach, onOpen, onReveal, footer = null }) {
+export default function FileViewer({ url, file, where, pos, leaving, desk = {}, onStep, onClose, onCopy, onAttach, onOpen, onReveal, footer = null }) {
   const box = useRef(null);
   const [foot, setFoot] = useState('');
-  const kind = kindOf(file.name), url = fileUrl(agentId, ME, file.rel);
+  const kind = kindOf(file.name);
   const card = kind === 'other' || ((kind === 'md' || kind === 'text' || kind === 'sheet') && file.size > TEXT_MAX);
   useEffect(() => { box.current?.focus(); }, []);
   const key = (e) => {
     if (e.target.closest('video, audio, textarea, input, [contenteditable="true"]')) { if (e.key === 'Escape') onClose(); e.stopPropagation(); return; }
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Escape' || e.code === 'Space') { e.preventDefault(); onClose(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); onStep(-1); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); onStep(1); }
-    else if (mod && e.key.toLowerCase() === 'c' && !String(window.getSelection())) { e.preventDefault(); onCopy(); }
+    else if (e.key === 'ArrowLeft' && onStep) { e.preventDefault(); onStep(-1); }
+    else if (e.key === 'ArrowRight' && onStep) { e.preventDefault(); onStep(1); }
+    else if (mod && e.key.toLowerCase() === 'c' && onCopy && !String(window.getSelection())) { e.preventDefault(); onCopy(); }
     e.stopPropagation();
   };
   return createPortal(
@@ -124,8 +124,8 @@ export default function FileViewer({ agentId, ME, file, where, pos, leaving, des
         <div className="fv-t"><b className="aw-ellipsis" title={file.name}>{file.name}</b><span className="aw-ellipsis">{[kindLabel(file), fmtSize(file.size), when(file.mtime), where].filter(Boolean).join(' · ')}</span></div>
         {desk.openWork && <button className="ib ag-act" data-viewer-open title="기본 앱에서 열기" aria-label="기본 앱에서 열기" onClick={onOpen}><IconOpen size={16} /></button>}
         {desk.revealWork && <button className="ib ag-act" data-viewer-reveal title="폴더에서 보기" aria-label="폴더에서 보기" onClick={onReveal}><IconReveal size={16} /></button>}
-        <button className="ib ag-act" data-viewer-attach title="대화에 첨부" aria-label="대화에 첨부" onClick={onAttach}><IconClip size={16} /></button>
-        <button className="ib ag-act" data-viewer-copy title={`복사 (${kbd('Ctrl+C')})`} aria-label="복사" onClick={onCopy}><IconCopy size={16} /></button>
+        {onAttach && <button className="ib ag-act" data-viewer-attach title="대화에 첨부" aria-label="대화에 첨부" onClick={onAttach}><IconClip size={16} /></button>}
+        {onCopy && <button className="ib ag-act" data-viewer-copy title={`복사 (${kbd('Ctrl+C')})`} aria-label="복사" onClick={onCopy}><IconCopy size={16} /></button>}
         <span className="wf-vsep" />
         <button className="ib ag-act" data-viewer-close title="닫기 (Esc)" aria-label="닫기" onClick={onClose}><IconX size={16} /></button>
       </div>
@@ -138,13 +138,15 @@ export default function FileViewer({ agentId, ME, file, where, pos, leaving, des
               <span className="aw-muted">{fmtSize(file.size)}</span>
               {desk.openWork && <button className="aw-btn pri" onClick={onOpen}><IconOpen size={14} />기본 앱에서 열기</button>}
             </div>
-          ) : <Stage key={file.rel} url={url} file={file} kind={kind} foot={setFoot} />}
+          ) : <Stage key={url} url={url} file={file} kind={kind} foot={setFoot} />}
         </div>
+        {onStep && pos && <>
         <button className="fv-nav l" data-viewer-prev disabled={pos.i <= 0} title="이전 파일 (←)" aria-label="이전 파일" onClick={() => onStep(-1)}><IconChevronL size={18} /></button>
         <button className="fv-nav r" data-viewer-next disabled={pos.i >= pos.n - 1} title="다음 파일 (→)" aria-label="다음 파일" onClick={() => onStep(1)}><IconChevron size={18} /></button>
+        </>}
       </div>
       {footer}
-      <div className="fv-foot"><span>{foot && `${foot} · `}</span><span data-viewer-pos>{pos.i + 1} / {pos.n}</span></div>
+      <div className="fv-foot"><span>{foot && `${foot} · `}</span>{pos && pos.n > 1 && <span data-viewer-pos>{pos.i + 1} / {pos.n}</span>}</div>
     </div>
     </div>,
     document.body,

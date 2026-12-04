@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { api, q, copyText } from './awUtil.js';
 import { IconFile } from './icons.jsx';
-import FileViewer from './FileViewer.jsx';
+import FileViewer, { fileUrl } from './FileViewer.jsx';
 import { FixComposer } from './ArtWindow.jsx';
 
 /**
@@ -30,7 +30,7 @@ export function useSupp({ conv, convId, ME, flash, onFix }) {
     try { await onFix(String(body || '').trim(), [part, ...parts]); close(); return true; } catch (e) { flash?.(`보내지 못했어요 (${e.reason || e.message})`); return false; }
   };
   const view = supp?.rel ? (
-    <FileViewer agentId={agentId} ME={ME} file={supp} where={supp.rel} pos={{ i: 0, n: 1 }} desk={desk()} onStep={() => {}} onClose={close}
+    <FileViewer url={fileUrl(agentId, ME, supp.rel)} file={supp} where={supp.rel} desk={desk()} onClose={close}
       onCopy={() => copyText(supp.abs).catch(() => {})} onAttach={() => { window.dispatchEvent(new CustomEvent('acora:attach', { detail: { convId, part } })); close(); }}
       onOpen={() => desk().openWork?.(agentId, supp.rel)} onReveal={() => desk().revealWork?.(agentId, supp.rel)}
       footer={onFix && (

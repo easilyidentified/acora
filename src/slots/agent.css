@@ -129,7 +129,7 @@
 /* 대화 */
 .aw-convwrap { flex: 1; min-height: 0; display: flex; overflow-x: clip; } /* 옆 패널이 오른쪽 밖에서 밀려 들어옴 (M2) */
 .aw-chat { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-.aw-artpanel { flex: 0 0 48%; min-width: 420px; min-height: 0; display: flex; flex-direction: column; } /* 11-25 큰 아티팩트 오른쪽 패널 */
+.aw-artpanel { flex: 0 0 var(--art-w, 48%); min-width: 420px; min-height: 0; display: flex; flex-direction: column; position: relative; } /* 11-25 큰 아티팩트 오른쪽 패널 */
 .aw-chat-head { padding: 0 24px; }
 .aw-chat-head .aw-head-meta { margin-left: auto; }
 .aw-crumb { border: 0; background: transparent; color: var(--text); padding: 0; font-size: 13px; }
@@ -665,3 +665,12 @@
 .st-acct-r { display: flex; align-items: center; gap: 8px; color: var(--faint); }
 .st-acct-r b { color: var(--text); font-weight: 600; }
 .st-acct .wfc-login { width: 100%; }
+
+/* 패널 폭 끌기 손잡이 (v10 B, ResizeEdge.jsx): 가장자리 7px · 끄는 동안 글 선택·iframe 가로채기 없음 */
+.rz { position: absolute; top: 0; bottom: 0; width: 7px; z-index: 6; cursor: col-resize; touch-action: none; }
+.rz.left { left: -4px; }
+.rz.right { right: -4px; }
+.rz:hover, .rz:focus-visible { background: color-mix(in srgb, var(--accent) 35%, transparent); outline: none; }
+.rz-drag, .rz-drag * { cursor: col-resize !important; user-select: none !important; }
+.rz-drag iframe { pointer-events: none; }
+.csp, .av-panel { position: relative; }

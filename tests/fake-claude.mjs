@@ -120,7 +120,7 @@ function handle(m) {
     const lm = text.match(/LIMIT:(\d+|none)\S*/); // 뒤에 붙인 표(#1 등) = 다른 낱말
     if (lm && !limited(lm[0])) { // 0.3초 뒤 (그사이 보낸 말은 서버 대기열에)
       setTimeout(() => {
-        out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', utilization: 100, ...(lm[1] === 'none' ? {} : { resetsAt: +lm[1] }) } });
+        out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 1, status: 'rejected' } }, ...(lm[1] === 'none' ? {} : { resetsAt: +lm[1] }) } });
         out({ type: 'assistant', message: { content: [{ type: 'text', text: "You've hit your limit" }] }, parent_tool_use_id: null });
         out({ type: 'result', subtype: 'success', is_error: true, result: "You've hit your limit", duration_ms: 1, total_cost_usd: 0 });
       }, 300); return;

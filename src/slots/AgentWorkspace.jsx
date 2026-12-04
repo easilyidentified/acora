@@ -32,6 +32,7 @@ import JumpBottom from './JumpBottom.jsx';
 import { LimitLine } from './LimitLine.jsx'; // 한도 기다림 줄 (v5 S3)
 import { IconPlus, IconX, IconChat, IconAgent, IconChevron, IconShield, IconPlug, IconCompass, IconClock } from './icons.jsx';
 import { convState, autoState, seenOf, loadSeen, useSeen, markConvSeen, winFocused, convVisible, visibleConvs, notifyChanges, openConv, StatusMark } from '../status.jsx';
+import ResizeEdge from './ResizeEdge.jsx';
 
 /**
  * AgentWorkspace — Agent 모드 화면 전체 (자체 왼쪽 패널 + 탭 + agent 페이지·채팅·아티팩트). 계약: docs/v4_PLAN.md "A Agent 작업공간"
@@ -388,6 +389,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
     <div className="aw" data-slot="AgentWorkspace">
       <div className="aw-body">
         <aside className="aw-side" data-side-menu>
+          <ResizeEdge name="side" cssVar="--side-w" min={252} edge="right" grow=".aw-main" host=".app-agent" label="메뉴 폭" />
           {/* 맨 위 줄 자리 (App.jsx가 그 위에 그림) */}<div className="app-head-sp" />
           <div className="aw-newwrap">
             <button className={`aw-newbtn ${dd ? 'on' : ''}`} data-new-btn title="새로 만들기" aria-haspopup="menu" aria-expanded={dd} onClick={() => setDd(!dd)}><IconPlus size={16} /><span>New</span></button>
@@ -551,7 +553,16 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onPromoted,
   }, [convId, load]);
   // 11-25 오른쪽 아티팩트 패널: 큰 아티팩트는 대화 안 카드 → 누르면 여기. 대화를 연 뒤 새로 온 큰 아티팩트는 저절로 열림 (claude.ai처럼)
   // 12-02 R5: 창의 [AI 패널]·[메모]로 보낸 글(fixFor = 그 글 id)의 답(replyTo)에 아티팩트가 있으면 창이 그것으로 바뀜 (제목으로 짝짓지 않음). 앞 판은 대화에 남음
-  const [panel, setPanel] = useState(null); // {key, title, html}
+  // v10 C5: 블록 id(```artifact id="…") = 같은 아티팩트 → 새 답에 그 id 블록이 오면 창이 가장 새 블록으로 (제목으로 짝짓지 않음) · v10 C: big = 같은 창을 화면 가운데 크게
+  const [panel, setPanel] = useState(null); // {key, title, html, id?, big?}
+  const panelRef = useRef(null); panelRef.current = panel;
+  const bigToggle = () => setPanel((p) => p && { ...p, big: !p.big });
+  useEffect(() => {
+    if (!panel?.big) return undefined;
+    const k = (e) => { if (e.key === 'Escape') bigToggle(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [panel?.big]); // eslint-disable-line react-hooks/exhaustive-deps
   const fixFor = useRef(null);
   const [side, setSide] = useSidePanelOpen(); // 채팅 옆 패널 (12-01 E): 열림 = 앱 하나 · 하위 agent 원본 = 서버 conv.agents
   const subAgents = useConvAgents(bare ? null : convId, ME);
@@ -565,7 +576,8 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onPromoted,
       if (m.authorType !== 'agent') continue;
       const arts = splitArtifacts(m.text).map((p, i) => p.art && { key: `${m.id}:${i}`, ...p.art }).filter(Boolean);
       const reply = !!fixFor.current && m.replyTo === fixFor.current;
-      for (const a of reply ? arts.slice(-1) : arts.filter(artInPanel)) setPanel(a); // 고치기의 답 = 크기와 무관하게 마지막 아티팩트
+      const cur = panelRef.current, same = (a) => !!a.id && a.id === cur?.id;
+      for (const a of reply ? arts.slice(-1) : arts.filter((x) => artInPanel(x) || same(x))) setPanel((p) => ({ ...a, big: !!p?.big && (reply || same(a)) })); // 고치기의 답 = 크기와 무관하게 마지막 아티팩트 · 같은 id = 그 창을 이어 감(크게 그대로)
       if (reply && arts.length) fixFor.current = null;
     }
   }, [data.messages, testMsgs, data.conv]);
@@ -697,7 +709,8 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onPromoted,
             planEditor={<PlanEditor dkey={`conv:${convId}`} onSend={sendPlan} />} />
         </div>
       </div>
-      {panel && <div className="aw-artpanel aw-artwin"><div className="aw-artbody"><ArtWindow key={panel.key} panel={panel} convId={convId} conv={data.conv} agentId={agentId} canFix={!!agentId && (agents || []).some((a) => a.id === agentId)} ME={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} onClose={() => setPanel(null)} onFix={fix} flash={flash} /></div></div>}
+      {panel?.big && <div className="aw-artdim" data-art-dim onClick={bigToggle} />}
+      {panel && <div className="aw-artpanel aw-artwin" data-art-big={panel.big ? '' : undefined}><ResizeEdge name="art" cssVar="--art-w" min={420} grow=".aw-chat" label="아티팩트 폭" /><div className="aw-artbody"><ArtWindow key={panel.key} panel={panel} big={{ on: !!panel.big, toggle: bigToggle }} convId={convId} conv={data.conv} agentId={agentId} canFix={!!agentId && (agents || []).some((a) => a.id === agentId)} ME={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} onClose={() => setPanel(null)} onFix={fix} flash={flash} /></div></div>}
       {!bare && side && data.conv && <ChatSidePanel convId={convId} conv={data.conv} ME={ME} agents={subAgents} agentId={agentId} agentName={proj?.name || ''} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages}
         onClose={() => setSide(false)} onOpen={onOpen} onPanel={setPanel} flash={flash} />}
     </div>

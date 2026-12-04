@@ -34,3 +34,5 @@
 .part.quote { cursor: pointer; }
 .part-view { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, .45); cursor: default; }
 .part-view-b { width: min(760px, 90vw); max-height: 80vh; overflow: auto; box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+.part[data-part-open] { cursor: pointer; }
+.part-err { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 6px; font-size: 11px; color: var(--danger, #e5484d); background: var(--surface); }

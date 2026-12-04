@@ -28,12 +28,14 @@ function underline() {
 export const MD_PLUGINS = [[remarkGfm, { singleTilde: false }], underline];
 
 const textOf = (n) => (n?.type === 'text' ? n.value : (n?.children || []).map(textOf).join(''));
-export function CodeBlock({ node, children }) {
+export function CodeBlock({ node, children }) { return <CodeBox text={textOf(node)}>{children}</CodeBox>; }
+// 코드 상자 하나 (글 + 복사 단추): 대화 코드 블록 · 단계의 보낸 내용·결과(v10 E5)가 같이 씀
+export function CodeBox({ text, children }) {
   const [done, setDone] = useState(false);
-  const copy = () => copyText(textOf(node).replace(/\n$/, '')).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, () => {});
+  const copy = () => copyText(String(text || '').replace(/\n$/, '')).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, () => {});
   return (
     <div className="md-code" data-code-block>
-      <pre>{children}</pre>
+      <pre>{children ?? text}</pre>
       <button type="button" className="ib md-copy" data-code-copy title={done ? '복사함' : '복사'} aria-label="복사" onClick={copy}>{done ? <IconCheck size={14} /> : <IconCopy size={14} />}</button>
     </div>
   );

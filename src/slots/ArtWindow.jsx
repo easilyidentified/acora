@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArtifactBlock, BigView } from './ChatMessage.jsx';
+import { ArtifactBlock } from './ChatMessage.jsx';
 import { ArtTools, usePick, MemoBox, memoText, openOut } from './ArtTools.jsx';
 import UrlView, { CopyLink } from './UrlView.jsx';
 import { api, q, onSse, hostOf, openExt } from './awUtil.js';
@@ -20,7 +20,7 @@ import { PART_BYTES_MAX } from '../../shared/parts.mjs';
  *     보내기 = 이 대화에 글 + 맥락 ctx {kind:'artifact', id} (HTML 인용 없음 = 큰 아티팩트도 됨). 서버 ctxNote가 그 파일 경로를 붙이고 AI는 파일을 직접 고침
  * - 저장 안 한 아티팩트: panel {key: `${글 id}:${조각 번호}`, title, html} → BlockWindow. 보내기 = 그 아티팩트를 인용 조각(quote)으로 붙여
  *     고친 새 판은 그 보낸 글의 답(replyTo)으로 ConvPane이 창을 바꿈
- * - 도구 줄 = ArtTools (같은 부품): [agent에 저장](블록만) | 크게 보기 · 기본 앱에서 보기 · 메모 · AI 패널 · 닫기 · 크게 보기 = ChatMessage BigView 하나
+ * - 도구 줄 = ArtTools (같은 부품): [agent에 저장](블록만) | 크게 보기 · 기본 앱에서 보기 · 메모 · AI 패널 · 닫기 · 크게 보기 = 이 창 그대로 화면 가운데 (v10 C: 바깥 칸 data-art-big, ConvPane이 panel.big으로 켬 → 도구·메모·AI 패널·다시 읽기가 그대로)
  * - 메모 = iframe(?pick=1 고르기 스크립트) 안 요소를 골라 메모 → "이 부분(…): 메모" · AI 패널 = 창 아래 '고칠 점' 입력칸 (FixComposer). 둘 중 하나만 열림
  * 선택자: .aw-artpanel > .aw-artbody [data-art-panel] · [data-art-fix] (고칠 점 칸) · [data-dash-win=id] · 도구 줄 선택자는 ArtTools.jsx · UrlView.jsx
  */
@@ -48,10 +48,9 @@ function FixParts({ m, send, convId, conv, ME, flash }) {
   </>;
 }
 
-function DashWindow({ id, ME, onClose, flash, canFix, agentId, convId, conv, onFix }) {
+function DashWindow({ id, ME, onClose, flash, canFix, agentId, convId, conv, onFix, big }) {
   const [b, setB] = useState(null);
   const [nonce, setNonce] = useState(0);
-  const [big, setBig] = useState(false);
   const theme = useAppTheme();
   const frame = useRef(null);
   const close = useRef(onClose); close.current = onClose;
@@ -75,7 +74,7 @@ function DashWindow({ id, ME, onClose, flash, canFix, agentId, convId, conv, onF
         <b className="cm-art-title" title={b.title}>{b.title}</b>
         {url && <span className="uv-host">{hostOf(b.url)}</span>}
         <span className="av-gap" />
-        <ArtTools big={url ? undefined : () => setBig(true)} out={url ? () => openExt(b.url) : () => openOut(`${window.location.origin}${raw()}`, flash)} outTip={url ? '기본 브라우저에서 열기' : undefined}
+        <ArtTools big={big} out={url ? () => openExt(b.url) : () => openOut(`${window.location.origin}${raw()}`, flash)} outTip={url ? '기본 브라우저에서 열기' : undefined}
           memo={ai ? m.memo : undefined} fix={ai ? m.fix : undefined} />
         {url && <CopyLink url={b.url} flash={flash} />}
         <ArtTools close={onClose} />
@@ -84,12 +83,11 @@ function DashWindow({ id, ME, onClose, flash, canFix, agentId, convId, conv, onF
         {url ? <UrlView title={b.title} url={b.url} /> : <iframe ref={frame} key={nonce} className="cm-art-frame" title={b.title} sandbox="allow-scripts" src={raw(ai ? '&pick=1' : '')} />}
       </div>
     </div>
-    {big && <BigView title={b.title} src={raw()} onClose={() => setBig(false)} />}
     {ai && <FixParts m={m} send={send} convId={convId} conv={conv} ME={ME} flash={flash} />}
   </>;
 }
 
-function BlockWindow({ panel, convId, conv, agentId, ME, onOpen, onSaved, onClose, onFix, flash }) {
+function BlockWindow({ panel, convId, conv, agentId, ME, onOpen, onSaved, onClose, onFix, flash, big }) {
   const frame = useRef(null);
   const m = useFixMode(frame, panel.key);
   const cut = panel.key.lastIndexOf(':'), src = cut > 0 ? { convId, msgId: panel.key.slice(0, cut), i: Number(panel.key.slice(cut + 1)) } : null;
@@ -101,7 +99,7 @@ function BlockWindow({ panel, convId, conv, agentId, ME, onOpen, onSaved, onClos
   };
   return <>
     <ArtifactBlock fill title={panel.title} html={panel.html} agentId={agentId} as={ME} onOpen={onOpen} onSaved={onSaved} onClose={onClose}
-      src={src} frameRef={frame} picking={m.mode === 'memo'} memo={src && m.memo} fix={src && m.fix} />
+      src={src} frameRef={frame} picking={m.mode === 'memo'} memo={src && m.memo} fix={src && m.fix} big={big} />
     {src && <FixParts m={m} send={send} convId={convId} conv={conv} ME={ME} flash={flash} />}
   </>;
 }

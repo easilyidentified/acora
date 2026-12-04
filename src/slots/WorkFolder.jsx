@@ -355,7 +355,7 @@ export default function WorkFolder({ id, ME, flash }) {
         </div>
       )}
       {big.on && !missing && <div className="wf-foot"><span>{picked.length ? `${picked.length}개 선택` : `${(kids[cwd] || []).length}개 항목`}</span>{clip && <span>{clip.mode === 'cut' ? '잘라 둠' : '복사해 둠'} {clip.paths.length}개 · {kbd('Ctrl+V')}</span>}</div>}
-      {vShown && <FileViewer agentId={id} ME={ME} file={vShown} where={whereOf(vShown.rel)} leaving={vLeaving} desk={desk}
+      {vShown && <FileViewer url={fileUrl(id, ME, vShown.rel)} file={vShown} where={whereOf(vShown.rel)} leaving={vLeaving} desk={desk}
         pos={{ i: Math.max(0, sibs.indexOf(vShown.rel)), n: Math.max(1, sibs.length) }} onStep={step} onClose={closeView}
         onCopy={() => copy('copy', [vShown.rel])} onAttach={() => attach([vShown.rel])} onOpen={() => openApp(vShown.rel)} onReveal={() => reveal(vShown.rel)} />}
     </section>

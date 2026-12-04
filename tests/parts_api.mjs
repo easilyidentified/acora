@@ -93,6 +93,11 @@ try {
   const m9 = p9.body.message, a9 = await answerTo(c.id, m9?.id), back9 = splitArtifacts(m9?.parts?.[0]?.text || '').find((x) => x.art)?.art;
   log('K9 아티팩트 인용 → 답 replyTo = 보낸 글 id · 인용 블록 그대로 다시 읽힘 (본문 속 ``` 줄 포함)', p9.status === 201 && a9?.replyTo === m9.id && back9?.title === '결과지' && back9.html === html9 && (a9?.text || '').includes('<quote source="아티팩트: 결과지">'),
     `${p9.status} ${a9?.replyTo} ${m9?.id} ${back9?.title}`);
+  { // K9i (v10 C5) 블록 id: 읽기·인용 블록에 그대로 실림 · 형식 밖 id(빈칸)는 없음
+    const s = splitArtifacts('```artifact id="rep-1" title="보고"\n<p>x</p>\n```\n```artifact title="y" id="bad id"\nq\n```').filter((x) => x.art).map((x) => x.art);
+    const back = splitArtifacts(artifactBlock(s[0])).find((x) => x.art)?.art;
+    log('K9i 블록 id 읽기·인용 왕복', s[0].id === 'rep-1' && s[1].id === undefined && back?.id === 'rep-1' && back.title === '보고', JSON.stringify(s));
+  }
 
   // K10 (v5 S6) 첨부 자리 = <작업 폴더>/.acora/<대화>/attachments (작업 폴더 칸 목록에 안 보임) · 옛 <작업 폴더>/attachments/<대화>는 그 대화 세션이 처음 뜰 때 옮김 · 옛 경로를 든 조각 = 세션에는 새 경로 · 대화 지우기 = 그 폴더째
   const up10 = up2.body.path || '', work10 = up10.split(path.sep + '.acora' + path.sep)[0];
@@ -106,6 +111,26 @@ try {
     && (a10?.text || '').includes(`path="${new10}"`) && !(a10?.text || '').includes(`path="${old10}"`) && !fs.existsSync(path.dirname(old10)) && p10.body.message?.parts[0].path === old10
     && !fs.existsSync(path.join(work10, '.acora', c10.id)) && moved10,
     `${up10} · ${(a10?.text || '').match(/path="[^"]*"/)?.[0]} · 옛 폴더 ${fs.existsSync(path.dirname(old10))}`);
+
+  // K11 (v10 D3) 첨부 바이트 주소: 그 글에 적힌 i번째 file·image 경로만 · HEAD = 크기 · 인용 조각·없는 번호·다른 대화 글 = 404 · 남 = 거절 · 옛 글 "첨부:" 목록도 같은 i
+  const c11 = (await api('POST', '/api/convs', { as: ME })).body.conv, c11b = (await api('POST', '/api/convs', { as: ME })).body.conv;
+  const up11 = (await api('POST', `/api/convs/${c11.id}/files`, { as: ME, name: '메모.txt', data: Buffer.from('첨부 글 내용').toString('base64') })).body.path;
+  const m11 = (await api('POST', `/api/convs/${c11.id}/messages`, { as: ME, text: '봐 줘', parts: [{ type: 'quote', text: '인용' }, { type: 'file', path: up11 }] })).body.message;
+  const pf = (cid, mid, i, as = ME, method = 'GET') => fetch(`${BASE}/api/convs/${cid}/parts/file?as=${encodeURIComponent(as)}&msg=${encodeURIComponent(mid)}&i=${i}`, { method });
+  const g11 = await pf(c11.id, m11.id, 1), h11 = await pf(c11.id, m11.id, 1, ME, 'HEAD');
+  const t11 = g11.status === 200 ? await g11.text() : '';
+  const bad11 = [await pf(c11.id, m11.id, 0), await pf(c11.id, m11.id, 5), await pf(c11b.id, m11.id, 1)].map((r) => r.status);
+  const other11 = (await pf(c11.id, m11.id, 1, '@남')).status;
+  const leg11 = (await api('POST', `/api/convs/${c11.id}/messages`, { as: ME, text: `옛 글\n\n첨부:\n- ${up11}` })).body.message;
+  const lg11 = await pf(c11.id, leg11.id, 0);
+  log('K11 첨부 바이트 주소 (그 글의 경로만 · HEAD 크기 · 404 · 남 거절 · 옛 글)', t11 === '첨부 글 내용' && Number(h11.headers.get('content-length')) === Buffer.byteLength('첨부 글 내용')
+    && bad11.every((s) => s === 404) && other11 >= 400 && other11 !== 404 && lg11.status === 200, `${g11.status} ${t11} ${h11.status} ${bad11} ${other11} ${lg11.status}`);
+  // K12 (v11) 보내기 전 칩 ?path= : 그 대화 작업 폴더(첨부 폴더 포함) 안만 · 밖·'..' = 400 · 남 = 거절
+  const pp = (p, as = ME) => fetch(`${BASE}/api/convs/${c11.id}/parts/file?as=${encodeURIComponent(as)}&path=${encodeURIComponent(p)}`);
+  const out12 = path.join(DIR, 'out12.txt'); fs.writeFileSync(out12, '밖');
+  const g12 = await pp(up11), t12 = g12.status === 200 ? await g12.text() : '';
+  const s12 = [(await pp(out12)).status, (await pp(path.join(path.dirname(up11), '..', '..', '..', '..', 'out12.txt'))).status, (await pp(up11, '@남')).status];
+  log('K12 보내기 전 칩 주소 (작업 폴더 안만)', t12 === '첨부 글 내용' && s12[0] === 400 && s12[1] === 400 && s12[2] >= 400, `${g12.status} ${s12}`);
 } catch (e) { console.log('중단', e?.stack || e); results.push(false); }
 finally {
   osx.killTree(srv, { wait: true });

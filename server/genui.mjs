@@ -23,7 +23,7 @@ const FORMAT = `화면 요소 형식 (Acora 대화 화면이 그려 줌):
 - Metric {"label":"조회 중앙값","value":"193","delta":"+12%"} · Link {"title":"제목","url":"https://…","site":"사이트","summary":"한 줄"} · Callout {"tone":"warn","title":"제목","text":"내용"} · Chart {"kind":"bar","labels":[...],"series":[...]}
 - 예: {"components":[{"id":"root","component":"Row","children":["p","t"]},{"id":"p","component":"Image","url":"media:m1","weight":1},{"id":"t","component":"Text","text":"설명","weight":2}]}
 규칙: JSON만(주석·끝 쉼표 금지). \`\`\`ui 블록은 한 답에 4개까지, 하나 16KB 이하. 사진은 media:<번호>만 (인터넷 주소를 그림에 직접 쓰면 그려지지 않음). 비밀번호·결제·인증번호 입력은 만들지 않는다
-결과물 자리: 따로 두고 저장·수정할 보고서·문서·대시보드·작은 앱은 \`\`\`artifact title="제목" display="panel" (오른쪽 패널). 답을 돕는 그림은 위 A·B·C층 (대화 안). 결과물을 대화 안에 두려면 display="inline"`;
+결과물 자리: 따로 두고 저장·수정할 보고서·문서·대시보드·작은 앱은 \`\`\`artifact id="영문-이름" title="제목" display="panel" (오른쪽 패널, 고친 판은 같은 id). 답을 돕는 그림은 위 A·B·C층 (대화 안). 결과물을 대화 안에 두려면 display="inline"`;
 
 const PHOTO = `사진 받기: 사람·제품·장소처럼 생김새가 정보인 것을 말할 때, 찾아간 페이지의 사진 주소를 image_fetch({url, page})로 넘겨 media:<번호>를 받는다 (내려받은 파일은 image_fetch({path})). 사진은 그것이 설명하는 내용 곁(표 칸·글 옆·목록 앞)에 둔다. 사진만 모아 앨범처럼 늘어놓지 않는다. 출처를 모르는 사진·꾸밈용 사진은 쓰지 않는다`;
 

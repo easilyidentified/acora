@@ -58,6 +58,13 @@ function inside(rootReal, rel) {
   if (!under(rootReal, real)) throw err(400, 'BAD_PATH'); // 링크·정션으로 밖
   return real;
 }
+// 절대 경로 → 그 작업 폴더 안이면 실제 경로 (inside 규칙 그대로: 링크로 밖 = 거절). 입력칸 첨부 칩 미리보기 (v11)
+export function insideAbs(root, abs) {
+  let rootReal; try { rootReal = fs.realpathSync(root); } catch { throw err(404, 'FILE_NOT_FOUND'); }
+  const rel = path.relative(path.resolve(root), path.resolve(String(abs || ''))); // 작업 폴더 경로(링크 그대로) 기준 → inside가 실제 경로로 다시 검사
+  if (!rel || path.isAbsolute(rel) || rel.split(/[\\/]/)[0] === '..') throw err(400, 'BAD_PATH');
+  return inside(rootReal, rel);
+}
 // 새로 만들 이름 하나 (폴더 경로 아님): 윈도우에서 못 쓰는 글자는 _ · 끝 점·공백 뺌 · 예약 이름(장치) 거절
 const safeName = (n) => {
   const s = String(n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 120).replace(/[. ]+$/, '');
@@ -79,6 +86,25 @@ const FILE_TYPES = { '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown;
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
 const ACTIVE = new Set(['.html', '.htm', '.xml', '.svg']);
 const disp = (name) => `inline; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`;
+// 파일 바이트 응답 하나 (v10 D: 작업 폴더 보기 창 · 첨부 바이트 주소가 같이 씀). f = 이미 허락된 절대 경로 · Range 지원 (영상·소리)
+export function sendFileAt(req, res, f) {
+  const st = fs.statSync(f);
+  if (!st.isFile()) throw err(400, 'NOT_A_FILE');
+  const ext = path.extname(f).toLowerCase(), size = st.size;
+  const head = { 'Content-Type': FILE_TYPES[ext] || 'application/octet-stream', 'Content-Disposition': disp(path.basename(f)), 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+    ...(ACTIVE.has(ext) ? { 'Content-Security-Policy': "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'" } : {}) };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || '').trim());
+  if (req.headers.range && m && (m[1] || m[2])) {
+    let start = m[1] ? +m[1] : Math.max(0, size - +m[2]), end = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    if (start >= size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); res.end(); return; }
+    res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    if (req.method === 'HEAD') { res.end(); return; }
+    fs.createReadStream(f, { start, end }).on('error', () => res.destroy()).pipe(res); return;
+  }
+  res.writeHead(200, { ...head, 'Content-Length': size });
+  if (req.method === 'HEAD') { res.end(); return; }
+  fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
+}
 
 export function createWorkFolder({ loadDomainStore, store }) {
   const dec = (s) => { try { return decodeURIComponent(s); } catch { throw err(400, 'BAD_PATH'); } };
@@ -107,24 +133,7 @@ export function createWorkFolder({ loadDomainStore, store }) {
     return { path: relOf(root, dir), items };
   }
 
-  function sendFile(req, res, r, rel) {
-    const f = inside(realRoot(r), rel), st = fs.statSync(f);
-    if (!st.isFile()) throw err(400, 'NOT_A_FILE');
-    const ext = path.extname(f).toLowerCase(), size = st.size;
-    const head = { 'Content-Type': FILE_TYPES[ext] || 'application/octet-stream', 'Content-Disposition': disp(path.basename(f)), 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
-      ...(ACTIVE.has(ext) ? { 'Content-Security-Policy': "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'" } : {}) };
-    const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || '').trim());
-    if (req.headers.range && m && (m[1] || m[2])) {
-      let start = m[1] ? +m[1] : Math.max(0, size - +m[2]), end = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
-      if (start >= size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); res.end(); return; }
-      res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
-      if (req.method === 'HEAD') { res.end(); return; }
-      fs.createReadStream(f, { start, end }).on('error', () => res.destroy()).pipe(res); return;
-    }
-    res.writeHead(200, { ...head, 'Content-Length': size });
-    if (req.method === 'HEAD') { res.end(); return; }
-    fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
-  }
+  function sendFile(req, res, r, rel) { sendFileAt(req, res, inside(realRoot(r), rel)); }
 
   // 붙여넣기·끌어서 옮기기·탐색기에서 넣기·새 폴더·이름 바꾸기 = 이 하나
   async function ops(r, b) {

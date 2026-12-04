@@ -76,7 +76,7 @@ export function translate(m, st, { emit, reply, mcp, status, side }) {
   if (m.type === 'system' && /^task_/.test(m.subtype || '')) { agentTask(m, st, emit); return; }
   if ((m.type === 'assistant' || m.type === 'user') && m.parent_tool_use_id && !m.isReplay) { agentMsg(m, st, emit); return; } // 하위 agent 대화 (최상위 번역은 그대로)
   if (m.type === 'user' && !m.isReplay && !m.parent_tool_use_id && Array.isArray(m.message?.content)) { // 도구 결과 (tool_use id와 짝)
-    for (const c of m.message.content) if (c?.type === 'tool_result') emit('tool_result', { id: c.tool_use_id, isError: !!c.is_error });
+    for (const c of m.message.content) if (c?.type === 'tool_result') emit('tool_result', { id: c.tool_use_id, isError: !!c.is_error, text: resultText(c.content) });
     return;
   }
   if (m.type === 'user' && m.isReplay && !m.parent_tool_use_id) {
@@ -121,9 +121,12 @@ export function translate(m, st, { emit, reply, mcp, status, side }) {
     return;
   }
   if (m.type === 'control_cancel_request') { st.inputs?.delete(m.request_id); emit('request_cancel', { requestId: m.request_id }); return; }
-  if (m.type === 'rate_limit_event') { // 한도 알림 한 칸 → 공통 limits {window, percent, resetsAt(ISO)} (12-02 R2: '마지막 사용량'에 씀. resetsAt = 초 단위 시각)
-    const i = m.rate_limit_info || {}, at = typeof i.resetsAt === 'number' ? new Date(i.resetsAt * 1000).toISOString() : typeof i.resetsAt === 'string' ? i.resetsAt : null;
-    emit('usage', { limits: { window: RL_WINDOW[i.rateLimitType] || null, status: i.status, percent: i.utilization, resetsAt: at, type: i.rateLimitType } });
+  if (m.type === 'rate_limit_event') { // 한도 알림 → 창마다 공통 limits {window, percent(0~100), resetsAt(ISO)} (12-02 R2: '마지막 사용량'에 씀. resetsAt = 초 단위 시각)
+    // v10 F3 (12-04 실측): 창별 값 = unifiedWindows.<창>.utilization, 0~1 비율 (seven_day 0.07 = 7%) → 여기 한 곳에서 퍼센트로. 창 목록이 없으면 그 칸 하나 (같은 비율)
+    const i = m.rate_limit_info || {}, when = (t) => (typeof t === 'number' ? new Date(t * 1000).toISOString() : typeof t === 'string' ? t : null), at = when(i.resetsAt);
+    const pct = (u) => (typeof u === 'number' ? Math.round(u * 1000) / 10 : undefined);
+    const wins = i.unifiedWindows && typeof i.unifiedWindows === 'object' ? Object.entries(i.unifiedWindows) : [[i.rateLimitType, i]];
+    for (const [type, w] of wins) emit('usage', { limits: { window: RL_WINDOW[type] || null, status: w?.status || i.status, percent: pct(w?.utilization), resetsAt: when(w?.resetsAt) || at, type } });
     if (i.status === 'rejected') emit('limit', { resetsAt: at }); // 한도 거절 = 지금 턴이 막힘 → 공통 limit (v5 S3)
     return;
   }

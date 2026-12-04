@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } 
 import { api, q, when, onSse } from './awUtil.js';
 import { IconChevron, IconClock, IconPlus, IconX } from './icons.jsx';
 import { StatusMark } from '../status.jsx';
-import ChatMessage, { stepText } from './ChatMessage.jsx';
+import ChatMessage, { stepText, lastTool, StepList } from './ChatMessage.jsx';
 import { termName } from '../../shared/terms.mjs';
 import { PlanEditor, PlanBar, PlanMsg, PlanPauseCard, usePlanTestConv, loadPlanDraft, pastePlanDraft, PLAN_ERR } from './Plan.jsx';
 import Composer from './Composer.jsx';
@@ -42,7 +42,7 @@ const EMPTY = { conv: null, messages: [], approvals: [], working: false, steps: 
 // 11-25: 줄을 누르면 이 턴에 한 단계 전부 (도구 · 무엇 · 명령) 펼침
 export function LiveLine({ data }) {
   const [open, setOpen] = useState(false);
-  const s = data.steps[data.steps.length - 1];
+  const s = lastTool(data.steps);
   const t = data.doing || (s ? stepText(s) : '') || '생각 중';
   const n = data.steps.length;
   return (
@@ -51,7 +51,7 @@ export function LiveLine({ data }) {
         <button type="button" className="cm-live" data-live aria-expanded={open} disabled={!n} title={n ? (open ? '접기' : `단계 ${n}개 보기`) : t} onClick={() => setOpen((o) => !o)}>
           <StatusMark st={{ s: 'working' }} /><span className="cm-live-t" data-live-step>{t}</span>{n > 0 && <IconChevron size={12} />}
         </button>
-        {open && n > 0 && <ol className="cm-steps-list" data-live-list>{data.steps.map((x, i) => <li key={i}>{stepText(x)}</li>)}</ol>}
+        {open && n > 0 && <StepList steps={data.steps} live />}
       </div>
     </div>
   );

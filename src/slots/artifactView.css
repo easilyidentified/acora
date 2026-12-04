@@ -46,3 +46,8 @@
 .uv-na .aw-btn { height: 40px; padding: 0 18px; font-size: 14px; }
 .uv-host { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .uv-head .cm-art-title { flex: 0 1 auto; }
+
+/* 크게 보기 = 대화 옆 창 그대로 화면 가운데 (v10 C, AgentWorkspace panel.big) · 덮개 누름·Esc = 원래 크기 */
+.aw-artpanel[data-art-big] { position: fixed; inset: calc(var(--tb, 0px) + 32px) 32px 32px; z-index: 1000; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); overflow: hidden; box-shadow: var(--shadow); }
+.aw-artpanel[data-art-big] > .rz { display: none; }
+.aw-artdim { position: fixed; inset: var(--tb, 0px) 0 0 0; z-index: 999; background: var(--overlay); }

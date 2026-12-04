@@ -235,11 +235,11 @@ r.U_도구줄 = !!bar && bar.save === 'agent에 저장' && !bar.saveIcon && bar.
   && bar.icons.join('|') === 'artBig:I|openOut:I|memoToggle:I|panelToggle:I|artClose:I' && bar.chat === 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z';
 r.U_raw길 = !!bar && bar.src.startsWith(`/api/convs/${C2.id}/messages/${A1.id}/art/1/raw?`) && bar.src.includes('pick=1');
 if (!r.U_도구줄 || !r.U_raw길) console.log('창 도구 줄', bar);
-// 크게 보기 = 앱 안 팝업 (Esc 닫힘)
+// 크게 보기 = 같은 창을 화면 가운데 (v10 C: 도구 줄·메모·AI 패널 그대로 · Esc = 원래 크기)
 await click(`${W} [data-art-big]`);
-r.U_크게보기 = !!(await until(`!!document.querySelector('[data-art-bigview] iframe')`));
+r.U_크게보기 = !!(await until(`(() => { const p = document.querySelector('.aw-artpanel[data-art-big]'); if (!p) return false; const r = p.getBoundingClientRect(); return r.width > 1000 && !!p.querySelector('[data-memo-toggle]') && !!p.querySelector('[data-panel-toggle]') && p.querySelector('[data-art-big]').getAttribute('aria-pressed') === 'true'; })()`));
 await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
-r.U_크게닫기 = !!(await until(`!document.querySelector('[data-art-bigview]')`));
+r.U_크게닫기 = !!(await until(`!document.querySelector('.aw-artpanel[data-art-big]') && !!document.querySelector('.aw-artpanel')`));
 // 기본 앱에서 보기 = 같은 raw 길 (브라우저 = 새 탭, 고르기 스크립트 없음)
 await ev(`window.__opened = null; window.__open0 = window.open; window.open = (u) => { window.__opened = u; return null; }; true`);
 await click(`${W} [data-open-out]`);
@@ -283,6 +283,19 @@ const R2 = (await api('POST', `/api/convs/${C2.id}/messages/_test`, { as: ME, re
 r.U_답으로_창바뀜 = !!R2 && !!(await until(`(() => { const p = document.querySelector('${W}'); return !!p && p.querySelector('.cm-art-title')?.textContent === '권리분석 결과지 새 판' && (p.querySelector('iframe')?.getAttribute('src') || '').includes('/messages/${R2.id}/art/1/raw'); })()`))
   && (await ev(`!!document.querySelector('${cp} [data-msg="${A1.id}"] [data-art-card]') && document.querySelectorAll('${cp} .aw-artpanel').length === 1`));
 await shot('5_unsaved_new.png');
+// 11b. (v10 C·C5) 블록 id = 같은 아티팩트: 크게 연 창에 같은 id 새 블록(답 아님·작은 블록) → 창이 새 판으로, 크게 그대로 · 다른 id·같은 제목 → 그대로 · Esc = 원래 크기
+const idMsg = (id, title, body, disp = '') => api('POST', `/api/convs/${C2.id}/messages/_test`, { as: ME, text: ['보고', '', `\`\`\`artifact id="${id}" title="${title}"${disp}`, body, '```'].join('\n') });
+const B1 = (await idMsg('rep', '보고 1판', page2('보고 1판'), ' display="panel"')).message;
+r.C5_새블록_열림 = !!(await until(`(document.querySelector('${W} iframe')?.getAttribute('src') || '').includes('/messages/${B1.id}/')`));
+await click(`${W} [data-art-big]`);
+r.C_크게 = !!(await until(`!!document.querySelector('${cp} .aw-artpanel[data-art-big]') && !!document.querySelector('${cp} [data-art-dim]')`));
+const B2 = (await idMsg('rep', '보고 2판', '<p>2판</p>')).message;
+r.C5_같은id_따라감 = !!(await until(`(document.querySelector('${W} iframe')?.getAttribute('src') || '').includes('/messages/${B2.id}/') && !!document.querySelector('${cp} .aw-artpanel[data-art-big]')`));
+await idMsg('other', '보고 2판', '<p>남</p>');
+await sleep(1500);
+r.C5_다른id_그대로 = await ev(`(document.querySelector('${W} iframe')?.getAttribute('src') || '').includes('/messages/${B2.id}/')`);
+await click(`${cp} [data-art-dim]`);
+r.C_덮개누르면_원래 = !!(await until(`!document.querySelector('${cp} .aw-artpanel[data-art-big]') && !!document.querySelector('${W}')`));
 
 // 12. (v9 S1·S2·S3) 저장한 아티팩트도 대화 옆 창에서 고침: 도구 5개 · 메모·AI 패널 보내기 = 글 + 맥락 ctx (HTML 인용 없음 → 300KB도 됨) · 크게 보기 = /raw
 //     다른 agent 것 = 보기 도구만 · 다른 아티팩트로 바꿔도 바깥 칸(.aw-artpanel)은 같은 요소(움직임 다시 안 돎) · 닫고 다시 열면 새 요소
@@ -301,9 +314,9 @@ const ic1 = await icons(DW);
 r.S_도구5개 = ic1 === 'artBig|openOut|memoToggle|panelToggle|artClose' && (await ev(`(document.querySelector('${DW} iframe').getAttribute('src') || '').includes('pick=1')`));
 if (!r.S_도구5개) console.log('저장본 창 도구', ic1);
 await click(`${DW} [data-art-big]`);
-r.S_크게보기_raw = !!(await until(`(document.querySelector('[data-art-bigview] iframe')?.getAttribute('src') || '').includes('/api/dashboards/${S1.id}/raw')`));
+r.S_크게보기_raw = !!(await until(`(document.querySelector('.aw-artpanel[data-art-big]')?.querySelector('iframe')?.getAttribute('src') || '').includes('/api/dashboards/${S1.id}/raw')`));
 await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
-await until(`!document.querySelector('[data-art-bigview]')`);
+await until(`!document.querySelector('.aw-artpanel[data-art-big]')`);
 // AI 패널: 고칠 점 → 글 + ctx (조각 없음)
 await click(`${DW} [data-panel-toggle]`);
 await until(`!!document.querySelector('${cp} [data-art-fix] textarea')`);

@@ -6,6 +6,7 @@ import { ItemMore, artItem } from './ItemMenu.jsx';
 import UrlView, { CopyLink } from './UrlView.jsx';
 import { IconGlobe } from './icons.jsx';
 import './artifactView.css';
+import ResizeEdge from './ResizeEdge.jsx';
 
 /**
  * 아티팩트 보기 화면 (API 이름은 dashboard). 계약: docs/specs/batch-next-2.md '아티팩트 보기 화면'
@@ -110,6 +111,7 @@ export default function DashboardTab({ id, ME, owner, flash, onGone, onTitle }) 
         </div>
         {ai && (
           <aside className="av-panel" data-av-panel style={{ display: panel ? 'flex' : 'none' }}>
+            <ResizeEdge name="av" cssVar="--panel-w" min={320} grow=".av-left" label="AI 패널 폭" />
             <PanelChat agentId={b.projectId} ctx={{ kind: 'artifact', id }} storeKey={`acora.panelConv.artifact.${id}`} fallback={madeIn} ME={ME} flash={flash} apiRef={chat}
               placeholder="고칠 점" tip="Enter 보내기 · Shift+Enter 줄바꿈 · AI가 고쳐 덮어써 저장" />
           </aside>

@@ -80,9 +80,10 @@ await shot('1_artifact.png');
 r.도구줄 = await ev(`(() => { const b = document.querySelector('${msg} .cm-art-bar'), s = b.querySelector('[data-art-save]'); return s.textContent === 'agent에 저장' && !s.querySelector('svg') && !b.querySelector('[data-art-code]') && !b.querySelector('[data-art-popout]')
   && !!b.querySelector('[data-art-big] svg') && !!b.querySelector('[data-open-out] svg') && !b.querySelector('[data-memo-toggle]') && !b.querySelector('[data-art-big]').textContent.trim(); })()`);
 await click(`${msg} [data-art-big]`);
-r.크게보기 = !!(await until(`!!document.querySelector('[data-art-bigview] iframe')`));
+r.크게보기 = !!(await until(`!!document.querySelector('.aw-artpanel[data-art-big]')?.querySelector('iframe')`)); // v10 C: 대화 안 블록 크게 = 옆 창을 크게
 await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
-r.크게닫기 = !!(await until(`!document.querySelector('[data-art-bigview]')`));
+r.크게닫기 = !!(await until(`!document.querySelector('.aw-artpanel[data-art-big]')`));
+await click('.aw-artpanel [data-art-close]');
 // 5. 블록 밖 HTML은 글자로만
 r.HTML글자 = await ev(`!document.querySelector('#rawb') && !document.querySelector('#rawimg') && document.querySelector('${msg} .cm-md').textContent.includes('<b id="rawb">')`);
 r.위험링크없음 = await ev(`![...document.querySelectorAll('${msg} a')].some((a) => /^javascript:/i.test(a.getAttribute('href') || ''))`);
@@ -123,13 +124,25 @@ await live({ working: false });
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MT2', authorType: 'agent', author: 'AI', text: '최종 답이에요', steps: ['Read · 매출.csv', 'WebSearch · 환율'] } } })); true`);
 const m2 = `${pane} [data-msg="MT2"]`;
 r.최종대체 = !!(await until(`!!document.querySelector('${m2}') && !document.querySelector('${pane} [data-partial]') && !document.querySelector('${pane} [data-live]')`));
-r.단계접힘 = await ev(`(() => { const b = document.querySelector('${m2} [data-steps-toggle]'); return !!b && b.textContent.trim() === '단계 2개' && b.getAttribute('aria-expanded') === 'false' && !document.querySelector('${m2} [data-steps-list]'); })()`);
+r.단계접힘 = await ev(`(() => { const b = document.querySelector('${m2} [data-steps-toggle]'); return !!b && b.textContent.trim() === '파일 읽기 1번 · 웹 검색 1번' && b.getAttribute('aria-expanded') === 'false' && !document.querySelector('${m2} [data-steps-list]'); })()`);
 r.단계0개줄없음 = await ev(`!document.querySelector('${msg} [data-steps-toggle]')`);
 await click(`${m2} [data-steps-toggle]`);
 r.단계펼침 = !!(await until(`document.querySelectorAll('${m2} [data-steps-list] li').length === 2 && document.querySelector('${m2} [data-steps-toggle]').getAttribute('aria-expanded') === 'true'`));
 await shot('4_steps.png');
 await click(`${m2} [data-steps-toggle]`);
 r.단계다시접힘 = !!(await until(`!document.querySelector('${m2} [data-steps-list]')`));
+// 9a. (v10 E) 단계 펼치기: 중간 말(흐린 글) · 단계 줄 누르면 보낸 내용 / 결과 (코드 상자 복사) · 실패 표시 · 보낼 것 없는 줄은 단추 아님
+const ST = [{ t: 'text', text: '먼저 파일을 볼게요' }, { t: 'tool', id: 'a', name: 'Read', summary: '매출.csv', input: '{"file_path": "매출.csv"}', result: '월,매출\n1월,30' }, { t: 'tool', id: 'b', name: 'Bash', summary: '정리', input: '{"command": "rm x"}', result: '없는 파일', err: true }, { t: 'tool', id: 'c', name: 'WebSearch', summary: '환율' }];
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MT3', authorType: 'agent', author: 'AI', text: '정리했어요', steps: ${JSON.stringify(ST)} } } })); true`);
+const m3 = `${pane} [data-msg="MT3"]`;
+r.E_머리요약 = !!(await until(`document.querySelector('${m3} [data-steps-toggle]')?.textContent.trim() === '파일 읽기 1번 · 명령 실행 1번 · 웹 검색 1번'`));
+await click(`${m3} [data-steps-toggle]`);
+r.E_차례 = !!(await until(`(() => { const l = document.querySelector('${m3} [data-steps-list]'); return !!l && l.children.length === 4 && l.children[0].matches('[data-step-say]') && l.children[0].textContent === '먼저 파일을 볼게요' && !l.children[3].querySelector('[data-step-toggle]'); })()`));
+r.E_실패표시 = await ev(`document.querySelectorAll('${m3} [data-step-err]').length === 1 && !!document.querySelectorAll('${m3} [data-step]')[1].querySelector('[data-step-err]')`);
+await click(`${m3} [data-step-toggle]`);
+r.E_보낸내용결과 = !!(await until(`(() => { const io = document.querySelector('${m3} [data-step-io]'); if (!io) return false; const p = [...io.querySelectorAll('pre')].map((x) => x.textContent); return p.length === 2 && p[0].includes('매출.csv') && p[1] === '월,매출\\n1월,30' && io.querySelectorAll('[data-code-copy]').length === 2; })()`));
+await ev(`document.querySelector('${m3}').scrollIntoView({ block: 'center' }); true`); await sleep(300);
+await shot('4b_steps_io.png');
 // 9b. [마] 진행 한 줄 쉬운 말 · 대기 중인 말(흐린 말풍선 + 취소) · 입력칸 옆 멈춤
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MQ1', authorType: 'human', author: '나', text: '대기 중인 말' } } })); true`);
 await live({ working: true, steps: ['WebSearch · 환율'], doing: '웹 검색 중 · 환율', queue: ['MQ1'] });

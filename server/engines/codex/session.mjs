@@ -27,6 +27,10 @@ export function toolUse(it) {
   if (it.type === 'imageView') return { ...base, name: 'Read', input: { file_path: String(it.path || '') } };
   return null;
 }
+// 도구 항목 → 결과 글 (v10 E): 명령 = 출력 · 외부 도구 = 결과 글 조각 또는 오류 · 파일 고침 = 바뀐 부분 · 그 밖 = 없음
+const resultOf = (it) => (it.type === 'commandExecution' ? String(it.aggregatedOutput || '')
+  : it.type === 'mcpToolCall' ? (it.error ? String(it.error?.message || it.error) : (Array.isArray(it.result?.content) ? it.result.content : []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n'))
+  : it.type === 'fileChange' ? changesOf(it).map((c) => c.diff).filter(Boolean).join('\n') : '');
 const failed = (it) => (it.type === 'commandExecution' ? it.status !== 'completed' || (it.exitCode ?? 0) !== 0 : it.type === 'mcpToolCall' ? it.status === 'failed' || it.error != null : ['failed', 'declined'].includes(it.status));
 
 const LIMIT_ERR = 'usageLimitExceeded'; // 사용량 한도 오류 (오류·턴 실패의 codexErrorInfo, v5 S3)
@@ -92,7 +96,7 @@ export function translate(method, p, st, { emit }) {
     if (it.type === 'agentMessage') { if (String(it.text || '').trim()) emit('text', { text: it.text }); return; }
     if (!TOOL_ITEMS.includes(it.type)) return;
     if (it.type === 'collabAgentToolCall') collab(it, st, emit);
-    use(it); st.items.delete(it.id); emit('tool_result', { id: it.id, isError: failed(it) }); // 시작 알림 없이 끝만 오는 짧은 항목도 받음
+    use(it); st.items.delete(it.id); emit('tool_result', { id: it.id, isError: failed(it), text: resultOf(it) }); // 시작 알림 없이 끝만 오는 짧은 항목도 받음
     return;
   }
   if (method === 'turn/plan/updated') { // 내장 할 일 (update_plan) → 앱 도구 todo_set과 같은 bar

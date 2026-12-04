@@ -36,6 +36,9 @@
       "workflow_draft": {
        "approval_mode": "approve"
       },
+      "workflow_upload_draft": {
+       "approval_mode": "approve"
+      },
       "ask_user": {
        "approval_mode": "approve"
       },
@@ -129,6 +132,9 @@
        "approval_mode": "approve"
       },
       "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "workflow_upload_draft": {
        "approval_mode": "approve"
       },
       "ask_user": {
@@ -357,6 +363,9 @@
       "workflow_draft": {
        "approval_mode": "approve"
       },
+      "workflow_upload_draft": {
+       "approval_mode": "approve"
+      },
       "ask_user": {
        "approval_mode": "approve"
       },
@@ -476,6 +485,9 @@
        "approval_mode": "approve"
       },
       "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "workflow_upload_draft": {
        "approval_mode": "approve"
       },
       "ask_user": {
@@ -798,6 +810,9 @@
       "workflow_draft": {
        "approval_mode": "approve"
       },
+      "workflow_upload_draft": {
+       "approval_mode": "approve"
+      },
       "ask_user": {
        "approval_mode": "approve"
       },
@@ -916,6 +931,9 @@
        "approval_mode": "approve"
       },
       "workflow_draft": {
+       "approval_mode": "approve"
+      },
+      "workflow_upload_draft": {
        "approval_mode": "approve"
       },
       "ask_user": {

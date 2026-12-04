@@ -43,7 +43,7 @@ r.P1_처음닫힘 = await ev(`!document.querySelector('${panel}') && document.qu
 await click(btn);
 const geo = await until(`(() => { const p = document.querySelector('${panel}'), c = document.querySelector('${pane} .aw-chat'); if (!p) return null; const a = p.getBoundingClientRect(), b = c.getBoundingClientRect(); return { w: Math.round(a.width), chatW: Math.round(b.width), right: b.right <= a.left + 1 }; })()`);
 r.P1_열림_400 = !!geo && Math.abs(geo.w - 400) <= 2 && geo.chatW > 400 && geo.right;
-r.T4_탭순서_처음SubAgent = await ev(`[...document.querySelectorAll('${panel} [data-side-tab]')].map((b) => b.dataset.sideTab).join() === 'btw,arts,agents' && document.querySelector('${panel} [aria-selected="true"]')?.dataset.sideTab === 'agents'`);
+r.T4_탭순서_처음btw = await ev(`[...document.querySelectorAll('${panel} [data-side-tab]')].map((b) => b.dataset.sideTab).join() === 'btw,arts,agents' && document.querySelector('${panel} [aria-selected="true"]')?.dataset.sideTab === 'btw'`); // v10 A1
 await go(`${BASE}/?mode=agent`); await open();
 r.P1_기억 = !!(await until(`!!document.querySelector('${panel}') && document.querySelector('${btn}').getAttribute('aria-expanded') === 'true'`));
 
@@ -56,6 +56,7 @@ await feed([start(1, 'general-purpose', 'A사 가격표 조사'), start(2, 'gene
   ['agent_message', { id: 't2', role: 'assistant', blocks: [{ type: 'text', text: '기본 29,000원이에요.' }] }],
   ['agent_update', { id: 't1', status: 'done' }], ['agent_end', { id: 't2', status: 'done', summary: '29,000원' }], ['agent_update', { id: 't3', status: 'done' }]]);
 r.P2_점 = !!(await until(`!!document.querySelector('${btn} [data-side-dot]')`));
+await click(`${panel} [data-side-tab="agents"]`); // v10 A1: 기본 탭이 btw → Sub Agent 탭으로
 const lst = await until(`(() => { const l = document.querySelector('${panel} [data-agent-list]'); if (!l || l.querySelectorAll('[data-agent-row]').length !== 4 || !l.querySelector('[data-agent-row="t3"] [data-agent-dot="done"]')) return null; /* 마지막 이벤트까지 반영된 뒤 */ const row = l.querySelector('[data-agent-row]').getBoundingClientRect().height;
   return { ch: l.clientHeight, sh: l.scrollHeight, row, on: l.querySelector('[aria-pressed="true"]')?.dataset.agentRow, spin: !!l.querySelector('[data-agent-row="t4"] [data-agent-dot="running"]'), done: !!l.querySelector('[data-agent-row="t1"] [data-agent-dot="done"]'), tab: document.querySelector('${panel} [data-side-tab="agents"]').textContent }; })()`);
 r.P3_세줄스크롤 = !!lst && lst.sh > lst.ch && lst.ch >= lst.row * 3 && lst.ch < lst.row * 4;

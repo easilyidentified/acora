@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
-import { MD_PLUGINS, CodeBlock } from '../md.jsx';
+import { MD_PLUGINS, CodeBlock, CodeBox } from '../md.jsx';
 import './chatMessage.css';
 import { api, copyText, ago, fullTime, hostOf } from './awUtil.js';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
@@ -19,7 +19,7 @@ import { PartList } from './PartCard.jsx';
 import WorkflowCard, { CardCanvas } from './WorkflowCard.jsx';
 import { CardMap } from './PlanMap.jsx';
 import { addrOf, packMap } from '../../shared/wfpack.mjs';
-import { legacyAttachments } from '../../shared/parts.mjs';
+import { msgParts, partFileUrl } from '../../shared/parts.mjs';
 import { splitArtifacts } from '../../shared/artblocks.mjs';
 
 /**
@@ -75,36 +75,14 @@ function ArtifactCard({ title, active, onClick, icon, host, ...rest }) {
 export const useArtSrcdoc = (html) => { const theme = useAppTheme(); return useMemo(() => buildSrcdoc(withData(themeHtml(html, theme), null)), [html, theme]); };
 // 대화 메시지 속 아티팩트 raw 주소 (서버 GET /api/convs/:id/messages/:mid/art/:i/raw, 저장본 /raw와 같은 응답). src = {convId, msgId, i}
 export const artRaw = (src, as, more = '') => `/api/convs/${encodeURIComponent(src.convId)}/messages/${encodeURIComponent(src.msgId)}/art/${src.i}/raw?as=${encodeURIComponent(as)}${more}`;
-// 크게 보기 덮개 하나 (v9 S2): 답 안 블록(srcdoc) · 저장한 아티팩트(src = /raw 주소)가 같이 씀. Esc·바깥 누름 = 닫기
-export function BigView({ title, srcdoc, src, onClose }) {
-  const csp = useMemo(() => artifactCsp(window.location.origin), []);
-  const close = useRef(onClose); close.current = onClose;
-  useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') close.current(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, []);
-  return (
-    <div className="cm-big" role="dialog" aria-label={title} data-art-bigview onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="cm-big-box">
-        <div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{title}</b>
-          <button className="ib db-ib" aria-label="닫기" title="닫기 (Esc)" onClick={onClose}><IconX size={15} /></button></div>
-        {src ? <iframe className="cm-big-frame" title={title} sandbox="allow-scripts" src={src} />
-          : <iframe className="cm-big-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} />}
-      </div>
-    </div>
-  );
-}
-
-// 도구 줄 (12-02 R6): [agent에 저장](글만) | 아이콘 = ArtTools (저장본 탭과 같은 부품): 크게 보기 · 기본 앱에서 보기(src 있을 때) · 메모·AI 패널(대화 옆 창이 줄 때) · 닫기
+// 도구 줄 (12-02 R6): [agent에 저장](글만) | 아이콘 = ArtTools (저장본 탭과 같은 부품): 크게 보기(big {on, toggle} = 대화 옆 창을 크게, v10 C · 손잡이 없으면 안 보임) · 기본 앱에서 보기(src 있을 때) · 메모·AI 패널(대화 옆 창이 줄 때) · 닫기
 // src 있는 창(fill) = iframe이 raw 길(?pick=1, 메모 고르기 스크립트) · 그 밖 = srcdoc. frameRef = 메모 고르기(usePick)용
-export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill = false, onClose, src = null, frameRef, memo, fix, picking = false }) {
+export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill = false, onClose, src = null, frameRef, memo, fix, big, picking = false }) {
   const theme = useAppTheme();
   const srcdoc = useArtSrcdoc(html); // 저장은 원본 html 그대로
   const csp = useMemo(() => artifactCsp(window.location.origin), []);
   const own = useRef(); const frame = frameRef || own;
   const [h, setH] = useState(200);
-  const [big, setBig] = useState(false);
   const [saved, setSaved] = useState(null); // 저장된 아티팩트 id
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -143,14 +121,13 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
             title={agentId ? 'agent 페이지 아티팩트 칸에 남김' : 'agent 대화에서만 저장할 수 있어요'}>{saving ? '저장 중' : saveName}</button>
         )}
         <span className="cm-tsep" aria-hidden="true" />
-        <ArtTools big={() => setBig(true)} out={out} memo={memo} fix={fix} close={onClose} />
+        <ArtTools big={big} out={out} memo={memo} fix={fix} close={onClose} />
       </div>
       {err && <div className="cm-art-err">{err}</div>}
       <div className={`cm-art-view ${picking ? 'picking' : ''}`}>
         {raw ? <iframe ref={frame} key={raw} className="cm-art-frame" title={title} sandbox="allow-scripts" src={raw} />
           : <iframe ref={frame} className="cm-art-frame" title={title} sandbox="allow-scripts" csp={csp} srcDoc={srcdoc} style={fill ? undefined : { height: h }} />}
       </div>
-      {big && <BigView title={title} srcdoc={srcdoc} onClose={() => setBig(false)} />}
     </div>
   );
 }
@@ -251,20 +228,50 @@ export function AiText({ text, onOpen, as, wf, openKey }) {
   return <Markdown remarkPlugins={MD_PLUGINS} urlTransform={urlTransform} components={components}>{text}</Markdown>;
 }
 
-// 끝난 답의 단계: 접힌 줄 하나, 누르면 펼침
+// 답의 단계 (v10 E): {t:'text', text}(중간 말) | {t:'tool', name, summary, input?, result?, err?} | 옛 글자 줄 "도구 · 요약". 끝난 답·답하는 중이 같은 부품 (StepList)
 // 11-25: 앞의 도구 이름(Bash·mcp__…)은 쉬운 말로 (ApprovalCard toolWord)
-export const stepText = (x) => {
-  const s = typeof x === 'string' ? x : x?.name ? `${x.name} · ${x.summary || ''}` : String(x?.summary || ''), i = s.indexOf(' · ');
-  return i > 0 && /^[\w-]+$/.test(s.slice(0, i)) ? `${toolWord(s.slice(0, i))} · ${s.slice(i + 3)}` : s;
+const isSay = (x) => x?.t === 'text';
+const stepParts = (x) => {
+  if (typeof x !== 'string') return { name: x?.name || '', summary: x?.summary || '' };
+  const i = x.indexOf(' · ');
+  return i > 0 && /^[\w-]+$/.test(x.slice(0, i)) ? { name: x.slice(0, i), summary: x.slice(i + 3) } : { name: '', summary: x };
 };
+export const stepText = (x) => { if (isSay(x)) return x.text; const s = stepParts(x); return s.name ? `${toolWord(s.name)} · ${s.summary}` : s.summary; };
+export const lastTool = (steps) => [...steps].reverse().find((x) => !isSay(x));
+// 머리줄 = 도구 종류별 횟수 ("웹 검색 3번 · 명령 실행 2번"), 셋 넘으면 '외 n번'
+export const stepsHead = (steps) => {
+  const n = new Map();
+  for (const x of steps) { if (isSay(x)) continue; const s = stepParts(x), w = s.name ? toolWord(s.name) : '단계'; n.set(w, (n.get(w) || 0) + 1); }
+  const a = [...n];
+  return a.slice(0, 3).map(([w, c]) => `${w} ${c}번`).join(' · ') + (a.length > 3 ? ` · 외 ${a.slice(3).reduce((t, [, c]) => t + c, 0)}번` : '') || '과정';
+};
+function StepRow({ x }) {
+  const [open, setOpen] = useState(false);
+  const more = !!(x.input || x.result);
+  const head = <><span className="cm-step-t">{stepText(x)}</span>{x.err && <span className="cm-step-err" data-step-err>실패</span>}</>;
+  return (
+    <li className={`cm-step ${x.err ? 'err' : ''}`} data-step>
+      {more ? <button type="button" className="cm-step-h" data-step-toggle aria-expanded={open} title={open ? '접기' : '보낸 내용 · 결과'} onClick={() => setOpen((o) => !o)}><IconChevron size={11} />{head}</button> : <div className="cm-step-h">{head}</div>}
+      {open && <div className="cm-step-io" data-step-io>
+        {x.input && <><div className="cm-step-k">보낸 내용</div><CodeBox text={x.input} /></>}
+        {x.result && <><div className="cm-step-k">결과</div><CodeBox text={x.result} /></>}
+      </div>}
+    </li>
+  );
+}
+export function StepList({ steps, live = false }) {
+  return <ol className="cm-steps-list" {...(live ? { 'data-live-list': '' } : { 'data-steps-list': '' })}>{steps.map((x, i) => (isSay(x)
+    ? <li key={i} className="cm-step-say" data-step-say>{x.text}</li>
+    : <StepRow key={i} x={typeof x === 'string' ? { summary: x, ...stepParts(x) } : x} />))}</ol>;
+}
 function Steps({ steps }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={`cm-steps ${open ? 'open' : ''}`} data-steps={steps.length}>
       <button type="button" className="cm-steps-h" data-steps-toggle aria-expanded={open} title={open ? '단계 접기' : '단계 보기'} onClick={() => setOpen((o) => !o)}>
-        <IconChevron size={13} /><span>단계 {steps.length}개</span>
+        <IconChevron size={13} /><span>{stepsHead(steps)}</span>
       </button>
-      {open && <ol className="cm-steps-list" data-steps-list>{steps.map((x, i) => <li key={i}>{stepText(x)}</li>)}</ol>}
+      {open && <StepList steps={steps} />}
     </div>
   );
 }
@@ -272,14 +279,15 @@ function Steps({ steps }) {
 // onPanel(art {key, title, html}) = 큰 아티팩트를 오른쪽 패널로 (대화 화면만 줌, 패널 대화 등은 없음 → 전처럼 대화 안에 그림) · panelKey = 지금 패널에 열린 것
 // 사람 글 = 조각 미리보기(PartCard, S3) + 글. 옛 글의 "첨부:\n- 경로"도 같은 미리보기로 (legacyAttachments)
 //   본문 하나 = [data-prompt-body] (v6 U5: workflow bar의 지금 프롬프트 선이 붙는 곳. 아래 줄 복사·시간은 밖)
-function HumanBody({ msg }) {
-  const { text, parts } = useMemo(() => (msg.parts?.length ? { text: msg.text, parts: msg.parts } : legacyAttachments(msg.text)), [msg.text, msg.parts]);
-  return <div className="cm-hb" data-prompt-body>{parts.length > 0 && <PartList parts={parts} />}{String(text || '').trim() && <div className="aw-bubble">{text}</div>}</div>;
+function HumanBody({ msg, convId, as }) {
+  const { text, parts } = useMemo(() => msgParts(msg), [msg.text, msg.parts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const srcOf = convId ? (p, i) => partFileUrl(convId, msg.id, i, as) : null; // 첨부 바이트 주소 (v10 D)
+  return <div className="cm-hb" data-prompt-body>{parts.length > 0 && <PartList parts={parts} srcOf={srcOf} />}{String(text || '').trim() && <div className="aw-bubble">{text}</div>}</div>;
 }
 // agent 글의 조각 (11-28 P1, workflow_draft 도구 → msg.parts): workflow = 그림 + [가져오기] [복사], 그 밖은 미리보기
 // 11-29 C6: workflow 카드 = 입력칸과 같은 편집기, 고친 판은 글·조각마다 따로 기억 (dkey card:<글 id>:<i>)
-function AgentParts({ parts, msgId }) {
-  return <>{parts.map((p, i) => (p.type === 'workflow' ? <WorkflowCard key={i} title={p.title} plan={p.plan} dkey={`card:${msgId}:${i}`} /> : <PartList key={i} parts={[p]} />))}</>;
+function AgentParts({ parts, msgId, convId, as }) {
+  return <>{parts.map((p, i) => (p.type === 'workflow' ? <WorkflowCard key={i} title={p.title} plan={p.plan} dkey={`card:${msgId}:${i}`} /> : <PartList key={i} parts={[p]} srcOf={convId ? () => partFileUrl(convId, msgId, i, as) : null} />))}</>;
 }
 
 // 올리기 양식 카드 (v9 G2, AI 도구 workflow_upload_draft → msg.wfUpload {planId}): [올리기 창 열기] = Workflows 화면 + 그 workflow가 골라진 올리기 창 (올리기는 사람이 누름)
@@ -341,9 +349,9 @@ function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel,
     <div className={`aw-msg ${human ? 'me' : acts && !live ? 'cm-ai' : ''}`} data-msg={msg.id} {...(live ? { 'data-partial': '' } : {})}>
       {msg.steps?.length > 0 && <Steps steps={msg.steps} />}
       {human && msg.viaApp && <div className="cm-via" data-via-app={msg.viaApp} title={`${msg.viaApp} 앱에서 보냄`}><IconBox size={12} /><span>{msg.viaApp}</span></div>}
-      {!human && msg.parts?.length > 0 && <AgentParts parts={msg.parts} msgId={msg.id} />}
+      {!human && msg.parts?.length > 0 && <AgentParts parts={msg.parts} msgId={msg.id} convId={convId} as={as} />}
       {!human && msg.wfUpload && <WfUploadCard planId={msg.wfUpload.planId} />}
-      {human ? <HumanBody msg={msg} /> : parts.map((p, i) => (p.ui !== undefined
+      {human ? <HumanBody msg={msg} convId={convId} as={as} /> : parts.map((p, i) => (p.ui !== undefined
         ? (live ? <div key={i} className="cm-wg" data-ui-pending><div className="cm-art-bar"><IconGrid size={14} /><b className="cm-art-title">화면 요소</b></div></div>
           : <WidgetCard key={i} bare raw={JSON.stringify({ type: 'ui', title: '화면 요소', data: { raw: p.ui } })} as={as} />)
         : p.wg !== undefined
@@ -352,7 +360,8 @@ function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel,
         : p.art
         ? (live ? <div key={i} className="cm-art"><div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{p.art.title}</b></div></div>
           : onPanel && artInPanel(p.art) ? <ArtifactCard key={i} title={p.art.title} active={panelKey === `${msg.id}:${i}`} onClick={() => onPanel({ key: `${msg.id}:${i}`, ...p.art })} />
-          : <ArtifactBlock key={i} {...p.art} agentId={agentId} as={as} onOpen={onOpen} onSaved={onSaved} src={convId ? { convId, msgId: msg.id, i } : null} />)
+          : <ArtifactBlock key={i} {...p.art} agentId={agentId} as={as} onOpen={onOpen} onSaved={onSaved} src={convId ? { convId, msgId: msg.id, i } : null}
+            big={onPanel ? { on: false, toggle: () => onPanel({ key: `${msg.id}:${i}`, ...p.art, big: true }) } : undefined} />)
         : p.md.trim() ? <div key={i} className="aw-bubble cm-md"><AiText text={p.md} onOpen={onOpen} as={as} wf={wf} openKey={panelKey} /></div> : null))}
       {acts && !live && String(msg.text || '').trim() && <MsgActs msg={msg} human={human} readable={parts.some((p) => p.md?.trim())} />}
     </div>

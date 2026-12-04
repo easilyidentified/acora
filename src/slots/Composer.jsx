@@ -3,7 +3,7 @@ import { api, testMode, when } from './awUtil.js';
 import { modKey, kbd } from './keys.js';
 import { IconSend, IconPlus, IconFlow, IconKeyboard, IconMic, IconClip, IconSlash, IconCheck, IconDown } from './icons.jsx';
 import { PartList } from './PartCard.jsx';
-import { KINDS, clipToPart, PASTE_ATTACH, PART_BYTES_MAX } from '../../shared/parts.mjs';
+import { KINDS, clipToPart, PASTE_ATTACH, PART_BYTES_MAX, draftFileUrl } from '../../shared/parts.mjs';
 import { useComposerDraft } from './useComposerDraft.js';
 import { useEngines, loadInfo, engineLabel } from './engines.js';
 import './composer.css';
@@ -177,7 +177,7 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
       <div className={`aw-composer cv cmp-box ${plan ? 'pl-on' : ''}`}>
         <div className="cmp-field">
           {plan ? planEditor : <>
-            {files.length > 0 && <div className="cmp-files" data-cmp-attach><PartList parts={files} onRemove={(p) => setFiles((l) => l.filter((x) => x.key !== p.key))} /></div>}
+            {files.length > 0 && <div className="cmp-files" data-cmp-attach><PartList parts={files} srcOf={(p) => (convId && p.path && !p.busy ? draftFileUrl(convId, p.path, ME) : null)} onRemove={(p) => setFiles((l) => l.filter((x) => x.key !== p.key))} /></div>}
             <textarea ref={ta} id={inputId} rows={1} value={text} onChange={(e) => { setText(e.target.value); setSlashI(0); }} placeholder={placeholder} title="Enter 보내기 · Shift+Enter 줄바꿈 · / 명령"
               onKeyDown={onKey} onPaste={onPaste} {...inputProps} />
           </>}

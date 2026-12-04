@@ -51,7 +51,7 @@
 //   message_start {}              새 답 글이 시작됨 (부분 답 비움)
 //   text {delta} | text {text}    부분 답 조각 / 끝난 답 글 하나
 //   tool_use {id, name, input, background, mcp?}   도구 호출 (이름 = 공통 도구 이름, server/engines/tools.mjs). mcp = 외부 도구(MCP)의 정체 {server, tool} (tools.mjs mcpIdentity, 화면은 이름 글을 풀지 않고 이것만 읽음)
-//   tool_result {id, isError}     도구 결과 (tool_use id와 짝. workspace는 아직 안 씀: 단계 성공·실패 표시는 나중)
+//   tool_result {id, isError, text} 도구 결과 (tool_use id와 짝. text = 결과 글, 자르기는 workspace 단계 한 곳 v10 E)
 //   todo {todos:[{content, status, activeForm?}]}   엔진 내장 할 일 목록 (앱 도구 todo_set과 같은 bar). 내장을 끄고 앱 도구만 쓰는 엔진(Claude)은 안 냄
 //   question {requestId, tool, questions:[{question, header, multiSelect, options:[{label, description}]}]}  엔진 내장 질문 요청 (번역기가 이 공통 모양으로 바꿈 = 앱 도구 ask_user와 같은 카드, 예: Codex requestUserInput).
 //                                 respond로 답 {behavior:'allow', answers:{질문: 글}}. Claude는 내장을 끄고 ask_user만 (안 냄)

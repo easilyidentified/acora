@@ -52,7 +52,9 @@ const fakeAdapter = register({
         if (text.includes('ASK')) { emit('tool_use', { id: 't1', name: 'Bash', input: { command: 'rm -rf x', description: '지우기' }, background: false }); emit('permission_request', { requestId: 'R1', tool: 'Bash', input: { command: 'rm -rf x' }, suggestions: null }); return; }
         if (text.includes('Q?')) { emit('question', { requestId: 'Q1', tool: 'AskUserQuestion', questions: [{ question: '색은?', options: ['빨강', '파랑'] }] }); return; }
         if (text.includes('SLOW')) { live = { emit, id }; return; }
+        emit('text', { text: '먼저 찾아볼게요' });
         emit('tool_use', { id: 't2', name: 'WebSearch', input: { query: '환율' }, background: false });
+        emit('tool_result', { id: 't2', isError: false, text: '1달러 1400원' });
         emit('todo', { todos: [{ content: '찾기', status: 'in_progress' }, { content: '정리', status: 'pending' }] });
         emit('text', { text: '끝 답: ' + text.slice(-20) });
         emit('turn_end', { ok: true, error: '', ms: 5, cost: 0.01, foreign: false });
@@ -76,7 +78,7 @@ const loadDomainStore = async () => structuredClone(D);
 let q = Promise.resolve(); // 쓰기는 차례대로 (진짜 저장소 store/repo.mjs와 같음)
 const mutateDomain = (fn) => { const run = q.then(async () => { const d = structuredClone(D); const result = await fn(d); d.version = (d.version || 0) + 1; D = d; return { domain: D, result: structuredClone(result) }; }); q = run.catch(() => {}); return run; };
 const sse = [];
-const store = { agentPaths: (id) => ({ files: path.join(tmp, 'agents', id, 'files') }), assistantDir: () => path.join(tmp, 'assistant'), artifactDir: () => null, readInstructions: () => null };
+const store = { agentPaths: (id) => ({ files: path.join(tmp, 'agents', id, 'files') }), assistantDir: () => path.join(tmp, 'assistant'), artifactDir: () => null, agentDir: () => null, readInstructions: () => null };
 const forSession = []; const caps = { forSession: (o) => { forSession.push(o); return { rules: { allow: [], ask: [], deny: [] }, hooks: [], mcp: {}, skills: null }; }, useLive: () => {}, dropConv: () => {} };
 let appMode = 'claude';
 const ws = createWorkspace({ loadDomainStore, mutateDomain, broadcastSse: (e) => sse.push(e), sendSseTo: (_f, e) => sse.push(e), dataDir: tmp, store, registry: null, caps, permMode: () => appMode });
@@ -104,7 +106,7 @@ try {
     && forSession[0]?.convId === c1.id && forSession[0].readOnly === false && sessJson()[key]?.started === true && sent[0].id && typeof sent[0].text === 'string', JSON.stringify({ st: st && { ...st, system: st.system.slice(0, 40), caps: !!st.caps }, sess: sessJson() }));
   const deltas = sse.filter((e) => e.type === 'CONV_DELTA' && e.convId === c1.id).map((e) => e.text);
   const plan3 = (D.convs.find((c) => c.id === c1.id).plans || []).find((p) => p.by === 'claude');
-  log('E3 한 턴: 부분 답 CONV_DELTA · 도구 → 단계 · 할 일 → AI 계획 bar · 끝 글·ms·cost', a3?.text === '끝 답: ' + '안녕 첫 말'.slice(-20) && a3.steps?.[0] === 'WebSearch · 환율' && a3.ms === 5 && a3.cost === 0.01 && deltas.some((t) => t.includes('부분'))
+  log('E3 한 턴: 부분 답 CONV_DELTA · 도구 → 단계 · 할 일 → AI 계획 bar · 끝 글·ms·cost', a3?.text === '끝 답: ' + '안녕 첫 말'.slice(-20) && a3.steps?.length === 2 && a3.steps[0].t === 'text' && a3.steps[0].text === '먼저 찾아볼게요' && a3.steps[1].t === 'tool' && a3.steps[1].name === 'WebSearch' && a3.steps[1].summary === '환율' && a3.steps[1].input.includes('"query": "환율"') && a3.steps[1].result === '1달러 1400원' && !a3.steps[1].err /* v10 E2 · 답 글은 단계에서 빠짐 */ && a3.ms === 5 && a3.cost === 0.01 && deltas.some((t) => t.includes('부분'))
     && plan3?.nodes.length === 2 && plan3.nodes[0].status === 'in_progress' && D.convs.find((c) => c.id === c1.id).barPlan === plan3.id, JSON.stringify({ plan3, conv: D.convs.find((c) => c.id === c1.id) }));
 
   // E4 승인 → 엔진이 거둠 · 질문 카드 · 시간 초과

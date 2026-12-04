@@ -92,7 +92,7 @@ feed({ type: 'control_request', request_id: 'm1', request: { subtype: 'mcp_messa
 feed({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b', is_error: true, content: 'no' }] }, parent_tool_use_id: null });
 feed({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'zz', content: 'sub' }] }, parent_tool_use_id: 'tu9' });
 feed({ type: 'control_cancel_request', request_id: 'p1' });
-feed({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', utilization: 81, resetsAt: 123, rateLimitType: 'five_hour' } });
+feed({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 123, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.81, resetsAt: 123, status: 'allowed' } } } }); // v10 F3: 실측 모양 (창별 0~1 비율 → 81%)
 feed({ type: 'result', subtype: 'error_during_execution', result: '', duration_ms: 9, total_cost_usd: 0.2, usage: { input_tokens: 1 } });
 await sleep(20);
 const names = evs.map(([n]) => n);
@@ -101,17 +101,25 @@ const ev = (n, i = 0) => evs.filter(([x]) => x === n)[i]?.[1];
 log('C2 이벤트 번역: init·남의 턴 끝(foreign)·내 턴 시작·부분 답·하위 agent 거름·글·도구(내장 TodoWrite도 todo 아님)·백그라운드·승인(제안)·mcp 답·취소·한도·실패 끝', same(names, want) && ev('turn_end', 0).foreign === true && ev('turn_end', 0).ok === true
   && ev('turn_start').id === 'U1' && ev('text', 0).delta === '부분' && ev('text', 1).text === '글 하나' && ev('tool_use', 0).name === 'TodoWrite' && ev('tool_use', 1).name === 'Bash' && ev('tool_use', 1).background === true && ev('tool_use', 0).background === false
   && ev('permission_request', 0).tool === 'AskUserQuestion' && ev('permission_request', 1).tool === 'Bash' && ev('permission_request', 1).suggestion.label === '이런 요청' && same(ev('permission_request', 1).suggestion.opaque, [{ type: 'addRules' }]) && ev('permission_request', 2).suggestion === null
-  && same(ev('tool_result'), { id: 'b', isError: true }) && !st.inputs.has('p1') && st.inputs.has('p2')
+  && same(ev('tool_result'), { id: 'b', isError: true, text: 'no' }) && !st.inputs.has('p1') && st.inputs.has('p2')
   && replies[0]?.[0] === 'm1' && replies[0][1].mcp_response.result.content[0].text === '도구 답' && ev('request_cancel').requestId === 'p1' && ev('usage', 1).limits.percent === 81 && ev('usage', 1).limits.window === 'session' && ev('usage', 1).limits.resetsAt === new Date(123000).toISOString()
   && same(ev('turn_end', 1), { ok: false, error: 'error_during_execution', ms: 9, cost: 0.2, foreign: false }) && st.started === true, JSON.stringify(names) + ' ' + JSON.stringify(evs.slice(-2)));
 
 // C2l (v5 S3) 한도 거절: rate_limit_event status 'rejected' → usage + 공통 limit {resetsAt(ISO)} · 시각 없음 = null · 'allowed'는 limit 없음 (위 C2)
 {
   const e = [], s2 = { cur: null, echo: false, mine: false, started: false, inputs: new Map() }, f = (m) => translate(m, s2, { emit: (n, v) => e.push([n, v]), reply: () => {} });
-  f({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', utilization: 100, resetsAt: 1790000000, rateLimitType: 'five_hour' } });
+  f({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', utilization: 1, resetsAt: 1790000000, rateLimitType: 'five_hour' } });
   f({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day' } });
   log('C2l 한도 거절 → limit {resetsAt}', same(e.map(([n]) => n), ['usage', 'limit', 'usage', 'limit']) && e[1][1].resetsAt === new Date(1790000000 * 1000).toISOString() && e[3][1].resetsAt === null
     && !evs.some(([n]) => n === 'limit'), JSON.stringify(e));
+}
+
+// C2u (v10 F3) 실측 rate_limit_event (12-04 claude 1회): 창별 unifiedWindows 0~1 비율 → 창마다 usage, percent 0~100 (0.07 → 7)
+{
+  const e = [], s3 = { cur: null, echo: false, mine: false, started: false, inputs: new Map() };
+  translate({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1796580000, rateLimitType: 'seven_day', unifiedWindows: { seven_day: { utilization: 0.07, resetsAt: 1796580000, status: 'allowed' }, five_hour: { utilization: 0.4, resetsAt: 1796400000, status: 'allowed' } } } }, s3, { emit: (n, v) => e.push([n, v]), reply: () => {} });
+  const u = e.map(([, v]) => v.limits);
+  log('C2u 창별 비율 → 퍼센트', e.length === 2 && u[0].window === 'weekly' && u[0].percent === 7 && u[1].window === 'session' && u[1].percent === 40 && u[1].resetsAt === new Date(1796400000 * 1000).toISOString(), JSON.stringify(e));
 }
 
 // ---------- C2c MCP 상태 ----------
