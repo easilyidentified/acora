@@ -72,6 +72,8 @@ UI.push('composer_ui'); // 입력칸 (11-27): workflow↔키보드 · + · Mode 
 UI.push('parts_ui'); // 대화 조각 화면 (11-28 S3): workflow·사진 칩 · 말풍선 미리보기 · 옛 첨부 · workflow 부품 가져오기·덧붙이기·복사
 UI.push('wf_ui'); // Workflows 화면 · 바로 써보기 (11-27 F·G)
 UI.push('wf_upload_ui'); // workflow 올리기 창 (v7 Z3): 로그인 먼저 · 고르기 3열·바탕색·[보기] 창 · 칸 → 카드 미리보기 · 기본 ## 5개 · 툴바 · 라이브 모드 · 그림 붙여넣기 draft:·zip 한 줄 · 임시 저장 이어 씀 · 올리기 → 가짜 Supabase
+UI.push('bg_tasks_ui'); // 뒤 작업 칩·목록·하나 멈춤·패널 멈춤 (v14 1절)
+UI.push('msg_scale_ui'); // 대화 글 크기(zoom) 안 겹침창 = 화면 그대로 (v14 2절)
 UI.push('plan_list_ui'); // workflow 편집 구조 (11-29 Track I): 화살표 + 끼우기·되돌리기·Delete 이어 줌·Space 화면 이동·지도·전구·보기 전환 기억·목록 보기 넘기기·편집
 UI.push('status_ui'); // 상태 4종 + 알림 2단계 (P6): 대화 목록·agent 줄·배지·OS 알림(나를 기다림·실패만)·workflow 칩·Automation 줄
 UI.push('card_editor_ui'); // 대화 속 workflow 카드·Automation 제안 카드 = 입력칸과 같은 편집기 (11-29 C6·C7): 고쳐서 실행·가져오기·적용, 가져온 뒤 화면 맞춤, 안 이은 노드 표시
@@ -149,7 +151,7 @@ if (ui.length) {
     { id: 'c', kind: 'branch', name: '충분한가', items: [{ type: 'query', text: '증거가 충분한가' }], pos: { x: 780, y: 0 } }, { id: 'd', kind: 'step', name: '판정', items: [{ type: 'query', text: '판정 표' }], pos: { x: 1110, y: 0 } }],
     edges: [['s', 'out', 'a'], ['a', 'out', 'b1'], ['a', 'out', 'b2'], ['b1', 'out', 'c'], ['b2', 'out', 'c'], ['c', 'yes', 'd'], ['c', 'no', 'a']].map(([f, o, t]) => ({ from: [f, o], to: [t, 'in'] })) };
   FK.seed({ id: 'park.hypo-check', version: '1.0.0', title: '가설 검증 리서치', summary: '그 주장을 결정의 근거로 써도 되는지', types: ['research', 'ops'], time_min: null, author_id: UID, likes: 3, tries: 7, map: packMap(hypo),
-    pack: { id: 'park.hypo-check', version: '1.0.0', title: '가설 검증 리서치', summary: '그 주장을 결정의 근거로 써도 되는지', types: ['research', 'ops'], time: null, plan: hypo,
+    pack: { id: 'park.hypo-check', version: '1.0.0', title: '가설 검증 리서치', summary: '그 주장을 결정의 근거로 써도 되는지', types: ['research', 'ops'], time: null, plan: hypo, skills: ['blader/humanizer'],
       readme: `## 활용 목적
 - **이럴 때:** 들은 주장이 사실인지 가려야 할 때
 
@@ -165,8 +167,17 @@ if (ui.length) {
 \`\`\`workflow
 \`\`\`
 
-[예시 표](community:${UID}/park.hypo-check/1.png)` } }, UID);
-  const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: homeOf(DIR), ACORA_BACKUP_DIR: path.join(DIR, 'backups'),
+[예시 표](community:${UID}/park.hypo-check/1.png)
+
+\`\`\`prompt
+사이트에서만 보이는 글
+\`\`\`` } }, UID);
+  // skill 1개 (wf_ui v13, 맨 뒤에 오게 옛 날짜) + 가짜 GitHub 폴더 (설치 · 올리기 창 저장소 찾기·확인)
+  FK.addSkill({ id: 'skill.humanizer', repo: 'blader/humanizer', ref: 'a'.repeat(40), plugin: 'humanizer', title: '사람 글처럼', summary: 'AI 티 나는 글을 고침', types: ['dev'], stars: 77000, readme: '## 이럴 때 쓰세요\n글을 사람이 쓴 것처럼 고칠 때', created_at: '2020-01-01T00:00:00.000Z' });
+  const GH = path.join(DIR, 'gh'), ghPut = (rel, text) => { const f = path.join(GH, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+  ghPut('blader/humanizer/SKILL.md', '---\nname: humanizer\ndescription: 글 고치기\n---\n본문'); ghPut('acme/seo-kit/SKILL.md', '---\nname: seo-kit\ndescription: SEO\n---\n본문'); ghPut('acme/empty/README.md', '없음');
+  ghPut('search.json', JSON.stringify({ seo: [{ repo: 'acme/seo-kit', description: 'SEO 점검', stars: 35000 }, { repo: 'acme/empty', description: '빈 저장소', stars: 12 }] }));
+  const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_TEST_GH_DIR: GH, ACORA_HOME: homeOf(DIR), ACORA_BACKUP_DIR: path.join(DIR, 'backups'),
     CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_HOOKS: '1', ACORA_UI_SECRET: UI_SECRET, ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_RELEASES_REPO: '', ACORA_MCP_REGISTRY_URL: '' } }); // ACORA_MCP_REGISTRY_URL 빈 값 = 시험 중 바깥 레지스트리를 받지 않음
   children.add(srv); let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }

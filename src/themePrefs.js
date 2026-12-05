@@ -3,7 +3,7 @@
 // 원리: Acora 화면과 생성형 UI(A2UI) 부품이 같은 토큰(src/shell.css)을 씀 → <html> style에 토큰을 덮어쓰면 둘 다 함께 바뀜
 // - 테마: 저장값 셋(dark·light·system), 그리는 화면은 둘. system = OS 값(prefers-color-scheme)을 따르고 OS가 바뀌면 다시 적용
 // - 강조색: 판 id 또는 '#rrggbb'. Silver = 무채색(기본 토큰). 강조색 위 글자색 = 흰·검 중 대비 큰 쪽. 지금 바탕과 대비 3:1 미만이면 적용 안 함 (WCAG 1.4.11)
-// - 글자 크기: 배수 (대화 글·부품만, --msg-scale). limit: 메뉴·편집기 글자는 그대로 (편집기 좌표가 zoom에 흔들림)
+// - 글자 크기: 배수 (대화 글·부품만, --msg-scale). 메뉴·편집기 글자는 그대로 (대화 속 캔버스는 plan.css가 제 배율로 되돌림: 좌표가 zoom에 흔들리지 않게)
 // - 간격: 배수 (--msg-gap 28px · --gu-gap 12px 기준) · 모서리: 기준 px r → --r-ctl·--r-md·--r-card = r×0.75 · r · r×1.5
 // - 움직임 정도: 0~1.5 → <html>의 --m (움직임 토큰이 모든 시간에 곱함, docs/specs/next-build-v3.md 8절)
 // 옛 저장값(s·m·l, blue 등)은 읽을 때 ALIAS 표 한 곳에서만 바꿈

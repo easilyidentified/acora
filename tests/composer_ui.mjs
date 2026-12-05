@@ -210,7 +210,7 @@ const fold = () => ev(`(() => { const c = document.querySelector('${SC}'); if (!
 const s1 = await ev(`(() => { const s = document.querySelector('${SP} [data-start]'); return s && { h: s.querySelector('h1')?.textContent, ph: s.querySelector('textarea')?.placeholder, btns: [...s.querySelectorAll('.aw-start-acts button')].map((b) => b.textContent).join('|'), small: s.querySelectorAll('small, p').length }; })()`);
 const f0 = await fold();
 await shot('start_1_fold.png');
-r.S1_새탭_시작화면 = s1?.h === '무엇을 맡길까요' && s1.ph === '무엇이든 맡기세요' && s1.btns === 'agent 만들기|Workflows 둘러보기' && s1.small === 0 && f0?.open === '0' && f0.bar === false && f0.send;
+r.S1_새탭_시작화면 = s1?.h === '무엇을 맡길까요' && s1.ph === '무엇이든 맡기세요' && s1.btns === 'agent 만들기|Community 둘러보기' && s1.small === 0 && f0?.open === '0' && f0.bar === false && f0.send;
 if (!r.S1_새탭_시작화면) console.log({ SP, s1, f0 });
 // T2 (12-02) 첫 화면 workflow 상자 = 대화 안 workflow 상자 (같은 창 크기, 넓이는 Composer 규칙 하나 · 감싼 틀은 넓이를 정하지 않음)
 await ev(`document.querySelector('${SC} textarea').focus(), true`); await until(`document.querySelector('${SC}')?.dataset.cmpOpen === '1'`);

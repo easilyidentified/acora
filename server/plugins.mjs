@@ -23,6 +23,9 @@
 //     set-enabled {targets:[{target, kind, id}], on}  켜고 끄기 = 그 항목의 원본에 적음 (목록의 toggle 그대로): target 'acora' = capabilities (kind plugin) · target 엔진 id = 번역기 setEnabled (엔진 자체 설정)
 //   마켓 안 다른 저장소 항목은 GitHub만, 미리 보기 때 받아 내용을 보여 줌 (resolveRemotes, 출처 판정은 sourceKind 한 곳)
 //   바꾸는 일은 한 번에 하나 (대기열). 활동 기록 plugins_activity.json (최근 500)
+// 목록 출처 (v13): 엔진 마켓 말고도 같은 약속({id, label, catalog() → {items}})을 지키는 출처를 sources로 받음 = Community의 skill 목록 (server/wfcommunity.mjs skillSource)
+//   둘러보기·자세히 보기·catalog-add·'업데이트' 판정이 엔진 마켓과 같은 길. 출처가 added(id)를 주면 넣은 뒤 부름 (설치 횟수)
+//   스킬 하나짜리 저장소 (맨 위에 SKILL.md, skills\ 폴더 없음) = 그 저장소 전체가 스킬 하나
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -139,7 +142,8 @@ export function inspectPlugin(files, base = '', entry = null, fallback = 'plugin
   const scan = (dir) => { if (files.has(joinRel(dir, 'SKILL.md'))) skillDirs.add(dir); else for (const c of childDirs(files, dir)) if (files.has(joinRel(dir, c, 'SKILL.md'))) skillDirs.add(joinRel(dir, c)); };
   scan(joinRel(base, 'skills'));
   for (const sp of [pj.skills].flat().filter((x) => typeof x === 'string')) if (relOk(joinRel(base, sp))) scan(joinRel(base, sp));
-  const skills = [...skillDirs].slice(0, 100).map((d) => { const m = skillMeta(files.get(joinRel(d, 'SKILL.md')).toString('utf8')), dir = d.split('/').pop(); return { dir, from: d, name: m.name || dir, description: m.description }; });
+  if (!skillDirs.size && files.has(joinRel(base, 'SKILL.md'))) skillDirs.add(base); // 스킬 하나짜리 저장소: 맨 위 SKILL.md = 폴더 전체가 스킬 (폴더 이름 = 스킬 이름, 못 쓰는 글자면 플러그인 이름)
+  const skills = [...skillDirs].slice(0, 100).map((d) => { const m = skillMeta(files.get(joinRel(d, 'SKILL.md')).toString('utf8')), dir = d === base ? [m.name, name].find(validPluginName) || 'skill' : d.split('/').pop(); return { dir, from: d, name: m.name || dir, description: m.description }; });
   // 옮기지 않는 것: 훅(명령 실행) · 명령 · 하위 agent
   const hk = pj.hooks && typeof pj.hooks === 'object' ? pj.hooks : json(files, joinRel(base, typeof pj.hooks === 'string' ? pj.hooks : 'hooks/hooks.json'));
   const hooks = Object.values(hk?.hooks || hk || {}).flat().reduce((n, g) => n + (Array.isArray(g?.hooks) ? g.hooks.length : 0), 0);
@@ -185,7 +189,7 @@ const writeTree = (files, from, to) => { const pre = from ? from + '/' : ''; for
 // ---------- 모듈 ----------
 // engines() = 등록된 번역기들 (server.mjs가 넘김. 이 파일은 엔진 연결층을 들이지 않음: 번역기가 inspectPlugin을 씀)
 // fetchGh = GitHub에서만 받기 (둘러보기 추가·마켓 안 다른 저장소. 시험은 가짜)
-export function createPlugins({ dataDir, caps, engines = () => [], fetchGh = fetchGithubOnly, registry = createRegistry({ dataDir }) }) {
+export function createPlugins({ dataDir, caps, engines = () => [], sources = () => [], fetchGh = fetchGithubOnly, registry = createRegistry({ dataDir }) }) {
   const actFile = path.join(dataDir, 'plugins_activity.json');
   const pluginsDir = path.join(caps.dir, 'plugins');
   const previews = new Map(); // token → { files, items, source, at }
@@ -223,8 +227,20 @@ export function createPlugins({ dataDir, caps, engines = () => [], fetchGh = fet
   let memo = null;
   const inUseOnce = (opts) => (memo = { at: Date.now(), p: inUse(opts) }).p;
   const inUseRecent = () => (memo && Date.now() - memo.at < 3000 ? memo.p : inUseOnce());
-  // 엔진 마켓 목록들 (번역기 catalog = 마지막으로 받은 것, 낡았으면 뒤에서 새로)
-  const catalogs = (fresh = false) => Promise.all(engines().filter((e) => e.installed()).map(async (e) => ({ engine: { id: e.id, label: e.short || e.label }, ...(await e.catalog({ fresh }).catch(() => ({ items: [], refreshing: false }))) })));
+  // 목록들 = 엔진 마켓(번역기 catalog = 마지막으로 받은 것, 낡았으면 뒤에서 새로) + 그 밖의 목록 출처(sources)
+  const catOf = async (e, fresh = false) => ({ engine: { id: e.id, label: e.short || e.label }, ...(await e.catalog({ fresh }).catch(() => ({ items: [], refreshing: false }))) });
+  const listers = () => [...engines().filter((e) => e.installed()), ...sources()];
+  const catalogs = (fresh = false) => Promise.all(listers().map((e) => catOf(e, fresh)));
+  // 목록 출처 하나에서 넣은 것: Map(목록 id → {name, update}) = Community 화면의 [설치됨]·[업데이트]. 판정은 '사용 중'과 같은 updatesOf
+  async function installedFrom(srcId) {
+    const ps = list().plugins.filter((p) => p.catalog?.engine === srcId), up = updatesOf(ps, await Promise.all(listers().filter((e) => e.id === srcId).map((e) => catOf(e))));
+    return new Map(ps.map((p) => [p.catalog.id, { name: p.name, update: up.has(p.name) }]));
+  }
+  // 저장소 하나에 스킬이 몇 개 들었는지만 (Community 올리기 창 '쓰는 skill' = SKILL.md 있는 저장소만). GitHub만 받고, 넣지 않음
+  async function peek(repo) {
+    try { const pkg = await fetchGh(repo); return { skills: (await resolveRemotes(discover(pkg.files, path.basename(String(repo))), fetchGh)).reduce((n, x) => n + (x.error ? 0 : x.skills.length), 0) }; }
+    catch (e) { if (e.message === 'NOT_A_PLUGIN') return { skills: 0 }; throw e; }
+  }
   async function browse({ q = '', kind = 'all', limit = 12, fresh = false } = {}) {
     const [cats, inuse] = await Promise.all([catalogs(fresh), inUseRecent()]), reg = registry.list({ fresh });
     return { ...browseList({ catalogs: cats, registry: reg.items, curated: CURATED, inuse, q, kind, limit }), refreshing: reg.refreshing || cats.some((c) => c.refreshing) };
@@ -232,7 +248,7 @@ export function createPlugins({ dataDir, caps, engines = () => [], fetchGh = fet
   // 둘러보기의 플러그인 하나 받아 보기: 목록에 적힌 출처가 GitHub일 때만, 받는 길은 미리 보기와 같음. 같은 판을 10분 안에 다시 찾으면 받은 것을 씀 (자세히 보기 → [추가])
   const catSeen = new Map(); // '<엔진>:<id>' → { token, name, rev }
   async function catalogPreview(engineId, id) {
-    const e = engines().find((x) => x.id === engineId), it = e && (await e.catalog()).items.find((x) => x.id === id);
+    const e = [...engines(), ...sources()].find((x) => x.id === engineId), it = e && (await e.catalog()).items.find((x) => x.id === id);
     if (!it) throw fail(404, 'CATALOG_NOT_FOUND', '목록에서 찾지 못했어요. 새로 고침해 주세요');
     if (!it.source || sourceKind(it.source) !== 'github') throw fail(422, 'PLUGIN_UNSUPPORTED', 'GitHub에 있는 플러그인만 추가할 수 있어요');
     const k = `${engineId}:${id}`, c = catSeen.get(k), kept = c && c.rev === it.rev && previews.get(c.token);
@@ -247,7 +263,9 @@ export function createPlugins({ dataDir, caps, engines = () => [], fetchGh = fet
   // 넣기 (새 판으로 올리기도 같음): 넣는 길은 plugin-add와 같음 + 넣은 판을 적어 둠
   async function catalogAdd(engineId, id) {
     const { it, token, item } = await catalogPreview(engineId, id);
-    return add(token, item.name, { engine: engineId, id, rev: it.rev || '' });
+    const out = await add(token, item.name, { engine: engineId, id, rev: it.rev || '' }); // catalog.engine = 목록 출처 id (엔진 id 또는 sources의 id)
+    sources().find((x) => x.id === engineId)?.added?.(id);
+    return out;
   }
   const catKey = (key) => { const m = typeof key === 'string' && key.length <= 300 && key.match(/^cat:([\w-]+):(.+)$/); if (!m) throw fail(400, 'INVALID_KEY'); return m; };
 
@@ -389,5 +407,5 @@ export function createPlugins({ dataDir, caps, engines = () => [], fetchGh = fet
     }
     return false;
   }
-  return { route, list, inUse, browse, act, catalogPreview };
+  return { route, list, inUse, browse, act, catalogPreview, installedFrom, peek };
 }

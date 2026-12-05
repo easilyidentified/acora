@@ -6,6 +6,7 @@
 // 글에 'MCP:<앱 도구>'(agent_update·automation_create·workflow_resume)가 있으면 앱 도구를 부르는 척 (mcp_message tools/call) → '앱 도구 결과: …'
 // 글에 'ATODO:'가 있으면 앱 도구 todo_set을 두 번 (진행 중 → 끝남) 부른 뒤 답 (TODO: = 내장 TodoWrite와 같은 화면인지 보는 짝, P2)
 // 글에 'HOOK:'가 있으면 --settings의 PreToolUse http 훅을 진짜 Claude처럼 부름 (출입증 머리 = env ACORA_HOOK_TOKEN, 입력 Bash 'git push') → '훅 결과: {답 JSON}' / '훅 없음'
+// control_request stop_task (v14) = 도는 채로 둔 하위 agent(SUBHANG)면 성공 답 + task_notification stopped + background_tasks_changed(남은 것) · 모르는 id = 성공 답만 (진짜 2.1.336과 같음, 12-05 확인)
 // control_request side_question (btw, 12-01 G5) = 'btw 답: <질문> (앞 <history 수>)' · 질문에 'BTWFAIL' = 실패 답
 // 글에 'SUBAGENT:<n>'이 있으면 하위 agent n개 (tests/fixtures/claude-subagent.jsonl 줄을 id·설명만 바꿔 그대로: 시작·대화·진행·끝). 'SUBRUN'도 있으면 마지막 하나는 끝 줄 없이 도는 채로 (12-01 E)
 // 'SUBWAIT:<n>:<ms>' (v5 S2) = 하위 agent n개를 도는 채로 두고 답(턴 끝) → ms 뒤 차례로 끝 줄 + 진짜처럼 남의 턴(내 글 아님)으로 '하위 결과 정리: <n>개 끝' · 'SUBHANG' = 하나를 띄운 채 끝내지 않음
@@ -71,11 +72,13 @@ const limited = (k) => {
 let subSeq = 0;
 const SUB_FIX = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'claude-subagent.jsonl'), 'utf8').split('\n').filter(Boolean).slice(0, -1); // 마지막 줄(최상위 답)은 reply가
 const isEnd = (m) => m.type === 'system' && (m.subtype === 'task_updated' || m.subtype === 'task_notification' || (m.subtype === 'background_tasks_changed' && !m.tasks.length));
+const hanging = new Map(); // 도는 채로 둔 하위 agent id → 설명 (stop_task로 멈춤)
 function subagents(n, run, hold = null) { // hold = 배열이면 모든 하위 agent의 끝 줄을 여기에 모아 둠 (SUBWAIT)
   for (let i = 1; i <= n; i++) {
     const k = ++subSeq, last = run && i === n;
     for (const l of SUB_FIX) {
       const m = JSON.parse(l.replaceAll('a0000000000000001', 'a' + String(k).padStart(16, '0')).replaceAll('toolu_SUB1', 'toolu_SUB' + k).replaceAll('count letters', '조사 ' + k));
+      if (m.subtype === 'task_started' && last) hanging.set(m.task_id, m.description);
       if (isEnd(m)) { if (hold) hold.push(m); if (last || hold) continue; }
       out(m);
     }
@@ -169,6 +172,14 @@ function handle(m) {
     if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.btw', JSON.stringify({ question: q, history: h, busy: !!slow }) + '\n');
     setTimeout(() => out(q.includes('BTWFAIL') ? { type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'side_question failed' } }
       : { type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { response: `btw 답: ${q} (앞 ${h.length})`, synthetic: false } } }), 50);
+  } else if (m.type === 'control_request' && m.request?.subtype === 'stop_task') {
+    const id = m.request.task_id;
+    if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.stop', id + '\n');
+    if (!hanging.has(id)) { out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } }); return; }
+    hanging.delete(id);
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+    out({ type: 'system', subtype: 'task_notification', task_id: id, status: 'stopped', summary: '' });
+    out({ type: 'system', subtype: 'background_tasks_changed', tasks: [...hanging].map(([task_id, description]) => ({ task_id, task_type: 'local_agent', subagent_type: 'general-purpose', description })) });
   } else if (m.type === 'control_request' && m.request?.subtype === 'interrupt') {
     if (slow) { clearTimeout(slow); slow = null; out({ type: 'result', subtype: 'error_during_execution', result: '', duration_ms: 1, total_cost_usd: 0 }); }
   } else if (m.type === 'control_response' && mcpWait && m.response?.request_id === mcpWait) {

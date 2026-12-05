@@ -29,18 +29,21 @@ export const mcpServersOf = (list) => (Array.isArray(list) ? list : []).filter((
   tools: (Array.isArray(s.tools) ? s.tools : []).filter((t) => t && typeof t.name === 'string').slice(0, 500).map((t) => ({ name: t.name, description: typeof t.description === 'string' ? t.description.slice(0, 300) : '' })) }));
 
 // 하위 agent (12-01 E, 2.1.333 0단계 확인 · docs/specs/sidebar-automation-build-v1.md 2-1절): 원본 = stream 하나
-//   목록·상태 = system task_started(local_agent만)·task_progress·task_updated·task_notification. Agent tool_use 입력(종류·설명·지시)은 task_started에 같이 옴 → 따로 안 읽음
+//   목록·상태 = system task_started(AI가 일하는 작업 AGENT_TASKS: Agent 도구 · Workflow 실행)·task_progress·task_updated·task_notification. Agent tool_use 입력(종류·설명·지시)은 task_started에 같이 옴 → 따로 안 읽음
 //   대화 = parent_tool_use_id + agent_id(= task_id)가 붙은 완성 메시지 (--forward-subagent-text로 글도 옴. 부분 답 stream_event는 안 씀). 모르는 하위 agent의 것 = 버림
 //   상태 낱말 = running·done·failed·stopped (모르는 낱말 = 안 냄). st.tasks = task_id → {toolUseId}
+const AGENT_TASKS = new Set(['local_agent', 'local_workflow', 'remote_agent']); // 12-04: Workflow 실행(local_workflow, 종류 'workflow' · 설명 = workflow 이름)과 원격 agent(remote_agent)도 하위 agent 줄. 백그라운드 명령(local_bash)은 아님
+// 뒤에서 도는 작업 전체 (종류 무관) = system background_tasks_changed {tasks} 하나 → background {tasks:[{id, type, description}]}. 세션을 쉬게 둘지·끝낼 때 알릴지의 원본
+const bgTasks = (l) => (Array.isArray(l) ? l : []).filter((t) => t && typeof t.task_id === 'string').slice(0, 200).map((t) => ({ id: t.task_id, type: String(t.task_type || ''), description: String(t.description || t.workflow_name || '').slice(0, 200) }));
 const TASK_ST = { pending: 'running', running: 'running', completed: 'done', failed: 'failed', killed: 'stopped', stopped: 'stopped' };
 const taskUsage = (u) => (u && typeof u === 'object' ? { tokens: +u.total_tokens || 0, tools: +u.tool_uses || 0, ms: +u.duration_ms || 0 } : undefined);
 const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x?.type === 'text').map((x) => x.text).join('\n') : '');
 function agentTask(m, st, emit) {
   const id = typeof m.task_id === 'string' ? m.task_id : '', tasks = (st.tasks ||= new Map()); if (!id) return;
   if (m.subtype === 'task_started') {
-    if (m.task_type !== 'local_agent') return; // 백그라운드 명령 등 다른 작업은 하위 agent가 아님
+    if (!AGENT_TASKS.has(m.task_type)) return; // 백그라운드 명령 등 다른 작업은 하위 agent가 아님
     tasks.set(id, { toolUseId: String(m.tool_use_id || '') });
-    emit('agent_start', { id, toolUseId: String(m.tool_use_id || ''), type: String(m.subagent_type || ''), description: String(m.description || '').slice(0, 200), prompt: String(m.prompt || '').slice(0, AGENT_TEXT_MAX), background: m.is_backgrounded === true });
+    emit('agent_start', { id, toolUseId: String(m.tool_use_id || ''), type: String(m.subagent_type || (m.task_type === 'local_workflow' ? 'workflow' : '')), description: String(m.description || m.workflow_name || '').slice(0, 200), prompt: String(m.prompt || '').slice(0, AGENT_TEXT_MAX), background: m.is_backgrounded === true || m.task_type !== 'local_agent' });
     return;
   }
   if (!tasks.has(id)) return;
@@ -71,9 +74,10 @@ export const sideAnswer = (r) => (r.subtype === 'success'
 const RL_WINDOW = { five_hour: 'session', seven_day: 'weekly' }; // Claude 한도 종류 → 공통 칸 (get_usage five_hour·seven_day와 같은 짝, info.mjs)
 // stream-json 한 줄 → 공통 이벤트 (순수 번역, 시험 engine_claude). st = 세션 상태 {cur(지금 턴 id), echo, mine, started, inputs(요청 id → 입력), statusId(물어본 mcp_status 요청 id), sides(btw 요청 id)}
 //   emit(이름, 값) · reply(request_id, response) = control_response · mcp(msg) = 앱 도구 처리기 · status() = mcp_status를 묻고 요청 id를 돌려줌 (턴 끝마다) · side(요청 id, 답) = btw 답
-export function translate(m, st, { emit, reply, mcp, status, side }) {
+export function translate(m, st, { emit, reply, mcp, status, side, stopped }) {
   if (m.type === 'system' && m.subtype === 'init') { st.started = true; emit('session_start', {}); return; }
   if (m.type === 'system' && /^task_/.test(m.subtype || '')) { agentTask(m, st, emit); return; }
+  if (m.type === 'system' && m.subtype === 'background_tasks_changed') { emit('background', { tasks: bgTasks(m.tasks) }); return; }
   if ((m.type === 'assistant' || m.type === 'user') && m.parent_tool_use_id && !m.isReplay) { agentMsg(m, st, emit); return; } // 하위 agent 대화 (최상위 번역은 그대로)
   if (m.type === 'user' && !m.isReplay && !m.parent_tool_use_id && Array.isArray(m.message?.content)) { // 도구 결과 (tool_use id와 짝)
     for (const c of m.message.content) if (c?.type === 'tool_result') emit('tool_result', { id: c.tool_use_id, isError: !!c.is_error, text: resultText(c.content) });
@@ -112,9 +116,10 @@ export function translate(m, st, { emit, reply, mcp, status, side }) {
     emit('permission_request', { requestId: m.request_id, tool: r.tool_name, input: r.input, suggestion: sg ? { label: suggLabel(sg), opaque: sg } : null, ...claudeMcp(r.tool_name) });
     return;
   }
-  if (m.type === 'control_response') { // 우리가 보낸 요청의 답: mcp_status·btw만 읽음 (그 밖의 답·실패는 조용히 버림)
+  if (m.type === 'control_response') { // 우리가 보낸 요청의 답: mcp_status·btw·stop_task만 읽음 (그 밖의 답·실패는 조용히 버림)
     const r = m.response; if (!r) return;
     if (st.sides?.has(r.request_id)) { st.sides.delete(r.request_id); side?.(r.request_id, sideAnswer(r)); return; }
+    if (st.stops?.has(r.request_id)) { st.stops.delete(r.request_id); stopped?.(r.request_id, r.subtype === 'success'); return; } // 뒤 작업 멈춤 답 (v14): 성공 = true, 오류 = false. 진짜 2.1.336: 멈춤 = task_updated killed → task_notification stopped → background_tasks_changed → 성공 답 · 모르는 id도 성공 답 (12-05)
     if (!st.statusId || r.request_id !== st.statusId) return;
     st.statusId = null;
     if (r.subtype === 'success' && Array.isArray(r.response?.mcpServers)) emit('mcp_status', { servers: mcpServersOf(r.response.mcpServers) });
@@ -146,8 +151,9 @@ export function startSession(o, ctx) {
   const { argv, env, skillsRoot, mcpNames } = buildArgv(o, { sid: state.sid, resumed, port: ctx.port() });
   const child = spawnClaude(argv, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const ev = new EventEmitter();
-  const st = { cur: null, echo: false, mine: false, started: false, inputs: new Map(), sides: new Set() };
+  const st = { cur: null, echo: false, mine: false, started: false, inputs: new Map(), sides: new Set(), stops: new Set() };
   const sideWait = new Map(); // btw 요청 id → 답을 받을 곳 (끝나면 '세션 끝남')
+  const stopWait = new Map(); // 뒤 작업 멈춤 요청 id → 답을 받을 곳 (끝나면 false)
   let stderr = '', exitedRes;
   const s = { state, resumed, skillsRoot, alive: true, exited: new Promise((r) => { exitedRes = r; }), on: (n, fn) => { ev.on(n, fn); return s; } };
   const emit = (n, v) => { try { ev.emit(n, v); } catch (e) { console.error('[claude]', e?.message || e); } }; // 처리 중 오류가 서버를 죽이지 않게
@@ -164,6 +170,12 @@ export function startSession(o, ctx) {
     const id = 'side_' + crypto.randomUUID(); st.sides.add(id); sideWait.set(id, res); // 답보다 먼저 적어 둠
     write({ type: 'control_request', request_id: id, request: { subtype: 'side_question', question, ...(history.length ? { history } : {}) } });
   });
+  // 뒤 작업 하나 멈춤 (v14): Claude /tasks의 멈춤과 같은 control_request stop_task → 답을 기다림. 목록은 엔진이 다음 background_tasks_changed로 알림
+  s.stopTask = (id) => new Promise((res) => {
+    if (!s.alive) { res(false); return; }
+    const rid = 'stop_' + crypto.randomUUID(); st.stops.add(rid); stopWait.set(rid, res);
+    write({ type: 'control_request', request_id: rid, request: { subtype: 'stop_task', task_id: String(id) } });
+  });
   s.setModel = (model) => { control('model_', { subtype: 'set_model', model }); return true; }; // 11-27 (2.1.332 확인)
   s.setEffort = (effortLevel) => { control('effort_', { subtype: 'apply_flag_settings', settings: { effortLevel } }); return true; }; // 11-27 (2.1.332 확인)
   // 도는 세션의 Mode를 바로 바꿈 (2.1.332 확인, 11-26). 'claude'(플래그 없음)로는 못 바꿈 → false (쉬면 다시 띄움)
@@ -175,10 +187,10 @@ export function startSession(o, ctx) {
       if (n === 'mcp_status') { emit(n, { servers: v.servers.filter((x) => !mcpNames.includes(x.name)) }); return; } // Acora가 넣은 서버(앱 도구·Acora에서 추가한 MCP)는 엔진 것이 아님
       if (n !== 'session_start') { emit(n, v); return; }
       if (!s.state.started) { s.state = { ...s.state, started: true }; emit('session_start', { state: s.state }); } // 상태가 바뀔 때만 (이어 간 세션의 init마다 다시 쓰지 않음)
-    }, reply, mcp: o.appTools, status: () => control('mcp_status_', { subtype: 'mcp_status' }), side: (id, a) => { sideWait.get(id)?.(a); sideWait.delete(id); } });
+    }, reply, mcp: o.appTools, status: () => control('mcp_status_', { subtype: 'mcp_status' }), side: (id, a) => { sideWait.get(id)?.(a); sideWait.delete(id); }, stopped: (id, ok) => { stopWait.get(id)?.(ok); stopWait.delete(id); } });
   });
   child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-1500); });
-  const done = (code) => { if (!s.alive) return; s.alive = false; for (const r of sideWait.values()) r({ error: '세션 끝남' }); sideWait.clear(); emit('exit', { code, stderr, started: st.started }); exitedRes(code); };
+  const done = (code) => { if (!s.alive) return; s.alive = false; for (const r of sideWait.values()) r({ error: '세션 끝남' }); sideWait.clear(); for (const r of stopWait.values()) r(false); stopWait.clear(); emit('exit', { code, stderr, started: st.started }); exitedRes(code); };
   child.on('exit', done);
   child.on('error', (e) => { emit('error', { message: `claude를 띄우지 못함: ${e.code || e.message}` }); done(-1); });
   return s;

@@ -7,15 +7,27 @@
 //   빈칸 = 항목 type 'blank' + label (+ optional, 바로 써보기에서 사람이 채움). 작성자 이름은 꾸러미에 없음 = 서버 profiles(nickname)에서 읽음 (v9 B2)
 //   readme 소개 md 하나 (≤ README_MAX, 패널·크게 보기). 그림·첨부 주소 = 아래 주소 종류 표 (올린 꾸러미는 community:만)
 //   항목 type = 칸 태그 원본 shared/plan.mjs (v6 U8). 옛 태그(url·ban)도 받아 itemType으로 바꿔 읽음
-import { ANSWERS, KINDS, knownItemType, itemType, itemOptional } from './plan.mjs'; // 답변 형식 값 (12-02 T7)
-// 작업 유형 원본 하나 (v7 W1): Workflows 탭 · 카드 · 올리기 칩 · 도우미 · Supabase types 칸 (supabase/003_readme.sql 같은 5개)
-export const TYPES = [['research', '리서치'], ['marketing', '마케팅'], ['sales', '영업·고객'], ['ops', '운영'], ['dev', '툴·개발·데이터']];
+import { ANSWERS, KINDS, ITEM_DEFS, knownItemType, itemType, itemOptional, planCols } from './plan.mjs'; // 답변 형식 값 (12-02 T7)
+// 작업 유형 원본 하나 (v7 W1 · v13 7개): Community 탭 · 카드 · 올리기 칩 · 도우미 · Supabase types 칸 (supabase/005_community.sql 같은 7개, workflow·skill 같이 씀)
+export const TYPES = [['research', '리서치'], ['marketing', '마케팅'], ['sales', '영업·고객'], ['ops', '운영'], ['dev', '툴·개발·데이터'], ['design', '디자인'], ['video', '영상']];
 export const TYPE_KEYS = TYPES.map(([k]) => k);
 export const cleanTypes = (v) => [...new Set((Array.isArray(v) ? v : []).filter((k) => TYPE_KEYS.includes(k)))];
 export const PACK_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/;
 export const PACK_VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
 export const README_MAX = 200 * 1024; // 소개 md (바이트)
-export const README_HEADS = ['활용 목적', '특징', '결과물 미리보기', '단계 상세', '내 PC에서 하는 일']; // 기본 소개 ## 5개 (올리기 창 · AI 도구 workflow_upload_draft)
+// 기본 소개 양식 (v13): ## 7개 = 사이트 페이지 순서 (강제 아님). 올리기 창 · AI 도구 workflow_upload_draft가 같이 읽음
+//   블록 둘은 소개 글 속 빈 코드 블록: ```workflow = 이 꾸러미 단계 그림 (앱 = 캔버스, 사이트 = 도식) · ```prompt = 채팅용 프롬프트 (사이트에만 보임, 앱 설명 창은 안 그림)
+export const README_HEADS = ['결과물', '작동 방식', '프롬프트 만들기', '왜 이 방법인가', '내 상황에 맞게 쓰기', '쓰기 전에', '참고'];
+const HEAD_BLOCK = { '작동 방식': 'workflow', '프롬프트 만들기': 'prompt' };
+const fence = (lang, body = '') => `\`\`\`${lang}\n${body ? `${body}\n` : ''}\`\`\``;
+// 기본 소개 글: prompt = 프롬프트 블록에 미리 넣을 글 (올리기 창 = planPrompt(고른 workflow))
+export const readme0 = (prompt = '') => README_HEADS.map((h) => `## ${h}\n${HEAD_BLOCK[h] ? `\n${fence(HEAD_BLOCK[h], HEAD_BLOCK[h] === 'prompt' ? prompt : '')}\n` : ''}`).join('\n');
+// 소개 글 속 프롬프트 블록 글 (없으면 '') — 사이트 생성기·시험
+export const promptOf = (readme) => (/^```prompt[^\n]*\n([\s\S]*?)^```[ \t]*$/m.exec(String(readme || ''))?.[1] || '').trim();
+// workflow가 쓰는 skill (v13 D3): 꾸러미 skills = GitHub 저장소 'owner/repo' 목록 (소문자). 등록된 skill(skills 표 repo)과 맞으면 화면에서 이어짐
+export const SKILL_REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
+export const SKILLS_MAX = 8;
+export const cleanSkills = (v) => [...new Set((Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && SKILL_REPO.test(x.trim())).map((x) => x.trim().toLowerCase()))].slice(0, SKILLS_MAX);
 export const PACK_MAX = 1024 * 1024; // 꾸러미 전체 JSON (바이트, Supabase pack_small과 같은 값)
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 const bytes = (s) => new TextEncoder().encode(s).length;
@@ -78,8 +90,53 @@ export function checkPack(m, { id = null, version = null } = {}) {
         pos: { x: Number.isFinite(+n.pos?.x) ? Math.round(+n.pos.x) : i * 300, y: Math.round(+n.pos?.y || 0) } })), // x 0도 그대로 (위치 없을 때만 옆으로 늘어놓음)
       edges: edges.map((e) => ({ from: [e.from[0], e.from[1] === 'yes' || e.from[1] === 'no' ? e.from[1] : 'out'], to: [e.to[0], 'in'] })),
     },
-    readme,
+    readme, skills: cleanSkills(m.skills),
   };
+}
+
+// skill 한 줄 규격 (v13 D2, Supabase skills 표 = 주인이 등록): id 'skill.<이름>' (PACK_ID를 지남 → Saved·신뢰·그림 주소를 그대로 씀) · repo 'owner/repo' · ref 등록한 커밋 40자
+//   plugin = 저장소 안 플러그인 이름 (등록 도구가 설치 검사와 같은 함수로 찾아 적음) · readme = workflow와 같은 md (## 절)
+export const SKILL_ID = /^skill\.[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export function checkSkill(x) {
+  const bad = (why) => ({ error: why });
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return bad('skill이 객체가 아님');
+  if (typeof x.id !== 'string' || x.id.length > 80 || !SKILL_ID.test(x.id)) return bad('id 형식 (skill.<이름>)');
+  if (typeof x.repo !== 'string' || !SKILL_REPO.test(x.repo)) return bad('repo 형식 (owner/repo)');
+  if (typeof x.ref !== 'string' || !/^[0-9a-f]{40}$/.test(x.ref)) return bad('ref = 커밋 40자');
+  const plugin = str(x.plugin, 81); if (!plugin || plugin.length > 80) return bad('plugin 이름');
+  const title = str(x.title, 41); if (!title || title.length > 40) return bad('title 1~40자');
+  const readme = typeof x.readme === 'string' ? x.readme : '';
+  if (bytes(readme) > README_MAX) return bad(`readme ${README_MAX / 1024}KB 이하`);
+  return { id: x.id, repo: x.repo.toLowerCase(), ref: x.ref, plugin, title, summary: str(x.summary, 120), types: cleanTypes(x.types), readme };
+}
+
+// 단계 그림 → 채팅용 프롬프트 글 (v13, 규칙으로만 바꿈). 어느 AI 앱에나 붙여 쓰는 글 · 빈칸 = {{칸 이름}} (사이트가 입력칸으로 바꿈)
+//   쓰는 곳: 올리기 창이 프롬프트 블록에 미리 채움 (작성자가 고침) · 사이트 생성기는 블록 글만 보여 줌
+export function planPrompt({ title = '', summary = '', plan }) {
+  const { order } = planCols(plan), idx = new Map(order.map((n, i) => [n.id, i])), steps = order.filter((n) => n.kind !== 'start');
+  const num = new Map(steps.map((n, i) => [n.id, i + 1])), and = (ids) => ids.map((i) => `${num.get(i)}단계`).join('와 ');
+  const fwd = (e) => idx.get(e.to[0]) > idx.get(e.from[0]);
+  const blanks = [...new Set(packBlanks(plan).map((b) => b.label))], pauses = steps.some((n) => n.pause), loops = steps.some((n) => n.kind === 'branch');
+  const out = ['아래 업무 방식대로 일해 줘.', '', ...(title ? [`목표: ${title}`] : []), ...(summary ? [summary] : []), ...(title || summary ? [''] : [])];
+  if (blanks.length) out.push('[입력]', ...blanks.map((l) => `- ${l}: {{${l}}}`), '');
+  out.push('[진행 방식]', `- 아래 ${steps.length}단계를 순서대로 진행해. 단계가 끝날 때마다 한 일을 세 줄 안으로 보고하고 바로 다음 단계로 넘어가.`,
+    pauses ? "- '확인' 표시가 있는 단계 뒤에서만 멈추고 내 답을 기다려. 다른 곳에서는 묻지 말고 이어 가." : '- 중간에 묻지 말고 끝까지 진행해.',
+    ...(loops ? ['- 확인 단계의 조건을 채우지 못하면 적힌 단계로 돌아가 다시 해. 대충 끝내지 마.'] : []), '- 한 번에 다 못 하면 어디까지 했는지 밝히고, 내가 "계속"이라고 하면 이어서 해.');
+  for (const n of steps) {
+    const o = plan.edges.filter((e) => e.from[0] === n.id && num.has(e.to[0])), to = (port) => o.filter((e) => e.from[1] === port).map((e) => e.to[0]);
+    const inn = plan.edges.filter((e) => e.to[0] === n.id && num.has(e.from[0]) && fwd(e)).map((e) => e.from[0]), next = to('out'), branch = n.kind === 'branch';
+    out.push('', `## ${num.get(n.id)}단계${branch ? ' (확인)' : ''}. ${n.name || '단계'}${n.pause ? ' [확인]' : ''}`);
+    if (inn.length > 1) out.push(`${and(inn)}의 결과를 합쳐서 시작합니다.`);
+    for (const d of ITEM_DEFS) {
+      const its = (n.items || []).filter((x) => itemType(x.type) === d.type && (d.type === 'blank' || String(x.text || '').trim())); if (!its.length) continue;
+      out.push(`${branch && d.type === 'query' ? '조건' : d.type === 'blank' ? '입력' : d.name}:`, ...its.map((x) => (d.type === 'blank' ? `- ${x.label || '메모'}: {{${x.label || '메모'}}}` : `- ${String(x.text).trim().split('\n').join('\n  ')}`)));
+    }
+    const after = branch ? [to('yes').length && `그렇다면 ${and(to('yes'))}로 넘어갑니다.`, to('no').length && `아니라면 ${and(to('no'))}로 돌아가 다시 진행합니다.`].filter(Boolean)
+      : next.length > 1 ? [`다음 ${and(next)}는 서로 따로 진행합니다.`] : next.length === 1 && num.get(next[0]) !== num.get(n.id) + 1 ? [`다음은 ${num.get(next[0])}단계입니다.`] : [];
+    if (n.pause) after.push('이 단계가 끝나면 결과를 보여 주고, 내가 확인할 때까지 기다립니다.');
+    if (after.length) out.push(`→ ${after.join(' ')}`);
+  }
+  return out.join('\n').trim();
 }
 
 // 빈칸 목록 (바로 써보기 양식): [{node, i, label, text}]

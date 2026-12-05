@@ -24,7 +24,7 @@ import WfStart from './WfStart.jsx';
 import ProposalCard from './ProposalCard.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
 import QuestionCard, { withAnswered, isQuestion } from './QuestionCard.jsx';
-import { LiveLine, QueuedMsg, splitQueued } from './PanelChat.jsx';
+import { LiveLine, QueuedMsg, splitQueued, BgTasks, turnOn } from './PanelChat.jsx';
 import ChatSidePanel, { useSidePanelOpen, useConvAgents } from './ChatSidePanel.jsx'; // 채팅 옆 패널 (12-01 E)
 import { IconPanelR } from './icons.jsx';
 import { useStickToBottom } from './useStickToBottom.js';
@@ -46,7 +46,7 @@ const ERR = { AGENT_NAME_TAKEN: '이미 있는 이름이에요', INVALID_AGENT_N
 const TABS_KEY = 'acora.tabs.v2'; // { [ME]: { tabs, active } } 열린 탭 복원. 탭 띠에는 지금 보는 프로젝트(또는 프로젝트 밖)의 탭만 보임
 const KIND = { conv: '채팅', project: 'agent', dash: '아티팩트', auto: 'Automation', page: '화면', blank: '새 탭' }; // blank = 탭 줄 끝 + 로 연 새 탭 (11-29) = 시작 화면 (S1)
 // 11-27: Workflows·Plugins는 탭 안의 화면(page). 왼쪽 줄을 누르면 지금 탭에서 열림, Ctrl+클릭 = 새 탭 (12-01 App 관리 = archive/app-manage/)
-const PAGES = { workflows: 'Workflows', plugins: 'Plugins', automations: 'Automation' };
+const PAGES = { workflows: 'Community', plugins: 'Plugins', automations: 'Automation' };
 // 새 agent 기본 이름 (서버 규칙: 2~20자, 공백·기호 없음, 'AI'로 시작 금지)
 const agentName = (n) => (n === 1 ? '새agent' : `새agent${n}`);
 // 새 탭으로 열기 의도: 직전 클릭이 Ctrl(Cmd)+클릭·가운데 클릭이었는지 (화면 안 링크·목록 어디서든 같은 규칙. 비동기 열기도 0.8초 안이면 인정)
@@ -401,7 +401,7 @@ export default function AgentWorkspace({ ME = '@나', navRef, onNav }) {
             )}
           </div>
           <div className="aw-quick">
-            <div className={`aw-row ${active === 'page:workflows' ? 'on' : ''}`} role="button" tabIndex={0} data-side-workflows title="할 수 있는 일 찾기 · 바로 써보기" onClick={() => open('page', 'workflows')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'workflows'); }}><IconCompass size={16} /><span className="aw-ellipsis">Workflows</span></div>
+            <div className={`aw-row ${active === 'page:workflows' ? 'on' : ''}`} role="button" tabIndex={0} data-side-workflows title="workflow · skill 찾기" onClick={() => open('page', 'workflows')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'workflows'); }}><IconCompass size={16} /><span className="aw-ellipsis">Community</span></div>
             <div className={`aw-row ${active === 'page:automations' ? 'on' : ''}`} role="button" tabIndex={0} data-side-automations title="내 Automation 전부" onClick={() => open('page', 'automations')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'automations'); }}><IconClock size={16} /><span className="aw-ellipsis">Automation</span></div>
             <div className={`aw-row ${active === 'page:plugins' ? 'on' : ''}`} role="button" tabIndex={0} data-side-plugins title="플러그인 보기" onClick={() => open('page', 'plugins')} onKeyDown={(e) => { if (e.key === 'Enter') open('page', 'plugins'); }}><IconPlug size={16} /><span className="aw-ellipsis">Plugins</span></div>
           </div>
@@ -530,6 +530,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onPromoted,
       if (typeof d.doing === 'string' || Array.isArray(d.queue)) setData((x) => ({ ...x, ...(typeof d.doing === 'string' ? { doing: d.doing } : {}), ...(Array.isArray(d.queue) ? { queue: d.queue } : {}) }));
       if (typeof d.partial === 'string') setPartial(d.partial);
       if (d.working === false) setPartial('');
+      if (Array.isArray(d.bg)) setData((x) => ({ ...x, bg: d.bg, turn: d.turn || '' })); // 뒤 작업 흉내 (v14)
       if (Array.isArray(d.approvals)) setData((x) => ({ ...x, approvals: d.approvals })); // 승인 메시지 흉내 (진짜 claude 없이)
     };
     window.addEventListener('acora:test-msg', on); window.addEventListener('acora:test-live', onLive);
@@ -544,7 +545,7 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onPromoted,
       if (m.type === 'CONV_DELTA' && m.convId === convId && typeof m.text === 'string') setPartial(m.text);
       if (m.type === 'CONV_UPDATED' && m.convId === convId) {
         if ((m.messageId || !m.working || m.plan) && !m.agents) load(); // 한 번만 (plan: 계획 상태가 바뀜 · agents: 하위 agent만 바뀜 = 옆 패널이 읽음)
-        else setData((d) => ({ ...d, working: m.working, steps: m.steps || [], queue: m.queue || [], doing: m.doing || '', turn: m.turn || '' }));
+        else setData((d) => ({ ...d, working: m.working, steps: m.steps || [], queue: m.queue || [], doing: m.doing || '', turn: m.turn || '', bg: m.bg || [] }));
       }
       if (m.type === 'DOMAIN_MUTATED' && /^APPROVAL_/.test(m.mutation)) load();
     };
@@ -695,17 +696,18 @@ export function ConvPane({ convId, ME, agents, flash, onOpenProject, onPromoted,
               : x.m.wfStart ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><WfStart msg={x.m} conv={data.conv} onStart={sendPlan} onEdit={(plan) => { loadPlanDraft(`conv:${convId}`, plan); setMode('plan'); }} /></div>
               : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} onPanel={setPanel} panelKey={panel?.key} acts convId={convId} />))}
             {pending.map((a) => (isQuestion(a) ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
-            {data.working && <LiveLine data={data} />}
-            {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
+            {turnOn(data) && <LiveLine data={data} />}
+            {turnOn(data) && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
             <PlanPauseCard conv={data.conv} convId={convId} ME={ME} messages={testMsgs.length ? [...data.messages, ...testMsgs] : data.messages} onContinue={() => planAct('continue')} onFix={post} flash={flash} />
             <LimitLine conv={data.conv} ME={ME} flash={flash} />
             {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
+            <BgTasks bg={data.bg} convId={convId} ME={ME} flash={flash} />
           </div>
         </div>
-        <JumpBottom stuck={stuck} working={!!data.working} onClick={toBottom} />
+        <JumpBottom stuck={stuck} working={turnOn(data)} onClick={toBottom} />
         <div className="aw-composer-wrap">
           <Composer convId={convId} conv={data.conv} agent={(agents || []).find((a) => a.id === data.conv?.projectId) || null} started={data.messages.length > 0} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText}
-            onSend={send} onStop={stop} working={data.working} placeholder={placeholder} inputId={`msg-${convId}`} flash={flash} onChanged={load}
+            onSend={send} onStop={stop} working={turnOn(data)} placeholder={placeholder} inputId={`msg-${convId}`} flash={flash} onChanged={load}
             planEditor={<PlanEditor dkey={`conv:${convId}`} onSend={sendPlan} />} />
         </div>
       </div>

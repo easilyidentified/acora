@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { api, q, when, onSse } from './awUtil.js';
+import { api, q, when, onSse, stopTask } from './awUtil.js';
 import { IconChevron, IconClock, IconPlus, IconX } from './icons.jsx';
 import { StatusMark } from '../status.jsx';
 import ChatMessage, { stepText, lastTool, StepList } from './ChatMessage.jsx';
@@ -38,6 +38,35 @@ const writeKey = (k, v) => { try { localStorage.setItem(k, v); } catch { /* 저�
 const EMPTY = { conv: null, messages: [], approvals: [], working: false, steps: [], queue: [], doing: '' };
 
 // ---- [마] 대화 화면·패널 공용 ----
+// 뒤에서 도는 작업 (v14): 서버 bg = 엔진이 알려 준 목록 그대로. 칩 = 'n개', 누르면 줄마다 멈춤 (Claude /tasks의 멈춤과 같은 stop_task)
+const BG_WORD = { local_bash: '명령', local_agent: 'Sub Agent', local_workflow: 'Workflow', remote_agent: '원격 agent' };
+export function BgTasks({ bg, convId, ME, flash }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState('');
+  if (!bg?.length) return null;
+  const stop = (id) => {
+    setBusy(id);
+    stopTask(convId, ME, id).then((d) => { if (!d?.stopped) flash?.('멈추지 못했어요'); })
+      .catch((e) => flash?.(`멈추지 못했어요 (${e.reason || e.message})`)).finally(() => setBusy(''));
+  };
+  return (
+    <div className="aw-msg">
+      <div className={`cm-steps ${open ? 'open' : ''}`} data-bg>
+        <button type="button" className="cm-live" data-bg-chip aria-expanded={open} title={open ? '접기' : '목록'} onClick={() => setOpen((o) => !o)}>
+          <StatusMark st={{ s: 'working' }} /><span className="cm-live-t">{`백그라운드 작업 ${bg.length}개`}</span><IconChevron size={12} />
+        </button>
+        {open && <ul className="bg-list" data-bg-list>{bg.map((t) => (
+          <li key={t.id} data-bg-task={t.id} title={[BG_WORD[t.type] || t.type, t.description].filter(Boolean).join(' · ')}>
+            <span className="aw-ellipsis">{t.description || BG_WORD[t.type] || t.type}</span>
+            <button type="button" className="ib" data-bg-stop={t.id} aria-label="멈춤" title="멈춤" disabled={busy === t.id} onClick={() => stop(t.id)}><span className="cmp-stop" /></button>
+          </li>))}</ul>}
+      </div>
+    </div>
+  );
+}
+// 지금 턴이 도는가: working에는 뒤 작업도 들어감(목록·Bots '일하는 중') → 턴 없이 뒤 작업만이면 진행 줄·멈춤 버튼 없음 (Claude Esc = 턴만)
+export const turnOn = (d) => !!d.working && !(d.bg?.length && !d.turn && !(d.queue || []).length);
+
 // 진행 한 줄 = 서버 doing (쉬운 말). 없으면 마지막 단계, 그것도 없으면 '생각 중'
 // 11-25: 줄을 누르면 이 턴에 한 단계 전부 (도구 · 무엇 · 명령) 펼침
 export function LiveLine({ data }) {
@@ -121,6 +150,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
       if (typeof d.doing === 'string' || Array.isArray(d.queue)) setData((x) => ({ ...x, ...(typeof d.doing === 'string' ? { doing: d.doing } : {}), ...(Array.isArray(d.queue) ? { queue: d.queue } : {}) }));
       if (typeof d.partial === 'string') setPartial(d.partial);
       if (d.working === false) setPartial('');
+      if (Array.isArray(d.bg)) setData((x) => ({ ...x, bg: d.bg, turn: d.turn || '' }));
       if (Array.isArray(d.approvals)) setData((x) => ({ ...x, approvals: d.approvals }));
     };
     window.addEventListener('acora:test-msg', on); window.addEventListener('acora:test-live', onLive);
@@ -131,7 +161,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
     if (m.type === 'CONV_DELTA' && m.convId === convId && typeof m.text === 'string') setPartial(m.text);
     if (m.type === 'CONV_UPDATED' && m.convId === convId) {
       if (m.messageId || !m.working || m.plan) load();
-      else setData((d) => ({ ...d, working: m.working, steps: m.steps || [], queue: m.queue || [], doing: m.doing || '', turn: m.turn || '' }));
+      else setData((d) => ({ ...d, working: m.working, steps: m.steps || [], queue: m.queue || [], doing: m.doing || '', turn: m.turn || '', bg: m.bg || [] }));
     }
     if (m.type === 'DOMAIN_MUTATED' && /^APPROVAL_/.test(m.mutation)) load();
   }), [convId, load]);
@@ -243,16 +273,17 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
             : x.m.wfStart ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><WfStart msg={x.m} conv={data.conv} onStart={sendPlan} onEdit={(plan) => { loadPlanDraft(`pc:${storeKey}:${convId}`, plan); setMode('plan'); }} /></div>
             : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} acts convId={convId} />))}
           {pending.map((a) => (isQuestion(a) ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
-          {data.working && <LiveLine data={data} />}
-          {data.working && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
+          {turnOn(data) && <LiveLine data={data} />}
+          {turnOn(data) && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}
           <PlanPauseCard conv={convId ? data.conv : null} convId={convId} ME={ME} messages={convId ? [...data.messages, ...testMsgs] : []} onContinue={() => planAct('continue')} onFix={post} flash={flash} />
           <LimitLine conv={convId ? data.conv : null} ME={ME} flash={flash} />
           {queued.map((m) => <QueuedMsg key={m.id} msg={m} convId={convId} ME={ME} flash={flash} onDone={load} />)}
+          <BgTasks bg={data.bg} convId={convId} ME={ME} flash={flash} />
         </div>
       </div>
-      <JumpBottom stuck={stuck} working={!!data.working} onClick={toBottom} />
+      <JumpBottom stuck={stuck} working={turnOn(data)} onClick={toBottom} />
       <div className="av-composer">
-        <Composer convId={convId || null} conv={data.conv} agent={null} started={(data.messages || []).length > 0} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText} onSend={send} onStop={stop} working={data.working}
+        <Composer convId={convId || null} conv={data.conv} agent={null} started={(data.messages || []).length > 0} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText} onSend={send} onStop={stop} working={turnOn(data)}
           placeholder={placeholder} flash={flash} onChanged={load} inputProps={{ 'data-pc-input': '', disabled: convId === null, title: tip }} sendProps={{ 'data-pc-send': '' }}
           planEditor={convId !== null ? <PlanEditor dkey={`pc:${storeKey}:${convId}`} onSend={sendPlan} /> : null} />
       </div>

@@ -136,7 +136,7 @@
 .aw-crumb:hover { color: var(--muted); }
 .aw-crumb { font-weight: 400; color: var(--muted); }
 .aw-msgs-scroll { flex: 1; min-height: 0; overflow: auto; }
-.aw-msgs { max-width: 760px; margin: 0 auto; padding: 32px 24px; display: flex; flex-direction: column; gap: var(--msg-gap, 28px); zoom: var(--msg-scale, 1); } /* 간격·글자 크기 = 테마 조절 (src/themePrefs.js) */
+.aw-msgs { max-width: 760px; margin: 0 auto; padding: 32px 24px; display: flex; flex-direction: column; gap: var(--msg-gap, 28px); zoom: var(--msg-scale, 1); } /* 간격·글자 크기 = 테마 조절 (src/themePrefs.js). zoom 안은 화면 좌표·vw·vh가 배율만큼 어긋남 → 화면 단위 창(겹침창·팝업)은 createPortal로 body에, 대화 속 캔버스는 plan.css가 배율 되돌림 (v14, 시험 msg_scale_ui·card_editor_ui K8) */
 .aw-msg { display: flex; flex-direction: column; gap: 10px; }
 .aw-bubble { line-height: 1.75; white-space: pre-wrap; word-break: break-word; }
 .aw-msg.me { align-items: flex-end; }

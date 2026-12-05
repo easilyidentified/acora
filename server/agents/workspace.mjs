@@ -295,9 +295,13 @@ export function createWorkspace(ctx) {
   const procs = new Map(); // `${agentId|default}:${convId}` → proc
   const makeId = (p) => `${p}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
   const err = (code, msg) => Object.assign(new Error(msg), { statusCode: code });
-  const busy = (p) => !!p.cur || p.inbox.length > 0 || !!p.wait; // p.wait = 단계가 남긴 하위 agent를 기다림 (v5 S2): 쉬어도 세션을 끝내지 않음
+  const busy = (p) => !!p.cur || p.inbox.length > 0 || !!p.wait || p.bg.length > 0; // p.wait = 단계가 남긴 하위 agent를 기다림 (v5 S2): 쉬어도 세션을 끝내지 않음
+  // p.bg = 엔진이 알려 준 뒤에서 도는 작업 (background 이벤트, 12-04): 턴이 끝났어도 세션에 일이 남음 → 쉬다 끝내지 않음 · 화면 '일하는 중' · 저장 conv.bg (앱이 꺼져도 알리게)
+  //   세션이 끝나면(중단·종료·앱 꺼짐) conv.bgLost = 끊긴 작업 이름 + 대화에 한 줄 → 다음 말 앞에 AI에게도 알림 (bgNote)
   // 화면의 '일하는 중': 계획이 멈춰(paused) 기다리는 동안 대기열만 있으면 아님 (busy는 세션 정리용으로 그대로)
-  const live = (p) => !!p.cur || (p.inbox.length > 0 && !(planRunning(p.convId) && !p.inbox.some((t) => t.plan)));
+  const live = (p) => !!p.cur || p.bg.length > 0 || (p.inbox.length > 0 && !(planRunning(p.convId) && !p.inbox.some((t) => t.plan)));
+  const bgNames = (l) => l.map((t) => t.description || t.type || '작업').slice(0, 5).join(', ') + (l.length > 5 ? ` 외 ${l.length - 5}개` : '');
+  const BG_LOST = (l) => `뒤에서 돌던 작업 ${l.length}개가 끝나기 전에 세션이 끝났어요 (${bgNames(l)}). 이어서 하려면 다시 맡겨 주세요.`;
   const retire = (p) => { if (procs.get(p.key) === p) procs.delete(p.key); p.s.close(); };
   // 프로세스 상한 (registry.room()이 놀고 있는 세션부터 끝내 자리를 만듦)
   registry?.share?.({ count: () => procs.size, evictIdle: () => { const p = [...procs.values()].find((q) => !busy(q) && !q.pending.size); if (p) retire(p); return !!p; },
@@ -318,7 +322,7 @@ export function createWorkspace(ctx) {
   const toOwner = (owner, ev) => sendSseTo((cl) => cl.as === owner, ev);
   const convEvent = (conv, extra = {}) => {
     const p = [...procs.values()].find((q) => q.convId === conv.id);
-    const ev = { type: 'CONV_UPDATED', convId: conv.id, working: !!p && live(p), steps: p?.steps || [], queue: queueOf(p), doing: p?.doing || '', turn: p?.cur?.qid || '', ...extra };
+    const ev = { type: 'CONV_UPDATED', convId: conv.id, working: !!p && live(p), steps: p?.steps || [], queue: queueOf(p), doing: p?.doing || '', turn: p?.cur?.qid || '', bg: p?.bg || [], ...extra };
     if (!conv.app) { toOwner(conv.owner, ev); return; }
     // 앱 대화: 제목·바뀐 글(id·authorType·text·createdAt)을 실어 앱이 다시 읽지 않게 함 (글을 못 찾으면 그대로 보냄)
     loadDomainStore().then((d) => {
@@ -351,10 +355,12 @@ export function createWorkspace(ctx) {
   const agentLive = (c) => (c.agents || []).some((a) => a.status === 'running');
   // 답을 기다리던 btw도 '실패' (답은 엔진 프로세스에서만 옴, 12-01 G5)
   const btwLive = (c) => (c.btw || []).some((x) => x.status === 'pending');
-  const ready = loadDomainStore().then((d0) => (Array.isArray(d0.convs) && !d0.convs.some((c) => c.run?.status === 'running' || c.run?.status === 'paused' || agentLive(c) || btwLive(c)) ? null
-    : mutateDomain((d) => { d.convs ||= []; for (const c of d.convs) { if (c.run?.status === 'running' || c.run?.status === 'paused') endRun(c.run, 'stopped'); if (agentLive(c)) stopAgents(c); for (const x of c.btw || []) if (x.status === 'pending') Object.assign(x, { status: 'failed', error: '세션 끝남' }); } }))).catch(log);
+  const bgDead = []; // 앱이 꺼지며 끊긴 뒤 작업이 있던 대화 → 시작 때 한 줄 남김
+  const ready = loadDomainStore().then((d0) => (Array.isArray(d0.convs) && !d0.convs.some((c) => c.run?.status === 'running' || c.run?.status === 'paused' || agentLive(c) || btwLive(c) || c.bg?.length) ? null
+    : mutateDomain((d) => { d.convs ||= []; for (const c of d.convs) { if (c.run?.status === 'running' || c.run?.status === 'paused') endRun(c.run, 'stopped'); if (agentLive(c)) stopAgents(c); if (c.bg?.length) { c.bgLost = c.bg; delete c.bg; bgDead.push({ c, name: (d.agents || []).find((a) => a.id === c.projectId)?.name || 'AI' }); } for (const x of c.btw || []) if (x.status === 'pending') Object.assign(x, { status: 'failed', error: '세션 끝남' }); } }))).catch(log);
 
   // ---------- 대화 저장 ----------
+  ready.then(() => { for (const { c, name } of bgDead) addMessage(c, { author: name, authorType: 'agent', text: BG_LOST(c.bgLost), failed: true }).catch(log); }).catch(log);
   async function addMessage(conv, fields) {
     const m = await mutateDomain((d) => {
       const msg = { id: makeId('MSG'), channelId: 'conv:' + conv.id, createdAt: new Date().toISOString(), ...fields };
@@ -443,7 +449,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       appTools: tools?.(a || { id: 'assistant', name: 'AI', owner: conv.owner }, { readOnly: wf, convId: conv.id }) || null,
       caps: caps.forSession({ readOnly: wf, convId: conv.id, engine: eid }) }); // rules.json·mcp.json·스킬·훅 (세션마다 다시 읽음) → 번역기가 엔진 설정으로
     if (!s.resumed) { sessOf(eid)[key] = s.state; saveSess(eid); }
-    const p = { key, engine: eid, convId: conv.id, conv, agent: a, s, skillsRoot: s.skillsRoot, cur: null, inbox: [], texts: [], steps: [], subs: new Set(), wait: null, partial: '', dt: null, pending: new Map(), timer: null, resumed: s.resumed, mode, ui: uiKey(), opts: optsKey(conv, a) };
+    const p = { key, engine: eid, convId: conv.id, conv, agent: a, s, skillsRoot: s.skillsRoot, cur: null, inbox: [], texts: [], steps: [], subs: new Set(), bg: [], wait: null, partial: '', dt: null, pending: new Map(), timer: null, resumed: s.resumed, mode, ui: uiKey(), opts: optsKey(conv, a) };
     for (const n of EVENTS) s.on(n, (v) => Promise.resolve().then(() => onEvent(p, n, v || {})).catch(log)); // 처리 중 오류가 서버를 죽이지 않게
     procs.set(key, p);
     return p;
@@ -469,6 +475,10 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       if (!eng.installed()) { await fail(`이 대화의 엔진(${eng.label})이 설치되어 있지 않아요.`); return; }
       if (!room()) { await fail('지금 일하는 AI가 많아 시작하지 못했어요. 잠시 뒤 다시 보내 주세요.'); return; }
       try { p = spawnProc(conv, a); } catch (e) { if (!e.reason) throw e; await fail(e.reason); return; } // 작업 폴더 없음 등 한 줄 오류 (Agent·Bots·Automation 대화 모두 이 길)
+      if (conv.bgLost?.length) { // 앞 세션이 뒤 작업을 남긴 채 끝남 → AI에게도 알림 (한 번)
+        text = `[알림] 앞서 뒤에서 돌리던 작업(${bgNames(conv.bgLost)})이 끝나기 전에 세션이 끝나 중단됐음. 어디까지 됐는지 먼저 확인하고, 주인에게 알린 뒤 필요하면 다시 시작할 것.\n\n` + text;
+        await mutateDomain((x) => { const c = findConv(x, conv.id); if (!c?.bgLost) return false; delete c.bgLost; return true; }).catch(log);
+      }
       if (!p.resumed) { // 새 세션이면 앞 대화를 붙임
         const prev = (d.messages || []).filter((m) => m.channelId === 'conv:' + conv.id).slice(-9, -1);
         if (prev.length) text = '이 대화의 앞 내용:\n' + prev.map((m) => `- ${m.authorType === 'human' ? '주인' : 'AI'}: ${m.text}`).join('\n') + '\n\n' + text;
@@ -514,6 +524,12 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     else if (n === 'usage' && v.limits) noteUsage(p.engine, v.limits); // 대화 중 한도 알림 → 그 엔진의 '마지막 사용량' 하나 (입력칸 사용량 창, 12-02 R2) // 엔진이 알려 준 MCP 상태·도구 → 그 엔진의 '마지막 결과 파일' (Plugins 커넥터 줄, 12-02 C3)
     else if (n === 'limit') { if (p.cur) p.cur.limit = { resetsAt: typeof v.resetsAt === 'string' && !isNaN(Date.parse(v.resetsAt)) ? v.resetsAt : null }; } // 이 턴이 엔진 한도로 막힘 (v5 S3, 턴 끝에서 limitAfter)
     else if (/^agent_(start|update|end|message)$/.test(n)) { subNote(p, n, v); await agentEvent(p, n, v); } // 하위 agent (채팅 옆 패널 Sub Agent, 12-01 E · 단계 끝 셈 v5 S2)
+    else if (n === 'background') { // 뒤에서 도는 작업 목록이 바뀜: 남아 있으면 쉬는 시계를 멈추고, 다 끝나면 다시 잼
+      p.bg = v.tasks; clearTimeout(p.timer);
+      await mutateDomain((d) => { const c = findConv(d, p.convId); if (!c || (!c.bg?.length && !p.bg.length)) return false; if (p.bg.length) c.bg = p.bg; else delete c.bg; return true; }).catch(log);
+      convEvent(p.conv);
+      if (!busy(p)) { if (p.agent) broadcastSse({ type: 'AGENT_STATUS', agentId: p.agent.id, state: 'idle' }); arm(p); }
+    }
     else if (n === 'todo') setTodos({ convId: p.convId, todos: v.todos }).catch(log); // 엔진 내장 할 일 목록 (앱 도구 todo_set과 같은 길. Claude는 내장을 끄고 todo_set만)
     else if (n === 'tool_use') {
       addStep(p, stepOf(v.mcp?.server ? `mcp__${v.mcp.server}__${v.mcp.tool}` : v.name, v.input, v.id)); p.doing = doingOf(v.name, v.input); convEvent(p.conv); // 외부 도구 단계 = 번역기가 준 정체로 (화면이 엔진별 이름 머리를 몰라도 되게)
@@ -639,8 +655,10 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     for (const [id, v] of p.pending) { clearTimeout(v.expire); v.settle({ behavior: 'deny', message: '세션이 끝났습니다.' }); resolveApproval(id, 'expired'); }
     for (const t of [p.cur, ...p.inbox]) t?.done?.({ ok: false, error: `작업 중 종료됨 ${stderr.trim().slice(-200)}`.trim() });
     if (p.cur || p.inbox.length) addMessage(p.conv, { author: p.agent ? p.agent.name : 'AI', authorType: 'agent', text: `작업 중 종료됐어요. 다시 보내 주세요. ${stderr.trim().slice(-300)}`.trim(), failed: true }).catch(log);
+    const lost = p.bg; p.bg = [];
+    if (lost.length) addMessage(p.conv, { author: p.agent ? p.agent.name : 'AI', authorType: 'agent', text: BG_LOST(lost), failed: true }).catch(log); // 조용히 끊기지 않게: 사람에게 한 줄 (AI에게는 다음 말 앞에 bgLost)
     p.cur = null; dropQueue(p); p.steps = []; p.stepBytes = 0; convEvent(p.conv);
-    mutateDomain((d) => { const c = findConv(d, p.convId); if (c && agentLive(c)) { stopAgents(c); return true; } return false; }).then((r) => { if (r.result) convEvent(p.conv, { agents: true }); }).catch(log); // 엔진 프로세스와 함께 하위 agent도 끝남
+    mutateDomain((d) => { const c = findConv(d, p.convId); if (!c) return false; const had = agentLive(c) || !!c.bg?.length || lost.length > 0; if (agentLive(c)) stopAgents(c); delete c.bg; if (lost.length) c.bgLost = lost; return had; }).then((r) => { if (r.result) convEvent(p.conv, { agents: true }); }).catch(log); // 엔진 프로세스와 함께 하위 agent도 끝남
     if (planOn.has(p.convId) && planBusy) planEnd(p.convId, 'stopped').catch(log);
   }
   // 이 세션에서 기다리는 앱 쪽 질문(ask_user)을 거절·만료로 끝냄 (중단·턴 끝). 엔진 요청(reqId 있음)은 엔진이 request_cancel로 알려 줌
@@ -1079,7 +1097,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   };
   // 이 주인의 대화 세션 멈춤
   // keepQueue: 지금 답만 멈추고 대기열은 남김 (대화 화면의 멈춤 버튼). 모두 멈춤·권한 모드 변경은 대기열도 비움
-  const stopConv = (q, keepQueue = false) => { if (keepQueue ? !q.cur : !busy(q)) return false; if (!keepQueue) dropQueue(q); if (q.cur) interrupt(q); return true; };
+  const stopConv = (q, keepQueue = false) => { if (keepQueue ? !q.cur : !(q.cur || q.inbox.length || q.wait)) return false; if (!keepQueue) dropQueue(q); if (q.cur) interrupt(q); return true; }; // 뒤 작업(q.bg)은 안 끊음 = Claude Esc와 같음. 하나씩 멈춤은 stopTask (v14)
 
   // 대화 고르기 값 검사 (입력칸 Mode · 엔진·모델·생각 깊이): PUT /mode · PUT /opts · 대화 만들기(POST /api/convs)가 같이 씀. 사람만
   //   Mode 넓히기(auto·acceptEdits·null)는 바탕화면 앱 화면만, 조이기(manual·plan)는 사람이면 됨. 엔진 = 등록 + 설치된 것만
@@ -1233,6 +1251,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const b = await readJsonBody(req), c = ownConv(await loadDomainStore(), vm[1], b.as);
       const q = [...procs.values()].find((x) => x.convId === c.id);
       // turn(지금 답의 글 id, 화면이 보냄)이 지금 것과 다르면 멈추지 않음 (두 번 눌러 다음 말까지 멈추지 않게)
+      if (typeof b.task === 'string') { sendJson(res, 200, { ok: true, stopped: (await stopTask(c.id, b.task.slice(0, 200))) ? 1 : 0 }); return true; } // {task} = 뒤 작업 하나 (v14)
       const same = !b.turn || (q?.cur && q.cur.qid === b.turn);
       sendJson(res, 200, { ok: true, stopped: q && same && stopConv(q, true) ? 1 : 0 }); return true;
     }
@@ -1279,7 +1298,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const { agents: _ag, btw: _bt, ...c1 } = c; // 하위 agent 기록은 GET …/agents 한 곳 (12-01 E) · btw는 GET …/btw (G5)
       const cv = { ...c1, engine, aiBase: aiOpts(engine, null, ag?.ai, d.ai) }; // aiBase = 이 대화에서 고르지 않았을 때 쓰는 모델·생각 깊이 (agent → 앱 기본값, 입력칸 표시)
       sendJson(res, 200, { ok: true, conv: c.plans?.length > 5 ? { ...cv, plans: c.plans.filter((x, i) => i >= c.plans.length - 5 || x.id === c.run?.planId || x.id === c.barPlan) } : cv, messages: (d.messages || []).filter((m) => m.channelId === 'conv:' + c.id),
-        approvals: (d.approvals || []).filter((a) => a.convId === c.id), working: !!q && live(q), steps: q?.steps || [], partial: (q?.cur && q.partial) || '', queue: queueOf(q), doing: q?.doing || '', turn: q?.cur?.qid || '' });
+        approvals: (d.approvals || []).filter((a) => a.convId === c.id), working: !!q && live(q), steps: q?.steps || [], partial: (q?.cur && q.partial) || '', queue: queueOf(q), doing: q?.doing || '', turn: q?.cur?.qid || '', bg: q?.bg || [] });
       return true;
     }
     if (vm && vm[2] === 'messages' && M === 'POST') {
@@ -1584,7 +1603,9 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   const appSay = (conv, text, as, app) => say(conv, text, as, undefined, app.style ? `\n\n[이 화면에서의 말투] ${app.style}` : '', { viaApp: app.id, appSource: app.source });
   // 앱용 (server/apps.mjs conv.stop·conv.rename): 권한·주인 확인은 부르는 쪽. 답하는 중이면 멈춤 (대기열은 둠, 화면 멈추기 버튼과 같은 경로)
   const stopByConv = (convId) => { const q = [...procs.values()].find((x) => x.convId === convId); return !!q && stopConv(q, true); };
+  // 뒤 작업 하나 멈춤 (v14): 그 대화에 살아 있는 세션이 있으면 엔진에 그대로 넘김 (멈출 수 있는지는 엔진이 정함, 미리 거르지 않음). 엔진에 길이 없으면 false
+  const stopTask = async (convId, id) => { const q = [...procs.values()].find((x) => x.convId === convId); return !!q?.s.stopTask && !!id && (await q.s.stopTask(String(id)).catch(() => false)) === true; };
   const renameConv = (convId, title) => mutate('CONVS_UPDATED', (d) => { const c = (d.convs || []).find((x) => x.id === convId); if (!c) return null; c.title = title; delete c.autoTitle; return c; }); // 직접 붙인 제목은 자동 제목이 덮지 않음
   const uiChanged = () => { for (const q of [...procs.values()]) arm(q); }; // 생성형 UI 설정이 바뀜: 쉬는 세션은 지금 끝냄, 일하는 세션은 이 턴 뒤 (다음 말부터 새 지시)
-  return { startPlan, resumePlan, limitTick, propose, showParts, askUser, setTodos, setWfPacks: (f) => { wfPacks = f; }, uiChanged, route, quit, dropConvs, deleteConv, permChanged, newConv, appSay, stopByConv, renameConv, modeFor, setTools: (f) => { tools = f; }, convWorking: (id) => [...procs.values()].some((q) => q.convId === id && busy(q)) };
+  return { startPlan, resumePlan, limitTick, propose, showParts, askUser, setTodos, setWfPacks: (f) => { wfPacks = f; }, uiChanged, route, quit, dropConvs, deleteConv, permChanged, newConv, appSay, stopByConv, stopTask, renameConv, modeFor, setTools: (f) => { tools = f; }, convWorking: (id) => [...procs.values()].some((q) => q.convId === id && busy(q)) };
 }

@@ -187,7 +187,7 @@ function ModeRow({ c }) {
   const pick = (m) => { setErr(''); setPermMode(m, c.ME).then((d) => c.onPerm(d.mode)).catch((e) => setErr(ERR_LINE(e))); };
   return <><Seg value={c.perm} opts={MODE_OPTS} label="기본 Mode" hook="perm-pick" onPick={pick} />{err && <div className="aw-error st-err" data-perm-err>{err}</div>}</>;
 }
-// 기본 엔진·모델·깊이 (P4). 공통 AI(제목·요약·Workflows 도우미)도 이 엔진을 따름 (v3 S5)
+// 기본 엔진·모델·깊이 (P4). 공통 AI(제목·요약·Community 도우미)도 이 엔진을 따름 (v3 S5)
 function ModelRow({ c }) {
   const { ai } = useEngines();
   const [err, setErr] = useState('');
@@ -299,7 +299,7 @@ const ROWS = [
   { cat: 'ai', id: 'engines', C: EngineRows },
   { cat: 'ai', id: 'engine-opts', C: EngineOptRows },
   { cat: 'ai', grp: '기본값', id: 'mode', label: '기본 Mode', tip: 'agent·대화에서 따로 고르지 않았을 때', C: ModeRow },
-  { cat: 'ai', grp: '기본값', id: 'model', label: '기본 모델', tip: 'agent·대화에서 따로 고르지 않았을 때 · 제목·요약·Workflows 도우미도 이 엔진', C: ModelRow },
+  { cat: 'ai', grp: '기본값', id: 'model', label: '기본 모델', tip: 'agent·대화에서 따로 고르지 않았을 때 · 제목·요약·Community 도우미도 이 엔진', C: ModelRow },
   { cat: 'ai', grp: '기본값', id: 'limit', label: '한도 제한이 풀렸을 때', tip: '사용량 한도에 걸려 멈춘 일을 한도가 풀리면 어떻게 할지 · 대화마다 ⋮에서 바꿀 수 있음', C: LimitRow },
   { cat: 'wf', id: 'loop', label: '반복 상한', tip: '같은 단계로 되돌아가는 반복이 이 횟수를 넘으면 멈춤', C: LoopRow },
   { cat: 'bell', id: 'notify', label: 'OS 알림', tip: '창을 안 보고 있을 때 확인이 필요하거나 실패하면 알림 · 끝난 대화는 초록 점만', C: NotifyRow },

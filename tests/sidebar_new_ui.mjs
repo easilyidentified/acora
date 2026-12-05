@@ -31,7 +31,7 @@ await until(`!!document.querySelector('.aw-side .aw-newbtn')`);
 r.위줄_종만_플러스없음 = await ev(`!!document.querySelector('[data-side-head] [data-nav="back"]') && !!document.querySelector('[data-side-head] [data-nav="fwd"]') && !document.querySelector('[data-side-head] .aw-wf-bell') && document.querySelectorAll('[data-side-head] .aw-plus').length === 0`); // 11-27: 종 자리 = 뒤로·앞으로 · 12-01 맨 위 줄 = App.jsx 하나
 r.New_버튼 = (await ev(`document.querySelector('.aw-side .aw-newbtn').textContent.trim()`)) === 'New' && !(await has('.aw-new-menu'));
 r.줄_Workflows_Automation_Plugins = await ev(`(() => { const rows = [...document.querySelectorAll('.aw-side .aw-quick > .aw-row')]; const a = document.querySelector('.aw-side [data-side-automations]');
-  return rows.map((e) => e.textContent.trim()).join('|') === 'Workflows|Automation|Plugins' && rows.every((e) => !!e.querySelector('.ic')) && a.classList.contains('aw-row')
+  return rows.map((e) => e.textContent.trim()).join('|') === 'Community|Automation|Plugins' && rows.every((e) => !!e.querySelector('.ic')) && a.classList.contains('aw-row')
     && !document.querySelector('[data-side-apps]') && !document.querySelector('[data-side-bots]'); })()`); // 12-01: App·Bots 줄 뺌 · Workflows 아래 Automation
 await click('.aw-side .aw-newbtn');
 const items = await until(`(() => { const m = document.querySelector('.aw-new-menu'); return m && [...m.querySelectorAll('[role=menuitem]')].map((b) => b.dataset.new + ':' + b.textContent.trim()).join('|'); })()`);

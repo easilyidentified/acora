@@ -41,6 +41,7 @@
 //     decision = { behavior:'allow', answers?(질문 답), remember?(받은 suggestion.opaque = 다시 묻지 않음) } | { behavior:'deny', message }
 //   interrupt() · close() (입력을 닫고 5초 뒤 끝냄) · kill()
 //   setModel(m) · setEffort(e) · setMode(mode) → 도는 세션에 바로 반영했으면 true (false = 다음 세션부터, 쉴 때 다시 띄움)
+//   stopTask?(id) → Promise<boolean>  뒤 작업 하나 멈춤 (v14, background 목록을 내는 엔진만). 멈출 수 있는지는 엔진이 정함 (오류 답·세션 끝 = false). true = 요청을 받음일 뿐: 진짜 Claude는 모르는 id에도 성공 답 (12-05 확인). 바뀐 목록은 다음 background 이벤트로
 //   side?(question, history) → Promise<{text, synthetic} | {error}>  엔진 자체 곁 질문 (Claude Code /btw, 12-01 G5): 메인 턴과 따로, 대화 기록에 안 남고 도구 없음
 //     history = 앞 곁 질문 [{question, response}] (엔진은 기억하지 않음, 부르는 쪽이 줌) · 그런 기능이 없는 엔진은 이 칸 없음 + capabilities().side = false
 // }
@@ -65,13 +66,14 @@
 //   error {message}               엔진 쪽 오류 한 줄 (예: 실행 파일을 못 띄움). workspace는 서버 로그에
 //   mcp_status {servers:[{name, status, tools:[{name, description}]}]}  엔진이 알려 준 MCP 서버별 도구 (12-01 A). 턴이 끝날 때 번역기가 엔진에 물음 (모델 호출 없음)
 //                                 name = 엔진의 서버 이름 그대로 (inventory 줄의 server) · status = inventory와 같은 낱말. 못 받으면 안 냄 (화면 오류 없음). 그런 통로가 없는 엔진도 안 냄
+//   background {tasks:[{id, type, description}]}  뒤에서 도는 작업 전체 (엔진이 알려 준 지금 목록, 빈 목록 = 없음. 12-04). 턴이 끝나도 이 목록이 비기 전에는 세션을 끝내지 않음. 그런 통로가 없는 엔진은 안 냄
 //   exit {code, stderr, started}  세션 프로세스 끝 (started = session_start를 받았나)
 //   하위 agent (12-01 E, 채팅 옆 패널 Sub Agent): 엔진 stream이 주는 것만 (엔진이 남기는 파일은 읽지 않음). 상태 낱말 = running·done·failed·stopped
 //   agent_start {id, toolUseId, type, description, prompt, background}  하위 agent 시작 (id = 엔진의 작업·스레드 id, type = 하위 agent 종류, 없으면 '')
 //   agent_update {id, status?, usage?:{tokens, tools, ms}, lastTool?}  진행·상태 바뀜
 //   agent_end {id, status, summary, usage?}  끝 (summary = 엔진이 준 끝 요약)
 //   agent_message {id, role:'assistant'|'user', blocks:[{type:'text', text} | {type:'tool', name, input(무엇 한 줄)} | {type:'result', text, isError}]}  하위 agent 대화 한 덩이 (완성 메시지 단위, server/engines/tools.mjs agentText·agentTool·agentResult)
-export const EVENTS = ['session_start', 'turn_start', 'message_start', 'text', 'tool_use', 'tool_result', 'todo', 'question', 'permission_request', 'request_cancel', 'turn_end', 'limit', 'usage', 'error', 'exit', 'mcp_status', 'agent_start', 'agent_update', 'agent_end', 'agent_message'];
+export const EVENTS = ['session_start', 'turn_start', 'message_start', 'text', 'tool_use', 'tool_result', 'todo', 'question', 'permission_request', 'request_cancel', 'turn_end', 'limit', 'usage', 'error', 'exit', 'mcp_status', 'background', 'agent_start', 'agent_update', 'agent_end', 'agent_message'];
 
 // 대화 세션이 알려 준 MCP 상태 (mcp_status) → 그 엔진의 '마지막 결과 파일' (번역기 noteMcpStatus = inventory와 같은 파일, 12-02 C3). Plugins 커넥터 줄 상태·도구 칸이 읽음
 export const noteMcpStatus = (id, servers) => { reg.get(id)?.noteMcpStatus(Array.isArray(servers) ? servers : []); };

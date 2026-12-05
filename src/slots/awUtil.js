@@ -25,6 +25,8 @@ export const ago = (ts, now = Date.now()) => {
 };
 export const fullTime = (ts) => { const d = new Date(ts); return !ts || Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
 export const q = (ME) => `as=${encodeURIComponent(ME)}`;
+// 뒤 작업 하나 멈춤 (v14): 대화 멈춤 길에 {task}. 결과 {stopped: 0|1}, 목록은 서버 알림(bg)으로 바뀜
+export const stopTask = (convId, ME, task) => api('POST', `/api/convs/${convId}/stop`, { as: ME, task });
 // SSE 알림 구독 (window 'mmp:sse')
 export const onSse = (fn) => { const h = (ev) => fn(ev.detail || {}); window.addEventListener('mmp:sse', h); return () => window.removeEventListener('mmp:sse', h); };
 // 화면 비밀값 머리 {X-Acora-UI}: 바탕화면 앱 preload만 줌 (server/uisecret.mjs). api()가 쓰기 요청에 붙임. 시험: localStorage 'acora.test'==='1' + 'acora.uiSecret'

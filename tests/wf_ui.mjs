@@ -8,6 +8,7 @@
 // V8 크게 보기 [바로 써보기] → 신뢰 창 → 고르기(크게 보기 아래 줄) → 독립 대화 이어서 = 같은 대화
 // V9 도우미: 말 → 카드 → 열기 · 바로 써보기(같은 신뢰 문) · V10 카드 우클릭 'workflow 바로 복사' → 신뢰 창 [신뢰하고 복사] → 클립보드 → 입력칸 칩 · 신뢰한 것은 창 없이
 // V11 대화 렌더(한 렌더러): 그림 2장 문단 = 넘겨 보기 · ```workflow = 코드 블록 그대로 · V12 올리기 아이콘 = 올리기 창
+// v13 Community: V13 종류 거르기(전체·Workflows·Skills) · skill 카드 · V14 skill 패널 ↔ 쓰는 workflow · V15 [설치] = 신뢰 창 → Plugins에 들어감 → [설치됨] · 도우미 skill 카드
 import fs from 'node:fs';
 import { reduceMotionOn } from './reduce-motion.mjs';
 import { clipToPart } from '../shared/parts.mjs';
@@ -37,7 +38,7 @@ const ME = '@나', Q = `as=${encodeURIComponent(ME)}`, r = {};
 process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); console.log(r); process.exit(1); });
 
 await go(`${BASE}/?mode=agent`);
-await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.removeItem('acora.app.last.${ME}'); localStorage.setItem('acora.test', '1'); true`);
+await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.removeItem('acora.app.last.${ME}'); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
 await go(`${BASE}/?mode=agent`);
 const ag = (await api('POST', '/api/agents', { as: ME, name: '써보기agent' })).agent;
 const allConvs = async () => (await api('GET', `/api/convs?${Q}`)).convs || [];
@@ -47,10 +48,10 @@ const fresh = async () => api('GET', `/api/wf-community?${Q}&fresh=1`);
 const P = '[data-workflows-page]', H = 'park.hypo-check', K = 'kim.weekly-report';
 const panelIs = (id) => until(`document.querySelector('${P} [data-wf-panel]')?.dataset.wfPanel === '${id}'`);
 const visible = (sel) => `[...document.querySelectorAll('${sel}')].find((e) => e.offsetParent)`;
-const pn = `${P} [data-wf-panel="${H}"]`, pk7 = `${P} [data-wf-panel="${K}"]`;
+const pn = `${P} [data-wf-panel="${H}"]`, pk7 = `${P} [data-wf-panel="${K}"]`, S = 'skill.humanizer', ps = `${P} [data-wf-panel="${S}"]`;
 
-// V1 사이드바 첫 줄 Workflows → 화면 · 탭 7 · 카드 칸
-const first = await ev(`document.querySelector('.aw-quick .aw-row')?.hasAttribute('data-side-workflows')`);
+// V1 사이드바 첫 줄 Community → 화면 · 탭 9 · 카드 칸
+const first = await ev(`(() => { const e = document.querySelector('.aw-quick .aw-row'); return e?.hasAttribute('data-side-workflows') && e.textContent.trim() === 'Community'; })()`);
 await click('[data-side-workflows]');
 await until(`document.querySelectorAll('${P} [data-wf-card]').length >= 2`);
 const tabs = await ev(`[...document.querySelectorAll('${P} [data-wf-tab]')].map((e) => e.dataset.wfTab).join()`);
@@ -58,10 +59,10 @@ const card = await ev(`(() => { const c = document.querySelector('${P} [data-wf-
   order: [...document.querySelectorAll('${P} [data-wf-card]')].map((e) => e.dataset.wfCard).join(), map: !!m && m.offsetHeight === 24 && m.offsetWidth === 150, start: !!m?.querySelector('circle.st'), back: !!m?.querySelector('[data-back]'), rects: m?.querySelectorAll('rect').length,
   border: m && getComputedStyle(m).borderTopWidth, types: c.querySelector('[data-wf-types]')?.textContent, title: c.querySelector('.wfp-ct')?.textContent, sum: c.querySelector('[data-wf-sum]')?.textContent,
   time: c.querySelector('[data-wf-time]')?.textContent, by: c.querySelector('[data-wf-by] .aw-ellipsis')?.textContent, likes: c.querySelector('[data-wf-likes]')?.textContent, tries: c.querySelector('[data-wf-tries]')?.textContent,
-  dead: document.querySelectorAll('${P} .wfp-ver, ${P} .wfp-set, ${P} [data-wfc-dl], ${P} [data-wf-community], ${P} [data-wf-tab-add]').length, kimTime: document.querySelector('${P} [data-wf-card="${K}"] [data-wf-time]')?.textContent }; })()`);
+  h1: document.querySelector('${P} .wfp-h1')?.textContent, dead: document.querySelectorAll('${P} .wfp-ver, ${P} .wfp-set, ${P} [data-wfc-dl], ${P} [data-wf-community], ${P} [data-wf-tab-add]').length, kimTime: document.querySelector('${P} [data-wf-card="${K}"] [data-wf-time]')?.textContent }; })()`);
 await shot('wf1-list.png');
-r.V1_화면_탭7_카드 = first === true && tabs === 'saved,rec,research,marketing,sales,ops,dev' && card?.order === `${H},${K}` && card.map && card.start && card.back && card.rects === 5 && card.border === '0px'
-  && card.types === '리서치 · 운영' && card.title === '가설 검증 리서치' && card.sum === '그 주장을 결정의 근거로 써도 되는지' && card.time === '요청에 따라 다름' && card.by === 'insight_lab' && card.likes === '3' && card.tries === '7'
+r.V1_화면_탭7_카드 = first === true && tabs === 'saved,rec,research,marketing,sales,ops,dev,design,video' && card?.order === `${H},${K},${S}` && card.h1 === 'Community' && card.map && card.start && card.back && card.rects === 5 && card.border === '0px'
+  && card.types === 'Workflow리서치 · 운영' && card.title === '가설 검증 리서치' && card.sum === '그 주장을 결정의 근거로 써도 되는지' && card.time === '요청에 따라 다름' && card.by === 'insight_lab' && card.likes === '3' && card.tries === '7'
   && card.dead === 0 && card.kimTime === '~3분' && (await ev(`!!document.querySelector('.aw-tab.on[data-tab="page:workflows"]')`)) === true;
 if (!r.V1_화면_탭7_카드) console.log('V1', { first, tabs, card });
 
@@ -69,12 +70,12 @@ if (!r.V1_화면_탭7_카드) console.log('V1', { first, tabs, card });
 await panelIs(H);
 const v2 = await until(`(() => { const p = document.querySelector('${pn}'), car = p?.querySelector('[data-wf-readme] [data-carousel="2"]'), img = car?.querySelector('img'), f = p?.querySelector('[data-file-link]'), w = p?.querySelector('[data-readme-wf]');
   return p && car && img?.complete && img.naturalWidth > 0 && { h2: [...p.querySelectorAll('[data-wf-readme] h2')].map((e) => e.textContent).join(), table: !!p.querySelector('[data-wf-readme] table'), src: img.getAttribute('src'), at: car.querySelector('[data-car-at]').textContent,
-    file: f && { href: f.getAttribute('href'), dl: f.hasAttribute('download') }, wf: w?.textContent, wfMap: !!w?.querySelector('[data-plan-map][data-card]'), like: p.querySelector('[data-wf-like]')?.textContent, by: p.querySelector('.wfp-pnt .wfp-muted')?.textContent }; })()`);
+    file: f && { href: f.getAttribute('href'), dl: f.hasAttribute('download') }, noPrompt: !p.textContent.includes('사이트에서만 보이는 글'), nums: p.querySelectorAll('[data-wf-nums] .wfp-n').length, wf: w?.textContent, wfMap: !!w?.querySelector('[data-plan-map][data-card]'), like: p.querySelector('[data-wf-like]')?.textContent, by: p.querySelector('.wfp-pnt .wfp-muted')?.textContent }; })()`);
 await click(`${pn} [data-car-next]`);
 const v2next = await until(`document.querySelector('${pn} [data-carousel] [data-car-at]')?.textContent === '2 / 2'`);
 await shot('wf2-panel.png');
 r.V2_패널_소개 = !!v2 && v2.h2 === '활용 목적,결과물 미리보기,단계 상세' && v2.table && v2.src.startsWith('/api/wf-file/community/11111111-2222-3333-4444-555555555555/park.hypo-check/') && v2.at === '1 / 2'
-  && v2.file?.dl && v2.file.href.startsWith('/api/wf-file/community/') && v2.wf === '캔버스 펼치기 · 4단계' && v2.wfMap && v2.like === '3' && v2.by === 'insight_lab' && !!v2next;
+  && v2.file?.dl && v2.file.href.startsWith('/api/wf-file/community/') && v2.noPrompt && v2.nums === 3 && v2.wf === '캔버스 펼치기 · 4단계' && v2.wfMap && v2.like === '3' && v2.by === 'insight_lab' && !!v2next;
 if (!r.V2_패널_소개) console.log('V2', v2, v2next);
 
 // V3 Saved 고정 → Saved 탭 1개 → 풀기 → 빈 화면 + 추천 보기
@@ -249,6 +250,57 @@ await until(`!!document.querySelector('${P} [data-wf-upload]:not([disabled])')`)
 await click(`${P} [data-wf-upload]`);
 r.V12_올리기창 = !!(await until(`!!document.querySelector('[data-wfc-up]')`));
 await click('[data-wfc-up] .bi-x');
+
+// V13 종류 거르기: 전체 3(종류 표시 있음) · Skills = skill 카드만(표시 없음) · Workflows = 2 · 탭을 바꾸면 전체로 · skill 카드 칸
+const kindCards = () => ev(`[...document.querySelectorAll('${P} [data-wf-card]')].map((e) => e.dataset.wfCard).join()`);
+await until(`document.querySelectorAll('${P} [data-wf-card]').length === 3`);
+const k0 = await ev(`(() => { const g = [...document.querySelectorAll('${P} [data-wf-kind]')]; return { keys: g.map((e) => e.dataset.wfKind + ':' + e.querySelector('.wfp-cnt').textContent).join(), on: g.find((e) => e.getAttribute('aria-pressed') === 'true')?.dataset.wfKind,
+  tags: [...document.querySelectorAll('${P} [data-wf-kindtag]')].map((e) => e.textContent).join() }; })()`);
+await click(`${P} [data-wf-kind="skill"]`);
+const kS = await until(`document.querySelectorAll('${P} [data-wf-card]').length === 1 && !document.querySelector('${P} [data-wf-kindtag]')`), kSc = await kindCards();
+const sc = await ev(`(() => { const c = document.querySelector('${P} [data-wf-card="${S}"]'); return c && { kind: c.dataset.kind, repo: c.querySelector('[data-sk-repo]')?.textContent, title: c.querySelector('.wfp-ct')?.textContent, sum: c.querySelector('[data-wf-sum]')?.textContent,
+  types: c.querySelector('[data-wf-types]')?.textContent, by: c.querySelector('[data-wf-by] .aw-ellipsis')?.textContent, stars: c.querySelector('[data-sk-stars]')?.textContent, tries: c.querySelector('[data-wf-tries]')?.textContent, map: !!c.querySelector('[data-plan-map]') }; })()`);
+await shot('wf8-skills.png');
+await click(`${P} [data-wf-kind="workflow"]`);
+const kW = await until(`document.querySelectorAll('${P} [data-wf-card]').length === 2`), kWc = await kindCards();
+await click(`${P} [data-wf-tab="dev"]`);
+const kTab = await until(`document.querySelector('${P} [data-wf-kind="all"]')?.getAttribute('aria-pressed') === 'true' && document.querySelectorAll('${P} [data-wf-card]').length === 1`);
+await click(`${P} [data-wf-tab="rec"]`);
+r.V13_종류거르기 = k0?.keys === 'all:3,workflow:2,skill:1' && k0.on === 'all' && k0.tags === 'Workflow,Workflow,Skill' && !!kS && kSc === S && !!kW && kWc === `${H},${K}` && !!kTab
+  && sc?.kind === 'skill' && sc.repo === 'blader/humanizer' && sc.title === '사람 글처럼' && sc.sum === 'AI 티 나는 글을 고침' && sc.types === '툴·개발·데이터' && sc.by === 'blader' && sc.stars === '7.7만' && sc.tries === '0' && !sc.map;
+if (!r.V13_종류거르기) console.log('V13', { k0, kS, kSc, kW, kWc, kTab, sc });
+
+// V14 skill 패널: 저장소 · 숫자 · 소개 · 이 skill을 쓰는 workflow → 그 workflow 패널의 '쓰는 skill' → 다시 skill
+await until(`document.querySelectorAll('${P} [data-wf-card]').length === 3`);
+await click(`${P} [data-wf-card="${S}"]`); await panelIs(S);
+const sp = await until(`(() => { const p = document.querySelector('${ps}'); return p?.querySelector('[data-wf-readme] h2') && { kind: p.dataset.kind, head: p.querySelector('.wfp-pnt .wfp-muted')?.textContent, h2: p.querySelector('h2').textContent, readme: p.querySelector('[data-wf-readme] h2').textContent,
+  nums: p.querySelectorAll('[data-wf-nums] .wfp-n').length, users: [...p.querySelectorAll('[data-sk-user]')].map((e) => e.dataset.skUser + ':' + e.textContent).join(), inst: p.querySelector('[data-wf-install]')?.dataset.state + ':' + p.querySelector('[data-wf-install]')?.textContent, noTry: !p.querySelector('[data-wf-try]') }; })()`);
+await shot('wf9-skill-panel.png');
+await click(`${ps} [data-sk-user="${H}"]`);
+const toWf = await panelIs(H);
+const uses = await ev(`[...document.querySelectorAll('${pn} [data-wf-use]')].map((e) => e.dataset.wfUse + ':' + e.textContent).join()`);
+await click(`${pn} [data-wf-use="${S}"]`);
+const toSk = await panelIs(S);
+r.V14_skill패널 = sp?.kind === 'skill' && sp.head === 'blader/humanizer' && sp.h2 === '사람 글처럼' && sp.readme === '이럴 때 쓰세요' && sp.nums === 3 && sp.users === `${H}:가설 검증 리서치` && sp.inst === 'new:설치' && sp.noTry && !!toWf && uses === `${S}:사람 글처럼` && !!toSk;
+if (!r.V14_skill패널) console.log('V14', { sp, toWf, uses, toSk });
+
+// V15 [설치] → 신뢰 창(저장소) → [신뢰하고 설치] → Plugins에 들어감 · [설치됨](못 누름) · 설치 횟수 +1 · 도우미 카드 = [설치됨]
+await click(`${ps} [data-wf-install]`);
+const t15 = await until(`(() => { const t = document.querySelector('[data-wf-trust="${S}"]'); return t && { h: t.querySelector('h4').textContent, w: t.querySelector('.wfp-ask-w').textContent, ok: t.querySelector('[data-wf-trust-ok]').textContent }; })()`);
+await click('[data-wf-trust-ok]');
+const done15 = await until(`(() => { const b = document.querySelector('${ps} [data-wf-install]'); return b?.dataset.state === 'done' && b.disabled && b.textContent === '설치됨'; })()`, 15000);
+const pl15 = ((await api('GET', '/api/plugins')).plugins || []).find((x) => x.name === 'humanizer');
+const tries15 = (await fresh()).items?.find((x) => x.id === S)?.tries;
+await click(`${P} [data-wf-ai]`);
+await until(`!!document.querySelector('[data-wf-helper] [data-wfh-input]')`);
+await typeIn('[data-wfh-input]', '사람 글처럼');
+await click('[data-wfh-send]');
+const h15 = await until(`(() => { const c = document.querySelector('[data-wf-helper] [data-wfh-pick="${S}"]'); return c && { state: c.querySelector('[data-wfh-install]')?.dataset.state, noTry: !c.querySelector('[data-wfh-try]') }; })()`);
+await click('[data-wf-helper] .bi-x');
+r.V15_skill설치 = t15?.h === '이 저장소와 skill을 신뢰하시나요?' && t15.w.includes('blader') && t15.ok === '신뢰하고 설치' && !!done15 && pl15?.catalog?.id === S && pl15.skills?.join() === 'humanizer' && tries15 === 1 && h15?.state === 'done' && h15.noTry;
+if (!r.V15_skill설치) console.log('V15', { t15, done15, pl15, tries15, h15, err: await ev(`document.querySelector('${P} [data-wf-err]')?.textContent`) });
+// 뒷정리: 넣은 플러그인을 뺌 (뒤 시험의 Plugins 목록이 그대로이게)
+await fetch(BASE + '/api/plugins/action', { method: 'POST', headers: { 'Content-Type': 'application/json', origin: BASE, 'x-acora-ui': process.env.UI_SECRET || '' }, body: JSON.stringify({ action: 'plugin-remove', name: 'humanizer' }) });
 
 ws.close();
 console.log(r);

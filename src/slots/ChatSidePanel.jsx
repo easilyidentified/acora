@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './chatSidePanel.css';
-import { api, onSse, ago, fullTime, hostOf } from './awUtil.js';
+import { api, onSse, ago, fullTime, hostOf, stopTask } from './awUtil.js';
 import { AiText, splitArtifacts, useArtSrcdoc } from './ChatMessage.jsx';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
 import { toolWord } from './ApprovalCard.jsx';
@@ -15,7 +15,7 @@ import ResizeEdge from './ResizeEdge.jsx';
 
 /**
  * 채팅 옆 패널 (12-01 E, 시안 https://claude.ai/artifact/PUrjrL9nDcWUUS8YBnJLcX '고친 시안'): 대화 오른쪽 ~400px, 대화를 가리지 않음
- * - Sub Agent 탭: 위 = 이 대화의 하위 agent 목록 (3줄까지 보이고 스크롤) · 아래 = 고른 하위 agent의 대화 그대로 (읽기만: 사람이 하위 agent에게 말할 길은 엔진에 없음, 메인 agent만 말함)
+ * - Sub Agent 탭 (v14: 도는 줄은 머리 줄에 멈춤 = 대화 멈춤 길 {task}, 엔진 stop_task): 위 = 이 대화의 하위 agent 목록 (3줄까지 보이고 스크롤) · 아래 = 고른 하위 agent의 대화 그대로 (읽기만: 사람이 하위 agent에게 말할 길은 엔진에 없음, 메인 agent만 말함)
  *     원본 = 서버 conv.agents (번역기 agent_* 이벤트, GET /api/convs/:id/agents) 하나
  * - 아티팩트 탭: '이 대화' = 이 대화에서 저장한 것(dashboards[].convId) + 이 대화 답 안 artifact 블록(저장 안 한 것, ChatMessage와 같은 splitArtifacts) · '<agent> agent' = 그 agent의 나머지 (GET /api/projects/:id/dashboards)
  *     목록/갤러리 (기억) · 갤러리 미리보기 = 아티팩트 보기와 같은 격리 iframe을 작게, 보일 때만 · 목록만: 누르면 대화와 같은 여는 길 (답 안 블록 = 대화 옆 아티팩트 창, 저장한 것 = 대화의 acora: 카드와 같이 대화 옆 창, 12-02 T8·v8 X6) · url 줄 = 지구 + 호스트 (v8 X8)
@@ -52,7 +52,7 @@ const took = (a) => {
 };
 const Dot = ({ status }) => <span className={`csp-dot ${status}`} data-agent-dot={status} aria-label={ST_WORD[status] || ''} title={ST_WORD[status] || ''} />;
 
-function AgentsTab({ agents, onOpen, ME }) {
+function AgentsTab({ agents, onOpen, ME, convId, flash }) {
   const [sel, setSel] = useState(null);
   const cur = agents.find((a) => a.id === sel) || [...agents].reverse().find((a) => a.status === 'running') || agents[agents.length - 1] || null;
   const [scrollBox, toBottom, stuck] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
@@ -73,6 +73,8 @@ function AgentsTab({ agents, onOpen, ME }) {
         <div className="csp-agh" data-agent-title>
           <span className="csp-agh-k">대화</span><b className="aw-ellipsis">{cur.description}</b><span className="csp-gap" />
           <span className="csp-agh-m">{[cur.type, ST_WORD[cur.status]].filter(Boolean).join(' · ')}</span>
+          {cur.status === 'running' && <button type="button" className="ib csp-ib" data-agent-stop={cur.id} aria-label="멈춤" title="멈춤"
+            onClick={() => stopTask(convId, ME, cur.id).then((d) => { if (!d?.stopped) flash?.('멈추지 못했어요'); }).catch((e) => flash?.(`멈추지 못했어요 (${e.reason || e.message})`))}><span className="cmp-stop" /></button>}
         </div>
         <div className="csp-tr" ref={scrollBox} data-agent-transcript aria-label={`${cur.description} 대화`}>
           {cur.prompt && <div className="csp-me">{cur.prompt}</div>}
@@ -223,7 +225,7 @@ export default function ChatSidePanel({ convId, conv, ME, agents, agentId, agent
         <span className="csp-gap" />
         <button className="ib csp-ib" data-side-close aria-label="닫기" title="닫기" onClick={onClose}><IconX size={14} /></button>
       </div>
-      {tab === 'agents' ? <AgentsTab agents={agents} onOpen={onOpen} ME={ME} />
+      {tab === 'agents' ? <AgentsTab agents={agents} onOpen={onOpen} ME={ME} convId={convId} flash={flash} />
         : tab === 'btw' ? <BtwTab convId={convId} conv={conv} ME={ME} btw={btw} flash={flash} onOpen={onOpen} />
         : <ArtifactsTab convId={convId} ME={ME} agentId={agentId} agentName={agentName} messages={messages} dashes={dashes} onOpen={onOpen} onPanel={onPanel} />}
     </aside>

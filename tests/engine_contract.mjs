@@ -9,6 +9,8 @@
 // E5 남의 턴 끝(foreign) = 따로 글, 지금 턴은 계속 · E6 멈춤 → interrupt → (중단됨)
 // E7 Mode 바꾸기 → setMode (true = 바로) · 쉬면 close → 다음 말 = 이어 가기(resume state) · E8 시작 전에 끝남 → 이어 가기 정보 지움 + 작업 중 종료 글
 // E9 Automation 전용 대화(workflowId): 질문·승인 요청 = 바로 거절 (respond deny)
+// E15 뒤에서 도는 작업 (12-04): 턴이 끝나도 background 목록이 비기 전에는 세션을 끝내지 않음 · 화면 '일하는 중'·'백그라운드 작업 n개' · 다 끝나면 쉬다 끝냄
+//     멈춤 = 지금 턴만 (뒤 작업은 계속, v14) · stopTask = 엔진에 그대로 넘김(거절 = false, 세션 없음 = false) · 세션이 끝나면 대화에 한 줄(실패 표시) + 다음 말 앞에 AI에게 [알림] (한 번만)
 // E12 모델 고르기 (P4): 앱 기본값·앱 AI·agent 기본값 저장 · 대화 → agent → 앱 순서 (그 엔진 것만) · aiBase · 첫 말 전에만 엔진 바꿈 (ENGINE_LOCKED) · 공통 AI = 앱 AI 설정
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,7 +31,7 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 const poll = async (fn, ms = 5000) => { for (let t = 0; t < ms; t += 30) { const v = await fn(); if (v) return v; await sleep(30); } return fn(); };
 
 // ---------- 가짜 엔진 번역기 (공통 약속만) ----------
-const starts = [], sent = [], responses = [], modes = [], intr = [];
+const starts = [], sent = [], responses = [], modes = [], intr = [], stopsAsked = [];
 let nextExitEarly = false, live = null, fakeOn = true; // fakeOn = 가짜 엔진 설치됨 (E1에서 잠깐 끔)
 const emitters = new Map(); // 대화 → 그 세션의 이벤트 쏘기 (엔진이 먼저 내는 이벤트 흉내)
 const fakeAdapter = register({
@@ -63,6 +65,7 @@ const fakeAdapter = register({
     s.respond = (id, d) => { responses.push({ id, d, conv: opts.convId }); setTimeout(() => { emit('text', { text: `답 ${id} ${d.behavior}` }); emit('turn_end', { ok: true, error: '', ms: 1, cost: 0, foreign: false }); }, 10); };
     s.interrupt = () => { intr.push(1); if (live) { const l = live; live = null; setTimeout(() => l.emit('turn_end', { ok: false, error: 'interrupted', ms: 1, cost: 0, foreign: false }), 10); } };
     s.close = () => end(0, s.state.started); s.kill = () => end(-1, s.state.started);
+    s.stopTask = async (id) => { stopsAsked.push(id); return id === 'w1'; };
     s.setModel = () => true; s.setEffort = () => true; s.setMode = (m) => { modes.push(m); return m !== 'claude'; };
     return s;
   },
@@ -238,6 +241,34 @@ try {
     && starts.slice(n0).every((x) => !x.addDirs.length) && !/자료 폴더/.test(sA?.system || '') && /작업 폴더/.test(sA?.system || '') && n1 === n0 + 2 && starts.length === n1 && m14?.text === '작업 폴더를 찾을 수 없어요' && m14.failed === true,
     JSON.stringify({ c1: st.cwd, a: sA?.cwd, b: sB?.cwd, dirs: starts.slice(n0).map((x) => x.addDirs), m14, n: [n0, n1, starts.length] }));
   fs.rmSync(custom, { recursive: true, force: true });
+
+  // E15 뒤에서 도는 작업
+  const c15 = await ws.newConv('@나');
+  await ws.appSay(c15, '뒤에서 돌려 줘', '@나', { id: 'x', source: 'test' }); await poll(() => agentMsgs(c15)[0]);
+  const em15 = emitters.get(c15.id), n15 = starts.length, upd = () => sse.filter((e) => e.type === 'CONV_UPDATED' && e.convId === c15.id).at(-1);
+  em15('background', { tasks: [{ id: 'w1', type: 'local_workflow', description: '글 191개 쓰기' }, { id: 'b1', type: 'local_bash', description: '' }] });
+  const u1 = await poll(() => (upd()?.bg?.length ? upd() : null));
+  const same15 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  await sleep(2200); // 쉬는 시간(1.5초)이 지나도
+  await ws.appSay(c15, '되고 있나', '@나', { id: 'x', source: 'test' }); await poll(() => agentMsgs(c15).length >= 2);
+  const kept = starts.length === n15, saved = D.convs.find((c) => c.id === c15.id).bg?.length;
+  const stop15 = ws.stopByConv(c15.id); // 뒤 작업만 남음 → 멈춤 버튼은 아무것도 안 함 (턴 없음)
+  const ok15 = await ws.stopTask(c15.id, 'w1'), no15 = await ws.stopTask(c15.id, 'zz'), none15 = await ws.stopTask('CONV-없음', 'w1');
+  const alive15 = starts.length === n15 && !!D.convs.find((c) => c.id === c15.id).bg?.length;
+  emitters.get(c15.id)('exit', { code: 1, stderr: '', started: true }); // 세션이 끝남 (오류·앱 종료)
+  const lost = await poll(() => agentMsgs(c15).find((m) => /뒤에서 돌던 작업 2개/.test(m.text)));
+  const cv15 = D.convs.find((c) => c.id === c15.id), u2 = upd();
+  await ws.appSay(c15, '어떻게 됐어', '@나', { id: 'x', source: 'test' }); await poll(() => agentMsgs(c15).length >= 4);
+  const told = sent.at(-1).text, again = starts.length === n15 + 1;
+  await ws.appSay(c15, '한 번 더', '@나', { id: 'x', source: 'test' }); await poll(() => agentMsgs(c15).length >= 5);
+  emitters.get(c15.id)('background', { tasks: [{ id: 'w2', type: 'local_agent', description: '짧은 일' }] }); await sleep(100);
+  emitters.get(c15.id)('background', { tasks: [] }); const n15b = starts.length;
+  await sleep(1900); await ws.appSay(c15, '쉰 뒤', '@나', { id: 'x', source: 'test' }); await poll(() => agentMsgs(c15).length >= 6);
+  log('E15 뒤 작업: 턴 끝나도 세션 유지(일하는 중·bg 목록) · 저장 · 멈춤 버튼은 안 끊음 · stopTask = 엔진에 넘김 · 세션 끝 = 대화 한 줄 + 다음 말에 [알림] 한 번 · 다 끝나면 쉬다 끝냄',
+    u1?.working === true && u1.bg?.length === 2 && !u1.doing && kept && saved === 2 && stop15 === false && ok15 === true && no15 === false && none15 === false && same15(stopsAsked, ['w1', 'zz']) && alive15 && lost?.failed === true && /글 191개 쓰기/.test(lost.text) && !cv15.bg && u2?.working === false
+    && again && /^\[알림\] 앞서 뒤에서 돌리던 작업\(글 191개 쓰기, local_bash\)/.test(told) && told.endsWith('어떻게 됐어') && !/\[알림\]/.test(sent.at(-2)?.text === told ? '' : sent.filter((x) => x.text.includes('한 번 더')).at(-1).text) && !D.convs.find((c) => c.id === c15.id).bgLost
+    && starts.length === n15b + 1,
+    JSON.stringify({ u1: u1 && { w: u1.working, d: u1.doing, bg: u1.bg?.length }, kept, saved, stop15, ok15, no15, none15, stopsAsked, alive15, lost: lost?.text, bg: cv15.bg, u2w: u2?.working, again, told: told.slice(0, 90), starts: [n15, n15b, starts.length] }));
 } finally {
   ws.quit();
   fs.rmSync(tmp, { recursive: true, force: true });

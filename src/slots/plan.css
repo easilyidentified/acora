@@ -5,6 +5,9 @@
   --xy-background-color: var(--canvas); --xy-background-pattern-dots-color: var(--canvas-dot); --xy-edge-stroke: var(--dim); --xy-edge-stroke-selected: var(--accent);
   --xy-connectionline-stroke: var(--accent); --xy-edge-label-background-color: var(--surface); --xy-edge-label-color: var(--muted);
   --xy-selection-background-color: rgba(237, 237, 239, .06); --xy-selection-border: 1px dotted var(--accent); --xy-node-border-radius: var(--r-card); }
+/* 대화 글 크기(.aw-msgs zoom = --msg-scale, 테마 조절) 안에 놓인 캔버스는 제 배율로 되돌림: 캔버스는 화면 좌표로 자리를 잼 (선 끝·잇는 점·메뉴·고르기 창)
+   → zoom 안에서는 배율만큼 어긋남. 캔버스 글자 크기는 캔버스의 확대·축소가 맡음 (12-04) */
+.aw-msgs .pl-grid { zoom: calc(1 / var(--msg-scale, 1)); }
 .pl-grid .react-flow__node-plan { padding: 0; border: 0; background: transparent; box-shadow: none; }
 .pl-ib { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-md); cursor: pointer; }
 .pl-menu { position: absolute; z-index: 10; min-width: 120px; padding: 4px; display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }

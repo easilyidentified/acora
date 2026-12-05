@@ -1,18 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../slots/awUtil.js';
-import { IconChat, IconCheck, IconChevron, IconFlow, IconUpload, IconX } from '../slots/icons.jsx';
+import { IconChat, IconCheck, IconChevron, IconFlow, IconPlus, IconStar, IconUpload, IconX } from '../slots/icons.jsx';
 import AgentAv from '../slots/AgentAv.jsx';
 import { CardCanvas } from '../slots/WorkflowCard.jsx';
 import MdEditor from '../slots/MdEditor.jsx';
 import WfCard from './WfCard.jsx';
-import { TYPES, README_HEADS, packMap, timeOf } from '../../shared/wfpack.mjs';
+import { TYPES, SKILLS_MAX, cleanSkills, packMap, planPrompt, readme0, timeOf } from '../../shared/wfpack.mjs';
+import { shortNum } from './SkillCard.jsx';
 import './workflows.css';
 
 /**
  * workflow 올리기 창 (v7 W11~W14 · v9 B·E·H, 시안 계정·닉네임 보드 4): 계정(이메일 → 코드 → 닉네임) → workflow 고르기 3열 → 칸 + 카드 미리보기 → 소개 쓰기(md 편집기) → [올리기]
  * - 고르기 = 서버 drafts(내 대화 속 workflow, v9 F1) 하나를 agent(projectId, 없으면 독립 대화) → 대화 → workflow로 나눠 보임. 고른 줄 = 바탕색만. [보기] = 읽기 전용 캔버스 창
- * - workflow를 고르면 그 초안(GET draft)을 이어 씀, 없으면 기본 칸 + 기본 소개(## 5개). 처음 = planId(채팅 카드에서 옴) 또는 가장 최근 workflow
- * - 카드 미리보기 = Workflows 목록과 같은 WfCard (map = packMap(고른 plan)) · 작성자 = 계정 닉네임
+ * - workflow를 고르면 그 초안(GET draft)을 이어 씀, 없으면 기본 칸 + 기본 소개(readme0: ## 7개 · workflow 블록 · 단계에서 만든 prompt 블록, v13). 처음 = planId(채팅 카드에서 옴) 또는 가장 최근 workflow
+ * - 쓰는 skill (v13, 최대 8개): 찾는 말 → 등록된 skill(Community 목록) · 구분선 · GitHub 저장소(GET skill-search). GitHub 것은 고를 때 저장소 확인(POST skill-check, 스킬이 없으면 한 줄 오류)
+ *     꾸러미엔 저장소 이름만 실림. 등록 안 된 것 = 점선 칩 (툴팁: 검토 뒤 연결됩니다)
+ * - 카드 미리보기 = Community 목록과 같은 WfCard (map = packMap(고른 plan)) · 작성자 = 계정 닉네임
  * - 자동 임시 저장 (v9 H): 사람이 고칠 때만 1.5초 뒤 PUT draft(base = 읽은 rev) · 창 닫을 때·다른 workflow 고를 때 한 번 더. 409 = 다른 곳(AI 도구)이 고침 → 최신 다시 읽음
  * - 그림·첨부 = 편집기가 upload(file) 하나로 → POST draft/file → draft:<planId>/<이름>
  * - 몸만 스크롤 (머리 · 아래 줄 '저장됨 hh:mm' [올리기] 고정)
@@ -20,11 +23,11 @@ import './workflows.css';
  *   계정 칩 [data-wfc-me] (누르면 설정 > 계정)
  *   고르기 [data-wfc-pk] [data-wfc-pk-agent=<agent id>|solo] [data-wfc-pk-conv=<convId>] [data-wfc-pk-wf=<planId>] [data-wfc-view=<planId>] · 보기 창 [data-wfc-viewer=<planId>] [data-wfc-viewer-x]
  *   칸 [data-wfc-title] [data-wfc-summary] [data-wfc-tmin] [data-wfc-tmax] [data-wfc-vary] [data-wfc-type=<유형>][aria-pressed] · 미리보기 [data-wfc-preview] (안 = WfCard)
+ *   쓰는 skill [data-wfc-skills] [data-wfc-skill=<repo>][data-new] [data-wfc-skill-x] [data-wfc-skill-q] [data-wfc-skill-list] [data-wfc-skill-pick=<repo>][data-src=community|github]
  *   소개 [data-wfc-live] (편집기 = MdEditor.jsx) · 아래 줄 [data-wfc-saved] [data-wfc-submit] [data-wfc-err] · [data-wfc-done] [data-wfc-mine=<id>][data-status]
  */
 const STATUS = { pending: '검수 대기', approved: '공개됨', rejected: '반려' };
-const README0 = README_HEADS.map((h) => `## ${h}\n`).join('\n');
-const EMPTY = { title: '', summary: '', types: [], time: { min: '', max: '' } }; // time: {min, max} 분 글자 | null(요청에 따라 다름)
+const EMPTY = { title: '', summary: '', types: [], skills: [], time: { min: '', max: '' } }; // time: {min, max} 분 글자 | null(요청에 따라 다름)
 const timeVal = (t) => (t === null ? null : timeOf(t) || null); // 잘못된 값(앞 > 뒤 등) = 미리보기 '요청에 따라 다름', 올리기는 서버가 한 줄 오류
 const timeIn = (t) => (t == null ? null : { min: t.min ? String(t.min) : '', max: t.max ? String(t.max) : '' });
 const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -142,14 +145,52 @@ function Viewer({ x, onClose }) {
 
 // 계정 칩 (v9 B5): 아바타 + 닉네임 → 설정 > 계정 (로그아웃·닉네임 바꾸기는 거기)
 const openAccount = () => window.dispatchEvent(new CustomEvent('acora:open-settings', { detail: { cat: 'acct' } }));
-const fieldsOf = (f) => ({ title: f.title, summary: f.summary, types: f.types, time: timeVal(f.time) });
+const fieldsOf = (f) => ({ title: f.title, summary: f.summary, types: f.types, skills: f.skills, time: timeVal(f.time) });
 
-export default function WfUpload({ ME, me, mine, planId = '', onChanged, onClose }) {
+// 쓰는 skill (v13): 고른 칩 + 찾기 칸. 목록 = 등록된 skill(말이 맞는 것) → 구분선 → GitHub 저장소 (두 글자부터, 0.4초 뒤 찾음)
+function SkillField({ ME, known, value, onChange, onError }) {
+  const [q, setQ] = useState(''); const [gh, setGh] = useState([]); const [note, setNote] = useState(''); const [busy, setBusy] = useState('');
+  const t = q.trim().toLowerCase(), full = value.length >= SKILLS_MAX;
+  useEffect(() => {
+    setGh([]); setNote(''); if (t.length < 2) return undefined;
+    let off = false;
+    const h = setTimeout(() => api('GET', `/api/wf-community/skill-search?as=${encodeURIComponent(ME)}&q=${encodeURIComponent(t)}`).then((r) => { if (!off) { setGh(r.github || []); setNote(r.error || ''); } }).catch((e) => { if (!off) setNote(e.reason || e.message); }), 400);
+    return () => { off = true; clearTimeout(h); };
+  }, [t, ME]);
+  const reg = t ? known.filter((s) => !value.includes(s.repo) && `${s.title} ${s.repo} ${s.summary || ''}`.toLowerCase().includes(t)) : [];
+  const more = gh.filter((g) => !value.includes(g.repo) && !known.some((s) => s.repo === g.repo));
+  const add = (repo) => { onChange(cleanSkills([...value, repo])); setQ(''); };
+  const addGh = async (repo) => {
+    setBusy(repo); onError('');
+    try { await api('POST', '/api/wf-community/skill-check', { as: ME, repo }); add(repo); }
+    catch (e) { onError(`${repo}: ${e.reason || e.message}`); }
+    finally { setBusy(''); }
+  };
+  return (
+    <div className="wfu-sk" data-wfc-skills>
+      {value.length > 0 && <div className="wfu-chips">{value.map((r) => { const s = known.find((x) => x.repo === r); return (
+        <span key={r} className={`wfu-skc ${s ? '' : 'new'}`} data-wfc-skill={r} data-new={s ? undefined : '1'} title={s ? r : '검토 뒤 연결됩니다'}>{s ? s.title : r}
+          <button type="button" className="ib" data-wfc-skill-x title="빼기" aria-label={`${r} 빼기`} onClick={() => onChange(value.filter((y) => y !== r))}><IconX size={11} /></button></span>); })}</div>}
+      <input data-wfc-skill-q value={q} disabled={full} maxLength={60} placeholder={full ? `최대 ${SKILLS_MAX}개` : 'skill 이름 · GitHub 저장소'} aria-label="쓰는 skill 찾기" onChange={(e) => setQ(e.target.value)} />
+      {t && (reg.length > 0 || more.length > 0 || note) && (
+        <div className="wfu-skl" data-wfc-skill-list>
+          {reg.map((s) => <button key={s.repo} type="button" className="wfu-r" data-wfc-skill-pick={s.repo} data-src="community" onClick={() => add(s.repo)}><span className="wfu-t"><b>{s.title}</b><span>{s.repo}</span></span><IconPlus size={13} /></button>)}
+          {reg.length > 0 && more.length > 0 && <div className="wfp-pk-sep" role="separator" />}
+          {more.map((g) => <button key={g.repo} type="button" className="wfu-r" data-wfc-skill-pick={g.repo} data-src="github" disabled={busy === g.repo} title={g.description || g.repo} onClick={() => addGh(g.repo)}>
+            <span className="wfu-t"><b>{g.repo}</b><span>{g.description}</span></span><span className="wfp-n"><IconStar size={12} />{shortNum(g.stars)}</span></button>)}
+          {note && <div className="wfp-err">{note}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function WfUpload({ ME, me, mine, skills = [], planId = '', onChanged, onClose }) {
   const [drafts, setDrafts] = useState(null); const [agents, setAgents] = useState([]);
   const [nav, setNav] = useState({ pid: null, conv: null });
   const [pick, setPick] = useState(null); // 고친 workflow (drafts 한 줄)
   const [f, setF] = useState(EMPTY);
-  const [readme, setReadme] = useState(README0);
+  const [readme, setReadme] = useState('');
   const [ver, setVer] = useState(0); // 편집기 새로 띄움 (workflow 바꿈·초안 불러옴)
   const [live, setLive] = useState(false);
   const [view, setView] = useState(null);
@@ -161,8 +202,8 @@ export default function WfUpload({ ME, me, mine, planId = '', onChanged, onClose
   const load = async (x) => {
     const d = await api('GET', `/api/wf-community/draft?as=${as}&planId=${encodeURIComponent(x.planId)}`).then((r) => r.draft).catch(() => null);
     const g = d?.fields || {};
-    const nf = d ? { title: g.title || '', summary: g.summary || '', types: g.types || [], time: timeIn(g.time) } : { ...EMPTY, title: String(x.convTitle || '').slice(0, 40) };
-    const nr = d ? d.readme : README0;
+    const nf = d ? { title: g.title || '', summary: g.summary || '', types: g.types || [], skills: g.skills || [], time: timeIn(g.time) } : { ...EMPTY, title: String(x.convTitle || '').slice(0, 40) };
+    const nr = d ? d.readme : readme0(planPrompt({ title: nf.title, plan: x.plan }));
     cur.current = { pick: x, f: nf, readme: nr, rev: d?.rev || 0, dirty: false };
     setPick(x); setNav({ pid: x.projectId, conv: x.convId }); setF(nf); setReadme(nr); setVer((n) => n + 1); setSavedAt(null);
   };
@@ -244,6 +285,7 @@ export default function WfUpload({ ME, me, mine, planId = '', onChanged, onClose
                   <div className="wfc-f"><span>작업 유형</span><div className="wfu-chips">{TYPES.map(([k, w]) => { const on = f.types.includes(k); return (
                     <button key={k} type="button" className={`wfu-chip ${on ? 'on' : ''}`} data-wfc-type={k} aria-pressed={on}
                       onClick={() => edit((v) => ({ ...v, types: on ? v.types.filter((y) => y !== k) : [...v.types, k] }))}>{w}</button>); })}</div></div>
+                  <div className="wfc-f"><span>쓰는 skill</span><SkillField ME={ME} known={skills} value={f.skills} onChange={(v) => edit((y) => ({ ...y, skills: v }))} onError={setErr} /></div>
                   <MdEditor key={`${pick.planId}:${ver}`} initial={readme} onChange={(t) => { setReadme(t); changed({ readme: t }); }} live={live} head={head} upload={upload} onError={setErr} as={ME} wf={wf} />
                 </>}
                 {mineList}

@@ -10,7 +10,7 @@
   <p>Claude, GPT 중 원하는 모델로 Community의 전문가 workflow를 가져와 실행하고,<br>
   단계 그림으로 내 상황에 맞게 고치고, AI가 지금 무엇을 하는지 눈으로 확인하세요.<br>
   <a href="#how-it-works">어떻게 작동하나요 →</a></p>
-  <p>전문가/고수라면: workflow를 올려 판매·조회 수익을 얻으세요 → <a href="#for-experts">전문가/고수 사용자</a></p>
+  <p>전문가/고수라면: workflow를 올려 판매·조회 수익을 얻으세요 (준비 중) → <a href="#for-experts">전문가/고수 사용자</a></p>
   <p>
     <a href="LICENSE"><img alt="license AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
     <a href="https://github.com/easilyidentified/acora/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/easilyidentified/acora?label=release"></a>
@@ -83,8 +83,8 @@
 ## 전문가/고수 사용자
 
 - **올리기**: Insight가 담긴 workflow를 만들어 Community에 자유롭게 게시합니다.
-- **수익화**: 수요에 맞게 자유로이 값을 매겨 판매할 수 있습니다. 이 경우, 구매 전 workflow의 공개 정도를 조정할 수 있습니다.
-- **조회 수익**: 무료 workflow라도 사용자가 사용한 횟수에 비례하여 수익이 생깁니다. 유튜브 조회수 수익처럼요.
+- **수익화 (준비 중)**: 수요에 맞게 자유로이 값을 매겨 판매할 수 있습니다. 이 경우, 구매 전 workflow의 공개 정도를 조정할 수 있습니다.
+- **조회 수익 (준비 중)**: 무료 workflow라도 사용자가 사용한 횟수에 비례하여 수익이 생깁니다. 유튜브 조회수 수익처럼요.
 
 ## 설치
 
@@ -105,7 +105,7 @@
 
 Take a workflow from someone who does the job well. Adapt it to your work. Watch every step as it runs.
 
-- **Creators:** publish workflows to Community. Earn from sales or usage.
+- **Creators:** publish workflows to Community. Earn from sales or usage (coming soon).
 - **Users:** free for now, on your own Claude or ChatGPT plan. Paid above a saved-workflow cap.
 - **Install:** Windows 10/11 or Mac. Get the installer from [Releases](https://github.com/easilyidentified/acora/releases/latest).
 - **License:** AGPL-3.0. Not affiliated with Anthropic. Korean UI.

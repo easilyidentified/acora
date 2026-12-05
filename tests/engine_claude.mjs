@@ -169,6 +169,23 @@ log('C2 이벤트 번역: init·남의 턴 끝(foreign)·내 턴 시작·부분 
   // 최상위 번역은 그대로: 하위 agent 줄을 뺀 같은 줄만 번역한 결과와 같음
   const evMain = [], stM = { cur: null, echo: false, mine: false, started: false, inputs: new Map() };
   for (const m of lines.filter((x) => !x.parent_tool_use_id && !(x.type === 'system' && /^task_/.test(x.subtype)))) translate(m, stM, { emit: (n, v) => evMain.push([n, v]), reply: () => {} });
+  // 12-04: 뒤에서 도는 작업 목록(background_tasks_changed) → background {tasks} · Workflow 실행(local_workflow) = 하위 agent 줄 (종류 workflow, 설명 = workflow 이름)
+  const evW = [], stW = { cur: null, echo: false, mine: false, started: false, inputs: new Map() }, emW = { emit: (n, v) => evW.push([n, v]), reply: () => {} };
+  translate({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'w1', task_type: 'local_workflow', workflow_name: 'write-pages' }, { task_id: 'b1', task_type: 'local_bash', description: '서버 띄우기' }, { nope: 1 }] }, stW, emW);
+  translate({ type: 'system', subtype: 'task_started', task_id: 'w1', tool_use_id: 'tw', task_type: 'local_workflow', workflow_name: 'write-pages' }, stW, emW);
+  translate({ type: 'system', subtype: 'task_notification', task_id: 'w1', status: 'completed', summary: '끝' }, stW, emW);
+  translate({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }, stW, emW);
+  log('C2w 뒤 작업 목록 → background {tasks} (종류 무관, 빈 목록 = 없음) · Workflow 실행 → agent_start {종류 workflow, 설명 = 이름, 백그라운드} → agent_end',
+    same(evW, [['background', { tasks: [{ id: 'w1', type: 'local_workflow', description: 'write-pages' }, { id: 'b1', type: 'local_bash', description: '서버 띄우기' }] }],
+      ['agent_start', { id: 'w1', toolUseId: 'tw', type: 'workflow', description: 'write-pages', prompt: '', background: true }], ['agent_end', { id: 'w1', status: 'done', summary: '끝', usage: undefined }], ['background', { tasks: [] }]])
+    && same(of('background'), [{ tasks: [{ id: 'a0000000000000001', type: 'local_agent', description: 'count letters' }] }, { tasks: [] }]), JSON.stringify(evW));
+  // v14: 뒤 작업 멈춤 답 = stop 요청 id만 (성공 true · 오류 false), 다른 답과 안 섞임
+  const stS = { cur: null, echo: false, mine: false, started: false, inputs: new Map(), stops: new Set(['stop_1', 'stop_2']) }, gotS = [];
+  const emS = { emit: (n, v) => gotS.push([n, v]), reply: () => {}, stopped: (id, ok) => gotS.push(['stopped', id, ok]) };
+  translate({ type: 'control_response', response: { subtype: 'success', request_id: 'stop_1', response: {} } }, stS, emS);
+  translate({ type: 'control_response', response: { subtype: 'error', request_id: 'stop_2', error: 'stop_task_refused' } }, stS, emS);
+  translate({ type: 'control_response', response: { subtype: 'success', request_id: 'stop_1', response: {} } }, stS, emS);
+  log('C2x 뒤 작업 멈춤 답: 성공 → true · 거절 → false · 한 번만', same(gotS, [['stopped', 'stop_1', true], ['stopped', 'stop_2', false]]) && !stS.stops.size, JSON.stringify(gotS));
   const nonAgent = ev3.filter(([n]) => !/^agent_/.test(n));
   log('C2s 하위 agent: task_started(local_agent만) → agent_start {id=task_id, 종류·설명·지시·백그라운드} · task_progress·task_updated → agent_update · task_notification → agent_end {요약·사용량} · 하위 agent 메시지 → agent_message (글·도구 한 줄·결과, 생각 뺌) · 모르는 것 버림 · 최상위 이벤트 그대로',
     same(of('agent_start'), [{ id: ID, toolUseId: 'toolu_SUB1', type: 'general-purpose', description: 'count letters', prompt: 'Reply with the number of letters in the word banana.', background: true }])

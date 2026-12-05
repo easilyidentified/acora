@@ -37,7 +37,7 @@ export default function StartComposer({ ME, agent = null, dkey, flash, onStart, 
   );
 }
 
-// 시작 화면 (새 탭 · 첫 화면): 제목 + 시작 입력칸 + [agent 만들기] [Workflows 둘러보기]
+// 시작 화면 (새 탭 · 첫 화면): 제목 + 시작 입력칸 + [agent 만들기] [Community 둘러보기]
 export function StartScreen({ ME, dkey, flash, onStart, onNewAgent, onWorkflows }) {
   return (
     <div className="aw-start" data-start>
@@ -45,7 +45,7 @@ export function StartScreen({ ME, dkey, flash, onStart, onNewAgent, onWorkflows 
       <StartComposer ME={ME} dkey={dkey} flash={flash} onStart={onStart} />
       <div className="aw-start-acts">
         <button className="aw-btn" data-start-agent onClick={onNewAgent}><IconPlus size={16} />agent 만들기</button>
-        <button className="aw-btn" data-start-workflows onClick={onWorkflows}><IconFlow size={16} />Workflows 둘러보기</button>
+        <button className="aw-btn" data-start-workflows onClick={onWorkflows}><IconFlow size={16} />Community 둘러보기</button>
       </div>
     </div>
   );

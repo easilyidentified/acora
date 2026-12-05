@@ -21,7 +21,8 @@ import { createSettings } from './server/settings.mjs';
 import { createBackup } from './server/backup.mjs';
 import { createMedia } from './server/media.mjs';
 import { createApps } from './server/apps.mjs';
-import { createPlugins } from './server/plugins.mjs';
+import { createPlugins, fetchSource } from './server/plugins.mjs';
+import { parseGithub } from './server/appinstall.mjs';
 import { createCapabilities } from './server/capabilities.mjs';
 import { setupEngines, enginesRoute, engines, onUsage } from './server/engines/index.mjs';
 import { setDefaultAiSource } from './server/ai/llm.mjs';
@@ -52,6 +53,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 4310);
+// 시험 전용 가짜 GitHub (ACORA_TEST_GH_DIR = 폴더): <owner>/<repo>/ = 저장소 내용 · search.json {찾는 말: [{repo, description, stars}] | "limit"} = 찾기 답
+//   모듈(plugins·wfcommunity)은 그대로 두고 받는 함수만 여기서 바꿔 넣음 (진짜 설치 길을 그대로 지남)
+const TEST_GH = process.env.ACORA_TEST_GH_DIR ? {
+  fetch: async (input) => { const { owner, repo, ref } = parseGithub(input); return { files: (await fetchSource(path.join(process.env.ACORA_TEST_GH_DIR, owner, repo))).files, source: `github:${owner}/${repo}@${String(ref || 'test').slice(0, 12)}` }; },
+  search: async (q) => { const hit = JSON.parse(fsSync.readFileSync(path.join(process.env.ACORA_TEST_GH_DIR, 'search.json'), 'utf8'))[q]; if (hit === 'limit') throw Object.assign(new Error('GITHUB_LIMIT'), { statusCode: 429 }); return hit || []; },
+} : null;
 // 저장: 앱 내부 상태 DATA_DIR(%APPDATA%\Acora\data, ACORA_DATA_DIR) + 사용자 자산 HOME(문서\Acora, ACORA_HOME). 시험은 둘 다 임시 폴더
 // 파일 구조·읽기·쓰기는 server/store/repo.mjs 한 곳 (docs/specs/storage-engine-v0.md 2절)
 const repo = createRepo({ dataDir: DATA_DIR, home: HOME, recordHome: HOME_RECORD });
@@ -235,11 +242,11 @@ export function createAppServer() {
   workFolder ||= createWorkFolder({ loadDomainStore, store: repo });
   projects ||= createProjects({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, store: repo, workspace });
   artWatch ||= watchArtifacts({ root: repo.agentsRoot, idAt: repo.artifactAt, onChange: (id) => projects.fileChanged(id) }); // 아티팩트 파일을 직접 고쳐도 기록·화면 알림 (v9 S6)
-  wfCommunity ||= createWfCommunity({ dataDir: DATA_DIR, loadDomainStore, mutateDomain, sendSseTo }); workspace.setWfPacks(wfCommunity); // Workflows 목록 하나 (v7 W0) · 바로 써보기 = 서버에서 꾸러미를 읽어 대화에 실음
+  wfCommunity ||= createWfCommunity({ dataDir: DATA_DIR, loadDomainStore, mutateDomain, sendSseTo, plugins: () => plugins, ...(TEST_GH ? { searchGh: TEST_GH.search } : {}) }); workspace.setWfPacks(wfCommunity); // Workflows 목록 하나 (v7 W0) · 바로 써보기 = 서버에서 꾸러미를 읽어 대화에 실음
   wfHelper ||= createWfHelper({ dataDir: DATA_DIR, loadDomainStore, packs: wfCommunity.items }); // Workflow 도우미 (11-27 I, v7 목록 하나)
   planSimplify ||= createPlanSimplify({ dataDir: DATA_DIR, loadDomainStore }); // 간단히 보기 (12-01 G6): 노드마다 몇 단어, 판마다 한 번
   apps ||= createApps({ loadDomainStore, dataDir: DATA_DIR, workspace });
-  plugins ||= createPlugins({ dataDir: DATA_DIR, caps, engines });
+  plugins ||= createPlugins({ dataDir: DATA_DIR, caps, engines, sources: () => [wfCommunity.skillSource()], ...(TEST_GH ? { fetchGh: TEST_GH.fetch } : {}) }); // Community skill 목록 = 목록 출처 하나 (v13)
   if (!registry.toolsSet) { workspace.setTools(createAppTools({ loadDomainStore, port: () => PORT, projects: projects.tools, media, ui: () => settings.ui(), home: HOME, workAbs: (a) => workRoot(repo, a).abs, propose: (x) => workspace.propose(x), show: (x) => workspace.showParts(x), wfDraft: (x) => wfCommunity.aiDraft(x), automations, resume: (convId, as) => workspace.resumePlan(convId, as), start: (convId, as, plan, title) => workspace.startPlan(convId, as, plan, { title }), ask: (x) => workspace.askUser(x), todos: (x) => workspace.setTodos(x) })); registry.toolsSet = true; }
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);

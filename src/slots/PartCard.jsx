@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import WorkflowMini from './WorkflowMini.jsx';
 import FileViewer from './FileViewer.jsx';
 import { IconX, IconFlow, IconChat } from './icons.jsx';
@@ -28,7 +29,7 @@ export default function PartCard({ part, onRemove, busy = false, src = null }) {
         : t === 'workflow' ? <><div className="part-wf"><WorkflowMini plan={part.plan} /></div><div className="part-cap"><IconFlow size={12} /><span className="aw-ellipsis">{title}</span></div></>
         : t === 'quote' ? <><div className="part-qt">{part.text.slice(0, 200)}</div><div className="part-cap"><IconChat size={12} /><span className="aw-ellipsis">{part.source || '인용'}</span></div></>
         : <div className="part-file"><span className="part-name">{title}</span>{ext(part.name) && <span className="part-ext">{ext(part.name)}</span>}</div>}
-      {view && <div className="part-view" data-part-view role="dialog" aria-label={part.source || '인용'} onClick={(e) => { if (e.target === e.currentTarget) setView(false); }}><div className="part-view-b">{part.text}</div></div>}
+      {view && createPortal(<div className="part-view" data-part-view role="dialog" aria-label={part.source || '인용'} onClick={(e) => { if (e.target === e.currentTarget) setView(false); }}><div className="part-view-b">{part.text}</div></div>, document.body)} {/* 화면 단위 창 = body (v14 2절: 대화 글 크기 zoom 밖) */}
       {err && <div className="part-err" data-part-err>{err}</div>}
       {file && <FileViewer url={src} file={file} onClose={() => setFile(null)} />}
       {onRemove && <button className="part-x" data-part-remove aria-label="빼기" title="빼기" onClick={onRemove}><IconX size={11} /></button>}

@@ -1,6 +1,7 @@
 // Workflows 서버 시험 (v7 Z1, docs/specs/next-build-v7.md 5절 약속, Claude 안 씀, 가짜 Supabase tests/fake-supabase.mjs)
 //   원본(TYPES·timeText·checkPack·packMap·주소 표) · 목록 하나(업종·탭·공식 없음, 옛 받은 폴더 안 읽음·안 지움) · Saved·신뢰 기억(사람별 id) · 바로 써보기(신뢰 문·서버에서 읽음·tries +1·독립 대화)
 //   · 꾸러미 전체 · 좋아요 · 도우미(목록 하나) · 올리기 고르기(drafts) · 임시 저장·초안 파일(그림 판정·SVG·zip 거절·10MB) · 올리기(Storage·community: 바꿈·map·types·초안 지움) · 파일 길 · 쓰기 규칙
+//   · v13 Community: 한 목록(workflow + skill, kind) · skill 전체 · 좋아요 두 표 · 설치 = Plugins 목록 출처 길(가짜 GitHub 폴더, 설치됨·새 판·횟수) · GitHub 찾기·저장소 확인 · 올린 꾸러미의 skills
 // 사용: node tests/wf_catalog_api.mjs   (포트 PORT=4315 기본, 빈 저장소)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -8,7 +9,7 @@ import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { TYPES, checkPack, packBlanks, packMap, timeText, timeOf, addrOf, README_MAX } from '../shared/wfpack.mjs';
+import { TYPES, README_HEADS, checkPack, checkSkill, cleanSkills, planPrompt, promptOf, readme0, packBlanks, packMap, timeText, timeOf, addrOf, README_MAX } from '../shared/wfpack.mjs';
 import { startFakeSupabase } from './fake-supabase.mjs';
 import { createUpdate } from '../server/update.mjs';
 import { appHelp, READONLY_TOOLS, appToolsPersona } from '../server/agents/apptools.mjs';
@@ -35,11 +36,23 @@ FK.profiles.set(KIM, '김');
 FK.seed(row('kim.broken', { title: '깨진 것' }, { plan: { nodes: [], edges: [] } }));
 FK.seed(row('kim.waiting', { title: '대기', status: 'pending' }));
 
+// 가짜 GitHub (ACORA_TEST_GH_DIR): 스킬 하나짜리 저장소(맨 위 SKILL.md) · 플러그인 둘이 든 저장소 · 스킬 없는 저장소 · 찾기 답
+const GH = path.join(DIR, 'gh'), UI_SECRET = 'ui-' + Math.random().toString(36).slice(2);
+const put = (rel, text) => { const f = path.join(GH, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof text === 'string' ? text : JSON.stringify(text)); };
+const skillMd = (name) => `---\nname: ${name}\ndescription: ${name} 설명\n---\n본문`;
+put('blader/humanizer/SKILL.md', skillMd('humanizer')); put('blader/humanizer/README.md', '읽어 보기');
+put('obra/superpowers/.claude-plugin/marketplace.json', { name: 'sp', plugins: [{ name: 'superpowers', source: './' }, { name: 'extra', source: './extra' }] });
+put('obra/superpowers/skills/brainstorm/SKILL.md', skillMd('brainstorm')); put('obra/superpowers/extra/skills/other/SKILL.md', skillMd('other'));
+put('acme/empty/README.md', '스킬 없음');
+put('search.json', { seo: [{ repo: 'AgriciDaniel/claude-seo', description: 'SEO skill', stars: 35000 }, { repo: 'bad repo', description: '', stars: 1 }], toomany: 'limit' });
+const SHA = (c) => c.repeat(40);
+
 const results = [];
 const log = (k, ok, detail = '') => { results.push({ k, ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'),
-  LLM_PREWARM: '0', CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key } });
+  LLM_PREWARM: '0', CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_TEST_GH_DIR: GH, ACORA_UI_SECRET: UI_SECRET } });
+const HUMAN = { origin: BASE, 'x-acora-ui': UI_SECRET }; // 사람 전용 API (바탕화면 앱 화면)
 let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; }); srv.stdout.on('data', (d) => { srvLog += d; });
 const api = async (method, p, body, headers = {}) => {
   const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', ...headers }, body: body && JSON.stringify(body) });
@@ -75,7 +88,17 @@ try {
     && A('draft:PLAN-1-ab/abcd12.png')?.url === '/api/wf-file/draft/PLAN-1-ab/abcd12.png' && A('draft:PLAN-1-ab/abcd12.pdf')?.image === false
     && A('community:01234567-89ab-cdef-0123-456789abcdef/u1.w2/1.jpg')?.url === '/api/wf-file/community/01234567-89ab-cdef-0123-456789abcdef/u1.w2/1.jpg'
     && ['draft:PLAN/x.svg', 'draft:PLAN/abcd.zip', 'draft:../x/abcd.png', 'community:x/y/1.png', 'https://x.kr/a.png', 'file:abcd.png'].every((s) => A(s) === null);
-  log('C1 원본', TYPES.map(([k]) => k).join() === 'research,marketing,sales,ops,dev' && timeText(null) === '요청에 따라 다름' && timeText({ min: 25, max: 40 }) === '25~40분' && timeText({ max: 40 }) === '~40분' && timeText({ min: 25 }) === '25분~' && timeText({ min: 30, max: 30 }) === '30분' && timeText(5) === '요청에 따라 다름'
+  // 원본 v13: 유형 7개 · 기본 소개 7절(블록 둘) · 쓰는 skill(저장소 모양만, 소문자, 8개) · 꾸러미에 skills 남음 · skill 규격 · 단계 → 프롬프트(빈칸 = {{칸 이름}})
+  const r0 = readme0('미리 채운 글'), ckS = checkPack(pack('a.b', { skills: ['Blader/Humanizer', 'blader/humanizer', 'x', 'a/b c', ...Array.from({ length: 9 }, (_, i) => `o/r${i}`)] }));
+  const sk = (x = {}) => ({ id: 'skill.humanizer', repo: 'Blader/Humanizer', ref: SHA('a'), plugin: 'humanizer', title: 'humanizer', types: ['design', 'nope'], readme: '## 이럴 때', ...x });
+  const skOk = checkSkill(sk()), skBad = [sk({ id: 'kim.x' }), sk({ repo: 'x' }), sk({ ref: 'abc' }), sk({ plugin: '' }), sk({ title: '' }), sk({ readme: 'x'.repeat(README_MAX + 1) })];
+  const pp = planPrompt({ title: '주간 보고서', summary: '한 줄', plan: plan1 });
+  log('C1b 원본 v13', README_HEADS.length === 7 && r0.split('\n## ').length === 7 && r0.includes('## 작동 방식\n\n```workflow\n```') && promptOf(r0) === '미리 채운 글' && promptOf('## 글만') === ''
+    && ckS.skills.join() === 'blader/humanizer,o/r0,o/r1,o/r2,o/r3,o/r4,o/r5,o/r6' && checkPack(pack('a.b')).skills.length === 0 && cleanSkills('x').length === 0
+    && skOk.repo === 'blader/humanizer' && skOk.types.join() === 'design' && skBad.every((x) => checkSkill(x).error)
+    && pp.includes('목표: 주간 보고서') && pp.includes('- 종목: {{종목}}') && pp.includes('## 1단계. 하나') && pp.includes('- 정리') && !pp.includes('undefined'),
+    `${ckS.skills} · ${skBad.map((x) => checkSkill(x).error).join(' | ')}`);
+  log('C1 원본', TYPES.map(([k]) => k).join() === 'research,marketing,sales,ops,dev,design,video' && timeText(null) === '요청에 따라 다름' && timeText({ min: 25, max: 40 }) === '25~40분' && timeText({ max: 40 }) === '~40분' && timeText({ min: 25 }) === '25분~' && timeText({ min: 30, max: 30 }) === '30분' && timeText(5) === '요청에 따라 다름'
     && timeOf(undefined) === null && timeOf({}) === null && timeOf({ min: '', max: null }) === null && JSON.stringify(timeOf({ min: '7', max: 9 })) === '{"min":7,"max":9}' && timeOf(7) === false && !ck.error && ck.time.max === 3 && !('author' in ck) && ck.types.join() === 'research' && ck.readme.startsWith('## ')
     && ['industries', 'rec', 'rank', 'official', 'setup', 'unit', 'does', 'result'].every((k) => !(k in ck)) && ckNull.time === null && bad.every((x) => checkPack(x).error)
     && JSON.stringify(mp) === '{"nodes":[{"id":"s","kind":"start","pos":{"x":1,"y":2}},{"id":"a","kind":"step","pos":{"x":300,"y":0}}],"edges":[{"from":["s","out"],"to":["a","in"]}]}' && addrOk,
@@ -196,10 +219,10 @@ try {
     && c1.status === 200 && c1.type === 'image/png' && c1.disp === 'inline' && c1.buf.equals(PNG) && c2.status === 200 && /^attachment/.test(c2.disp) && c2.buf.equals(PDF) && c3.status === 415 && c4.status === 404,
     `${c1.status} ${c2.status} ${c3.status} ${c4.status}`);
 
-  // C12 app_help: 주제 목록 · 주제 절 · 본문 낱말 · 읽기 전용 도구 · 지시문 한 줄 · Workflows 도움말에 업종·Community 없음
-  const hl = appHelp(''), hi = appHelp('입력칸'), hf = appHelp('깃발'), hw = appHelp('Workflows');
+  // C12 app_help: 주제 목록 · 주제 절 · 본문 낱말 · 읽기 전용 도구 · 지시문 한 줄 · Community 도움말(workflow + skill, 업종 없음)
+  const hl = appHelp(''), hi = appHelp('입력칸'), hf = appHelp('깃발'), hw = appHelp('Community');
   log('C12 app_help', /주제: .*입력칸.*권한 Mode/.test(hl) && hi.startsWith('용어') && hi.includes('\n## 입력칸') && /여기서 확인/.test(hf) && READONLY_TOOLS.includes('app_help') && APP_TOOLS_PERSONA.includes('app_help')
-    && hw.includes('작업 유형') && !/업종|Community/.test(hw), `${hl.length}/${hi.length}/${hf.length}/${hw.length}`);
+    && hw.includes('\n## Community 화면') && hw.includes('작업 유형 7개') && hw.includes('[설치]') && !/업종/.test(hw), `${hl.length}/${hi.length}/${hf.length}/${hw.length}`);
 
   // C13 새 버전 알림 (자동 설치 없음): 더 새 태그면 latest·Releases 주소 · 같거나 옛것이면 null · 저장소 없으면 확인 안 함 · 실패해도 null
   const upOf = async (repo, tag, fail) => { let out; await createUpdate({ repo, get: async () => { if (fail) throw new Error('x'); return { status: 200, body: Buffer.from(JSON.stringify({ tag_name: tag })) }; } })
@@ -211,6 +234,70 @@ try {
   const bo = await api('PUT', '/api/wf-trust', { as: '@나', id: 'kim.any-time', trusted: false }, { origin: 'http://evil.example' });
   const nj = await fetch(BASE + '/api/wf-saved', { method: 'PUT', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ as: '@나', id: 'kim.any-time', saved: true }) });
   log('C14 쓰기 규칙', bo.status === 403 && nj.status === 415, `${bo.status} ${nj.status}`);
+
+  // ---- v13 Community (workflow + skill)
+  // C15 한 목록: kind 둘 · 좋아요 → 최신 한 줄 · skill 줄(저장소·별·작성자 = 저장소 주인·설치 안 됨) · 대기·규격 위반 skill은 없음 · workflow 줄 skills = 꾸러미에서 꺼냄(저장소 모양만)
+  FK.addSkill(sk({ title: '사람 글처럼', summary: 'AI 티 나는 글을 고침', stars: 77000, likes: 5, types: ['marketing'], readme: '## 이럴 때 쓰세요\n글을 고칠 때' }));
+  FK.addSkill(sk({ id: 'skill.superpowers', repo: 'obra/superpowers', ref: SHA('b'), plugin: 'superpowers', title: 'superpowers', stars: 332000, types: ['dev'] }));
+  FK.addSkill(sk({ id: 'skill.hidden', repo: 'x/hidden', status: 'pending' })); FK.addSkill(sk({ id: 'skill.broken', repo: 'x/broken', ref: 'zz' }));
+  FK.seed(row('kim.with-skill', { title: '글 다듬기' }, { title: '글 다듬기', skills: ['Blader/Humanizer', 'not a repo'] }));
+  const l15 = await list(), s15 = W(l15, 'skill.humanizer'), w15 = W(l15, 'kim.with-skill');
+  log('C15 한 목록', l15.items[0].id === 'skill.humanizer' && s15.kind === 'skill' && s15.repo === 'blader/humanizer' && s15.stars === 77000 && s15.author === 'blader' && s15.likes === 5 && s15.tries === 0 && s15.installed === false && s15.update === false
+    && s15.types.join() === 'marketing' && !s15.readme && W(l15, 'skill.superpowers').kind === 'skill' && !l15.items.some((x) => x.id === 'skill.hidden' || x.id === 'skill.broken')
+    && w15.kind === 'workflow' && w15.skills.join() === 'blader/humanizer' && W(l15).kind === 'workflow' && W(l15).skills.length === 0 && !('installed' in w15) && !('at' in w15),
+    `${l15.items.map((x) => `${x.kind}:${x.id}`)}`);
+
+  // C16 skill 전체 (패널): 소개 · 대기 404 · workflow id 404 · 형식 400 · 꾸러미 길은 skill을 안 줌
+  const f1 = await api('GET', '/api/wf-community/skill?as=%40나&id=skill.humanizer');
+  const fx16 = [await api('GET', '/api/wf-community/skill?as=%40나&id=skill.hidden'), await api('GET', '/api/wf-community/skill?as=%40나&id=kim.weekly-report'), await api('GET', '/api/wf-community/skill?as=%40나&id=..%2Fx'), await api('GET', '/api/wf-community/pack?as=%40나&id=skill.humanizer')];
+  log('C16 skill 전체', f1.status === 200 && f1.body.skill.readme.startsWith('## 이럴 때 쓰세요') && f1.body.skill.repo === 'blader/humanizer' && f1.body.skill.stars === 77000 && f1.body.skill.author === 'blader' && fx16.map((x) => x.status).join() === '404,404,400,404', `${fx16.map((x) => x.status)}`);
+
+  // C17 좋아요 = 종류에 맞는 표 (화면은 id만 보냄): skill → skill_likes · workflow → likes · 하나만 · 취소
+  const sl1 = await api('POST', '/api/wf-community/like', { as: '@나', id: 'skill.humanizer', liked: true }), sl2 = await api('POST', '/api/wf-community/like', { as: '@나', id: 'skill.humanizer', liked: true });
+  const wl = await api('POST', '/api/wf-community/like', { as: '@나', id: 'kim.with-skill', liked: true }), l17 = await list();
+  const sizes = `${FK.skillLikes.size}/${FK.likes.size}`, sl3 = await api('POST', '/api/wf-community/like', { as: '@나', id: 'skill.humanizer', liked: false });
+  log('C17 좋아요 두 표', sl1.body.likes === 6 && sl2.body.likes === 6 && wl.body.likes === 1 && sizes === '1/1' && W(l17, 'skill.humanizer').liked === true && W(l17, 'kim.with-skill').liked === true && W(l17, 'skill.superpowers').liked === false
+    && sl3.body.likes === 5 && FK.skillLikes.size === 0, `${sizes} ${sl1.body.likes} ${sl3.body.likes}`);
+
+  // C18 설치 = Plugins 목록 출처 길 (catalog-add cat:community:<id>): 사람 전용 · 등록한 커밋으로 받음 · 스킬만 옮김(맨 위 SKILL.md = 저장소 전체가 스킬 하나) · 넣은 판 기록 · 횟수 +1 · 설치됨
+  //   플러그인이 둘인 저장소 = 등록된 plugin 이름의 것만 · 등록 판이 바뀌면 update · 둘러보기에도 같은 목록 (넣은 것은 빠짐)
+  const act = (key, h = HUMAN) => api('POST', '/api/plugins/action', { action: 'catalog-add', key }, h);
+  const br0 = (await api('GET', '/api/plugins/browse?kind=skill&limit=50')).body.items || [];
+  const i0 = await act('cat:community:skill.humanizer', {}), i1 = await act('cat:community:skill.humanizer'), i2 = await act('cat:community:skill.superpowers'), ix = [await act('cat:community:skill.hidden'), await act('cat:community:kim.weekly-report')];
+  await sleep(300);
+  const pl = (await api('GET', '/api/plugins')).body.plugins || [], P = (n) => pl.find((x) => x.name === n) || {}, CAPS = path.join(DIR, 'capabilities', 'skills');
+  const l18 = await list(), br1 = (await api('GET', '/api/plugins/browse?kind=skill&limit=50')).body.items || [];
+  FK.skills.get('skill.humanizer').ref = SHA('c'); const l18b = await list();
+  const i3 = await act('cat:community:skill.humanizer'); await sleep(300); const l18c = await list(), pl2 = (await api('GET', '/api/plugins')).body.plugins || [];
+  log('C18 skill 설치', i0.status === 403 && i1.status === 200 && i2.status === 200 && ix.map((x) => x.status).join() === '404,404'
+    && JSON.stringify(P('humanizer').catalog) === JSON.stringify({ engine: 'community', id: 'skill.humanizer', rev: SHA('a') }) && P('humanizer').skills.join() === 'humanizer' && P('humanizer').source === `github:blader/humanizer@${SHA('a').slice(0, 12)}`
+    && fs.existsSync(path.join(CAPS, 'humanizer', 'SKILL.md')) && fs.existsSync(path.join(CAPS, 'humanizer', 'README.md'))
+    && P('superpowers').skills.join() === 'brainstorm' && fs.existsSync(path.join(CAPS, 'brainstorm', 'SKILL.md')) && !fs.existsSync(path.join(CAPS, 'other'))
+    && FK.skills.get('skill.humanizer').tries === 2 && FK.skills.get('skill.superpowers').tries === 1 && W(l18, 'skill.humanizer').installed === true && W(l18, 'skill.humanizer').update === false && W(l18, 'skill.humanizer').tries === 1
+    && W(l18b, 'skill.humanizer').update === true && W(l18c, 'skill.humanizer').update === false && pl2.find((x) => x.name === 'humanizer').catalog.rev === SHA('c') && pl2.length === 2
+    && br0.some((x) => x.key === 'cat:community:skill.humanizer' && x.from === 'Community' && x.addable) && !br1.some((x) => x.key === 'cat:community:skill.humanizer'),
+    `${i0.status} ${i1.status} ${i1.body.reason || ''} ${i2.status} ${i2.body.reason || ''} ${ix.map((x) => x.status)} tries ${FK.skills.get('skill.humanizer').tries}/${FK.skills.get('skill.superpowers').tries} ${JSON.stringify(P('humanizer').catalog)} ${P('superpowers').skills}`);
+
+  // C19 올리기 창 '쓰는 skill': GitHub에서 찾기(저장소 모양만 · 소문자 · 한도면 빈 목록 + 한 줄 · 짧은 말은 안 찾음) · 고른 저장소 확인(스킬 수 · 없으면 422 · 사람 전용)
+  const q1 = (await api('GET', '/api/wf-community/skill-search?as=%40나&q=SEO')).body, q2 = (await api('GET', '/api/wf-community/skill-search?as=%40나&q=toomany')).body, q3 = (await api('GET', '/api/wf-community/skill-search?as=%40나&q=s')).body;
+  const chk = (repo, h = HUMAN) => api('POST', '/api/wf-community/skill-check', { as: '@나', repo }, h);
+  const c19 = [await chk('Blader/Humanizer'), await chk('obra/superpowers'), await chk('acme/empty'), await chk('not a repo'), await chk('blader/humanizer', {})];
+  log('C19 skill 찾기·확인', q1.github.length === 1 && q1.github[0].repo === 'agricidaniel/claude-seo' && q1.github[0].stars === 35000 && !q1.error && q2.github.length === 0 && /1분/.test(q2.error) && q3.github.length === 0
+    && c19.map((x) => x.status).join() === '200,200,422,400,403' && c19[0].body.skills === 1 && c19[1].body.skills === 2 && c19[2].body.error === 'SKILL_REPO_EMPTY',
+    `${JSON.stringify(q1.github)} ${q2.error} ${c19.map((x) => x.status)}`);
+
+  // C20 올리기에 쓰는 skill: 임시 저장 칸 · 올린 꾸러미 한 곳에만(행에 칸 없음) · 승인 뒤 목록 줄 skills
+  const sv20 = await api('PUT', '/api/wf-community/draft', { as: '@나', planId: dS.planId, fields: { title: '고친 것', skills: ['Blader/Humanizer', 'nope'] }, readme: readme0('프롬프트 글'), base: 0 });
+  const g20 = (await api('GET', `/api/wf-community/draft?as=%40나&planId=${dS.planId}`)).body.draft;
+  const up20 = await api('POST', '/api/wf-community/upload', { as: '@나', convId: solo.id, planId: dS.planId, title: '고친 것', types: ['design', 'video'], time: null, skills: ['Blader/Humanizer', 'nope'], readme: readme0('프롬프트 글') });
+  const r20 = FK.workflows.get(up20.body.id); FK.approve(up20.body.id);
+  const it20 = W(await list(), up20.body.id);
+  log('C20 올리기 skills', sv20.status === 200 && g20.fields.skills.join() === 'blader/humanizer' && up20.status === 200 && r20.pack.skills.join() === 'blader/humanizer' && !('skills' in r20) && r20.types.join() === 'design,video'
+    && promptOf(r20.pack.readme) === '프롬프트 글' && it20.skills?.join() === 'blader/humanizer' && it20.types.join() === 'design,video', `${up20.status} ${up20.body.reason || ''} ${r20?.pack?.skills}`);
+
+  // C21 Community 도우미 = 한 목록 (가짜 답): skill도 고름
+  const h21 = await api('POST', '/api/wf-helper', { as: '@나', text: '사람 글처럼 고치는 것' });
+  log('C21 도우미 skill', h21.status === 200 && h21.body.message.picks.includes('skill.humanizer'), `${h21.body.message?.picks}`);
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {

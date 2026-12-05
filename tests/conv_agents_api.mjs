@@ -2,6 +2,7 @@
 // A1 하위 agent = 대화 기록 conv.agents 한 칸: 가짜 엔진 'SUBAGENT:2' → GET /api/convs/:id/agents 두 개 (상태 done · 설명 · 지시 · 대화 덩이: 도구 한 줄·글) · Claude는 종류 칸
 // A2 도는 하위 agent ('SUBRUN') = status running, 끝 없음
 // A3 하위 agent 기록은 GET …/agents 한 곳: 대화 목록·GET messages의 conv에는 없음 · 다른 사람 = 403
+// A5 뒤 작업 하나 멈춤 (v14, Claude만: stop_task): 실시간 값 bg = 엔진 목록 · 멈춤 버튼(턴 없음) = 0, 하위 agent 그대로 · POST …/stop {task} = 1 → 그 agent stopped·bg 빔 · 모르는 id = 1이지만 아무것도 안 바뀜 (진짜 Claude도 성공 답)
 // A4 아티팩트 '이 대화': AI 도구 artifact_save(대화 안) = 그 대화 id가 적힘 · 사람이 저장한 것 = convId 없음 (agent 쪽에만)
 // 사용: node tests/conv_agents_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn } from 'node:child_process';
@@ -55,6 +56,20 @@ try {
   await idle(c.id);
   const l2 = await poll(async () => { const a = (await agentsOf(c.id)).body.agents || []; return a.length === 3 && a; });
   log('A2 도는 하위 agent = running (끝 시각 없음)', !!l2 && l2[2].status === 'running' && !l2[2].endedAt && l2[0].status === 'done', JSON.stringify(l2 && l2.map((x) => [x.id, x.status])));
+
+  // A5 뒤 작업 하나 멈춤
+  if (CLAUDE) {
+    const run = l2 && l2[2];
+    const bg0 = (await api('GET', `/api/convs/${c.id}/messages?${Q}`)).body.bg || [];
+    const plain = (await api('POST', `/api/convs/${c.id}/stop`, { as: ME }, H)).body;
+    const still = ((await agentsOf(c.id)).body.agents || []).find((x) => x.id === run?.id)?.status;
+    const no = (await api('POST', `/api/convs/${c.id}/stop`, { as: ME, task: 'a-nope' }, H)).body;
+    const still2 = ((await agentsOf(c.id)).body.agents || []).find((x) => x.id === run?.id)?.status;
+    const yes = (await api('POST', `/api/convs/${c.id}/stop`, { as: ME, task: run?.id }, H)).body;
+    const st5 = await poll(async () => { const a = ((await agentsOf(c.id)).body.agents || []).find((x) => x.id === run?.id); const m = (await api('GET', `/api/convs/${c.id}/messages?${Q}`)).body; return a?.status === 'stopped' && !(m.bg || []).length && a; }, 5000);
+    log('A5 뒤 작업 하나 멈춤: bg 목록 · 멈춤 버튼은 안 끊음 · {task} = 그것만 stopped · 모르는 id = 그대로', bg0.length === 1 && bg0[0].id === run?.id && plain.stopped === 0 && still === 'running' && no.stopped === 1 && still2 === 'running' && yes.stopped === 1 && !!st5,
+      JSON.stringify({ bg0, plain, still, no, yes, st5: st5 && st5.status }));
+  }
 
   // A3 한 곳에서만 · 주인만
   const list = (await api('GET', `/api/convs?${Q}`)).body.convs || [], msgs = (await api('GET', `/api/convs/${c.id}/messages?${Q}`)).body;

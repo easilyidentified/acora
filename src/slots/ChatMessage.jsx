@@ -221,7 +221,9 @@ export function AiText({ text, onOpen, as, wf, openKey }) {
     p: ({ node, children }) => { const imgs = onlyImgs(node); return imgs ? <Carousel imgs={imgs} /> : <p>{children}</p>; },
     pre: ({ node, children }) => {
       const c = node?.children?.[0];
-      if (wf && c?.tagName === 'code' && [].concat(c.properties?.className || []).includes('language-workflow') && !codeText(c).trim()) return <ReadmeWf wf={wf} />;
+      const langs = c?.tagName === 'code' ? [].concat(c.properties?.className || []) : [];
+      if (wf && langs.includes('language-workflow') && !codeText(c).trim()) return <ReadmeWf wf={wf} />;
+      if (wf && langs.includes('language-prompt')) return null; // 소개 속 ```prompt = 사이트에서만 보이는 블록 (v13). 앱 설명 창에는 안 나옴
       return <CodeBlock node={node}>{children}</CodeBlock>;
     },
   }), [onOpen, as, wf, openKey]);

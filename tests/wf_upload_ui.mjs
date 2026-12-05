@@ -51,7 +51,7 @@ const setDoc = (text, from = 0, to = from) => ev(`(() => { const v = document.qu
 const openUp = async () => { await click('[data-side-workflows]'); await until(`!!document.querySelector('[data-workflows-page] [data-wf-upload]:not([disabled])')`); await click('[data-workflows-page] [data-wf-upload]'); return until(`!!document.querySelector('${UP}')`); };
 
 await go(`${BASE}/?mode=agent`);
-await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.setItem('acora.test', '1'); true`);
+await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
 await go(`${BASE}/?mode=agent`);
 await api('POST', '/api/wf-community/logout', { as: ME }); // 다른 시험이 로그인해 두었을 수 있음
 
@@ -109,11 +109,31 @@ await typeIn(`${UP} [data-wfc-tmin]`, '25');
 r.U4_카드미리보기 = c4?.sum === '그 주장을 결정의 근거로 써도 되는지' && c4.time === '25~40분' && !!c4c && c4.by === 'hypo_lab' && !(await ev(`!!document.querySelector('${UP} [data-wfc-author]')`)) && c4.types === '리서치' && c4.map === packMap(dA2.plan).nodes.filter((x) => x.kind !== 'start').length && c4.still && c4.pressed === 'true' && !!c4b;
 if (!r.U4_카드미리보기) console.log('U4', c4, c4b);
 
-// U5 기본 소개 = ## 5개 · 줄 번호 (소스 모드)
+// U5 기본 소개 = ## 7개 · workflow 블록 · 단계에서 만든 prompt 블록 (v13) · 줄 번호 (소스 모드)
 const d5 = await doc();
-const heads5 = (d5.match(/^## .+$/gm) || []).join('|');
-r.U5_기본제목5 = d5 === '## 활용 목적\n\n## 특징\n\n## 결과물 미리보기\n\n## 단계 상세\n\n## 내 PC에서 하는 일\n' && heads5 === '## 활용 목적|## 특징|## 결과물 미리보기|## 단계 상세|## 내 PC에서 하는 일' && !!(await ev(`!!document.querySelector('${ED} .cm-lineNumbers') && document.querySelector('${ED}').dataset.live === '0'`));
+const heads5 = (d5.replace(/```prompt\n[\s\S]*?\n```/, '').match(/^## .+$/gm) || []).join('|'); // 프롬프트 블록 속 '## 1단계'는 제목이 아님
+r.U5_기본제목5 = heads5 === '## 결과물|## 작동 방식|## 프롬프트 만들기|## 왜 이 방법인가|## 내 상황에 맞게 쓰기|## 쓰기 전에|## 참고' && d5.includes('## 작동 방식\n\n```workflow\n```') && /```prompt\n[\s\S]*1단계[\s\S]*\n```/.test(d5) && !!(await ev(`!!document.querySelector('${ED} .cm-lineNumbers') && document.querySelector('${ED}').dataset.live === '0'`));
 if (!r.U5_기본제목5) console.log('U5', JSON.stringify(d5));
+
+// U5b 쓰는 skill (v13): 말 → 등록된 것 · GitHub 저장소 · 스킬 없는 저장소 = 한 줄 오류 · 고르면 칩(등록 안 된 것 = 점선) · 빼기 · 임시 저장에 실림
+const SKQ = `${UP} [data-wfc-skill-q]`;
+await typeIn(SKQ, 'seo');
+const sk1 = await until(`(() => { const l = [...document.querySelectorAll('${UP} [data-wfc-skill-pick]')]; return l.length === 2 && l.map((e) => e.dataset.wfcSkillPick + ':' + e.dataset.src).join(); })()`);
+await click(`${UP} [data-wfc-skill-pick="acme/empty"]`);
+const sk2 = await until(`/SKILL\\.md가 있는 저장소만/.test(document.querySelector('${UP} [data-wfc-err]')?.textContent || '') && !document.querySelector('${UP} [data-wfc-skill]')`);
+await click(`${UP} [data-wfc-skill-pick="acme/seo-kit"]`);
+const sk3 = await until(`(() => { const c = document.querySelector('${UP} [data-wfc-skill="acme/seo-kit"]'); return c && c.dataset.new === '1' && c.title === '검토 뒤 연결됩니다' && document.querySelector('${SKQ}').value === ''; })()`);
+await typeIn(SKQ, '사람');
+const sk4 = await until(`document.querySelector('${UP} [data-wfc-skill-pick="blader/humanizer"]')?.dataset.src === 'community'`);
+await click(`${UP} [data-wfc-skill-pick="blader/humanizer"]`);
+const sk5 = await until(`(() => { const c = [...document.querySelectorAll('${UP} [data-wfc-skill]')]; return c.length === 2 && !c[1].dataset.new && c[1].textContent.trim() === '사람 글처럼'; })()`);
+await click(`${UP} [data-wfc-skill="acme/seo-kit"] [data-wfc-skill-x]`);
+const sk6 = await until(`document.querySelectorAll('${UP} [data-wfc-skill]').length === 1`);
+await sleep(2200);
+const skPid = await ev(`document.querySelector('${UP} [data-wfc-pk-wf].on')?.dataset.wfcPkWf`);
+const skSaved = (await api('GET', `/api/wf-community/draft?${Q}&planId=${encodeURIComponent(skPid)}`)).draft?.fields?.skills?.join();
+r.U5b_쓰는skill = sk1 === 'acme/seo-kit:github,acme/empty:github' && !!sk2 && !!sk3 && !!sk4 && !!sk5 && !!sk6 && skSaved === 'blader/humanizer';
+if (!r.U5b_쓰는skill) console.log('U5b', { sk1, sk2, sk3, sk4, sk5, sk6, skPid, skSaved });
 
 // U6 툴바: 'abc' 고르고 누름 → markdown
 const tb = async (k, text = 'abc', from = 0, to = 3) => { await setDoc(text, from, to); if (/^h\d$/.test(k)) { await click(`${UP} [data-md-tb="h"]`); await until(`!!document.querySelector('${UP} [data-md-menu]')`); } await click(`${UP} [data-md-tb="${k}"]`); return doc(); };
@@ -192,7 +212,7 @@ await setDoc(README9, README9.length);
 const nosave9 = await ev(`!document.querySelector('${UP} [data-wfc-save]')`);
 const saved9 = await until(`/^저장됨 \\d\\d:\\d\\d$/.test(document.querySelector('${UP} [data-wfc-saved]')?.textContent || '')`, 6000);
 await click(`${UP} [data-wfc-pk-wf="${dA1.planId}"]`);
-const other9 = await until(`document.querySelector('${UP} [data-wfc-title]')?.value === ${JSON.stringify(String(dA1.convTitle || '').slice(0, 40))} && document.querySelector('${ED}').cmView.state.doc.toString().startsWith('## 활용 목적\\n\\n## 특징')`);
+const other9 = await until(`document.querySelector('${UP} [data-wfc-title]')?.value === ${JSON.stringify(String(dA1.convTitle || '').slice(0, 40))} && document.querySelector('${ED}').cmView.state.doc.toString().startsWith('## 결과물\\n\\n## 작동 방식')`);
 await click(`${UP} [data-wfc-pk-wf="${dA2.planId}"]`);
 const back9 = await until(`document.querySelector('${UP} [data-wfc-title]')?.value === '가설 검증 리서치' && document.querySelector('${ED}').cmView.state.doc.toString() === ${JSON.stringify(README9)}
   && document.querySelector('${UP} [data-wfc-tmin]').value === '25' && document.querySelector('${UP} [data-wfc-tmax]').value === '40' && document.querySelector('${UP} [data-wfc-type="research"]').getAttribute('aria-pressed') === 'true'`);

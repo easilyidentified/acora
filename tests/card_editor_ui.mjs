@@ -2,6 +2,7 @@
 //   실행: node tests/run.mjs card_editor_ui
 // K1 agent 글의 workflow 조각 = 입력칸과 같은 편집기 (React Flow 노드) · K2 카드에서 고친 뒤 [실행] = 고친 판이 이 대화 계획으로
 // K3 [가져오기] = 고친 판이 입력칸 캔버스로 + 화면에 노드가 보임 · K4 다시 가져오기(덧붙임) = 화면이 붙인 노드로 옮겨 감
+// K8 글자 크기(테마 --msg-scale)를 키워도 대화 속 캔버스의 선 끝 = 잇는 점 · 빈 곳 두 번 누름 메뉴 = 누른 자리 (12-04, 되돌림을 끄면 어긋나는 것도 확인)
 // K5 시작점과 안 이은 노드 = 번호 없음 + 표시 · K6 Automation 제안 카드 = 편집기 + 언제 · K7 고친 뒤 [적용] = 고친 판으로 Automation · 그 뒤 보기만
 import fs from 'node:fs';
 import { reduceMotionOn } from './reduce-motion.mjs';
@@ -121,6 +122,36 @@ r.K7_고쳐서_적용_보기만 = !!k7w && au?.when?.every === 'hours' && au.whe
   && stored?.plan?.nodes.find((x) => x.id === 'b')?.items[0].text === '다섯 줄 요약';
 if (!r.K7_고쳐서_적용_보기만) console.log({ k7w, au: au && { title: au.title, when: au.when }, k7ro, stored: stored && stored.status });
 await shot('card_proposal_applied.png');
+
+// K8 대화 글 크기 1.3배: 캔버스 좌표가 어긋나지 않음
+await fire('acora:test-msg', { convId: conv.id, msg: { id: 'WFZ', authorType: 'agent', author: 'AI', text: '', parts: [{ type: 'workflow', title: '배율', plan: plan(3, 'z') }] } });
+const CZ = `${pane} [data-msg="WFZ"] [data-plan-card-ed]`;
+await until(`!!document.querySelector('${pane} [data-msg="WFZ"]')`);
+await ev(`document.querySelector('${pane} [data-msg="WFZ"]').scrollIntoView({ block: 'center' }), true`); // 카드 편집기는 보일 때 뜸
+await until(`document.querySelectorAll('${CZ} [data-plan-node]').length === 3`);
+const mouse = (type, x, y, extra = {}) => call('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra });
+// 선 시작점(화면 좌표)과 가장 가까운 나가는 점 가운데 사이 거리 중 가장 큰 것 · 빈 곳 두 번 눌러 뜬 메뉴와 누른 자리의 거리
+const measure = async () => {
+  await ev(`document.querySelector('${CZ}')?.scrollIntoView({ block: 'center' }), true`); await sleep(700);
+  const gap = await ev(`(() => { const e = document.querySelector('${CZ}'); const hs = [...e.querySelectorAll('.react-flow__handle.source')].map((h) => { const b = h.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+    const ps = [...e.querySelectorAll('path.react-flow__edge-path')]; if (!ps.length || !hs.length) return null;
+    return Math.max(...ps.map((p) => { const m = p.getScreenCTM(), q = p.getPointAtLength(0), x = q.x * m.a + q.y * m.c + m.e, y = q.x * m.b + q.y * m.d + m.f; return Math.min(...hs.map(([hx, hy]) => Math.hypot(hx - x, hy - y))); })); })()`);
+  const at = await ev(`(() => { const b = document.querySelector('${CZ} .react-flow__pane').getBoundingClientRect(); return { x: Math.round(b.left + b.width * 0.5), y: Math.round(b.top + b.height - 30) }; })()`);
+  await mouse('mouseMoved', at.x, at.y, { button: 'none' });
+  for (const c of [1, 2]) { await mouse('mousePressed', at.x, at.y, { clickCount: c, buttons: 1 }); await mouse('mouseReleased', at.x, at.y, { clickCount: c }); }
+  const menu = await until(`(() => { const m = document.querySelector('${CZ} [data-plan-menu]'); if (!m) return null; const b = m.getBoundingClientRect(); return { x: b.left, y: b.top }; })()`, 3000);
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`); await sleep(200);
+  return { gap, menu: menu ? Math.hypot(menu.x - at.x, menu.y - at.y) : null };
+};
+const z1 = await measure(); // 배율 1
+await ev(`document.documentElement.style.setProperty('--msg-scale', '1.3'), true`);
+const z13 = await measure();
+await shot('card_editor_scale.png');
+await ev(`(() => { const s = document.createElement('style'); s.id = 'k8-off'; s.textContent = '.aw-msgs .pl-grid { zoom: 1 !important; }'; document.head.append(s); return true; })()`);
+const zOff = await measure(); // 되돌림을 끈 것 = 어긋남 (이 시험이 문제를 잡는지)
+await ev(`document.getElementById('k8-off').remove(); document.documentElement.style.setProperty('--msg-scale', '1'); true`);
+r.K8_글자크기_캔버스_자리 = z1.gap != null && z1.gap < 12 && z13.gap != null && Math.abs(z13.gap - z1.gap) < 2 && z13.menu != null && z13.menu < 60 && Math.abs(z13.menu - z1.menu) < 3 && (zOff.gap > z1.gap + 4 || zOff.menu > z1.menu + 10);
+if (!r.K8_글자크기_캔버스_자리) console.log('K8', { z1, z13, zOff });
 
 ws.close();
 const keys = Object.keys(r), ok = keys.filter((k) => r[k]);

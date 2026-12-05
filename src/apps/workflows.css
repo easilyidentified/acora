@@ -89,6 +89,24 @@
 .wfp-acts { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .wfp-n { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .wfp-faint { color: var(--faint); }
+/* v13 Community: 종류 거르기 · 종류 표시 · skill 카드 윗칸(저장소) · 패널 숫자 줄 · 서로 잇는 칩 */
+.wfp-kinds { display: flex; align-items: center; gap: 6px; margin-top: -4px; }
+.wfp-kind { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--border-2); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.wfp-kind:hover { background: var(--hover); color: var(--text); }
+.wfp-kind.on { background: var(--btn); color: var(--text); font-weight: 600; }
+.wfp-kt { margin-right: 6px; font-weight: 600; color: var(--muted); }
+.wfp-repo { display: block; line-height: 24px; font-size: 12px; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); }
+.wfp-nums { display: flex; align-items: center; gap: 12px; margin-top: -6px; }
+.wfp-links { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.wfp-links .wfp-h3 { margin: 0 2px 0 0; }
+.wfp-links .wfu-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 100%; }
+/* 올리기 창 '쓰는 skill': 고른 칩 + 찾기 칸 + 목록(등록된 것 · 구분선 · GitHub) */
+.wfu-sk { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.wfu-skc { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 12px; border-radius: 999px; border: 1px solid var(--border-2); color: var(--text); font-size: 12.5px; }
+.wfu-skc.new { border-style: dashed; color: var(--muted); }
+.wfu-skc .ib { width: 22px; height: 22px; display: grid; place-items: center; }
+.wfu-skl { max-height: 220px; overflow: auto; padding: 4px; display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.wfu-skl .wfu-r b { font-size: 13px; }
 /* 패널·크게 보기 소개 (v7 W6): 대화와 같은 렌더러 */
 .wfp-readme .aw-msg { margin: 0; max-width: none; }
 .wfp-readme .cm-md { font-size: 13.5px; line-height: 1.6; }

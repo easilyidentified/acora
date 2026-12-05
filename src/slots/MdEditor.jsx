@@ -7,7 +7,7 @@ import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/lang
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { tags as t } from '@lezer/highlight';
 import ChatMessage from './ChatMessage.jsx';
-import { IconBold, IconClip, IconCode, IconCodeBlock, IconDown, IconFlow, IconHeading, IconHtml, IconImage, IconItalic, IconLink, IconList, IconNumList, IconQuote, IconRule, IconStrike, IconTable, IconUnderline, IconTaskList } from './icons.jsx';
+import { IconBold, IconClip, IconCode, IconCodeBlock, IconDown, IconFlow, IconHeading, IconHtml, IconImage, IconItalic, IconLink, IconList, IconNumList, IconQuote, IconRule, IconStrike, IconTable, IconTerminal, IconUnderline, IconTaskList } from './icons.jsx';
 import { WF_FILES, WF_IMAGES } from '../../shared/wfpack.mjs';
 import './mdEditor.css';
 
@@ -20,7 +20,7 @@ import './mdEditor.css';
  * - 그림·첨부 = 고르기·붙여넣기·끌어 놓기 모두 upload(file) 하나 → {addr, name, image} → 그림 `![](addr)` · 첨부 `[이름](addr)` (그림 판정 = 서버)
  * props: initial(처음 글, 바뀌면 부르는 쪽이 key로 새로 띄움) · onChange(text) · live · head(툴바 위 줄) · upload(file) · onError(한 줄) · as · wf({id, plan, onExpand})
  * - 글자 꾸밈(굵게·기울임·취소선·코드·밑줄) = 켜고 끄기 (Obsidian처럼, v9 C1·C2): 커서·선택이 그 꾸밈 안이면 표시 글자를 빼고, 아니면 감쌈. 밑줄 = <u>…</u> (렌더러도 <u>만 받음)
- * selector: [data-md-ed] (.cmView = EditorView, 시험용) [data-md-tb=b|i|u|s|code|h|h1|h2|h3|ul|ol|task|quote|hr|table|codeblock|html|workflow|link|image|file] [data-md-menu]
+ * selector: [data-md-ed] (.cmView = EditorView, 시험용) [data-md-tb=b|i|u|s|code|h|h1|h2|h3|ul|ol|task|quote|hr|table|codeblock|html|workflow|prompt|link|image|file] [data-md-menu]
  *   라이브 위젯 [data-md-w=img|table|artifact|workflow]
  */
 
@@ -79,6 +79,7 @@ const CMD = {
   codeblock: (v) => block(v, (s) => `\`\`\`\n${s}\n\`\`\``, 4),
   html: (v) => block(v, (s) => `\`\`\`artifact title="제목"\n${s || '<div></div>'}\n\`\`\``, (b) => b.indexOf('\n') + 1),
   workflow: (v) => block(v, '```workflow\n```'),
+  prompt: (v) => block(v, (s) => `\`\`\`prompt\n${s}\n\`\`\``, 10),
   link: (v) => {
     v.dispatch(v.state.changeByRange((r) => {
       const s = v.state.sliceDoc(r.from, r.to) || '링크', url = 'https://', at = r.from + s.length + 3;
@@ -186,7 +187,7 @@ const fileLine = (r, file) => (r.image ? `![](${r.addr})` : `[${String(file.name
 const TB = [
   [['b', IconBold, '굵게 (Ctrl+B)'], ['i', IconItalic, '기울임 (Ctrl+I)'], ['u', IconUnderline, '밑줄 (Ctrl+U)'], ['s', IconStrike, '취소선'], ['code', IconCode, '인라인 코드']],
   [['h', IconHeading, '제목 1·2·3'], ['ul', IconList, '글머리 목록'], ['ol', IconNumList, '번호 목록'], ['task', IconTaskList, '체크 목록'], ['quote', IconQuote, '인용'], ['hr', IconRule, '구분선']],
-  [['table', IconTable, '표'], ['codeblock', IconCodeBlock, '코드 블록'], ['html', IconHtml, 'html 블록 (박스 안에서 상호작용)'], ['workflow', IconFlow, 'workflow 캔버스 블록']],
+  [['table', IconTable, '표'], ['codeblock', IconCodeBlock, '코드 블록'], ['html', IconHtml, 'html 블록 (박스 안에서 상호작용)'], ['workflow', IconFlow, 'workflow 캔버스 블록 · 사이트에는 단계 도식으로 바뀌어 올라갑니다'], ['prompt', IconTerminal, '프롬프트 블록 · 사이트에서만 보입니다. 앱 설명 창에는 나오지 않습니다']],
   [['link', IconLink, '링크 (Ctrl+K)'], ['image', IconImage, '이미지 (2장 이상 연달아 넣으면 넘겨보기)'], ['file', IconClip, '파일 첨부']],
 ];
 

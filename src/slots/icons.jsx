@@ -73,6 +73,7 @@ export const IconDown = (p) => <I {...p}><polyline points="6 9 12 15 18 9" /></I
 export const IconList = (p) => <I {...p}><line x1="9" y1="6" x2="20" y2="6" /><line x1="9" y1="12" x2="20" y2="12" /><line x1="9" y1="18" x2="20" y2="18" /><circle cx="4.5" cy="6" r=".8" /><circle cx="4.5" cy="12" r=".8" /><circle cx="4.5" cy="18" r=".8" /></I>;
 export const IconPlug = (p) => <I {...p}><line x1="9" y1="3.5" x2="9" y2="8" /><line x1="15" y1="3.5" x2="15" y2="8" /><path d="M6 8h12v3a6 6 0 0 1-12 0z" /><line x1="12" y1="17" x2="12" y2="20.5" /></I>;
 export const IconCompass = (p) => <I {...p}><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2 5-5 2 2-5z" /></I>; // Workflows (11-27)
+export const IconStar = (p) => <I {...p}><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9L3.5 9.7l5.9-.8z" /></I>; // GitHub 별 (Community skill)
 export const IconBookmark = (p) => <I {...p}><path d="M6 3h12v18l-6-4-6 4z" /></I>; // Save = 고정
 export const IconExpand = (p) => <I {...p}><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></I>;
 export const IconHeart = (p) => <I {...p}><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></I>; // Community 좋아요

@@ -41,7 +41,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const poll = async (fn, ms = 8000) => { for (let t = 0; t < ms; t += 150) { const v = await fn(); if (v) return v; await sleep(150); } return fn(); };
 const baseEnv = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1',
   ...fakeEngineEnv(ROOT), ...V.env,
-  CLAUDE_CONFIG_DIR: path.join(FIX, 'claude-cli', 'home'), FAKE_CLAUDE_STATE: path.join(DIR, 'fake-claude-state.json'), FAKE_CLAUDE_MCP_MS: '600', ACORA_MCP_REGISTRY_URL: `http://127.0.0.1:${PORT + 3}/v0/servers` }; // 엔진 쪽 목록 = 가짜 claude (tests/fixtures/claude-cli), 진짜 ~/.claude는 안 읽음
+  CLAUDE_CONFIG_DIR: path.join(FIX, 'claude-cli', 'home'), FAKE_CLAUDE_STATE: path.join(DIR, 'fake-claude-state.json'), FAKE_CLAUDE_MCP_MS: '600', ACORA_MCP_REGISTRY_URL: `http://127.0.0.1:${PORT + 3}/v0/servers`, ACORA_SUPABASE_URL: '', ACORA_SUPABASE_ANON_KEY: '' }; // Community 끔 = 진짜 Community skill 목록이 둘러보기에 안 섞임 // 엔진 쪽 목록 = 가짜 claude (tests/fixtures/claude-cli), 진짜 ~/.claude는 안 읽음
 delete baseEnv.AGENT_PERMISSION_MODE;
 // 엔진 쪽 목록 = 가짜 엔진 (tests/fixtures/claude-cli · codex-cli). Codex 설정 폴더는 사본 (켜고 끄기가 config.toml을 고침) · 사용자 폴더(~/.agents/skills)도 임시 폴더 → 진짜 ~/.codex·~/.agents는 안 읽음
 const CODEX_HOME = path.join(DIR, 'codex-home'), USER_HOME = path.join(DIR, 'user-home');

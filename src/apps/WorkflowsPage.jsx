@@ -1,32 +1,39 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTabLine } from '../motion.js';
 import { api, copyText } from '../slots/awUtil.js';
-import { IconBookmark, IconChat, IconCompass, IconCopy, IconExpand, IconHeart, IconPlay, IconSpark, IconUpload, IconX } from '../slots/icons.jsx';
+import { IconBookmark, IconChat, IconClock, IconCompass, IconCopy, IconDownload, IconExpand, IconFlow, IconHeart, IconPlay, IconSpark, IconStar, IconUpload, IconX } from '../slots/icons.jsx';
 import WfUpload from './WfUpload.jsx';
 import WfHelper from './WfHelper.jsx';
 import WfCard from './WfCard.jsx';
+import SkillCard, { shortNum } from './SkillCard.jsx';
 import AgentAv from '../slots/AgentAv.jsx';
 import { useItemMenu } from '../slots/ItemMenu.jsx';
-import { TYPES } from '../../shared/wfpack.mjs';
+import { TYPES, timeText } from '../../shared/wfpack.mjs';
 import { partToClip } from '../../shared/parts.mjs';
 import ChatMessage from '../slots/ChatMessage.jsx';
 import './workflows.css';
 
 /**
- * Workflows 화면 하나 (v7 W0, 시안 보드 2·3·4·5): 목록 = 서버(Supabase) 하나 (server/wfcommunity.mjs). PC에 받아 두지 않음
- * 머리 = Workflows · 올리기(WfUpload) · 도우미(WfHelper). 탭 = Saved(내가 고정한 id, 이 PC) · 추천(♥순 전체 = 서버 순서) · 작업 유형 5개(shared/wfpack.mjs TYPES)
+ * Community 화면 하나 (v7 W0 Workflows → v13 Community = workflow + skill): 목록 = 서버(Supabase) 하나 (server/wfcommunity.mjs, 줄마다 kind). workflow는 PC에 받아 두지 않음
+ * 머리 = Community · 올리기(WfUpload, workflow만) · 도우미(WfHelper). 탭 = Saved(내가 고정한 id, 이 PC) · 추천(♥순 전체 = 서버 순서) · 작업 유형 7개(shared/wfpack.mjs TYPES)
+ *   탭 아래 전체 / Workflows / Skills (지금 탭 안에서 종류 거르기, 탭을 바꾸면 전체로)
+ * skill (주인이 등록): 카드 SkillCard.jsx → 패널: 저장소 · ♥ · Saved · 크게 보기 / 제목 / 숫자 / 이 skill을 쓰는 workflow / 소개 / 아래 [설치]
+ *   [설치] = 신뢰 문 → Plugins의 목록 출처 길 (POST /api/plugins/action catalog-add cat:community:<id>). 넣은 것 = [설치됨], 등록 판이 바뀌면 [업데이트] (서버가 줄에 installed·update를 붙여 줌)
+ *   workflow 패널의 '쓰는 skill' = 꾸러미 skills 중 등록된 것 → 누르면 그 skill
  * 카드(WfCard.jsx) → 오른쪽 패널: 머리 = 닉네임 · ♥ · Saved 고정 · 크게 보기 / 제목 / 소개(readme) = 대화와 같은 렌더러(ChatMessage) / 아래 [바로 써보기]
  * 크게 보기 = 같은 소개(스크롤) + 아래 줄 고정 [바로 써보기]. 소개 속 빈 ```workflow = 패널에선 지도 + [캔버스 펼치기], 크게 보기에선 읽기 전용 캔버스
  * 신뢰 문 하나 withTrust (W8): 모든 입구(패널·크게 보기·카드 우클릭 복사·도우미)가 지남. trusted(다시 묻지 않음)에 있으면 바로, 아니면 작은 확인 창
  *   [신뢰하고 써보기] → agent 고르기(+ 독립 대화) → onTry({agentId|null, convId|null, id, trust}) → AgentWorkspace 'acora:wf-try' → 서버 wf-start (써 본 횟수도 서버가 셈)
  *   [신뢰하고 복사] → 전체 꾸러미(/pack) → partToClip({type:'workflow', title, plan}) 클립보드 (입력칸·캔버스에 붙임)
- * selector: [data-workflows-page] [data-wf-tab=saved|rec|<유형>] [data-wf-empty] [data-wf-go-rec] [data-wf-off] [data-wf-err] [data-wf-upload] [data-wf-ai]
+ * selector: [data-wf-kind=all|workflow|skill][aria-pressed] [data-wf-nums] [data-wf-uses] [data-wf-use=<skill id>] [data-sk-users] [data-sk-user=<workflow id>] [data-wf-install][data-state=new|update|done]
+ *   [data-workflows-page] [data-wf-tab=saved|rec|<유형>] [data-wf-empty] [data-wf-go-rec] [data-wf-off] [data-wf-err] [data-wf-upload] [data-wf-ai]
  *   카드 WfCard.jsx · 우클릭 메뉴 [data-item-menu="workflow"] [data-item-act="copy"]
  *   [data-wf-panel=<id>] [data-wf-like][aria-pressed] [data-wf-save][aria-pressed] [data-wf-expand] [data-wf-readme] [data-wf-try] · [data-wf-big] [data-wf-big-foot]
  *   [data-wf-picker] [data-wf-agent=<agent id>|solo] [data-wf-cont=<agent id>|solo] [data-wf-new=<agent id>|solo]
  *   신뢰 창 [data-wf-trust=<id>] [data-wf-trust-again] [data-wf-trust-cancel] [data-wf-trust-ok]
  */
 const TABS = [['saved', 'Saved'], ['rec', '추천'], ...TYPES];
+const KINDS = [['all', '전체'], ['workflow', 'Workflows'], ['skill', 'Skills']], KIND_TAG = { workflow: 'Workflow', skill: 'Skill' };
 
 // 바로 써보기: agent 고르기 → 새 대화 / 이어서 (그 agent의 가장 최근 대화). 맨 아래 구분선 + 독립 대화 (agent 없는 대화, 이어서 = 가장 최근 독립 대화)
 function Picker({ ME, onPick, onClose }) {
@@ -60,13 +67,14 @@ function Picker({ ME, onPick, onClose }) {
 // 신뢰 확인 창 (W8, 시안 5·5-1 · VS Code '게시자 신뢰' 방식): 닉네임 · workflow 이름 · '다시 묻지 않음'(기본 꺼짐) · 취소 · [신뢰하고 써보기|복사]
 function TrustAsk({ t, onOk, onClose }) {
   const [again, setAgain] = useState(false);
+  const word = t.x.kind === 'skill' ? 'skill' : 'workflow';
   useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
   return (
     <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="wfp-ask" role="dialog" aria-label="workflow 신뢰 확인" data-wf-trust={t.x.id}>
-        <h4>이 사용자와 workflow를 신뢰하시나요?</h4>
+      <div className="wfp-ask" role="dialog" aria-label={`${word} 신뢰 확인`} data-wf-trust={t.x.id}>
+        <h4>{word === 'skill' ? '이 저장소와 skill을 신뢰하시나요?' : '이 사용자와 workflow를 신뢰하시나요?'}</h4>
         <div className="wfp-ask-w"><span className="aw-agav" aria-hidden="true">{(t.x.author || '?').slice(0, 1)}</span><span>{t.x.author}</span><span className="wfp-faint">·</span><span className="aw-ellipsis">{t.x.title}</span></div>
-        <label className="wfp-ask-k"><input type="checkbox" data-wf-trust-again checked={again} onChange={(e) => setAgain(e.target.checked)} />이 workflow에 대해 다시 묻지 않음</label>
+        <label className="wfp-ask-k"><input type="checkbox" data-wf-trust-again checked={again} onChange={(e) => setAgain(e.target.checked)} />이 {word}에 대해 다시 묻지 않음</label>
         <div className="wfp-ask-b">
           <button className="aw-btn" data-wf-trust-cancel onClick={onClose}>취소</button>
           <button className="aw-btn pri" data-wf-trust-ok autoFocus onClick={() => onOk(again)}>신뢰하고 {t.verb}</button>
@@ -82,6 +90,8 @@ export default function WorkflowsPage({ ME, upload = null, onTry }) {
   const [d, setD] = useState(null); // GET /api/wf-community {on, items, saved, trusted, me, mine, error?}
   const [err, setErr] = useState('');
   const [tab, setTab] = useState('rec');
+  const [kind, setKind] = useState('all'); // 종류 거르기 (탭 안에서)
+  const [busyId, setBusyId] = useState(''); // 설치 중인 skill
   const tabsRef = useRef(null);
   const [sel, setSel] = useState('');
   const [big, setBig] = useState(false);
@@ -102,17 +112,23 @@ export default function WorkflowsPage({ ME, upload = null, onTry }) {
     return () => window.removeEventListener('mmp:sse', on);
   }, [ME, load]);
   const items = d?.items || [], saved = d?.saved || [], trusted = d?.trusted || [];
-  const list = useMemo(() => (tab === 'saved' ? saved.map((id) => items.find((w) => w.id === id)).filter(Boolean) : tab === 'rec' ? items : items.filter((w) => w.types.includes(tab))), [items, saved, tab]);
+  const tabList = useMemo(() => (tab === 'saved' ? saved.map((id) => items.find((w) => w.id === id)).filter(Boolean) : tab === 'rec' ? items : items.filter((w) => w.types.includes(tab))), [items, saved, tab]);
+  const list = useMemo(() => (kind === 'all' ? tabList : tabList.filter((w) => w.kind === kind)), [tabList, kind]);
+  const goTab = (k) => { setTab(k); setKind('all'); };
   const cur = list.find((w) => w.id === sel) || list[0] || null; // 패널 = 지금 목록에 보이는 것만
   const isSaved = !!cur && saved.includes(cur.id);
   const getPack = (id) => api('GET', `/api/wf-community/pack?as=${as}&id=${encodeURIComponent(id)}`).then((r) => r.pack);
+  const getFull = (w) => (w.kind === 'skill' ? api('GET', `/api/wf-community/skill?as=${as}&id=${encodeURIComponent(w.id)}`).then((r) => r.skill) : getPack(w.id));
   useEffect(() => {
     if (!cur || packs[cur.id]) return;
     const id = cur.id; setPacks((p) => ({ ...p, [id]: { loading: true } }));
-    getPack(id).then((pk) => setPacks((p) => ({ ...p, [id]: { ...pk, msg: { id: `readme-${id}`, authorType: 'agent', text: pk.readme || '' } } })))
+    getFull(cur).then((pk) => setPacks((p) => ({ ...p, [id]: { ...pk, msg: { id: `readme-${id}`, authorType: 'agent', text: pk.readme || '' } } })))
       .catch((e) => setPacks((p) => ({ ...p, [id]: { error: e.reason || e.message } })));
   }, [cur?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pk = cur && packs[cur.id];
+  const pk = cur && packs[cur.id], isSkill = cur?.kind === 'skill';
+  // 서로 잇기: workflow가 쓰는 skill(등록된 것만) · 이 skill을 쓰는 workflow
+  const uses = cur && !isSkill ? (cur.skills || []).map((r) => items.find((s) => s.kind === 'skill' && s.repo === r)).filter(Boolean) : [];
+  const users = isSkill ? items.filter((w) => w.kind === 'workflow' && (w.skills || []).includes(cur.repo)) : [];
   const wf = useMemo(() => (pk?.plan ? { pn: { id: pk.id, plan: pk.plan, big: false, onExpand: () => setBig(true) }, big: { id: pk.id, plan: pk.plan, big: true } } : null), [pk]);
 
   const setLists = (r) => setD((v) => ({ ...v, saved: r.saved, trusted: r.trusted }));
@@ -131,7 +147,16 @@ export default function WorkflowsPage({ ME, upload = null, onTry }) {
     t.run(true);
   };
   // 도우미·카드 열기 = 그 workflow가 보이는 탭(없으면 추천 = 전체)으로 옮겨 패널에
-  const open = (w) => { setSel(w.id); if (!list.some((x) => x.id === w.id)) setTab('rec'); };
+  const open = (w) => { setSel(w.id); if (!list.some((x) => x.id === w.id)) { if (!tabList.some((x) => x.id === w.id)) setTab('rec'); setKind('all'); } };
+  // skill 설치 (v13): 같은 신뢰 문 → Plugins 목록 출처 길. 끝나면 목록을 다시 읽어 [설치됨]
+  const install = (s) => withTrust(s, '설치', async () => {
+    setBusyId(s.id); setErr('');
+    try { await api('POST', '/api/plugins/action', { action: 'catalog-add', key: `cat:community:${s.id}` }); await load(false); }
+    catch (e) { setErr(`설치하지 못했어요 (${e.reason || e.message})`); }
+    finally { setBusyId(''); }
+  });
+  const instBtn = () => { const done = cur.installed && !cur.update; return (
+    <button className="aw-btn pri wfp-try" data-wf-install data-state={done ? 'done' : cur.update ? 'update' : 'new'} disabled={done || busyId === cur.id} onClick={() => install(cur)}><IconDownload size={14} />{done ? '설치됨' : cur.update ? '업데이트' : '설치'}</button>); };
   const tryPack = (w, at = 'pn') => withTrust(w, '써보기', (t) => { open(w); setPick({ id: w.id, trust: t, at }); });
   const copyPack = (w) => withTrust(w, '복사', async () => {
     try { const p = await getPack(w.id); await copyText(partToClip({ type: 'workflow', title: p.title, plan: p.plan })); setErr(''); }
@@ -141,7 +166,7 @@ export default function WorkflowsPage({ ME, upload = null, onTry }) {
   const picker = (at) => pick && cur && pick.id === cur.id && pick.at === at && <Picker ME={ME} onClose={() => setPick(null)} onPick={start} />;
   const tryBtn = (at) => <button className="aw-btn pri wfp-try" data-wf-try onClick={() => (pick ? setPick(null) : tryPack(cur, at))}><IconPlay size={14} />바로 써보기</button>;
   // 소개 = 대화와 같은 렌더러. 소개가 비었으면 한 줄 설명
-  const body = (w) => (!pk?.plan ? <div className="wfp-muted">{pk?.error || '불러오는 중'}</div>
+  const body = (w) => (!pk || pk.loading || pk.error ? <div className="wfp-muted">{pk?.error || '불러오는 중'}</div>
     : pk.readme ? <div className="wfp-readme" data-wf-readme><ChatMessage msg={pk.msg} as={ME} wf={w} /></div>
     : cur.summary ? <p className="wfp-sum">{cur.summary}</p> : null);
   useTabLine(tabsRef, tab);
@@ -150,62 +175,76 @@ export default function WorkflowsPage({ ME, upload = null, onTry }) {
     <div className="wfp" data-workflows-page>
       <main className="wfp-main">
         <div className="wfp-top">
-          <h1 className="wfp-h1"><IconCompass size={20} />Workflows</h1>
+          <h1 className="wfp-h1"><IconCompass size={20} />Community</h1>
           <span className="wfp-fill" />
           <button className="ib wfp-icb wfp-ai" data-wf-upload disabled={!d?.on} title="workflow 올리기" aria-label="workflow 올리기" onClick={() => setUp(true)}><IconUpload size={16} /></button>
           <div className="wfp-aiw">
-            <button className="ib wfp-icb wfp-ai" data-wf-ai title="Workflow 도우미" aria-label="Workflow 도우미" aria-expanded={ai} onClick={() => setAi((v) => !v)}><IconSpark size={16} /></button>
-            {ai && <WfHelper ME={ME} items={items} saved={saved} onClose={() => setAi(false)} onOpen={open} onSave={toggleSave} onTry={(w) => tryPack(w)} />}
+            <button className="ib wfp-icb wfp-ai" data-wf-ai title="Community 도우미" aria-label="Community 도우미" aria-expanded={ai} onClick={() => setAi((v) => !v)}><IconSpark size={16} /></button>
+            {ai && <WfHelper ME={ME} items={items} saved={saved} onClose={() => setAi(false)} onOpen={open} onSave={toggleSave} onTry={(w) => tryPack(w)} onInstall={install} />}
           </div>
         </div>
         <div className="wfp-tabs m-tabs" role="tablist" ref={tabsRef}>
           {TABS.map(([k, w]) => (
-            <button key={k} role="tab" aria-selected={tab === k} className={`wfp-tab ${tab === k ? 'on' : ''}`} data-wf-tab={k} onClick={() => setTab(k)}>
+            <button key={k} role="tab" aria-selected={tab === k} className={`wfp-tab ${tab === k ? 'on' : ''}`} data-wf-tab={k} onClick={() => goTab(k)}>
               {w}{k === 'saved' && <span className="wfp-cnt">{saved.length}</span>}
             </button>
           ))}
         </div>
+        {d?.on && tabList.length > 0 && (
+          <div className="wfp-kinds" role="group" aria-label="종류">
+            {KINDS.map(([k, w]) => <button key={k} type="button" className={`wfp-kind ${kind === k ? 'on' : ''}`} data-wf-kind={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{w}<span className="wfp-cnt">{k === 'all' ? tabList.length : tabList.filter((x) => x.kind === k).length}</span></button>)}
+          </div>
+        )}
         {err && <div className="wfp-err" data-wf-err>{err}</div>}
         {!d ? <div className="wfp-empty">불러오는 중</div>
-          : !d.on ? <div className="wfp-empty" data-wf-off><IconCompass size={32} />Workflows 목록이 아직 열리지 않았어요</div>
+          : !d.on ? <div className="wfp-empty" data-wf-off><IconCompass size={32} />Community가 아직 열리지 않았어요</div>
           : !list.length ? (
             tab === 'saved'
-              ? <div className="wfp-empty" data-wf-empty><IconBookmark size={32} />저장한 workflow가 여기에 모여요<button className="aw-btn" data-wf-go-rec onClick={() => setTab('rec')}>추천 보기</button></div>
-              : <div className="wfp-empty" data-wf-empty>이 유형 workflow 없음</div>
+              ? <div className="wfp-empty" data-wf-empty><IconBookmark size={32} />저장한 workflow와 skill이 여기에 모여요<button className="aw-btn" data-wf-go-rec onClick={() => goTab('rec')}>추천 보기</button></div>
+              : <div className="wfp-empty" data-wf-empty>{tabList.length ? '이 종류는 아직 없음' : '이 유형은 아직 없음'}</div>
           ) : (
-            <div className="wfp-grid m-swap" key={tab}>
-              {list.map((w) => <WfCard key={w.id} w={w} on={cur?.id === w.id} saved={saved.includes(w.id)} onClick={() => setSel(w.id)}
-                {...menu({ kind: 'workflow', id: w.id, name: w.title, acts: [{ key: 'copy', label: 'workflow 바로 복사', icon: <IconCopy size={16} />, run: () => copyPack(w) }] })} />)}
+            <div className="wfp-grid m-swap" key={`${tab}:${kind}`}>
+              {list.map((w) => (w.kind === 'skill'
+                ? <SkillCard key={w.id} s={w} on={cur?.id === w.id} saved={saved.includes(w.id)} tag={kind === 'all' ? KIND_TAG.skill : ''} onClick={() => setSel(w.id)} />
+                : <WfCard key={w.id} w={w} on={cur?.id === w.id} saved={saved.includes(w.id)} tag={kind === 'all' ? KIND_TAG.workflow : ''} onClick={() => setSel(w.id)}
+                {...menu({ kind: 'workflow', id: w.id, name: w.title, acts: [{ key: 'copy', label: 'workflow 바로 복사', icon: <IconCopy size={16} />, run: () => copyPack(w) }] })} />))}
             </div>
           )}
       </main>
       {cur && (
-        <aside className="wfp-pn" data-wf-panel={cur.id} aria-label="고른 workflow">
+        <aside className="wfp-pn" data-wf-panel={cur.id} data-kind={cur.kind} aria-label={isSkill ? '고른 skill' : '고른 workflow'}>
           <div className="wfp-pns">
             <div className="wfp-pnt">
-              <span className="wfp-muted aw-ellipsis">{cur.author}</span>
+              <span className="wfp-muted aw-ellipsis">{isSkill ? cur.repo : cur.author}</span>
               <span className="wfp-fill" />
               <Like x={cur} onClick={() => like(cur)} />
               <button className={`ib wfp-icb ${isSaved ? 'on' : ''}`} data-wf-save aria-pressed={isSaved} title={isSaved ? '저장 풀기' : '저장 (Saved 탭에 고정)'} aria-label="저장" onClick={() => toggleSave(cur, !isSaved)}><IconBookmark size={15} /></button>
               <button className="ib wfp-icb" data-wf-expand title="크게 보기" aria-label="크게 보기" onClick={() => setBig(true)}><IconExpand size={15} /></button>
             </div>
             <h2>{cur.title}</h2>
+            <div className="wfp-nums" data-wf-nums>
+              {isSkill ? <span className="wfp-n" title="GitHub 별"><IconStar size={13} />{shortNum(cur.stars)}</span> : <span className="wfp-n" title="작성자 예상"><IconClock size={12} />{timeText(cur.time)}</span>}
+              <span className="wfp-n" title="좋아요"><IconHeart size={13} />{cur.likes || 0}</span>
+              {isSkill ? <span className="wfp-n" title="설치 횟수"><IconDownload size={12} />{cur.tries || 0}</span> : <span className="wfp-n" title="써 본 횟수"><IconPlay size={12} />{cur.tries || 0}</span>}
+            </div>
+            {uses.length > 0 && <div className="wfp-links" data-wf-uses><span className="wfp-h3">쓰는 skill</span>{uses.map((s) => <button key={s.id} type="button" className="wfu-chip" data-wf-use={s.id} title={s.repo} onClick={() => open(s)}>{s.title}</button>)}</div>}
+            {users.length > 0 && <div className="wfp-links" data-sk-users><span className="wfp-h3">이 skill을 쓰는 workflow</span>{users.map((w) => <button key={w.id} type="button" className="wfu-chip" data-sk-user={w.id} onClick={() => open(w)}><IconFlow size={13} />{w.title}</button>)}</div>}
             {body(wf?.pn)}
           </div>
-          <div className="wfp-pnb">{picker('pn')}{tryBtn('pn')}</div>
+          <div className="wfp-pnb">{isSkill ? instBtn() : <>{picker('pn')}{tryBtn('pn')}</>}</div>
         </aside>
       )}
       {big && cur && (
         <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && setBig(false)}>
           <div className="bi wfp-big" role="dialog" data-wf-big aria-label={cur.title}>
-            <div className="bi-head"><b>{cur.title}</b><span className="wfp-muted wfp-big-by">{cur.author}</span><button className="ib bi-x" onClick={() => setBig(false)} title="닫기"><IconX size={13} /></button></div>
+            <div className="bi-head"><b>{cur.title}</b><span className="wfp-muted wfp-big-by">{isSkill ? cur.repo : cur.author}</span><button className="ib bi-x" onClick={() => setBig(false)} title="닫기"><IconX size={13} /></button></div>
             <div className="wfp-big-body">{body(wf?.big)}</div>
-            <div className="wfp-big-foot" data-wf-big-foot>{picker('big')}{tryBtn('big')}</div>
+            <div className="wfp-big-foot" data-wf-big-foot>{isSkill ? instBtn() : <>{picker('big')}{tryBtn('big')}</>}</div>
           </div>
         </div>
       )}
       {trust && <TrustAsk t={trust} onOk={okTrust} onClose={() => setTrust(null)} />}
-      {up && <WfUpload ME={ME} me={d?.me} mine={d?.mine || []} planId={typeof up === 'string' ? up : ''} onChanged={() => load(true)} onClose={() => setUp(false)} />}
+      {up && <WfUpload ME={ME} me={d?.me} mine={d?.mine || []} skills={items.filter((x) => x.kind === 'skill')} planId={typeof up === 'string' ? up : ''} onChanged={() => load(true)} onClose={() => setUp(false)} />}
     </div>
   );
 }
