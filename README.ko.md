@@ -1,8 +1,8 @@
 <div align="center">
   <img src="build/icon.png" alt="Acora" width="96" height="96">
   <h1>Acora</h1>
-  <h3>AI agent에게 목표를 주세요.<br>정해 둔 단계를 따라 매번 끝까지 해냅니다.</h3>
-  <p>긴 프롬프트 대신 노드를 클릭해 단계를 그리세요. 내 Claude Code·Codex 요금제로 돌아갑니다.</p>
+  <h3>하고 싶은 것과 목표만 만드세요.<br>Agent가 명확한 단계와 조건을 세우고 무조건 달성해냅니다.</h3>
+  <p>시각적으로 쉽게 프롬프팅 하여 하네스와 루프를 만드세요. 내 Claude Code·Codex 요금제로 돌아갑니다.</p>
   <p>
     <a href="https://github.com/easilyidentified/acora/releases/latest/download/Acora-Setup.exe"><img alt="Windows용 다운로드" src="docs/readme/download-windows.svg" height="48"></a>
     &nbsp;

@@ -1,8 +1,8 @@
 <div align="center">
   <img src="build/icon.png" alt="Acora" width="96" height="96">
   <h1>Acora</h1>
-  <h3>Give an AI agent a goal.<br>It follows your steps and finishes the job, every time.</h3>
-  <p>Draw the steps by clicking nodes instead of writing long prompts. Runs on your own Claude Code or Codex plan.</p>
+  <h3>Just set what you want and your goal.<br>The agent sets clear steps and conditions, and gets it done no matter what.</h3>
+  <p>Build harnesses and loops by prompting visually. Runs on your own Claude Code or Codex plan.</p>
   <p>
     <a href="https://github.com/easilyidentified/acora/releases/latest/download/Acora-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-0067C0?style=for-the-badge&logo=windows&logoColor=white" height="40"></a>
     &nbsp;
