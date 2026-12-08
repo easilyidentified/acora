@@ -19,18 +19,19 @@
 
 AI models are smart. Getting an agent to finish real work, the same way every time, is still hard.
 
-- You edit CLAUDE.md files, write long prompts, and read up on harnesses and loops.
-- The agent still stops halfway, skips a step, or hands back a different format each run.
-- Scheduled jobs fail quietly. You only find out when you go and check.
-- For a lot of work, you don't even know which steps to ask for.
+- You tweak CLAUDE.md, write long prompts, and study harnesses and loops.
+- Even so, the agent stops halfway, skips a step, or brings back a different format every run.
+- When a scheduled job fails, you don't know until you go and check.
+- Often you don't even know which steps to ask for. (Can you honestly say you're pushing AI to its limits?)
 
-One small task ends up costing more time than doing it yourself.
+In the end, one small task takes more time than doing it yourself.
 
 ## The solution
 
-**Turn your instructions into steps the agent can't skip.**
+**Run a clear workflow the AI can't help but complete, every time.**
 
-Lay out the work as steps, branches and loops on a canvas. Acora hands the agent one step at a time and doesn't move on until that step's condition is met, so every run follows the same path to the end. Once a workflow works, put it on a schedule, or start from one someone else already built.
+- Break the work down on a canvas and set the conditions for success. AI is actually very good at designing this. All we have to do is put it on a leash so it really carries it out.
+- Acora hands the agent one step at a time and doesn't move on until that step's condition is met, so every run follows the same path to the end. Once a workflow works, put it on a schedule, or start from one someone else already built.
 
 Here's what that looks like.
 
@@ -47,7 +48,7 @@ Here's what that looks like.
     <td width="44%">
       <sub>Automation</sub>
       <h3>Runs on schedule, in plain sight</h3>
-      Run any workflow daily, weekly or every few hours. You see when it ran and where it stopped, so nothing fails silently. Problems that don't need you, the agent handles and keeps going, within what you allow.
+      Run any workflow daily, weekly or every few hours. You see when it ran, and where and why it stopped, so nothing fails silently. Problems that don't need you, the agent handles and keeps going, within what you allow.
     </td>
     <td><img src="docs/readme/automation.gif" alt="A large workflow set to run every day at 04:00, with its run history" width="100%"></td>
   </tr>
@@ -55,7 +56,7 @@ Here's what that looks like.
     <td width="44%">
       <sub>Community</sub>
       <h3>Start from someone else's steps</h3>
-      Browse shared workflows and skills, bring one in, fill in your details, and run it.
+      Still not sure what to do or how? Bring in a workflow that uses expert know-how and knowledge to produce real results, and use it right away. All that's left is your goal and the will to go for it.
     </td>
     <td><img src="docs/readme/community.gif" alt="Opening a shared workflow from Community, filling in its blanks, and running it" width="100%"></td>
   </tr>
