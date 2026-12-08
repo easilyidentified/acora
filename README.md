@@ -56,7 +56,7 @@ Here's what that looks like.
     <td width="44%">
       <sub>Community</sub>
       <h3>Start from someone else's steps</h3>
-      Still not sure what to do or how? Bring in a workflow that uses expert know-how and knowledge to produce real results, and use it right away. All that's left is your goal and the will to go for it.
+      Still not sure what to do or how? Bring in a workflow that uses expert know-how and knowledge to produce real results, and use it right away. All that's left is a big, ambitious goal and the will to take it on.
     </td>
     <td><img src="docs/readme/community.gif" alt="Opening a shared workflow from Community, filling in its blanks, and running it" width="100%"></td>
   </tr>
