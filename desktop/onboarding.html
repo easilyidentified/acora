@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
@@ -29,9 +29,9 @@
 <body>
 <div class="top">Acora</div>
 <main>
-  <div class="head"><span class="logo">A</span><div><h1>Acora 시작</h1><span class="sub">AI 엔진 연결</span></div></div>
+  <div class="head"><span class="logo">A</span><div><h1 id="t-title"></h1><span class="sub" id="t-sub"></span></div></div>
   <div id="engines"></div>
-  <div class="foot"><button id="b-go" disabled>시작</button></div>
+  <div class="foot"><button id="b-go" disabled></button></div>
 </main>
 <script src="engine-rows.js"></script>
 <script>
@@ -39,7 +39,13 @@
   if (new URLSearchParams(location.search).get('theme') === 'light') document.documentElement.dataset.theme = 'light';
   const go = document.getElementById('b-go');
   go.onclick = () => { go.disabled = true; window.acora.continue().catch(() => { go.disabled = false; }); };
-  AcoraEngineRows.mount(document.getElementById('engines'), window.acora, { onStatus: (list) => { const ready = list.some((s) => s.ready); go.disabled = !ready; document.body.dataset.state = ready ? 'ready' : 'wait'; } });
+  // 글 = 메인이 준 지금 언어 사전 (shared/i18n, 이 창은 모듈을 못 읽음)
+  window.acora.texts().then(({ lang, texts }) => {
+    const t = (k) => texts[k] ?? k;
+    document.documentElement.lang = lang;
+    document.getElementById('t-title').textContent = t('onboarding.title'); document.getElementById('t-sub').textContent = t('onboarding.sub'); go.textContent = t('onboarding.start');
+    AcoraEngineRows.mount(document.getElementById('engines'), window.acora, { t, onStatus: (list) => { const ready = list.some((s) => s.ready); go.disabled = !ready; document.body.dataset.state = ready ? 'ready' : 'wait'; } });
+  });
 </script>
 </body>
 </html>

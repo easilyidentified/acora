@@ -3,6 +3,7 @@
 //   installer({ready, onChange}) → {start, state}, login() → bool, apiKey?: {save(key), clear()}, serverEnv(), sig(), stop?() }
 // 등록 순서 = 화면에 보이는 순서 (서버 엔진 등록 순서와 같음: Claude → Codex)
 const SETUPS = [require('./claude.cjs').setup, require('./codex.cjs').setup];
+const { t } = require('../i18n.cjs');
 
 // ctx = { safeStorage, dataDir, onInstall(id, 설치 상태) }
 function createEngines(ctx) {
@@ -20,7 +21,7 @@ function createEngines(ctx) {
     status: () => Promise.all(list.map(statusOf)),
     install: (id) => jobs.get(by(id).id).start(),
     login: (id) => by(id).login(),
-    saveKey: async (id, key) => { const e = by(id); return e.apiKey ? e.apiKey.save(key) : { ok: false, error: '이 엔진은 API 키를 받지 않음' }; },
+    saveKey: async (id, key) => { const e = by(id); return e.apiKey ? e.apiKey.save(key) : { ok: false, error: t('desktopEngines.err.noApiKey') }; },
     clearKey: async (id) => { const e = by(id); return e.apiKey ? e.apiKey.clear() : { ok: true }; },
     docsUrl: (id) => by(id).docsUrl,
     serverEnv: () => Object.assign({}, ...list.map((e) => e.serverEnv())), // 서버(자식)에 넘길 환경 (마지막 status 기준)

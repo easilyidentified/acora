@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { createProjects } from '../server/agents/projects.mjs';
+import { createProjects, artRev } from '../server/agents/projects.mjs';
 import { createRepo } from '../server/store/repo.mjs';
 import { createAppTools, READONLY_TOOLS } from '../server/agents/apptools.mjs';
 
@@ -140,7 +140,7 @@ try {
   log('D7b 사본 글 이스케이프', !rawEsc.includes('</script><script>window.__x') && he?.got.at(-1)?.name === '</script><script>window.__x=1</script><!--', he?.got.at(-1)?.name);
 
   // D8 아티팩트를 덮어써 저장해도 데이터는 그대로
-  await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'html', id: D.id, title: '기록', html: HTML.replace('기록', '기록 2') });
+  await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'html', id: D.id, base: artRev((await api('GET', `/api/dashboards/${D.id}?as=${me}`)).body.html), title: '기록', html: HTML.replace('기록', '기록 2') });
   const g8 = await api('GET', `${dp}?as=${me}`);
   log('D8 덮어써 저장해도 유지', g8.body.rows.length === 3, `행 ${g8.body.rows.length}`);
 

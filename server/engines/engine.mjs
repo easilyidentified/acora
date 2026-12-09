@@ -7,6 +7,7 @@
 //     convId, cwd, system(시스템 지시 전체 글), model?, effort?, engineOpts?(이 엔진 켜기 칸 값 {key: true}, 위 options), mode(Acora 권한 모드: MODES 또는 'claude' = 엔진 자체 기본 따름),
 //     resume(이 엔진이 전에 준 세션 상태 state, 없으면 null = 새 세션), addDirs[](읽기 허용 폴더), appTools(앱 도구 MCP 처리기 msg→답, 없으면 null),
 //     caps(규칙·MCP·스킬·훅 = server/capabilities.mjs forSession() 묶음, 엔진 중립. 번역기가 1겹 = 엔진 자체 설정으로 번역)
+//     memoryDir?(agent 메모리 폴더: capabilities().memory 엔진의 agent 대화에만. 없으면 엔진 자체 메모리를 끔, v18)
 //   }
 //   models() → Promise<[{ id, label, desc, efforts[] }]>  엔진이 알려 주는 목록 (고정 목록 아님, 못 받으면 마지막으로 받은 목록)
 //   info(fresh) → Promise<{ models:[{value,name,desc,efforts}], commands:[{name,desc}], usage:{session,weekly}|null, plan, defaults:{mode,model,effort} }>  입력칸 아래 줄 (GET /api/engines/<id>/info)
@@ -14,7 +15,8 @@
 //   installed() → bool (실행 파일 있음) · status() → Promise<{ installed, signedIn?, plan? }>
 //   capabilities() → { rules: 1겹으로 번역되는 규칙 종류[], ask: 묻는 통로 있음, hooks: 훅 통로, mcp, skills, live: 도는 세션에서 바로 바꾸는 것[],
 //                      parallelSubagents: 한 턴 안에서 하위 agent로 여러 단계를 동시에 돌림 (true면 workspace가 병렬 묶음을 한 턴에 보냄, 아니면 단계를 하나씩 차례로),
-//                      side: 세션에 곁 질문(session.side, Claude /btw)이 있음 → 채팅 옆 패널 btw 탭 }
+//                      side: 세션에 곁 질문(session.side, Claude /btw)이 있음 → 채팅 옆 패널 btw 탭
+//                      memory: agent 메모리 폴더를 엔진이 직접 다룸 (넣는 양·쓰기·정리 = 엔진. Claude = autoMemoryDirectory, v18). 아니면 agent 메모리 없음 }
 //   phrases?  지시문 속 엔진 낱말 (아래 PHRASES 칸 중 이 엔진 도구 이름으로 바꿀 것만. 없는 칸 = 뜻으로 쓴 기본 글)
 //   complete({ model, system, prompt, schema?, effort?, timeoutMs }) → 공통 AI 한 번 호출 (제목·요약·Workflows 도우미). { ok, output, model, cost_usd, usage, error, … }
 //   short?  화면 라벨에 쓰는 짧은 이름 (예 'Claude'. 없으면 label) · account? { label, url }  계정 소유 항목을 관리하는 곳 (바깥 브라우저로 엶)
@@ -31,6 +33,11 @@
 //   catalog?({ fresh }) → Promise<{ items, at, refreshing }>  이 엔진의 마켓에서 추가할 수 있는 플러그인 (Plugins '둘러보기'). 마지막으로 받은 것을 바로 주고 낡았으면 뒤에서 새로
 //     items:[{ id('이름@마켓'), name, description, market, official(엔진 공식 마켓), installs(순서용), version, rev(새 판 비교: 버전 또는 커밋), source(GitHub 주소 글 | null = Acora에 못 넣음), link }]
 //   route?(req, res, url, helpers) → 이 엔진 전용 HTTP (훅 끝점·입력칸 정보) · setup?(ctx) 서버 시작 때 한 번
+//   callTool?({ agentOpts, server, tool, input, denied }) → Promise<{ payload } | { isError: true, code, payload(오류 글) }>  모델 없이 커넥터 도구 하나를 바로 부름 (v15 3단계: 아티팩트가 그 agent의 커넥터 부르기. stopTask와 같은 '되는 엔진만' 칸)
+//     agentOpts = 그 agent 세션과 같은 것 { agentId, cwd, engineOpts, caps(forSession) } → 같은 커넥터·MCP를 봄 · server = 커넥터 표시 이름 (inventory connectors[].name, 엔진 서버 이름은 번역기가 그 표에서 읽음)
+//     server = 'host:<이름>'이면 이 기기의 MCP 서버 그 이름 (12-07) · denied(엔진 도구 이름 mcp__서버__도구) → true면 부르지 않고 not_granted (사용자의 금지 규칙·훅, 부르는 쪽이 판정 · 12-07)
+//     code = server_not_connected · tool_error · timeout · not_granted. 권한은 부르는 쪽(선언·허용, server/agents/projects.mjs)이 먼저 봄. 이 칸이 없는 엔진 = 페이지의 claude.use('mcp')가 null
+//   quit?()  앱을 끌 때: 세션 밖에서 띄워 둔 엔진 프로세스를 닫음
 // }
 //
 // 세션 = {
@@ -73,6 +80,7 @@
 //   agent_update {id, status?, usage?:{tokens, tools, ms}, lastTool?}  진행·상태 바뀜
 //   agent_end {id, status, summary, usage?}  끝 (summary = 엔진이 준 끝 요약)
 //   agent_message {id, role:'assistant'|'user', blocks:[{type:'text', text} | {type:'tool', name, input(무엇 한 줄)} | {type:'result', text, isError}]}  하위 agent 대화 한 덩이 (완성 메시지 단위, server/engines/tools.mjs agentText·agentTool·agentResult)
+import { t } from '../../shared/i18n/index.mjs';
 export const EVENTS = ['session_start', 'turn_start', 'message_start', 'text', 'tool_use', 'tool_result', 'todo', 'question', 'permission_request', 'request_cancel', 'turn_end', 'limit', 'usage', 'error', 'exit', 'mcp_status', 'background', 'agent_start', 'agent_update', 'agent_end', 'agent_message'];
 
 // 대화 세션이 알려 준 MCP 상태 (mcp_status) → 그 엔진의 '마지막 결과 파일' (번역기 noteMcpStatus = inventory와 같은 파일, 12-02 C3). Plugins 커넥터 줄 상태·도구 칸이 읽음
@@ -126,7 +134,7 @@ const reg = new Map();
 const NO_PLUGINS = {
   inventory: async () => ({ plugins: [], mcp: [], skills: [], connectors: [], checkedAt: null, checking: false }),
   catalog: async () => ({ items: [], at: null, refreshing: false }),
-  setEnabled: async () => { throw Object.assign(new Error('INVALID_TARGET'), { statusCode: 400, reason: '이 엔진에는 켜고 끌 항목이 없어요' }); },
+  setEnabled: async () => { throw Object.assign(new Error('INVALID_TARGET'), { statusCode: 400, reason: t('engine.err.nothingToToggle') }); },
   noteMcpStatus: () => {},
 };
 export const register = (adapter) => { for (const k of Object.keys(NO_PLUGINS)) adapter[k] ??= NO_PLUGINS[k]; reg.set(adapter.id, adapter); return adapter; };

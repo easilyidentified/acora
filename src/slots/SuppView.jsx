@@ -3,6 +3,7 @@ import { api, q, copyText } from './awUtil.js';
 import { IconFile } from './icons.jsx';
 import FileViewer, { fileUrl } from './FileViewer.jsx';
 import { FixComposer } from './ArtWindow.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 보충 내용 보기 (v5 S6·S7 → v6 U7e): 짧게·생략 단계가 남긴 파일(경로 = 단계 카드, shared/planOrder.mjs cardFile)을 작업 폴더 보기 창(FileViewer)으로 엶
@@ -21,13 +22,13 @@ export function useSupp({ conv, convId, ME, flash, onFix }) {
       if (!it) throw new Error('NO_FILE');
       const a = d.root.abs.replace(/[\\/]+$/, ''), sep = a.includes('\\') ? '\\' : '/';
       setSupp({ ...it, rel, abs: [a, ...dir.split('/'), name].join(sep) }); return true;
-    } catch { setSupp({ err: '보충 내용 파일이 없어요' }); return false; }
+    } catch { setSupp({ err: t('suppView.fileMissing') }); return false; }
   };
   const close = () => setSupp(null);
   const desk = () => window.acoraDesktop || {};
   const part = supp?.rel ? { type: 'file', path: supp.abs, name: supp.name } : null;
   const send = async (body, parts = []) => {
-    try { await onFix(String(body || '').trim(), [part, ...parts]); close(); return true; } catch (e) { flash?.(`보내지 못했어요 (${e.reason || e.message})`); return false; }
+    try { await onFix(String(body || '').trim(), [part, ...parts]); close(); return true; } catch (e) { flash?.(t('suppView.sendFail', { v: e.reason || e.message })); return false; }
   };
   const view = supp?.rel ? (
     <FileViewer url={fileUrl(agentId, ME, supp.rel)} file={supp} where={supp.rel} desk={desk()} onClose={close}

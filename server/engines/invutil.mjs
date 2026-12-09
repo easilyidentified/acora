@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { skillMeta } from '../capabilities.mjs';
+import { t } from '../../shared/i18n/index.mjs';
 
 export const fail = (code, msg, reason) => Object.assign(new Error(msg), { statusCode: code, ...(reason ? { reason } : {}) });
 const FILE_MAX = 256 * 1024;
@@ -13,11 +14,11 @@ export function runCli(spawn, args, timeoutMs = 30_000) {
   return new Promise((resolve, reject) => {
     const c = spawn(args, { cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '', done = false;
-    const end = (e) => { if (done) return; done = true; clearTimeout(t); e ? reject(e) : resolve(out); };
-    const t = setTimeout(() => { try { c.kill(); } catch {} end(fail(504, 'ENGINE_TIMEOUT', '엔진이 응답하지 않아요')); }, timeoutMs);
+    const end = (e) => { if (done) return; done = true; clearTimeout(t_); e ? reject(e) : resolve(out); };
+    const t_ = setTimeout(() => { try { c.kill(); } catch {} end(fail(504, 'ENGINE_TIMEOUT', t('invutil.err.engineTimeout'))); }, timeoutMs);
     c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8');
     c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
-    c.on('error', () => end(fail(502, 'ENGINE_NOT_FOUND', '엔진을 실행하지 못했어요')));
+    c.on('error', () => end(fail(502, 'ENGINE_NOT_FOUND', t('invutil.err.engineNotRun'))));
     c.on('close', (code) => end(code === 0 || out.trim() ? null : fail(502, 'ENGINE_FAILED', (err.trim().split('\n').pop() || '엔진 명령 실패').slice(0, 200))));
   });
 }

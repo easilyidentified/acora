@@ -7,10 +7,12 @@
 //   빈칸 = 항목 type 'blank' + label (+ optional, 바로 써보기에서 사람이 채움). 작성자 이름은 꾸러미에 없음 = 서버 profiles(nickname)에서 읽음 (v9 B2)
 //   readme 소개 md 하나 (≤ README_MAX, 패널·크게 보기). 그림·첨부 주소 = 아래 주소 종류 표 (올린 꾸러미는 community:만)
 //   항목 type = 칸 태그 원본 shared/plan.mjs (v6 U8). 옛 태그(url·ban)도 받아 itemType으로 바꿔 읽음
-import { ANSWERS, KINDS, ITEM_DEFS, knownItemType, itemType, itemOptional, planCols } from './plan.mjs'; // 답변 형식 값 (12-02 T7)
+import { t, tAi } from './i18n/index.mjs';
+import { ANSWERS, KINDS, itemDefs, knownItemType, itemType, itemOptional, planCols } from './plan.mjs'; // 답변 형식 값 (12-02 T7)
 // 작업 유형 원본 하나 (v7 W1 · v13 7개): Community 탭 · 카드 · 올리기 칩 · 도우미 · Supabase types 칸 (supabase/005_community.sql 같은 7개, workflow·skill 같이 씀)
-export const TYPES = [['research', '리서치'], ['marketing', '마케팅'], ['sales', '영업·고객'], ['ops', '운영'], ['dev', '툴·개발·데이터'], ['design', '디자인'], ['video', '영상']];
-export const TYPE_KEYS = TYPES.map(([k]) => k);
+//   이름 = 사전 wftype.<key> (v15 4-1). tr = 화면이면 t(기본), AI에게 가는 글이면 tAi
+export const TYPE_KEYS = ['research', 'marketing', 'sales', 'ops', 'dev', 'design', 'video'];
+export const types = (tr = t) => TYPE_KEYS.map((k) => [k, tr(`wftype.${k}`)]);
 export const cleanTypes = (v) => [...new Set((Array.isArray(v) ? v : []).filter((k) => TYPE_KEYS.includes(k)))];
 export const PACK_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/;
 export const PACK_VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
@@ -43,7 +45,7 @@ export const timeOf = (v) => {
   return min || max ? { ...(min ? { min } : {}), ...(max ? { max } : {}) } : null;
 };
 // 시간 표기 원본 하나: 카드·패널·올리기 미리보기·바로 써보기 카드·도우미 → 25~40분 · ~40분 · 25분~ · 요청에 따라 다름
-export const timeText = (t) => (t?.min && t?.max ? (t.min === t.max ? `${t.min}분` : `${t.min}~${t.max}분`) : t?.max ? `~${t.max}분` : t?.min ? `${t.min}분~` : '요청에 따라 다름');
+export const timeText = (x, tr = t) => (x?.min && x?.max ? (x.min === x.max ? tr('wftime.exact', { min: x.min }) : tr('wftime.range', { min: x.min, max: x.max })) : x?.max ? tr('wftime.upTo', { max: x.max }) : x?.min ? tr('wftime.from', { min: x.min }) : tr('wftime.varies'));
 // 닉네임 (v9 B1): 2~20자 · 공식처럼 보이는 이름 금지 (supabase 002 author_name_not_official·004 profiles와 같은 규칙). 통과 = 다듬은 글, 아니면 오류 코드
 export const NICK_RESERVED = /(acora|아코라|공식|official|anthropic|claude)/i;
 export const nickOf = (v) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length < 2 || s.length > 20 || /\p{Cc}/u.test(s)) return { error: 'INVALID_NICK' }; if (NICK_RESERVED.test(s)) return { error: 'NICK_RESERVED' }; return { nick: s }; };
@@ -127,7 +129,7 @@ export function planPrompt({ title = '', summary = '', plan }) {
     const inn = plan.edges.filter((e) => e.to[0] === n.id && num.has(e.from[0]) && fwd(e)).map((e) => e.from[0]), next = to('out'), branch = n.kind === 'branch';
     out.push('', `## ${num.get(n.id)}단계${branch ? ' (확인)' : ''}. ${n.name || '단계'}${n.pause ? ' [확인]' : ''}`);
     if (inn.length > 1) out.push(`${and(inn)}의 결과를 합쳐서 시작합니다.`);
-    for (const d of ITEM_DEFS) {
+    for (const d of itemDefs(tAi)) {
       const its = (n.items || []).filter((x) => itemType(x.type) === d.type && (d.type === 'blank' || String(x.text || '').trim())); if (!its.length) continue;
       out.push(`${branch && d.type === 'query' ? '조건' : d.type === 'blank' ? '입력' : d.name}:`, ...its.map((x) => (d.type === 'blank' ? `- ${x.label || '메모'}: {{${x.label || '메모'}}}` : `- ${String(x.text).trim().split('\n').join('\n  ')}`)));
     }

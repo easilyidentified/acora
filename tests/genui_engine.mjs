@@ -11,6 +11,7 @@ import { genuiNote } from '../server/genui.mjs';
 import { checkForm, formAnswers, formByLabel, FORM_FIELDS_MAX, FORM_FORMAT } from '../shared/genuiForm.mjs';
 import { createMedia, sniffImage, MEDIA_RATE } from '../server/media.mjs';
 import { createAppTools } from '../server/agents/apptools.mjs';
+import { cleanQuestions } from '../server/agents/workspace.mjs';
 
 const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${ok ? '' : detail}`); };
@@ -29,7 +30,7 @@ const ext = P({ components: [{ id: 'root', component: 'Image', url: 'https://evi
 const off = P({ bundle: 'people', rows: [{ photo: 'media:mabc1234', name: '김', org: '서울대' }] }, { photos: false });
 const a2 = parseUi(JSON.stringify([{ version: '1.0', createSurface: { surfaceId: 's', catalogId: 'x', theme: { primaryColor: '#f00' }, components: [{ id: 'root', component: 'Text', text: 'hi' }] } }]));
 log('U1 묶음 펼침', root?.component === 'Table' && root.columns === 4 && root.header.join() === '사진,이름,소속,메모' && imgs.length === 1 && imgs[0].url === '/api/media/mabc1234' && imgs[0].variant === 'avatar'
-  && mt.components[0].component === 'Card' && mt.components.find((c) => c.component === 'Row').children.at(-1).startsWith('img') && gal.components[0].columns === 4 && cmp.components[0].component === 'Row',
+  && mt.components[0].component === 'Card' && mt.components.find((c) => c.component === 'Row').children.at(-1).startsWith('img') && gal.components[0].columns === 4 && cmp.components[0].component === 'Grid' && cmp.components[0].columns === 2,
   JSON.stringify({ root, imgs, gal: gal.components?.[0] }));
 log('U1 거절 (허용 목록 밖·root 없음·위험 링크·JSON·16KB·비교 1개·모르는 묶음)', bad.every((x) => x.error), bad.map((x) => x.error).join(' | '));
 log('U1 인터넷 사진 → 설명 글 · 사진 끔 → 사진 칸 없음 · A2UI 메시지 그대로(테마 버림)', ext.components?.[0].component === 'Text' && ext.components[0].text === '(사진: 외부)' && !('url' in ext.components[0])
@@ -42,7 +43,7 @@ const g7m = P({ bundle: 'metrics', items: [{ label: '조회', value: '193', delt
 const g7s = P({ bundle: 'steps', items: [{ date: '1/6', title: '개막', text: '라스베가스' }, { title: '폐막', photo: 'media:mabc1234' }] });
 const g7c = P({ bundle: 'callout', tone: 'warn', title: '주의', text: '시트 권한 없음' });
 const g7h = P({ bundle: 'chart', kind: 'bar', title: '매출', labels: ['1월', '2월'], series: [{ name: '매출', values: [3, '5', 'x'] }] });
-log('U5 G7 묶음', g7m.components?.[0].component === 'Row' && g7m.components.filter((c) => c.component === 'Metric').length === 2 && P({ bundle: 'metrics', items: [{ label: 'a', value: '1' }] }).error
+log('U5 G7 묶음', g7m.components?.[0].component === 'Grid' && g7m.components.filter((c) => c.component === 'Metric').length === 2 && P({ bundle: 'metrics', items: [{ label: 'a', value: '1' }] }).error
   && g7s.components?.[0].component === 'Column' && g7s.components.some((c) => c.component === 'Image') && g7c.components?.[0].tone === 'warn' && g7h.components?.[0].series[0].values.join() === '3,5'
   && /시트 권한 없음/.test(uiPlainText(g7c.components)) && /매출 3·5/.test(uiPlainText(g7h.components)), JSON.stringify({ g7m: g7m.components?.[0], g7s: g7s.components?.[0], g7h: g7h.components?.[0] }));
 
@@ -63,6 +64,35 @@ log('U6b 양식 검사 공용 · 6개 넘으면 오류', /6개까지/.test(ck7.e
   && ckl.form?.fields[0].type === 'long' && ckl.form.fields[2].value.join() === '로봇' && checkForm({ fields: [{ label: '카드 번호' }] }).error === P({ bundle: 'form', fields: [{ label: '카드 번호' }] }).error
   && formAnswers(ckl.form, { h: 'x', m: ['AI'], z: 1 }).m.join() === 'AI' && formAnswers(ckl.form, 'x') === null && JSON.stringify(formByLabel(ckl.form, { h: 'x', n: '3', m: [] })) === '{"가설":"x","개수":"3","분야":[]}',
   JSON.stringify({ ck7, ck6: ck6.error, ckl }));
+// U6c (12-06) AI가 쓴 글은 자르지 않음 (양식 · 질문 카드 · 묶음), 주인이 채운 답만 글자 상한
+const L = (n) => '가'.repeat(n);
+const ckL = checkForm({ title: L(150), submit: L(50), fields: [{ key: 'a', label: L(90), placeholder: L(120), value: L(3000) }, { key: 'b', label: '고르기', type: 'choice', options: [L(80)] }] });
+const qL = cleanQuestions({ questions: Array.from({ length: 5 }, (_, i) => ({ question: L(400) + i, header: L(40), options: [{ label: L(150), description: L(400) }, '짧음'] })) });
+const coL = P({ bundle: 'callout', title: L(100), text: L(900) }), stL = P({ bundle: 'steps', items: [{ title: L(200), text: L(900) }] });
+log('U6c AI 글 안 자름 · 답만 상한', ckL.form?.title.length === 150 && ckL.form.submit.length === 50 && ckL.form.fields[0].label.length === 90 && ckL.form.fields[0].placeholder.length === 120 && ckL.form.fields[0].value.length === 3000
+  && ckL.form.fields[1].options[0].value.length === 80 && formAnswers(ckL.form, { a: L(3000) }).a.length === 2000
+  && qL?.length === 5 && qL[0].question.length === 401 && qL[0].header.length === 40 && qL[0].options[0].label.length === 150 && qL[0].options[0].description.length === 400
+  && coL.components?.[0].title.length === 100 && coL.components[0].text.length === 900 && stL.components?.some((c) => c.text === `**${L(200)}**`) && stL.components.some((c) => c.text === L(900)),
+  JSON.stringify({ e: ckL.error, q: qL?.length, co: coL.error, st: stL.error }));
+
+// U6d (12-07) 묶음 개수도 자르지 않음: 막는 것은 크기(16KB)·깊이뿐 · 비교·숫자는 Grid 줄바꿈 (최소 2개만 오류)
+const N = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const g30 = P({ bundle: 'gallery', items: N(30, (i) => ({ photo: 'media:mabc1234', caption: 'c' + i })) });
+const p30 = P({ bundle: 'people', rows: N(30, (i) => ({ photo: 'media:mabc1234', name: 'n' + i, org: 'o', note: 'm' })) });
+const ch = P({ bundle: 'chart', kind: 'line', labels: N(100, (i) => 'l' + i), series: N(10, (s) => ({ name: 's' + s, values: N(100, (i) => i) })) });
+const st13 = P({ bundle: 'steps', items: N(13, (i) => ({ title: '단계 ' + i, text: '설명 ' + i })) }); // 12-07 실제 대화에서 '조각이 너무 많아요'로 깨졌던 모양
+const c4 = P({ bundle: 'compare', items: N(4, (i) => ({ title: 'T' + i, rows: N(15, (j) => ['k' + j, 'v']) })) });
+const m5 = P({ bundle: 'metrics', items: N(5, (i) => ({ label: 'L' + i, value: String(i) })) });
+const raw100 = P({ components: [{ id: 'root', component: 'Column', children: N(99, (i) => 't' + i) }, ...N(99, (i) => ({ id: 't' + i, component: 'Text', text: 'x' }))] });
+const bigG = P({ bundle: 'gallery', items: N(400, (i) => ({ photo: 'media:mabc1234', caption: 'caption ' + i })) });
+const c1 = P({ bundle: 'compare', items: [{ title: 'A' }] }), m1 = P({ bundle: 'metrics', items: [{ label: 'a', value: '1' }] });
+log('U6d 묶음 개수 안 자름 · 비교·숫자 Grid', g30.components?.[0].children.length === 30 && p30.components?.[0].cells.length === 120
+  && ch.components?.[0].labels.length === 100 && ch.components[0].series.length === 10 && ch.components[0].series[9].values.length === 100
+  && st13.components?.[0].children.length === 13 && c4.components?.[0].component === 'Grid' && c4.components[0].columns === 3 && c4.components[0].children.length === 4
+  && c4.components.filter((c) => c.component === 'Table').every((tb) => tb.cells.length === 30)
+  && m5.components?.[0].component === 'Grid' && m5.components[0].columns === 4 && m5.components.filter((c) => c.component === 'Metric').length === 5
+  && raw100.components?.length === 100 && /16KB/.test(bigG.error || '') && c1.error === '비교는 2개부터' && m1.error === '숫자 묶음은 2개부터',
+  JSON.stringify({ g: g30.error, p: p30.error, ch: ch.error, st: st13.error, c4: c4.error, m5: m5.error, raw: raw100.error, big: bigG.error, c1: c1.error, m1: m1.error }));
 
 // U2 (11-28 P1: workflow는 화면 요소가 아니라 workflow_draft 도구 → 지시문 어디에도 묶음 없음 · v6 U7a: 양식도 같음, 묻기 = ask_user 하나)
 const n0 = genuiNote({ viz: 'off' }), n1 = genuiNote({ viz: 'normal', photos: true }), n2 = genuiNote({ viz: 'more', photos: true }), n3 = genuiNote({ viz: 'normal', photos: false });

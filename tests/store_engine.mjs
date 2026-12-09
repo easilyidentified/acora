@@ -4,6 +4,8 @@
 // S9 데이터 버전 올리기 · S10 옛 store.json → <DATA>.old (지우지 않음, 설치 앱·설정은 그대로) · S11 Automation = workflow 파일 + automations.json
 // S12 agent 지우기 = HOME\.deleted로 옮김 · S13 아티팩트 제목 바꾸기 = 폴더 바꿈, 지우기 = 폴더째 · S14 대화를 agent로 옮김 = 파일도 옮김 · S15 다시 읽으면 같은 도메인
 // S16 옛 데이터 옮기기 한 번만 · S17 HOME 한 번 정하면 그대로 · S18 workflow 파일 없어도 Automation 남음 · S19 쓰다 실패 → 디스크로 맞춤 · S20 중복 id 정리 · S21 사라진 폴더 안 만듦 · S22 앞 점 제목 (검토 반영)
+// S24 옛 메모리 (v18 2단계): agent schema 1 + MEMORY.md 한 파일 → old-memory.md + 목차, 한 번만, 빈 메모리 그대로
+// S23 옛 저장 모양 (v16 1단계): workflow 파일 schema 1(when 규칙 하나) · automations.json schema 1(lastRun) → 읽으면 메모리·파일 모두 rules·runs, schema 2, 올린 파일만 다시 씀
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +39,7 @@ d.agents.push({ id: 'AG-1', name: 'a*b', owner: '@나', role: '조사', instruct
 await repo.save(d);
 const ag = ls(path.join(P.home, 'agents'));
 const aj = JSON.parse(rd(path.join(P.home, 'agents', 'a_b', 'agent.json')));
-log('S3 첫 실행·agent 폴더', s3a && ag.join('|') === 'A_B (2)|a_b' && aj.schema === 1 && aj.id === 'AG-1' && !('instructions' in aj), ag.join('|'));
+log('S3 첫 실행·agent 폴더', s3a && ag.join('|') === 'A_B (2)|a_b' && aj.schema === 2 /* v18 agent schema 2 */ && aj.id === 'AG-1' && !('instructions' in aj), ag.join('|'));
 
 // S5 지침 = 지침.md
 const md = path.join(P.home, 'agents', 'a_b', '지침.md');
@@ -94,13 +96,13 @@ await writeAtomic(path.join(ROOT, 'atom.json'), 'a'); await writeAtomic(path.joi
 log('S8 꺼짐에 안전', d.messages.filter((m) => m.channelId === 'conv:CV-1').length === 2 && lines8.length === 2 && lines8.every((l) => JSON.parse(l))
   && rd(path.join(ROOT, 'atom.json')) === 'b' && !ls(ROOT).some((f) => f.startsWith('atom.json.')), `${lines8.length}줄`);
 
-// S9 데이터 버전 올리기: agent schema 1 → 2 (engine 칸 추가), 올린 파일만 다시 씀
-const mig = { agent: { 2: (a) => ({ ...a, schema: 2, engine: a.engine || 'claude' }) } };
+// S9 데이터 버전 올리기: agent schema 2 → 3 (시험용 표: engine 칸 추가), 올린 파일만 다시 씀 (v18부터 앱 agent = 2)
+const mig = { agent: { 3: (a) => ({ ...a, schema: 3, engine: a.engine || 'claude' }) } };
 const P9 = fresh(); fs.cpSync(P.home, P9.home, { recursive: true }); fs.cpSync(P.dataDir, P9.dataDir, { recursive: true }); // 따로 된 사본에서
-const repo9 = createRepo({ ...P9, migrations: mig, schema: { agent: 2 } });
+const repo9 = createRepo({ ...P9, migrations: mig, schema: { agent: 3 } });
 const d9 = (await repo9.load()), a9 = d9.agents.find((a) => a.id === 'AG-1');
 const f9 = JSON.parse(rd(path.join(P9.home, 'agents', '리서치', 'agent.json')));
-log('S9 버전 올리기', a9.engine === 'claude' && !('schema' in a9) && f9.schema === 2 && f9.engine === 'claude' && repo9.ops.every((x) => ['agent.json', 'state.json'].includes(path.basename(x.file))), repo9.ops.map((x) => path.basename(x.file)).join(','));
+log('S9 버전 올리기', a9.engine === 'claude' && !('schema' in a9) && f9.schema === 3 && f9.engine === 'claude' && repo9.ops.every((x) => ['agent.json', 'state.json'].includes(path.basename(x.file))), repo9.ops.map((x) => path.basename(x.file)).join(','));
 
 // S10 옛 store.json → <DATA>.old, 지우지 않음, 설치 앱·설정은 제자리
 const Q = fresh(); fs.mkdirSync(path.join(Q.dataDir, 'apps', 'x'), { recursive: true }); fs.mkdirSync(path.join(Q.dataDir, 'agent_work', 'AG-9'), { recursive: true });
@@ -220,6 +222,36 @@ log('S21 사라진 폴더 다시 안 만듦·옮긴 폴더 찾음', ls(path.join
 const R22 = fresh(); let r22 = createRepo(R22), d22 = clone(await r22.load());
 d22.agents.push({ id: 'AG-p', name: '점', owner: '@나', createdAt: 't' }); d22.dashboards.push({ id: 'DB-p', projectId: 'AG-p', title: '.숨김 보고서', kind: 'html', versions: [], updatedAt: 't' }); await r22.save(d22);
 log('S22 앞 점 제목', safeName('.env') === 'env' && safeName('...') === '이름없음' && path.basename(r22.artifactDir('DB-p')) === '숨김 보고서' && (await createRepo(R22).load()).dashboards.length === 1);
+
+// S23 옛 저장 모양 = 데이터 버전 올리기 (진짜 MIGRATIONS): 옛 = when 하나 + lastRun · 틀림 = 틀린 when(그대로 둠) + lastRun null · 새 = 이미 새 모양(파일 안 건드림)
+const R23 = fresh(); const r23 = createRepo(R23), d23 = clone(await r23.load());
+const run23 = { at: '2026-12-06T00:00:00.000Z', planId: null, status: 'missed' }, st23 = (when) => ({ nodes: [{ id: 'st', kind: 'start', when }, { id: 'a', kind: 'step', items: [{ type: 'query', text: '뉴스' }] }], edges: [{ from: ['st', 'out'], to: ['a', 'in'] }] });
+d23.automations.push({ id: 'AUTO-o', owner: '@나', agentId: null, convId: 'CV-o', title: '옛', plan: st23({ every: 'hours', n: 6 }), enabled: false, nextAt: null, lastRun: run23 },
+  { id: 'AUTO-b', owner: '@나', agentId: null, convId: 'CV-b', title: '틀림', plan: st23({ every: 'day', at: '8:00' }), enabled: false, nextAt: null, lastRun: null },
+  { id: 'AUTO-n', owner: '@나', agentId: null, convId: 'CV-n', title: '새', plan: st23({ rules: [{ every: 'day', at: '08:00' }] }), enabled: false, nextAt: null, runs: [run23] });
+await r23.save(d23);
+const wf23 = (t) => path.join(R23.home, 'workflows', t + '.json'), af23 = path.join(R23.dataDir, 'automations.json'), j23 = (f) => JSON.parse(rd(f));
+for (const f of [wf23('옛'), wf23('틀림'), af23]) fs.writeFileSync(f, JSON.stringify({ ...j23(f), schema: 1 })); // 옛 앱이 쓴 파일 = schema 1
+const repo23 = createRepo(R23), m23 = (await repo23.load()).automations, by23 = (id) => m23.find((a) => a.id === id);
+const fo = j23(wf23('옛')), fb = j23(wf23('틀림')), fn = j23(wf23('새')), fa = j23(af23), it23 = (id) => fa.items.find((a) => a.id === id);
+const w23 = writes(repo23, 0).sort().join(','), again23 = createRepo(R23); await again23.load();
+log('S23 옛 저장 모양 → 버전 올리기', by23('AUTO-o').plan.nodes[0].when.rules[0].n === 6 && by23('AUTO-o').plan.nodes[0].when.rules[0].m === 0 && by23('AUTO-o').runs.length === 1 && by23('AUTO-o').runs[0].at === run23.at && !m23.some((a) => 'lastRun' in a)
+  && by23('AUTO-b').plan.nodes[0].when.at === '8:00' && by23('AUTO-b').runs.length === 0 && by23('AUTO-n').runs.length === 1
+  && fo.schema === 2 && fo.plan.nodes[0].when.rules[0].n === 6 && !('every' in fo.plan.nodes[0].when) && fb.schema === 2 && fb.plan.nodes[0].when.at === '8:00' && fn.schema === 2 && fn.plan.nodes[0].when.rules[0].at === '08:00'
+  && fa.schema === 2 && !rd(af23).includes('lastRun') && it23('AUTO-o').runs[0].at === run23.at && it23('AUTO-b').runs.length === 0 && it23('AUTO-n').runs.length === 1
+  && w23 === 'write automations.json,write 옛.json,write 틀림.json' && again23.ops.length === 0, `${w23} · 다시 읽기 ${again23.ops.length}`);
+
+// S24 옛 메모리 = 데이터 버전 올리기 (v18): agent.json schema 1 + 큰 MEMORY.md + 다른 .md → old-memory.md(머리 + 옛 글 전체) · 새 목차 = .md마다 한 줄 · agent.json schema 2 · 다시 읽어도 그대로 · 빈 메모리 agent = 손대지 않음
+const R24 = fresh(); const r24 = createRepo(R24), d24 = clone(await r24.load());
+d24.agents.push({ id: 'AG-m', name: '메모', owner: '@나', createdAt: 't' }, { id: 'AG-e', name: '빔', owner: '@나', createdAt: 't' }); await r24.save(d24);
+const ad24 = (n) => path.join(R24.home, 'agents', n), md24 = (n, f) => path.join(ad24(n), 'memory', f), old24 = '# 메모\n' + Array.from({ length: 300 }, (_, i) => '- 기억 ' + i).join('\n');
+for (const n of ['메모', '빔']) { const f = path.join(ad24(n), 'agent.json'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(rd(f)), schema: 1 })); fs.mkdirSync(path.join(ad24(n), 'memory'), { recursive: true }); }
+fs.writeFileSync(md24('메모', 'MEMORY.md'), old24); fs.writeFileSync(md24('메모', 'archive.md'), '보관'); fs.writeFileSync(md24('빔', 'MEMORY.md'), '  \n');
+await createRepo(R24).load();
+const idx24 = rd(md24('메모', 'MEMORY.md')), om24 = rd(md24('메모', 'old-memory.md')), again24 = createRepo(R24); await again24.load();
+log('S24 옛 메모리 → 목차 + 주제 파일', om24.startsWith('---\nname: old-memory') && om24.endsWith(old24) && idx24.split('\n').filter(Boolean).length === 2 && idx24.includes('](old-memory.md)') && idx24.includes('[archive](archive.md)')
+  && JSON.parse(rd(path.join(ad24('메모'), 'agent.json'))).schema === 2 && rd(md24('빔', 'MEMORY.md')) === '  \n' && ls(path.join(ad24('빔'), 'memory')).join() === 'MEMORY.md' && again24.ops.length === 0 && rd(md24('메모', 'MEMORY.md')) === idx24,
+  `목차 ${JSON.stringify(idx24)} 다시 ${again24.ops.length}`);
 
 fs.rmSync(ROOT, { recursive: true, force: true });
 const pass = Object.values(r).filter(Boolean).length, all = Object.keys(r).length;

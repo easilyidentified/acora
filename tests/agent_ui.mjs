@@ -138,10 +138,26 @@ await sleep(400);
 await shot('2_agent_page_owner.png');
 
 // 5. agent profile 창: 열림 · 탭 바꾸기 · 지침 저장 · 저장 안 한 고침 닫기 막기 · '자료' 탭 없음 (12-01 G4: agent 화면 파일 칸으로)
+// v18 메모리 폴더 (목차 + 주제 파일)를 먼저 넣어 둠 → 프로필 메모리 칸
+await api('PUT', `/api/projects/${aTab}/memory/MEMORY.md`, { as: '@나', text: '# 목차\n- [고객](고객.md) — 고객 3곳' });
+await api('PUT', `/api/projects/${aTab}/memory/${encodeURIComponent('고객.md')}`, { as: '@나', text: '고객 셋 MEMX' });
 await click(`${pane} .ag-prof`);
 const opened = !!(await until(`!!document.querySelector('.ap[role=dialog] [data-ap-tab="instructions"][aria-selected="true"] ') && !!document.querySelector('.ap .ap-ta')`));
 await click('.ap [data-ap-tab="memory"]');
 const tabMem = !!(await until(`document.querySelector('.ap [data-ap-tab="memory"]')?.getAttribute('aria-selected') === 'true' && !document.querySelector('.ap .ap-ta[aria-label="지침"]')`));
+// 5b v18 메모리 칸: 파일 줄(MEMORY.md 맨 앞) · 고르면 그 파일 · [고치기] = 그 파일만 · 60KB 글도 저장 (상한 없음)
+const memRow = !!(await until(`[...document.querySelectorAll('.ap [data-mem-file]')].map((e) => e.dataset.memFile).join() === 'MEMORY.md,고객.md' && !!document.querySelector('.ap [data-mem-view="MEMORY.md"]')?.textContent.includes('목차')`));
+await click('.ap [data-mem-file="고객.md"]');
+const memPick = !!(await until(`!!document.querySelector('.ap [data-mem-view="고객.md"]')?.textContent.includes('MEMX')`));
+await shot('3b_profile_memory.png');
+await click('.ap [data-mem-edit]');
+await until(`!!document.querySelector('.ap .ap-ta[aria-label="고객.md"]')`);
+const bigMem = '고객 셋 MEMX\n' +'x'.repeat(60 * 1024);
+await ev(`(() => { const e = document.querySelector('.ap .ap-ta[aria-label="고객.md"]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(e, ${JSON.stringify(bigMem)}); e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await click('.ap .ap-acts .aw-btn.pri');
+const memSaved = !!(await until(`!!document.querySelector('.ap .ap-ok') && !document.querySelector('.ap .ap-ta[aria-label="고객.md"]')`)) && (await api('GET', `/api/projects/${aTab}/memory/${encodeURIComponent('고객.md')}?as=%40나`)).text === bigMem;
+r.프로필_메모리_파일칸 = memRow && memPick && memSaved;
+if (!r.프로필_메모리_파일칸) console.log({ memRow, memPick, memSaved, files: await ev(`[...document.querySelectorAll('.ap [data-mem-file]')].map((e) => e.dataset.memFile).join()`), err: await ev(`document.querySelector('.ap .ap-err-line, .ap .ap-err')?.textContent || ''`) });
 await click('.ap [data-ap-tab="instructions"]');
 await until(`!!document.querySelector('.ap .ap-ta[aria-label="지침"]')`);
 await type('.ap .ap-ta[aria-label="지침"]', '보고서는 표 하나로 요약');

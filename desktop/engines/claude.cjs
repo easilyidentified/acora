@@ -11,6 +11,7 @@ const path = require('path');
 const { isCmd, exists, sleep, run, testScript } = require('./util.cjs');
 const claudePaths = require('../../shared/claude-bin.cjs');
 const osx = require('../../shared/os.cjs');
+const { t } = require('../i18n.cjs');
 
 const INSTALL_PS = 'irm https://claude.ai/install.ps1 | iex';
 const INSTALL_SH = 'curl -fsSL https://claude.ai/install.sh | bash';
@@ -43,9 +44,9 @@ async function findClaude({ platform = process.platform, env = process.env, home
 async function checkClaude(bin) {
   // 서버는 .cmd를 안전하게 실행할 수 없음(인자에 JSON·긴 지시문) → 준비 안 됨으로 안내. ACORA_TEST_ALLOW_CMD=1은 시험(가짜 claude.cmd) 전용
   if (isCmd(bin) && process.env.ACORA_TEST_ALLOW_CMD !== '1')
-    return { bin, version: null, loggedIn: false, error: 'Claude Code를 찾았지만 실행 파일(.exe)이 아니라 이 앱에서 쓸 수 없습니다 (' + bin + '). 아래 공식 설치로 다시 설치해 주세요.' };
+    return { bin, version: null, loggedIn: false, error: t('desktopClaude.err.notExe', { bin }) };
   const v = await run(bin, ['--version']);
-  if (v.code !== 0) return { bin, version: null, loggedIn: false, error: (v.err || v.out).trim().slice(0, 300) || '실행 실패' };
+  if (v.code !== 0) return { bin, version: null, loggedIn: false, error: (v.err || v.out).trim().slice(0, 300) || t('desktopClaude.err.runFailed') };
   const version = v.out.trim().split(/\r?\n/)[0];
   const env = { ...process.env }; delete env.ANTHROPIC_API_KEY; // 구독 로그인 여부만 봄
   const a = await run(bin, ['auth', 'status'], { env });
@@ -91,7 +92,7 @@ function createInstaller({ ready, onChange }) {
     const env = process.env;
     job = { id: ++seq, phase: 'check', running: true, startedAt: Date.now(), attempt: 0, lines: [], child: null,
       delays: (env.ACORA_TEST_RETRY_DELAYS || '5000,15000,30000').split(',').map(Number), timeout: +(env.ACORA_TEST_INSTALL_TIMEOUT_MS || 10 * 60 * 1000) };
-    run(job).catch((e) => fail(job, 'other', '오류: ' + e.message));
+    run(job).catch((e) => fail(job, 'other', t('desktopClaude.err.generic', { message: e.message })));
     return state();
   }
   function fail(j, cause, line) { if (job !== j) return; if (line) log(line); set({ phase: 'failed', running: false, cause, child: null }); }
@@ -104,23 +105,23 @@ function createInstaller({ ready, onChange }) {
       const c = spawn(file, args, opts);
       j.child = c;
       let out = '', timedOut = false;
-      const t = setTimeout(() => { timedOut = true; osx.killTree(c); }, Math.max(1, ms)); // 이 앱이 띄운 설치 프로세스(와 그 자식)만 종료
+      const timer = setTimeout(() => { timedOut = true; osx.killTree(c); }, Math.max(1, ms)); // 이 앱이 띄운 설치 프로세스(와 그 자식)만 종료
       const pipe = (d) => { out += d; String(d).split(/\r?\n/).filter((s) => s.trim()).forEach((s) => { if (j.phase === 'download') set({ phase: 'install' }); log(s); }); };
       c.stdout.on('data', pipe); c.stderr.on('data', pipe);
-      c.on('error', (e) => { out += e.message; log('실행 실패: ' + e.message); });
-      c.on('close', (code) => { clearTimeout(t); j.child = null; resolve({ code: code ?? -1, out, timedOut }); });
+      c.on('error', (e) => { out += e.message; log(t('desktopInstall.log.runFailed', { message: e.message })); });
+      c.on('close', (code) => { clearTimeout(timer); j.child = null; resolve({ code: code ?? -1, out, timedOut }); });
     });
   }
 
   async function run(j) {
     const left = () => j.startedAt + j.timeout - Date.now();
-    const timeoutMsg = '설치가 ' + Math.round(j.timeout / 60000) + '분 안에 끝나지 않아 중단했습니다';
+    const timeoutMsg = t('desktopClaude.err.installTimeout', { v: Math.round(j.timeout / 60000) });
     // 1) 다른 곳에서 설치가 돌고 있으면 끝날 때까지 기다림. 아무도 안 쓰는 지난 내려받기 파일은 지움
     let waited = false;
     for (;;) {
       const pids = await externalInstallers();
       if (!pids.length && clearDownloads()) break;
-      if (!waited) { waited = true; set({ phase: 'wait' }); log('다른 곳에서 Claude Code 설치가 진행 중입니다. 끝날 때까지 기다립니다'); }
+      if (!waited) { waited = true; set({ phase: 'wait' }); log(t('desktopInstall.log.waitOther')); }
       if (left() <= 0) return fail(j, 'timeout', timeoutMsg);
       await sleep(Math.min(3000, left()));
     }
@@ -128,23 +129,23 @@ function createInstaller({ ready, onChange }) {
     // 2) 공식 설치 실행. 파일 잠김이면 기다렸다가 downloads 정리 후 다시 (최대 3번)
     for (let attempt = 1; ; attempt++) {
       set({ phase: 'download', attempt, retryIn: 0 });
-      log('> ' + (process.env.ACORA_TEST_INSTALL_CMD ? '(시험) ' + process.env.ACORA_TEST_INSTALL_CMD : installCommand()[3]) + (attempt > 1 ? '  (다시 시도 ' + (attempt - 1) + '/' + j.delays.length + ')' : ''));
+      log('> ' + (process.env.ACORA_TEST_INSTALL_CMD ? '(시험) ' + process.env.ACORA_TEST_INSTALL_CMD : installCommand()[3]) + (attempt > 1 ? t('desktopInstall.log.retry', { v: attempt - 1, n: j.delays.length }) : ''));
       const r = await once(j, left());
       if (r.timedOut) return fail(j, 'timeout', timeoutMsg);
       if (r.code === 0) break;
-      if (!LOCK_RE.test(r.out)) return fail(j, 'other', '설치 실패 (코드 ' + r.code + ')');
-      if (attempt > j.delays.length) return fail(j, 'locked', '설치 실패: 파일이 다른 프로세스에 잡혀 있음 (' + j.delays.length + '번 다시 시도함)');
+      if (!LOCK_RE.test(r.out)) return fail(j, 'other', t('desktopClaude.err.installFailedCode', { code: r.code }));
+      if (attempt > j.delays.length) return fail(j, 'locked', t('desktopClaude.err.installLocked', { n: j.delays.length }));
       const wait = j.delays[attempt - 1];
       if (wait >= left()) return fail(j, 'timeout', timeoutMsg);
       set({ phase: 'retry-wait', retryIn: wait });
-      log('파일이 잠겨 있음 → ' + Math.round(wait / 1000) + '초 뒤 내려받기 폴더를 정리하고 다시 시도');
+      log(t('desktopInstall.log.locked', { v: Math.round(wait / 1000) }));
       await sleep(wait);
-      if (!clearDownloads()) log('내려받기 폴더를 아직 지우지 못함 (계속 시도)');
+      if (!clearDownloads()) log(t('desktopInstall.log.cleanPending'));
     }
     // 3) 확인: 공식 위치(~/.local/bin/claude(.exe))까지 바로 찾음 — PATH가 아직 안 바뀌어도 됨
     set({ phase: 'verify' });
-    if (await ready()) { log('설치 끝'); return set({ phase: 'done', running: false }); }
-    fail(j, 'notfound', '설치는 끝났지만 Claude Code를 찾지 못함');
+    if (await ready()) { log(t('desktopInstall.log.done')); return set({ phase: 'done', running: false }); }
+    fail(j, 'notfound', t('desktopClaude.err.notFoundAfterInstall'));
   }
   return { start, state };
 }
@@ -182,8 +183,8 @@ function setup({ safeStorage, dataDir }) {
     apiKey: {
       save(key) {
         key = String(key || '').trim();
-        if (!/^sk-ant-[\w-]{10,}$/.test(key)) return { ok: false, error: 'API 키 형식이 아님 (sk-ant-로 시작)' };
-        if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: '이 PC에서 암호화를 쓸 수 없음' };
+        if (!/^sk-ant-[\w-]{10,}$/.test(key)) return { ok: false, error: t('desktopClaude.err.keyFormat') };
+        if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: t('desktopClaude.err.noEncryption') };
         fs.writeFileSync(KEY_FILE, safeStorage.encryptString(key));
         return { ok: true };
       },

@@ -121,6 +121,10 @@ export function hookDecision(items, ev) {
     && (!h.match || glob(h.match).test(primary(ev.input)))) || null;
 }
 
+// 규칙 한 줄(Claude Code 권한 문법)이 MCP 도구 이름 name(mcp__서버__도구)에 맞는지 (12-07: 엔진이 규칙을 안 보는 길 = 아티팩트의 커넥터 부르기가 씀)
+//   MCP 꼴만: mcp__서버 (그 서버 전부) · mcp__서버__도구 · * 포함 꼴. 다른 꼴(Bash(...) 등)은 안 맞음
+export const mcpRuleHit = (rule, name) => { const r = String(rule); return r.startsWith('mcp__') && (r === name || name.startsWith(r + '__') || (r.includes('*') && glob(r).test(name))); };
+
 // SKILL.md 앞머리 name·description
 export function skillMeta(md) {
   const fm = (String(md).match(/^---\r?\n([\s\S]*?)\r?\n---/) || [, ''])[1];

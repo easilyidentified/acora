@@ -1,4 +1,4 @@
-/* 작업 폴더 칸 (WorkFolder.jsx) · 보기 창 (FileViewer.jsx) — 12-02 F7~F10, 시안 .mock-tmp/files.html. 색 = 테마 토큰, 움직임 = 움직임 토큰, 모서리 6/8/12 */
+/* 작업 폴더 칸 (WorkFolder.jsx) · 보기 창 (FileViewer.jsx) — 12-02 F7~F10, 시안 docs/mockups/files.html. 색 = 테마 토큰, 움직임 = 움직임 토큰, 모서리 6/8/12 */
 .ag-work { position: relative; }
 .ag-work.over { outline: 1px dashed var(--accent-line); outline-offset: -1px; border-radius: var(--r-md); background: var(--surface); }
 /* 머리 = 다른 칸과 같은 .ag-cap (아이콘 + '작업 폴더') + 경로 + 버튼 */

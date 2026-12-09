@@ -70,6 +70,8 @@ await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'De
 const kept = await ev(`!!document.querySelector('${SD}')`);
 await click(`${SD} [data-plan-when]`);
 const pop0 = await until(`!!document.querySelector('${SD} [data-plan-when-pop]')`, 2000);
+const add0 = await click(`${SD} [data-plan-when-add]`); // 규칙 더하기 (12-07: 규칙 줄 목록) → 줄 하나
+await until(`!!document.querySelector('${SD} [data-plan-when-rule="0"]')`, 2000);
 await click(`${SD} [data-plan-when-kind="day"]`);
 await until(`!!document.querySelector('${SD} [data-plan-when-at]')`, 2000);
 await setVal(`${SD} [data-plan-when-at]`, '08:00');
@@ -80,7 +82,7 @@ await click(`${SD} [data-plan-when-kind="none"]`);
 const w3 = await until(`document.querySelector('${SD} [data-plan-when]')?.textContent === '' && 'ok'`, 2000);
 await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 const popClosed = await until(`!document.querySelector('${SD} [data-plan-when-pop]')`, 2000);
-r.시작점_언제 = at13 && kept && pop0 && w1 === 'ok' && w2 === '매주 월·수 08:00' && w3 === 'ok' && !!popClosed;
+r.시작점_언제 = at13 && kept && pop0 && add0 && w1 === 'ok' && w2 === '매주 월·수 08:00' && w3 === 'ok' && !!popClosed;
 if (!r.시작점_언제) console.log({ sd, g, at13, kept, pop0, w1, w2, w3, popClosed });
 
 // 2. 빈 곳 더블클릭 → [단계|갈래] 메뉴 → 단계

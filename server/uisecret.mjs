@@ -4,6 +4,7 @@
 // 일반 서버 모드(npm start)에서 값이 없으면 승인 자체를 거절 ('바탕화면 앱에서만 승인할 수 있어요.')
 import crypto from 'node:crypto';
 import rawpath from '../shared/rawpath.cjs'; // 기본 앱에서 보기 주소 모양 하나 (메인 다리와 같이 씀)
+import { t } from '../shared/i18n/index.mjs';
 
 const SECRET = process.env.ACORA_UI_SECRET || '';
 delete process.env.ACORA_UI_SECRET;
@@ -44,7 +45,7 @@ export const UI_HEADER = 'x-acora-ui';
 // 앱 요청 표시 (앱 규격 4절): 호스트(src/apps/host.js)가 앱 대신 /api/app-rpc에 보낼 때만 붙임. 붙은 요청은 사람 전용 API에서 무조건 거절
 export const APP_HEADER = 'x-acora-app';
 export const fromApp = (req) => req.headers[APP_HEADER] !== undefined;
-const appDenied = () => Object.assign(new Error('APP_FORBIDDEN'), { statusCode: 403, reason: '앱은 이 일을 할 수 없어요.' });
+const appDenied = () => Object.assign(new Error('APP_FORBIDDEN'), { statusCode: 403, reason: t('uisecret.err.appForbidden') });
 export const hasUiSecret = () => !!DIGEST;
 // 같은 길이 다이제스트끼리 비교 (시간 차로 값을 알아내지 못하게). 앱 요청 표시가 있으면 비밀값이 맞아도 거절
 export function uiOk(req) {
@@ -68,9 +69,9 @@ export function humanOnly(req, { desktop = false } = {}) {
 // Acora 화면에서 온 요청인지 (사람 전용 API와 앱 통로 /api/app-rpc 공용): AI 도구 머리·Origin 없음 → 403, 바탕화면 앱이면 화면 비밀값까지
 export function uiCaller(req, { desktop = false } = {}) {
   if (req.headers['x-origin-id'] === 'app-tools' || req.headers['x-agent-id'] || !req.headers.origin)
-    throw Object.assign(new Error('HUMAN_ONLY'), { statusCode: 403, reason: 'Acora 화면에서만 할 수 있어요.' });
-  if (!DIGEST && desktop) throw Object.assign(new Error('DESKTOP_ONLY'), { statusCode: 403, reason: '바탕화면 앱에서만 할 수 있어요.' });
-  if (DIGEST && !secretOk(req)) throw Object.assign(new Error('HUMAN_ONLY'), { statusCode: 403, reason: 'Acora 화면에서만 할 수 있어요.' });
+    throw Object.assign(new Error('HUMAN_ONLY'), { statusCode: 403, reason: t('uisecret.err.humanOnly') });
+  if (!DIGEST && desktop) throw Object.assign(new Error('DESKTOP_ONLY'), { statusCode: 403, reason: t('uisecret.err.desktopOnly') });
+  if (DIGEST && !secretOk(req)) throw Object.assign(new Error('HUMAN_ONLY'), { statusCode: 403, reason: t('uisecret.err.humanOnly') });
 }
 // 자식 프로세스 환경: 비밀값·API 키 원본 이름은 빼고 복사 (extra는 그 뒤에 덮음)
 const DROP = ['ACORA_UI_SECRET', 'ACORA_API_TOKEN', 'ACORA_ANTHROPIC_API_KEY'];

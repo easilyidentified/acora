@@ -5,6 +5,7 @@ import { msgOf, openOut, hostOf, KIND, statusTag, SwitchSlot, EngLabels, Manage,
 import { detailOf, DetailPopup, DetailFull } from './PluginDetail.jsx';
 import './appManage.css';
 import './plugins.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 플러그인 화면 (시안 = Plugins 1·2·6·7번 장, docs/specs/engine-neutral-build-v1.md Q1)
@@ -27,17 +28,17 @@ import './plugins.css';
  *   [data-pg-detail=<key>] (… 메뉴의 자세히 보기) · [data-pg-link=<key>] (data-engine · data-on, … 메뉴의 '<엔진>에서도 쓰기') · [data-pg-eng-link=<엔진>] (점선 라벨) · 작은 창·전체 화면 선택자는 PluginDetail.jsx
  *   [data-pg-dialog=plugin] [data-pg-source] [data-pg-load] [data-pg-found=<이름>] [data-pg-found-add=<이름>] [data-pg-confirm] [data-pg-confirm-ok]
  */
-const FILTERS = [['all', '전체'], ['connector', '커넥터'], ['skill', '스킬']];
+const FILTERS = [['all', t('pluginsPage.filter.all')], ['connector', t('pluginsPage.filter.connector')], ['skill', t('pluginsPage.filter.skill')]];
 const match = (qs, ...xs) => !qs || xs.some((x) => String(x || '').toLowerCase().includes(qs));
 // 옮기지 않은 것 한 줄 (툴팁)
-const skippedText = (s = {}) => [s.hooks && `훅 ${s.hooks}`, s.commands && `명령 ${s.commands}`, s.agents && `agent ${s.agents}`].filter(Boolean).join(' · ');
+const skippedText = (s = {}) => [s.hooks && t('pluginsPage.skipped.hooks', { hooks: s.hooks }), s.commands && t('pluginsPage.skipped.commands', { commands: s.commands }), s.agents && `agent ${s.agents}`].filter(Boolean).join(' · ');
 // 'n분 전' (연결 상태를 확인한 때)
-const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
+const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 1 ? t('pluginsPage.ago.justNow') : m < 60 ? t('pluginsPage.ago.minutes', { m }) : m < 1440 ? t('pluginsPage.ago.hours', { v: Math.floor(m / 60) }) : t('pluginsPage.ago.days', { v: Math.floor(m / 1440) }); };
 function Modal({ title, onClose, children, ...rest }) {
   return (
     <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="bi" role="dialog" {...rest}>
-        <div className="bi-head"><b>{title}</b><button className="ib bi-x" onClick={onClose} title="닫기"><IconX size={13} /></button></div>
+        <div className="bi-head"><b>{title}</b><button className="ib bi-x" onClick={onClose} title={t('common.close')}><IconX size={13} /></button></div>
         {children}
       </div>
     </div>
@@ -48,7 +49,7 @@ function More({ open, onOpen, onClose, items, moreAttrs }) {
   if (!items.length) return <span className="pg-more-sp" />;
   return (
     <span className="pg-more-wrap">
-      <button className="ib bi-x" title="더 보기" {...moreAttrs} onClick={(e) => { e.stopPropagation(); open ? onClose() : onOpen(); }}><IconMore size={15} /></button>
+      <button className="ib bi-x" title={t('common.more')} {...moreAttrs} onClick={(e) => { e.stopPropagation(); open ? onClose() : onOpen(); }}><IconMore size={15} /></button>
       {open && <div className="aw-dd pg-dd pg-dd-right" onMouseLeave={onClose}>
         {items.map((m) => <button key={m.label} className={m.danger ? 'pg-danger' : ''} {...m.attrs} onClick={(e) => { e.stopPropagation(); const el = e.currentTarget.closest('[data-pg-row],[data-pg-group]'); onClose(); m.run(el); }}>{m.icon}{m.label}</button>)}
       </div>}
@@ -59,9 +60,9 @@ function More({ open, onOpen, onClose, items, moreAttrs }) {
 function Tags({ mcp = [], skills = [], skipped }) {
   const sk = skippedText(skipped);
   return <>
-    {skills.length > 0 && <span className="pg-tag" data-pg-tag="skills" title={'스킬: ' + skills.join(', ')}><IconSpark size={12} />{skills.length}</span>}
-    {mcp.length > 0 && <span className="pg-tag" data-pg-tag="mcp" title={'커넥터 (Acora에 넣지 않음, 엔진에서): ' + mcp.join(', ')}><IconGlobe size={12} />{mcp.length}</span>}
-    {sk && <span className="pg-tag" data-pg-tag="skipped" title={'옮기지 않음: ' + sk}><IconAlert size={12} /></span>}
+    {skills.length > 0 && <span className="pg-tag" data-pg-tag="skills" title={t('pluginsPage.tag.skillsTitle', { skills: skills.join(', ') })}><IconSpark size={12} />{skills.length}</span>}
+    {mcp.length > 0 && <span className="pg-tag" data-pg-tag="mcp" title={t('pluginsPage.tag.connectorsTitle', { mcp: mcp.join(', ') })}><IconGlobe size={12} />{mcp.length}</span>}
+    {sk && <span className="pg-tag" data-pg-tag="skipped" title={t('pluginsPage.tag.skippedTitle', { sk })}><IconAlert size={12} /></span>}
   </>;
 }
 
@@ -83,22 +84,22 @@ function AddPlugin({ onClose, onAdded }) {
     setBusy('');
   };
   return (
-    <Modal title="플러그인 추가" onClose={onClose} data-pg-dialog="plugin">
+    <Modal title={t('pluginsPage.add.title')} onClose={onClose} data-pg-dialog="plugin">
       <div className="bi-body">
         <div className="bi-row">
-          <input className="bi-in" autoFocus data-pg-source placeholder="owner/repo · https://… · C:\폴더" title="GitHub owner/repo · https zip 주소 · 내 PC 폴더 경로" value={src}
+          <input className="bi-in" autoFocus data-pg-source placeholder={t('pluginsPage.add.sourcePlaceholder')} title={t('pluginsPage.add.sourceTitle')} value={src}
             onChange={(e) => setSrc(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) load(); }} />
-          <button className="aw-btn pri" data-pg-load disabled={!src.trim() || !!busy} onClick={load}>{busy === 'load' ? '불러오는 중' : '불러오기'}</button>
+          <button className="aw-btn pri" data-pg-load disabled={!src.trim() || !!busy} onClick={load}>{busy === 'load' ? t('common.loading') : t('pluginsPage.add.load')}</button>
         </div>
         {msg && <div className="am-err" data-pg-err>{msg}</div>}
         {found && <div className="pg-avail">
-          {found.items.length === 0 ? <div className="am-muted pg-pad">없음</div> : found.items.map((it) => (
+          {found.items.length === 0 ? <div className="am-muted pg-pad">{t('common.none')}</div> : found.items.map((it) => (
             <div key={it.name} className="pg-avail-row" data-pg-found={it.name}>
               <div className="pg-main"><div className="pg-line"><span className="am-name">{it.name}</span>{it.version && <span className="am-ver">{it.version}</span>}
                 {it.remote && <span className="am-badge" title={it.remote}>GitHub</span>}
                 <Tags mcp={it.mcp.map((m) => m.name)} skills={it.skills.map((s) => s.name)} skipped={it.skipped} /></div>
                 {it.description && <div className="pg-desc" title={it.description}>{it.description}</div>}</div>
-              <button className="aw-btn" data-pg-found-add={it.name} disabled={!!busy || !!it.error} title={it.error || '추가'} onClick={() => add(it)}>{busy === it.name ? '추가 중' : '추가'}</button>
+              <button className="aw-btn" data-pg-found-add={it.name} disabled={!!busy || !!it.error} title={it.error || t('common.add')} onClick={() => add(it)}>{busy === it.name ? t('pluginsPage.add.adding') : t('common.add')}</button>
             </div>))}
         </div>}
       </div>
@@ -107,14 +108,14 @@ function AddPlugin({ onClose, onAdded }) {
 }
 // 제거 확인 창 (플러그인 제거 · 전에 Acora에서 추가한 MCP 지우기)
 function ConfirmRemove({ body, busy, msg, onClose, onOk }) {
-  const word = body.action === 'plugin-remove' ? '제거' : '지우기';
+  const word = body.action === 'plugin-remove' ? t('pluginsPage.confirm.remove') : t('common.delete');
   return (
-    <Modal title={body.action === 'plugin-remove' ? '플러그인 제거' : '커넥터 지우기'} onClose={onClose} data-pg-confirm={body.action}>
+    <Modal title={body.action === 'plugin-remove' ? t('pluginsPage.confirm.removePluginTitle') : t('pluginsPage.confirm.deleteConnectorTitle')} onClose={onClose} data-pg-confirm={body.action}>
       <div className="bi-body">
         <code className="pg-target">{body.name}</code>
         {msg && <div className="am-err" data-pg-err>{msg}</div>}
-        <div className="bi-row am-end"><button className="aw-btn" onClick={onClose}>취소</button>
-          <button className="aw-btn pri pg-pri-danger" data-pg-confirm-ok disabled={busy} onClick={onOk}>{busy ? '처리 중' : word}</button></div>
+        <div className="bi-row am-end"><button className="aw-btn" onClick={onClose}>{t('common.cancel')}</button>
+          <button className="aw-btn pri pg-pri-danger" data-pg-confirm-ok disabled={busy} onClick={onOk}>{busy ? t('pluginsPage.confirm.busy') : word}</button></div>
       </div>
     </Modal>
   );
@@ -202,15 +203,15 @@ export default function PluginsPage({ ME }) { // ME = [Ask]가 대화를 고를 
   const checked = engines.filter((e) => e.checkedAt).map((e) => e.checkedAt).sort()[0];
   const moreProps = (key, list) => ({ open: more === key, onOpen: () => setMore(key), onClose: () => setMore(''), items: list, moreAttrs: { 'data-pg-more': key } });
   // 다른 모델에서도 쓰기: 그 스킬이 없는 엔진마다 한 줄 (가리키는 중이면 체크, 다시 누르면 풂)
-  const linkItems = (x) => (x.link?.engines || []).map((e) => ({ label: `${engines.find((g) => g.id === e.id)?.label || e.id}에서도 쓰기`, icon: e.on ? <IconCheck size={14} /> : <IconInto size={14} />,
-    attrs: { 'data-pg-link': x.key, 'data-engine': e.id, 'data-on': String(e.on), title: e.on ? '그만 같이 쓰기' : '사본 없이 원본 폴더를 가리켜 같이 씀' }, run: () => act(x.key, { action: 'skill-link', path: x.link.path, engine: e.id, on: !e.on }) }));
+  const linkItems = (x) => (x.link?.engines || []).map((e) => ({ label: t('pluginsPage.link.useIn', { v: engines.find((g) => g.id === e.id)?.label || e.id }), icon: e.on ? <IconCheck size={14} /> : <IconInto size={14} />,
+    attrs: { 'data-pg-link': x.key, 'data-engine': e.id, 'data-on': String(e.on), title: e.on ? t('pluginsPage.link.stopSharing') : t('pluginsPage.link.shareTip') }, run: () => act(x.key, { action: 'skill-link', path: x.link.path, engine: e.id, on: !e.on }) }));
   // … 메뉴 (kind가 있으면 사용 중 줄, 없으면 플러그인 묶음). 제거는 플러그인 묶음만 (전에 추가한 MCP는 줄의 [지우기])
-  const menuOf = (x) => [{ label: '자세히 보기', icon: <IconSearch size={14} />, attrs: { 'data-pg-detail': x.key }, run: (el) => openDetail({ type: x.kind ? 'item' : 'plugin', key: x.key }, el) }, ...linkItems(x), ...removeItem(x)];
-  const removeItem = (x) => (x.remove && !x.kind ? [{ label: '제거', danger: true, icon: <IconTrash size={14} />, attrs: { 'data-pg-remove': x.key }, run: () => askRemove(x.remove) }] : []);
+  const menuOf = (x) => [{ label: t('pluginsPage.menu.details'), icon: <IconSearch size={14} />, attrs: { 'data-pg-detail': x.key }, run: (el) => openDetail({ type: x.kind ? 'item' : 'plugin', key: x.key }, el) }, ...linkItems(x), ...removeItem(x)];
+  const removeItem = (x) => (x.remove && !x.kind ? [{ label: t('pluginsPage.confirm.remove'), danger: true, icon: <IconTrash size={14} />, attrs: { 'data-pg-remove': x.key }, run: () => askRemove(x.remove) }] : []);
   // 줄 오른쪽 칸들 (줄·묶음 머리 공통): 바깥으로 · 지우기(전에 Acora에서 추가한 MCP) · 엔진 라벨 · 스위치 · …
   const tail = (x) => <>
     {x.manage && <Manage m={x.manage} data-pg-manage={x.key} />}
-    {x.kind === 'connector' && x.remove && <button className="aw-btn pg-sm" data-pg-remove={x.key} title="Acora에서 지움 (커넥터는 엔진에서 관리)" onClick={(e) => { e.stopPropagation(); askRemove(x.remove); }}>지우기</button>}
+    {x.kind === 'connector' && x.remove && <button className="aw-btn pg-sm" data-pg-remove={x.key} title={t('pluginsPage.connector.removeTip')} onClick={(e) => { e.stopPropagation(); askRemove(x.remove); }}>{t('common.delete')}</button>}
     {showEng && <EngLabels ids={x.engines} engines={engines} linked={x.linked} />}
     <SwitchSlot x={x} engines={engines} on={x.on ?? x.enabled} disabled={!!busy} data-pg-toggle={x.key} onChange={(v) => toggle(x.key, x.toggle, v)} />
     <More {...moreProps(x.key, menuOf(x))} />
@@ -221,7 +222,7 @@ export default function PluginsPage({ ME }) { // ME = [Ask]가 대화를 고를 
       <div key={x.key} className={`pg-row ${x.enabled ? '' : 'off'} ${inGroup ? 'pg-in' : ''}`} data-pg-row={x.key} data-kind={x.kind} data-name={x.name} data-enabled={String(x.enabled)} onClick={(e) => openDetail({ type: 'item', key: x.key }, e.currentTarget)}>
         <span className="pg-av">{x.name.slice(0, 1).toUpperCase()}</span>
         <div className="pg-main"><span className="am-name">{x.name}</span>
-          <span className="pg-meta">{st && <span className={`pg-st ${st[0]}`} data-pg-status={x.status} title={x.error || undefined}>{st[1]}</span>}{x.local && <span className="pg-st" title="이 PC에서 명령으로 실행">로컬</span>}{sourceText(x, engines)}</span></div>
+          <span className="pg-meta">{st && <span className={`pg-st ${st[0]}`} data-pg-status={x.status} title={x.error || undefined}>{st[1]}</span>}{x.local && <span className="pg-st" title={t('pluginsPage.badge.localTip')}>{t('pluginsPage.badge.local')}</span>}{sourceText(x, engines)}</span></div>
         {tail(x)}
       </div>
     );
@@ -245,30 +246,30 @@ export default function PluginsPage({ ME }) { // ME = [Ask]가 대화를 고를 
   return (
     <div className="app-manage pg" data-plugins-page onClick={() => setMore('')}>
       <div className="am-head"><h1>Plugins</h1><span className="am-fill" />
-        <button className="ib bi-x pg-icon" data-pg-refresh title="새로 고침" disabled={loading} onClick={() => { load(true); loadBrowse(true); }}><IconRefresh size={15} /></button>
-        <button className="aw-btn pri" data-pg-add title="플러그인 추가 (폴더 · GitHub · 주소)" onClick={() => setAdding(true)}><IconPlus size={14} />추가</button>
+        <button className="ib bi-x pg-icon" data-pg-refresh title={t('pluginsPage.refresh')} disabled={loading} onClick={() => { load(true); loadBrowse(true); }}><IconRefresh size={15} /></button>
+        <button className="aw-btn pri" data-pg-add title={t('pluginsPage.addTip')} onClick={() => setAdding(true)}><IconPlus size={14} />{t('common.add')}</button>
       </div>
       <div className="pg-bar">
-        <label className="pg-search"><IconSearch size={14} /><input data-pg-search placeholder="찾기" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
-        <div className="aw-seg pg-seg" role="radiogroup" aria-label="종류">{FILTERS.map(([k, t]) => <button key={k} role="radio" aria-checked={filter === k} className={filter === k ? 'on' : ''} data-pg-filter={k} onClick={() => setFilter(k)}>{t}</button>)}</div>
-        {showEng && <div className="aw-seg pg-seg" role="radiogroup" aria-label="엔진">{[{ id: 'all', label: '모든 엔진' }, ...engines].map((e) => <button key={e.id} role="radio" aria-checked={engine === e.id} className={engine === e.id ? 'on' : ''} data-pg-engine={e.id} onClick={() => setEngine(e.id)}>{e.label}</button>)}</div>}
+        <label className="pg-search"><IconSearch size={14} /><input data-pg-search placeholder={t('pluginsPage.search')} value={search} onChange={(e) => setSearch(e.target.value)} /></label>
+        <div className="aw-seg pg-seg" role="radiogroup" aria-label={t('pluginsPage.filter.kindLabel')}>{FILTERS.map(([k, t]) => <button key={k} role="radio" aria-checked={filter === k} className={filter === k ? 'on' : ''} data-pg-filter={k} onClick={() => setFilter(k)}>{t}</button>)}</div>
+        {showEng && <div className="aw-seg pg-seg" role="radiogroup" aria-label={t('pluginsPage.filter.engineLabel')}>{[{ id: 'all', label: t('pluginsPage.filter.allEngines') }, ...engines].map((e) => <button key={e.id} role="radio" aria-checked={engine === e.id} className={engine === e.id ? 'on' : ''} data-pg-engine={e.id} onClick={() => setEngine(e.id)}>{e.label}</button>)}</div>}
       </div>
       {msg && <div className="am-err" data-pg-err>{msg}</div>}
       {engines.filter((e) => e.error).map((e) => <div key={e.id} className="am-err" data-pg-err={e.id}>{e.label}: {e.error}</div>)}
-      {!data && !msg && <div className="am-muted">불러오는 중</div>}
+      {!data && !msg && <div className="am-muted">{t('common.loading')}</div>}
 
       {data && <section className="pg-sec" data-pg-section="inuse">
-        <h2 className="pg-h2">사용 중<span className="pg-count">{total}</span></h2>
+        <h2 className="pg-h2">{t('pluginsPage.section.inUse')}<span className="pg-count">{total}</span></h2>
         {showConn && <>
-          <div className="pg-sub" data-pg-sub="connector">커넥터 · {connectors.length}
-            {(checking || checked) && <span className="pg-checked" data-pg-checked title="연결 상태를 확인한 때">{checking ? '확인 중' : `${ago(checked)} 확인`}</span>}</div>
+          <div className="pg-sub" data-pg-sub="connector">{t('pluginsPage.section.connectorsPrefix')}{connectors.length}
+            {(checking || checked) && <span className="pg-checked" data-pg-checked title={t('pluginsPage.checked.tip')}>{checking ? t('pluginsPage.checked.checking') : t('pluginsPage.checked.ago', { ago: ago(checked) })}</span>}</div>
           {connectors.map((x) => row(x))}
         </>}
         {showSkill && <>
-          <div className="pg-sub" data-pg-sub="skill">스킬 · {personal.length + nPluginSkills}</div>
-          {personal.length > 0 && <div className="pg-sub pg-sub2" data-pg-sub="personal">개인 제작 · {personal.length}</div>}
+          <div className="pg-sub" data-pg-sub="skill">{t('pluginsPage.section.skills', { v: personal.length + nPluginSkills })}</div>
+          {personal.length > 0 && <div className="pg-sub pg-sub2" data-pg-sub="personal">{t('pluginsPage.section.personal', { n: personal.length })}</div>}
           {personal.map((x) => row(x))}
-          {groups.length > 0 && <div className="pg-sub pg-sub2" data-pg-sub="plugin">플러그인 · {nPluginSkills}</div>}
+          {groups.length > 0 && <div className="pg-sub pg-sub2" data-pg-sub="plugin">{t('pluginsPage.section.plugins', { nPluginSkills })}</div>}
           {groups.map(({ p, skills }) => {
             const open = openGroups.has(p.key) || (!!qs && skills.length > 0);
             return (
@@ -277,8 +278,8 @@ export default function PluginsPage({ ME }) { // ME = [Ask]가 대화를 고를 
                   onClick={() => flip(p.key)} onKeyDown={(e) => { if (e.key === 'Enter') flip(p.key); }}>
                   <IconChevron size={13} className={`pg-chev ${open ? 'open' : ''}`} />
                   <span className="pg-main pg-grp-main"><span className="am-name">{p.name}</span>{p.version && <span className="am-ver">{p.version}</span>}
-                    {p.update && <button className="pg-st new" data-pg-update={p.key} disabled={!!busy} title="새 판이 있어요. 누르면 올림" onClick={(e) => { e.stopPropagation(); addFrom(p.key, { action: 'catalog-add', key: p.catalogKey }); }}>{busy === p.key ? '올리는 중' : '업데이트'}</button>}
-                    <span className="pg-c">스킬 {p.skills.length}{p.mcp.length > 0 && ` · MCP ${p.mcp.length}`}{p.origin === 'acora' && ' · Acora에서 추가'}{!p.enabled && ' · 꺼짐'}</span></span>
+                    {p.update && <button className="pg-st new" data-pg-update={p.key} disabled={!!busy} title={t('pluginsPage.update.tip')} onClick={(e) => { e.stopPropagation(); addFrom(p.key, { action: 'catalog-add', key: p.catalogKey }); }}>{busy === p.key ? t('pluginsPage.update.updating') : t('common.update')}</button>}
+                    <span className="pg-c">{t('pluginsPage.card.skillsPrefix')}{p.skills.length}{p.mcp.length > 0 && ` · MCP ${p.mcp.length}`}{p.origin === 'acora' && t('pluginsPage.card.addedInAcora')}{!p.enabled && t('pluginsPage.card.off')}</span></span>
                   {tail(p)}
                 </div>
                 {open && skills.map((x) => row(x, true))}
@@ -289,7 +290,7 @@ export default function PluginsPage({ ME }) { // ME = [Ask]가 대화를 고를 
       </section>}
 
       {browse && (browse.total > 0 || browse.refreshing) && <section className="pg-sec" data-pg-section="browse">
-        <h2 className="pg-h2">둘러보기<span className="pg-count">{browse.total}</span></h2>
+        <h2 className="pg-h2">{t('pluginsPage.section.browse')}<span className="pg-count">{browse.total}</span></h2>
         <div className="pg-grid">
           {browse.items.map((x) => (
             <div key={x.key} className="pg-card" data-pg-card={x.key} data-kind={x.kind} data-name={x.name} onClick={(e) => openDetail({ type: 'browse', item: x }, e.currentTarget)}>
@@ -298,14 +299,14 @@ export default function PluginsPage({ ME }) { // ME = [Ask]가 대화를 고를 
                 {x.description && <span className="pg-desc" title={x.description}>{x.description}</span>}
                 <span className="pg-meta">{[KIND[x.kind], x.from].filter(Boolean).join(' · ')}</span></div>
               <div className="pg-act">
-                {x.kind === 'connector' ? x.connect.map((c) => <button key={c.engine} className="aw-btn pg-sm" data-pg-connect={x.key} data-engine={c.engine} title="바깥 브라우저에서 연결" onClick={(e) => { e.stopPropagation(); openOut(c.url); }}>{c.label}에서 연결<IconOpen size={12} /></button>)
-                  : x.kind === 'mcp' ? <button className="aw-btn pg-sm" data-pg-card-open={x.key} title="저장소·홈페이지 (바깥 브라우저). 추가는 엔진에서" onClick={(e) => { e.stopPropagation(); openOut(x.link || hostOf(x.url)); }}>열기<IconOpen size={12} /></button>
-                    : <button className="aw-btn pg-sm" data-pg-card-add={x.key} disabled={!!busy || !x.addable} title={x.addable ? 'Acora에 추가 (모든 엔진에서 씀)' : 'GitHub에 있는 플러그인만 추가할 수 있어요'}
-                      onClick={(e) => { e.stopPropagation(); addFrom(x.key, { action: 'catalog-add', key: x.key }); }}>{busy === x.key ? '추가 중' : '추가'}</button>}
+                {x.kind === 'connector' ? x.connect.map((c) => <button key={c.engine} className="aw-btn pg-sm" data-pg-connect={x.key} data-engine={c.engine} title={t('pluginsPage.connect.tip')} onClick={(e) => { e.stopPropagation(); openOut(c.url); }}>{t('pluginsPage.connect.in', { label: c.label })}<IconOpen size={12} /></button>)
+                  : x.kind === 'mcp' ? <button className="aw-btn pg-sm" data-pg-card-open={x.key} title={t('pluginsPage.browse.openTip')} onClick={(e) => { e.stopPropagation(); openOut(x.link || hostOf(x.url)); }}>{t('common.open')}<IconOpen size={12} /></button>
+                    : <button className="aw-btn pg-sm" data-pg-card-add={x.key} disabled={!!busy || !x.addable} title={x.addable ? t('pluginsPage.browse.addTip') : t('pluginsPage.browse.addDisabledTip')}
+                      onClick={(e) => { e.stopPropagation(); addFrom(x.key, { action: 'catalog-add', key: x.key }); }}>{busy === x.key ? t('pluginsPage.add.adding') : t('common.add')}</button>}
               </div>
             </div>))}
         </div>
-        {browse.total > browse.items.length && <button className="aw-btn pg-more" data-pg-browse-more onClick={() => setLimit((n) => n + 24)}>더 보기</button>}
+        {browse.total > browse.items.length && <button className="aw-btn pg-more" data-pg-browse-more onClick={() => setLimit((n) => n + 24)}>{t('common.more')}</button>}
       </section>}
 
       {d && <DetailPopup d={d} anchor={sel.anchor} ctx={ctx} onClose={closeDetail} onFull={() => setSel((v) => v && { ...v, full: true })} />}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useEngines, engineLabel } from './engines.js';
+import { t } from '../../shared/i18n/index.mjs';
 
 const EFFORT_NAME = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 
@@ -19,21 +20,21 @@ export default function AiPick({ value, onPick, follow = '', withEffort = true, 
   const clean = (v) => Object.fromEntries(Object.entries(v || {}).filter(([, x]) => x)); // 빈 칸 = 엔진 기본
   return (
     <div className="aip" data-ai-pick aria-label={label}>
-      <select className="bi-in aip-sel" data-ai-engine value={eng} title="엔진" aria-label="엔진"
+      <select className="bi-in aip-sel" data-ai-engine value={eng} title={t('aiPick.engine')} aria-label={t('aiPick.engine')}
         onChange={(e) => onPick(e.target.value ? { engine: e.target.value } : null)}>
         {follow && <option value="">{follow}</option>}
         {eng && !list.some((e) => e.id === eng) && <option value={eng}>{engineLabel(engines, eng)}</option>}
         {list.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
       </select>
-      {eng && <select className="bi-in aip-sel" data-ai-model value={value?.model || ''} title="모델" aria-label="모델"
+      {eng && <select className="bi-in aip-sel" data-ai-model value={value?.model || ''} title={t('common.model')} aria-label={t('common.model')}
         onChange={(e) => onPick(clean(set({ model: e.target.value, effort: '' })))}>
-        <option value="">엔진 기본 모델</option>
+        <option value="">{t('aiPick.defaultModel')}</option>
         {models.filter((m) => m.id !== 'default').map((m) => <option key={m.id} value={m.id} title={m.desc}>{m.label}</option>)}
         {value?.model && !models.some((m) => m.id === value.model) && <option value={value.model}>{value.model}</option>}
       </select>}
-      {eng && withEffort && efforts.length > 0 && <select className="bi-in aip-sel" data-ai-effort value={value?.effort || ''} title="생각 깊이" aria-label="생각 깊이"
+      {eng && withEffort && efforts.length > 0 && <select className="bi-in aip-sel" data-ai-effort value={value?.effort || ''} title={t('aiPick.effort')} aria-label={t('aiPick.effort')}
         onChange={(e) => onPick(clean(set({ effort: e.target.value })))}>
-        <option value="">엔진 기본 깊이</option>
+        <option value="">{t('aiPick.defaultEffort')}</option>
         {efforts.map((x) => <option key={x} value={x}>{EFFORT_NAME[x] || x}</option>)}
       </select>}
     </div>

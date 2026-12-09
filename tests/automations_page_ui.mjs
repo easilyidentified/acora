@@ -80,9 +80,9 @@ r.P4_스위치 = x4?.enabled === true && !!p4;
 
 // P5 지금 실행 (POST run) → 상태 글 (실행 중 또는 마지막 실행)
 await click(`${row(a1)} [data-auto-run]`);
-let x5 = null; for (let i = 0; i < 40; i++) { x5 = await getA(a1.id); if (x5?.lastRun?.at) break; await sleep(200); }
+let x5 = null; for (let i = 0; i < 40; i++) { x5 = await getA(a1.id); if (x5?.runs?.[0]?.at) break; await sleep(200); }
 const p5 = await until(`['running', 'last'].includes(document.querySelector('${row(a1)} [data-autos-st]')?.dataset.autosSt)`, 8000);
-r.P5_지금_실행 = !!x5?.lastRun?.at && !!p5;
+r.P5_지금_실행 = !!x5?.runs?.[0]?.at && !!p5;
 // 돈 뒤에도 전용 대화는 목록에 없음
 await sleep(800);
 r.P5b_실행_뒤_숨김 = await ev(`!document.querySelector('.aw-side [data-conv="${a1.convId}"]')`);

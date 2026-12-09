@@ -13,6 +13,7 @@ import { spawnClaude } from './bin.mjs';
 import { probeMcpStatus } from './session.mjs';
 import { inspectPlugin } from '../../plugins.mjs';
 import { fail, runCli, lastJson, subdirs, readSkills, pluginFiles, mcpTarget, ghRepo, githubSource, lastResult, keepKnown } from '../invutil.mjs'; // 번역기들이 같이 쓰는 읽기 조각
+import { t } from '../../../shared/i18n/index.mjs';
 
 const configDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const MCP_TTL = 5 * 60_000, CAT_TTL = 24 * 3600_000;
@@ -76,7 +77,7 @@ export function createClaudeInventory({ dataDir = () => null, engineOpts = async
   const noteMcpStatus = (servers) => { mcpStatus.put((prev) => ({ ...(prev?.opts !== undefined ? { opts: prev.opts } : {}), servers: keepKnown(prev?.servers, servers) })); }; // 대화 세션이 알려 준 것도 같은 켜기 칸 기준 결과로 남김
   async function plugins() {
     const j = lastJson(await cli(['plugin', 'list', '--json']));
-    if (!Array.isArray(j)) throw fail(502, 'ENGINE_FAILED', '플러그인 목록을 읽지 못했어요');
+    if (!Array.isArray(j)) throw fail(502, 'ENGINE_FAILED', t('claudeInventory.err.pluginListUnread'));
     return j.filter((p) => p && typeof p.id === 'string').slice(0, 500);
   }
   async function inventory({ fresh = false } = {}) {
@@ -92,12 +93,12 @@ export function createClaudeInventory({ dataDir = () => null, engineOpts = async
     return { plugins: ps, mcp, skills: [...personal, ...synced.values(), ...read.flatMap((r) => r.skills)], connectors, checkedAt: st.at, checking: st.running };
   }
   async function setEnabled(kind, id, on) {
-    if (kind !== 'plugin' || !PLUGIN_ID.test(String(id))) throw fail(400, 'UNSUPPORTED_ITEM', '이 항목은 여기서 켜고 끌 수 없어요');
+    if (kind !== 'plugin' || !PLUGIN_ID.test(String(id))) throw fail(400, 'UNSUPPORTED_ITEM', t('claudeInventory.err.cannotToggle'));
     const p = (await plugins()).find((x) => x.id === id);
     if (!p) throw fail(404, 'PLUGIN_NOT_FOUND');
-    if (srcOf(p) !== 'user') throw fail(409, 'ACCOUNT_OWNED', '계정에서 관리하는 항목이에요');
+    if (srcOf(p) !== 'user') throw fail(409, 'ACCOUNT_OWNED', t('claudeInventory.err.accountManaged'));
     const j = lastJson(await cli(['plugin', on ? 'enable' : 'disable', id, '--json', '-s', 'user']));
-    if (j?.outcome !== 'ok' && !/already/i.test(j?.message || '')) throw fail(502, 'ENGINE_REFUSED', String(j?.message || '엔진이 바꾸지 못했어요').slice(0, 200));
+    if (j?.outcome !== 'ok' && !/already/i.test(j?.message || '')) throw fail(502, 'ENGINE_REFUSED', String(j?.message || t('claudeInventory.err.engineCouldNotChange')).slice(0, 200));
   }
   // 둘러보기 목록: 마지막으로 받은 것을 바로 주고(DATA\engines\claude\catalog.json), 하루가 지났거나 fresh면 뒤에서 새로 받음 (약 3초·2MB). 실패 = 빈 목록으로 두고 하루 뒤 다시 (열 때마다 되풀이하지 않음)
   const cat = lastResult({ file: fileOf('catalog.json'), ttl: CAT_TTL, tag: '[claude] plugin list --available', valid: (j) => Array.isArray(j.items), fallback: { items: [] },

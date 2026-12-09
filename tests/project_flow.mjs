@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createProjects } from '../server/agents/projects.mjs';
+import { createProjects, artRev } from '../server/agents/projects.mjs';
 import { createAppTools } from '../server/agents/apptools.mjs';
 import { BASE_RULES } from '../server/capabilities.mjs'; // 자동 허용 목록 원본 (P2: 앱 자체 규칙, 코드)
 import { artifactCsp } from '../shared/blockcsp.mjs';
@@ -65,12 +65,20 @@ try {
   const det = (await api('GET', `/api/projects/${A.id}?as=${me}`)).body;
   log('P2 지침', ins.status === 200 && long.status === 400 && det.project.instructions === '매주 월요일 지표 요약' && det.role === 'owner' && Array.isArray(det.convs), `put ${ins.status} long ${long.status}`);
 
-  // P3 메모리 (agent.folder와 무관하게 HOME/agents/<이름>/memory/MEMORY.md, 11-30)
-  const m0 = (await api('GET', `/api/projects/${A.id}/memory?as=${me}`)).body;
-  const mw = await api('PUT', `/api/projects/${A.id}/memory`, { as: '@나', text: '# 기억\n- 고객사 3곳' });
-  const memFile = path.join(agentDirOf(DIR, A.id), 'memory', 'MEMORY.md');
-  const big = await api('PUT', `/api/projects/${A.id}/memory`, { as: '@나', text: 'x'.repeat(50 * 1024 + 1) });
-  log('P3 메모리', m0.text === '' && mw.status === 200 && fs.readFileSync(memFile, 'utf8').includes('고객사 3곳') && !!mw.body.updatedAt && big.status === 400, `파일 ${memFile} 큰 글 ${big.status}`);
+  // P3 메모리 (v18: 폴더 = 목차 MEMORY.md + 주제 파일, agent.folder와 무관하게 HOME/agents/<이름>/memory/) · 크기 상한 없음 · 이름 = 폴더 바로 안 .md만
+  const mm = (f = '') => `/api/projects/${A.id}/memory${f ? '/' + encodeURIComponent(f) : ''}`;
+  const m0 = (await api('GET', mm() + `?as=${me}`)).body;
+  const mw = await api('PUT', mm('MEMORY.md'), { as: '@나', text: '# 기억\n- [고객](고객사.md) — 고객사 3곳' });
+  const mt = await api('PUT', mm('고객사.md'), { as: '@나', text: '고객사 3곳' });
+  const memDir = path.join(agentDirOf(DIR, A.id), 'memory'), memFile = path.join(memDir, 'MEMORY.md');
+  const big = await api('PUT', mm('큰.md'), { as: '@나', text: 'x'.repeat(60 * 1024) });
+  const m1 = (await api('GET', mm() + `?as=${me}`)).body, one = (await api('GET', mm('고객사.md') + `?as=${me}`)).body;
+  const badNames = ['..', '../agent.json', 'a/b.md', 'a.txt', '.hidden.md', 'C:x.md'];
+  const badM = []; for (const n of badNames) badM.push((await api('PUT', mm(n), { as: '@나', text: 'x' })).status);
+  const none = (await api('GET', mm('없음.md') + `?as=${me}`)).status;
+  log('P3 메모리', m0.files?.length === 0 && mw.status === 200 && mt.status === 200 && fs.readFileSync(memFile, 'utf8').includes('고객사.md') && !!mw.body.updatedAt && big.status === 200
+    && m1.files.map((x) => x.name).join() === 'MEMORY.md,고객사.md,큰.md' && m1.dir === memDir && one.text === '고객사 3곳' && badM.every((s) => s === 400 || s === 404) && none === 404,
+    `목록 ${m1.files?.map((x) => x.name)} 큰 글 ${big.status} 이름 ${badM.join(",")} 없음 ${none}`);
 
   // P4 옛 자료 API 없어짐 (12-02 F11: agent 파일 = 작업 폴더, tests/work_api.mjs) · 상세에 files 칸 없음
   const oldUp = await api('POST', `/api/projects/${A.id}/files`, { as: '@나', name: 'a.txt', base64: Buffer.from('x').toString('base64') }), oldList = await api('GET', `/api/projects/${A.id}/files?as=${me}`);
@@ -111,7 +119,7 @@ try {
     && eRn.status === 200 && e3.body.dashboard?.id === e1.body.dashboard?.id && e3.body.dashboard?.title === '사람이 바꾼 이름' && eList.length === 1 && eList[0].title === '사람이 바꾼 이름'
     && eDel.status === 200 && eGone === 404, `추가 ${e1.status}·${e2.body.dashboard?.title}·${e3.body.dashboard?.title} 목록 ${eList.length} 지움 ${eDel.status}→${eGone}`);
   // P5e 버전 기록 없음: 같은 id로 저장 = 덮어씀 (파일 하나, 기록 1개)
-  const ow = await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'html', id: dash.id, html: h2 });
+  const ow = await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@나', kind: 'html', id: dash.id, base: artRev((await api('GET', `/api/dashboards/${dash.id}?as=${me}`)).body.html), html: h2 });
   const g2 = (await api('GET', `/api/dashboards/${dash.id}?as=${me}`)).body;
   const owFiles = fs.readdirSync(artifactDirOf(DIR, dash.id)).sort(), owDir = path.basename(artifactDirOf(DIR, dash.id));
   log('P5e 덮어써 저장', ow.status === 201 && ow.body.dashboard.id === dash.id && g2.html === h2 && g2.dashboard.versions.length === 1 && g2.dashboard.title === '매출 현황 (주간)'
@@ -137,7 +145,7 @@ try {
     newConv: (await api('POST', '/api/convs', { as: '@동료', projectId: A.id })).status,
     insGet: (await api('PUT', `/api/projects/${A.id}/instructions`, { as: '@동료', text: 'x' })).status,
     memGet: (await api('GET', `/api/projects/${A.id}/memory?as=${mate}`)).status,
-    memPut: (await api('PUT', `/api/projects/${A.id}/memory`, { as: '@동료', text: 'x' })).status,
+    memPut: (await api('PUT', `/api/projects/${A.id}/memory/MEMORY.md`, { as: '@동료', text: 'x' })).status,
     work: (await api('GET', `/api/agents/${A.id}/work?as=${mate}`)).status, // 작업 폴더는 주인만 (공유 멤버도 못 봄)
     dashAdd: (await api('POST', `/api/projects/${A.id}/dashboards`, { as: '@동료', kind: 'url', title: 'x', url: 'https://example.com' })).status,
     dashDel: (await api('DELETE', `/api/dashboards/${dash.id}?as=${mate}`)).status,
@@ -163,11 +171,11 @@ try {
   const nself = {
     schedule: await api('PATCH', `/api/agents/${B.id}`, { as: '@나', schedule: { daily: '09:00', prompt: '해킹' } }, XA),
     insPut: await api('PUT', `/api/projects/${B.id}/instructions`, { as: '@나', text: '해킹' }, XA),
-    memPut: await api('PUT', `/api/projects/${B.id}/memory`, { as: '@나', text: '해킹' }, XA),
+    memPut: await api('PUT', `/api/projects/${B.id}/memory/MEMORY.md`, { as: '@나', text: '해킹' }, XA),
     asstRole: await api('PATCH', `/api/agents/${A.id}`, { as: '@나', role: '비서가 바꿈' }, XS),
-    asstMem: await api('PUT', `/api/projects/${A.id}/memory`, { as: '@나', text: '비서가 바꿈' }, XS),
+    asstMem: await api('PUT', `/api/projects/${A.id}/memory/MEMORY.md`, { as: '@나', text: '비서가 바꿈' }, XS),
   };
-  const selfMem = await api('PUT', `/api/projects/${A.id}/memory`, { as: '@나', text: '# 기억\n- 고객사 3곳' }, XA);
+  const selfMem = await api('PUT', `/api/projects/${A.id}/memory/MEMORY.md`, { as: '@나', text: '# 기억\n- 고객사 3곳' }, XA);
   const longRole = await api('PATCH', `/api/agents/${B.id}`, { as: '@나', role: 'r'.repeat(300) });
   const bDet = (await api('GET', `/api/projects/${B.id}?as=${me}`)).body.project;
   log('P7b 남 역할·일정·지침·메모리 403', Object.values(nself).every((x) => x.status === 403 && x.body.error === 'NOT_SELF') && selfMem.status === 200 && !bDet.schedule && bDet.instructions === '사람이 바꿈'
@@ -241,21 +249,22 @@ try {
   // 11-27 규칙 2: 설정 도구는 제안만 → 실제 반영은 사람이 [적용] (tools.applyProposal = 같은 도구 코드). 아래 시험은 적용 경로로 검사
   const tapply = async (agent, name, args) => { try { return { err: false, text: String(await tools.applyProposal({ kind: name, args, convId: null }, agent)) }; } catch (e) { return { err: true, text: e.message }; } };
   const agA = { id: A.id, name: 'A', owner: '@나' }, asst = { id: 'assistant', name: 'AI', owner: '@나' };
-  const t1 = await tcall(agA, 'memory_write', { text: '첫 기억' }), t2 = await tcall(agA, 'memory_write', { text: '둘째 기억', mode: 'append' });
-  const t3 = await tcall(agA, 'memory_read', {});
+  // v18: 메모리 앱 도구 없음 (엔진 자체 메모리) → 부르면 모르는 도구
+  const t1 = await tcall(agA, 'memory_write', { text: '첫 기억' }), t3 = await tcall(agA, 'memory_read', {});
   const s1 = await tcall(agA, 'artifact_save', { title: '도구 대시보드', html: h1 });
   const did = s1.text.match(/(DB-[\w-]+)/)?.[1];
-  const s2 = await tcall(agA, 'artifact_save', { title: '도구 대시보드', html: h2, id: did, note: '고침' });
+  const sNo = await tcall(agA, 'artifact_save', { title: '도구 대시보드', html: h2, id: did }), sOld = await tcall(agA, 'artifact_save', { title: '도구 대시보드', html: h2, id: did, base: 'ffffffffffff' }); // 12-07 판 확인: 도구 오류 글
+  const s2 = await tcall(agA, 'artifact_save', { title: '도구 대시보드', html: h2, id: did, base: artRev(h1), note: '고침' });
   const sB = await tcall({ id: B.id, name: 'B', owner: '@나' }, 'artifact_save', { title: 'x', html: h1, id: did }); // B가 A의 대시보드 id로 저장 시도
   const sU = await tcall(agA, 'artifact_add_url', { title: 'x', url: 'http://localhost:4200' });
   const lst = JSON.parse((await tcall(agA, 'artifact_list', {})).text);
   const afterS2 = fs.readFileSync(path.join(unitRepo.artifactDir(did), 'index.html'), 'utf8');
-  for (let i = 0; i < 5; i++) await unit.tools.dashSave(A.id, { title: 't', html: `<p>${i}</p>`, id: did }); // 저장마다 덮어씀
+  for (let i = 0; i < 5; i++) await unit.tools.dashSave(A.id, { title: 't', html: `<p>${i}</p>`, id: did, base: artRev(i ? `<p>${i - 1}</p>` : h2) }); // 저장마다 덮어씀
   const dx = ud.dashboards.find((x) => x.id === did), vfiles = fs.readdirSync(unitRepo.artifactDir(did)).sort();
-  log('P9a 메모리·대시보드 도구', !t1.err && !t2.err && t3.text === '첫 기억\n둘째 기억' && /^저장: DB-[\w-]+/.test(s1.text) && s2.text.startsWith(`저장: ${did}`) && sB.err && sU.err
+  log('P9a 메모리·대시보드 도구', t1.err && t3.err && /^저장: DB-[\w-]+/.test(s1.text) && s2.text.startsWith(`저장: ${did}`) && sB.err && sU.err && sNo.err && /판\(base\)/.test(sNo.text) && sOld.err && sOld.text.includes(`그사이 바뀜: artifact_read로 다시 읽고 고친다 (지금 판 ${artRev(h1)})`)
     && afterS2 === h2 && lst.length === 1 && lst[0].versionCount === 1 && dx.versions.length === 1 && dx.versions[0].by === 'agent' && vfiles.join() === 'index.html,meta.json'
     && fs.readFileSync(path.join(unitRepo.artifactDir(did), 'index.html'), 'utf8') === '<p>4</p>',
-  `메모리 "${t3.text.replace('\n', '/')}" 저장 "${s1.text}" / "${s2.text}" 남의 id ${sB.text} 사설 ${sU.text} 기록 ${dx.versions.length}개 파일 ${vfiles.join(',')}`);
+  `메모리 도구 "${t1.text.slice(0, 30)}" 저장 "${s1.text}" / "${s2.text}" 남의 id ${sB.text} 사설 ${sU.text} 기록 ${dx.versions.length}개 파일 ${vfiles.join(',')}`);
   // P9r 아티팩트 읽기 (앱 안 기능끼리 같은 원본): 내 것 읽기 · 남의 agent 것 거절 · Workflow 읽기 전용 도구 묶음에서도 됨
   const drd = await tcall(agA, 'artifact_read', { id: did }), drdB = await tcall({ id: B.id, name: 'B', owner: '@나' }, 'artifact_read', { id: did });
   const droR = await tools(agA, { readOnly: true })({ jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name: 'artifact_read', arguments: { id: did } } });
@@ -264,10 +273,10 @@ try {
   const u1t = await tapply(agA, 'agent_update', { id: B.id, instructions: 'x' });
   const u2t = await tapply(agA, 'agent_update', { instructions: '도구로 내 지침' });
   const u3t = await tapply(asst, 'agent_update', { id: A.id, instructions: 'x' });
-  const u4t = await tcall(asst, 'memory_read', {}), u5t = await tcall(asst, 'artifact_save', { title: 'x', html: h1 });
+  const u4t = await tcall(asst, 'artifact_list', {}), u5t = await tcall(asst, 'artifact_save', { title: 'x', html: h1 });
   const aNow = (await api('GET', `/api/projects/${A.id}?as=${me}`)).body.project.instructions, bNow = (await api('GET', `/api/projects/${B.id}?as=${me}`)).body.project.instructions;
   log('P9b agent_update 자기만·기본 비서 제한', u1t.err && !u2t.err && u3t.err && u4t.err && u5t.err && aNow === '도구로 내 지침' && bNow === '사람이 바꿈',
-    `남 "${u1t.text}" 자기 "${u2t.text}" 비서 지침 "${u3t.text}" 비서 메모리 "${u4t.text.slice(0, 30)}…" A=${aNow} B=${bNow}`);
+    `남 "${u1t.text}" 자기 "${u2t.text}" 비서 지침 "${u3t.text}" 비서 아티팩트 "${u4t.text.slice(0, 30)}…" A=${aNow} B=${bNow}`);
 
   // P10 삭제: 폴더까지
   const ddDir = artifactDirOf(DIR, dash.id), dd = await api('DELETE', `/api/dashboards/${dash.id}?as=${me}`);
@@ -327,7 +336,7 @@ try {
   const aStill = (await api('GET', `/api/projects/${A.id}?as=${me}`)).body.project.instructions;
   const allowed = BASE_RULES.allow;
   log('P9p 설정은 제안만 (규칙 2) · 자동 허용 목록 (규칙 1)', pNo.err && !pYes.err && /제안/.test(pYes.text) && props.length === 1 && props[0].kind === 'agent_update' && props[0].lines.some((l) => l.includes('주입된 지침')) && aStill === '도구로 내 지침'
-    && !allowed.some((t) => /image_fetch|memory_write|artifact_add_url/.test(t)) && allowed.includes('mcp__acora__list_org') && !allowed.includes('mcp__acora'),
+    && !allowed.some((t) => /image_fetch|memory_|artifact_add_url/.test(t)) && allowed.includes('mcp__acora__list_org') && !allowed.includes('mcp__acora'),
   `밖 "${pNo.text.slice(0, 30)}" 안 "${pYes.text.slice(0, 30)}" 제안 ${props.length} 지침 ${aStill} 허용 ${allowed.length}개`);
   const detA = (await api('GET', `/api/projects/${A.id}?as=${me}`)).body.project, listA = (await api('GET', `/api/projects?as=${me}`)).body.mine.find((x) => x.id === A.id);
   const nn1 = (await api('POST', '/api/agents', { as: '@나' })).body.agent, nn2 = (await api('POST', '/api/agents', { as: '@나', name: '' })).body.agent;

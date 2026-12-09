@@ -16,6 +16,7 @@ import path from 'node:path';
 import { spawnCodex } from './bin.mjs';
 import { inspectPlugin } from '../../plugins.mjs';
 import { fail, runCli, lastJson, subdirs, readSkills, pluginFiles, mcpTarget, ghRepo, githubSource, lastResult, keepKnown } from '../invutil.mjs';
+import { t } from '../../../shared/i18n/index.mjs';
 
 const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const MCP_TTL = 5 * 60_000, CAT_TTL = 24 * 3600_000;
@@ -84,7 +85,7 @@ export function createCodexInventory({ dataDir = () => null } = {}) {
   const noteMcpStatus = (servers) => { mcpStatus.put((prev) => ({ servers: keepKnown(prev?.servers, servers) })); };
   async function plugins() {
     const j = lastJson(await cli(['plugin', 'list', '--json']));
-    if (!Array.isArray(j?.installed)) throw fail(502, 'ENGINE_FAILED', '플러그인 목록을 읽지 못했어요');
+    if (!Array.isArray(j?.installed)) throw fail(502, 'ENGINE_FAILED', t('codexInventory.err.pluginListUnread'));
     return j.installed.filter((p) => p && typeof p.pluginId === 'string' && PLUGIN_ID.test(p.pluginId)).slice(0, 500);
   }
   async function inventory({ fresh = false } = {}) {
@@ -98,17 +99,17 @@ export function createCodexInventory({ dataDir = () => null } = {}) {
     return { plugins: ps, mcp, skills: [...personal, ...read.flatMap((r) => r.skills)], connectors: [], checkedAt: st.at, checking: st.running };
   }
   async function setEnabled(kind, id, on) {
-    if (kind !== 'plugin' || !PLUGIN_ID.test(String(id))) throw fail(400, 'UNSUPPORTED_ITEM', '이 항목은 여기서 켜고 끌 수 없어요');
+    if (kind !== 'plugin' || !PLUGIN_ID.test(String(id))) throw fail(400, 'UNSUPPORTED_ITEM', t('codexInventory.err.cannotToggle'));
     if (!(await plugins()).some((x) => x.pluginId === id)) throw fail(404, 'PLUGIN_NOT_FOUND');
     const f = path.join(codexHome(), 'config.toml');
-    let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw fail(502, 'ENGINE_REFUSED', '엔진 설정 파일을 읽지 못했어요'); }
+    let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw fail(502, 'ENGINE_REFUSED', t('codexInventory.err.configUnread')); }
     const next = tomlSetPluginEnabled(text, id, !!on);
-    if (next === null) throw fail(409, 'ENGINE_REFUSED', '엔진 설정 파일의 이 플러그인 줄을 고칠 수 없는 모양이에요');
+    if (next === null) throw fail(409, 'ENGINE_REFUSED', t('codexInventory.err.pluginLineNotEditable'));
     const had = fs.existsSync(f), put = (t) => { const tmp = `${f}.${process.pid}.acora.tmp`; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(tmp, t); fs.renameSync(tmp, f); };
     if (next !== text) put(next);
     if ((await plugins()).find((x) => x.pluginId === id)?.enabled !== !!on) { // 엔진이 그 값을 따르지 않음 (다른 설정 층이 덮어씀 등) → 고친 줄을 되돌리고 알림
       if (next !== text) { if (had) put(text); else fs.rmSync(f, { force: true }); }
-      throw fail(502, 'ENGINE_REFUSED', '엔진이 바꾼 값을 따르지 않았어요');
+      throw fail(502, 'ENGINE_REFUSED', t('codexInventory.err.engineIgnoredChange'));
     }
   }
   const cat = lastResult({ file: fileOf('catalog.json'), ttl: CAT_TTL, tag: '[codex] plugin list --available', valid: (j) => Array.isArray(j.items), fallback: { items: [] }, // 실패 = 빈 목록으로 두고 하루 뒤 다시

@@ -6,7 +6,7 @@ import { api, copyText, ago, fullTime, hostOf } from './awUtil.js';
 import { artifactCsp } from '../../shared/blockcsp.mjs';
 import { IconBox, IconChart, IconCheck, IconChevron, IconChevronL, IconCopy, IconGlobe, IconGrid, IconOpen, IconReveal, IconSpeaker, IconUpload, IconX } from './icons.jsx';
 import { ArtTools, openOut } from './ArtTools.jsx';
-import { termName } from '../../shared/terms.mjs';
+import { termLabel } from '../../shared/terms.mjs';
 import { toolWord } from './ApprovalCard.jsx';
 import { useUiPrefs } from '../genui/prefs.js';
 import { useZoom } from '../genui/Zoom.jsx';
@@ -21,6 +21,7 @@ import { CardMap } from './PlanMap.jsx';
 import { addrOf, packMap } from '../../shared/wfpack.mjs';
 import { msgParts, partFileUrl } from '../../shared/parts.mjs';
 import { splitArtifacts } from '../../shared/artblocks.mjs';
+import { t, locale } from '../../shared/i18n/index.mjs';
 
 /**
  * 채팅 글 하나 (계약: docs/specs/batch-e-u-html.md)
@@ -65,7 +66,7 @@ export const isBigArt = (html) => String(html || '').length > BIG_ART;
 export const artInPanel = (art) => (art?.display === 'panel' ? true : art?.display === 'inline' ? false : isBigArt(art?.html));
 function ArtifactCard({ title, active, onClick, icon, host, ...rest }) {
   return (
-    <button type="button" className={`cm-art-card ${active ? 'on' : ''}`} data-art-card aria-pressed={!!active} title={active ? '오른쪽 패널에서 보는 중' : '오른쪽 패널에서 열기'} onClick={onClick} {...rest}>
+    <button type="button" className={`cm-art-card ${active ? 'on' : ''}`} data-art-card aria-pressed={!!active} title={active ? t('chatMessage.artifactCard.viewing') : t('chatMessage.artifactCard.open')} onClick={onClick} {...rest}>
       <span className="cm-art-card-ic">{icon || <IconChart size={16} />}</span><b className="aw-ellipsis">{title}</b>{host && <span className="cm-art-host">{host}</span>}<IconOpen size={13} />
     </button>
   );
@@ -101,11 +102,11 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
     try {
       const r = await api('POST', `/api/projects/${encodeURIComponent(agentId)}/dashboards`, { as, kind: 'html', title, html });
       setSaved(r.dashboard?.id || ''); onSaved?.(r.dashboard);
-    } catch (e) { setErr(`저장하지 못했어요 (${e.message})`); }
+    } catch (e) { setErr(t('chatMessage.artifactBlock.saveFail', { message: e.message })); }
     setSaving(false);
   };
   const out = src ? () => openOut(`${window.location.origin}${artRaw(src, as, `&theme=${theme}`)}`, (t) => setErr(t)) : null;
-  const saveName = termName('artifact_save');
+  const saveName = termLabel('artifact_save');
   return (
     <div className={`cm-art ${fill ? 'fill' : ''}`} data-artifact {...(fill ? { 'data-art-panel': '' } : {})}>
       <div className="cm-art-bar">
@@ -113,12 +114,12 @@ export function ArtifactBlock({ title, html, agentId, as, onOpen, onSaved, fill 
         <b className="cm-art-title" title={title}>{title}</b>
         {saved !== null ? (
           <span className="cm-saved" data-art-saved>
-            <IconCheck size={13} />저장됨
-            {saved && <button className="cm-tb" data-art-opensaved title="저장한 아티팩트 열기" onClick={() => onOpen?.('artifact', saved, { agentId })}><IconOpen size={13} />열기</button>}
+            <IconCheck size={13} />{t('chatMessage.artifactBlock.saved')}
+            {saved && <button className="cm-tb" data-art-opensaved title={t('chatMessage.artifactBlock.openSaved')} onClick={() => onOpen?.('artifact', saved, { agentId })}><IconOpen size={13} />{t('common.open')}</button>}
           </span>
         ) : (
           <button className="cm-tb" data-art-save disabled={!agentId || saving} onClick={save}
-            title={agentId ? 'agent 페이지 아티팩트 칸에 남김' : 'agent 대화에서만 저장할 수 있어요'}>{saving ? '저장 중' : saveName}</button>
+            title={agentId ? t('chatMessage.artifactBlock.saveTip') : t('chatMessage.artifactBlock.saveOnlyAgentChat')}>{saving ? t('chatMessage.artifactBlock.saving') : saveName}</button>
         )}
         <span className="cm-tsep" aria-hidden="true" />
         <ArtTools big={big} out={out} memo={memo} fix={fix} close={onClose} />
@@ -159,7 +160,7 @@ function FileLoc({ href, children }) {
   const go = window.acoraDesktop?.revealPath;
   if (!go) return <span data-file-loc="">{children}</span>;
   return <a href={href} className="cm-loc" data-file-loc={href} title={decodeURI(href.replace(/^file:\/\/\/?/i, ''))} onClick={(e) => { e.preventDefault(); go(href).then((ok) => setMiss(!ok), () => setMiss(true)); }}>
-    <IconReveal size={13} />{children}{miss && <span className="cm-loc-miss" data-file-loc-miss>찾을 수 없는 위치</span>}</a>;
+    <IconReveal size={13} />{children}{miss && <span className="cm-loc-miss" data-file-loc-miss>{t('chatMessage.fileLoc.missing')}</span>}</a>;
 }
 const FileLink = ({ a, children }) => <a href={a.url} download data-file-link data-addr={a.kind}>{children}</a>;
 // 마크다운 속 사진 (A층): 주소 종류 표의 그림만 (PC 안 서버 길). 인터넷 주소 사진은 설명 글만 (외부 접속·추적 막기). 제목 "s|m|l" = 크기. 누르면 크게 (+ media:는 출처)
@@ -168,7 +169,7 @@ function MdImage({ src, alt, title }) {
   const prefs = useUiPrefs();
   const [open, zoomView] = useZoom();
   const a = addrOf(src);
-  if (!a || (a.kind === 'media' && (!prefs.photos || prefs.viz === 'off'))) return alt ? <span className="gu-alt" data-img-alt>{`(사진: ${alt})`}</span> : null;
+  if (!a || (a.kind === 'media' && (!prefs.photos || prefs.viz === 'off'))) return alt ? <span className="gu-alt" data-img-alt>{t('chatMessage.mdImage.alt', { alt })}</span> : null;
   if (!a.image) return <FileLink a={a}>{alt || a.value.split('/').pop()}</FileLink>;
   const size = ['s', 'm', 'l'].includes(title) ? title : 'm';
   return <>
@@ -186,8 +187,8 @@ function Carousel({ imgs }) {
   return (
     <div className="cm-car" data-carousel={n}>
       <div className="cm-car-v"><MdImage key={i} src={imgs[i].src} alt={imgs[i].alt} title="l" /></div>
-      <button type="button" className="cm-car-nav l" data-car-prev title="이전" aria-label="이전" onClick={() => setI((i + n - 1) % n)}><IconChevronL size={16} /></button>
-      <button type="button" className="cm-car-nav r" data-car-next title="다음" aria-label="다음" onClick={() => setI((i + 1) % n)}><IconChevron size={16} /></button>
+      <button type="button" className="cm-car-nav l" data-car-prev title={t('chatMessage.carousel.prev')} aria-label={t('chatMessage.carousel.prev')} onClick={() => setI((i + n - 1) % n)}><IconChevronL size={16} /></button>
+      <button type="button" className="cm-car-nav r" data-car-next title={t('chatMessage.carousel.next')} aria-label={t('chatMessage.carousel.next')} onClick={() => setI((i + 1) % n)}><IconChevron size={16} /></button>
       <div className="cm-car-dots">{imgs.map((_, j) => <i key={j} className={j === i ? 'on' : ''} />)}<span data-car-at>{i + 1} / {n}</span></div>
     </div>
   );
@@ -198,8 +199,8 @@ function ReadmeWf({ wf }) {
   if (wf.big) return <div className="cm-rwf big" data-readme-wf data-readme-canvas><CardCanvas dkey={`readme:${wf.id}`} plan={wf.plan} readOnly /></div>;
   const steps = wf.plan.nodes.filter((n) => n.kind === 'step').length;
   return (
-    <button type="button" className="cm-rwf" data-readme-wf title="캔버스 펼치기 (크게 보기)" onClick={wf.onExpand}>
-      <IconChevron size={14} /><span>캔버스 펼치기 · {steps}단계</span><span className="cm-rwf-map"><CardMap map={packMap(wf.plan)} /></span>
+    <button type="button" className="cm-rwf" data-readme-wf title={t('chatMessage.readmeWf.expandTip')} onClick={wf.onExpand}>
+      <IconChevron size={14} /><span>{t('chatMessage.readmeWf.expand', { steps })}</span><span className="cm-rwf-map"><CardMap map={packMap(wf.plan)} /></span>
     </button>
   );
 }
@@ -243,20 +244,20 @@ export const lastTool = (steps) => [...steps].reverse().find((x) => !isSay(x));
 // 머리줄 = 도구 종류별 횟수 ("웹 검색 3번 · 명령 실행 2번"), 셋 넘으면 '외 n번'
 export const stepsHead = (steps) => {
   const n = new Map();
-  for (const x of steps) { if (isSay(x)) continue; const s = stepParts(x), w = s.name ? toolWord(s.name) : '단계'; n.set(w, (n.get(w) || 0) + 1); }
+  for (const x of steps) { if (isSay(x)) continue; const s = stepParts(x), w = s.name ? toolWord(s.name) : t('chatMessage.stepsHead.step'); n.set(w, (n.get(w) || 0) + 1); }
   const a = [...n];
-  return a.slice(0, 3).map(([w, c]) => `${w} ${c}번`).join(' · ') + (a.length > 3 ? ` · 외 ${a.slice(3).reduce((t, [, c]) => t + c, 0)}번` : '') || '과정';
+  return a.slice(0, 3).map(([w, c]) => t('chatMessage.stepsHead.count', { w, c })).join(' · ') + (a.length > 3 ? t('chatMessage.stepsHead.more', { reduce: a.slice(3).reduce((t, [, c]) => t + c, 0) }) : '') || t('chatMessage.stepsHead.process');
 };
 function StepRow({ x }) {
   const [open, setOpen] = useState(false);
   const more = !!(x.input || x.result);
-  const head = <><span className="cm-step-t">{stepText(x)}</span>{x.err && <span className="cm-step-err" data-step-err>실패</span>}</>;
+  const head = <><span className="cm-step-t">{stepText(x)}</span>{x.err && <span className="cm-step-err" data-step-err>{t('common.failed')}</span>}</>;
   return (
     <li className={`cm-step ${x.err ? 'err' : ''}`} data-step>
-      {more ? <button type="button" className="cm-step-h" data-step-toggle aria-expanded={open} title={open ? '접기' : '보낸 내용 · 결과'} onClick={() => setOpen((o) => !o)}><IconChevron size={11} />{head}</button> : <div className="cm-step-h">{head}</div>}
+      {more ? <button type="button" className="cm-step-h" data-step-toggle aria-expanded={open} title={open ? t('common.collapse') : t('chatMessage.stepRow.toggleTip')} onClick={() => setOpen((o) => !o)}><IconChevron size={11} />{head}</button> : <div className="cm-step-h">{head}</div>}
       {open && <div className="cm-step-io" data-step-io>
-        {x.input && <><div className="cm-step-k">보낸 내용</div><CodeBox text={x.input} /></>}
-        {x.result && <><div className="cm-step-k">결과</div><CodeBox text={x.result} /></>}
+        {x.input && <><div className="cm-step-k">{t('chatMessage.stepRow.sent')}</div><CodeBox text={x.input} /></>}
+        {x.result && <><div className="cm-step-k">{t('chatMessage.stepRow.result')}</div><CodeBox text={x.result} /></>}
       </div>}
     </li>
   );
@@ -270,7 +271,7 @@ function Steps({ steps }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={`cm-steps ${open ? 'open' : ''}`} data-steps={steps.length}>
-      <button type="button" className="cm-steps-h" data-steps-toggle aria-expanded={open} title={open ? '단계 접기' : '단계 보기'} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="cm-steps-h" data-steps-toggle aria-expanded={open} title={open ? t('chatMessage.steps.collapse') : t('chatMessage.steps.show')} onClick={() => setOpen((o) => !o)}>
         <IconChevron size={13} /><span>{stepsHead(steps)}</span>
       </button>
       {open && <StepList steps={steps} />}
@@ -296,8 +297,8 @@ function AgentParts({ parts, msgId, convId, as }) {
 function WfUploadCard({ planId }) {
   return (
     <div className="cm-wfup" data-wf-upload-card={planId}>
-      <IconUpload size={15} /><b>workflow 올리기 양식</b>
-      <button className="aw-btn pri" data-wf-upload-open title="채운 양식을 보고 직접 올림" onClick={() => window.dispatchEvent(new CustomEvent('acora:wf-upload', { detail: { planId } }))}>올리기 창 열기</button>
+      <IconUpload size={15} /><b>{t('chatMessage.wfUpload.title')}</b>
+      <button className="aw-btn pri" data-wf-upload-open title={t('chatMessage.wfUpload.openTip')} onClick={() => window.dispatchEvent(new CustomEvent('acora:wf-upload', { detail: { planId } }))}>{t('chatMessage.wfUpload.open')}</button>
     </div>
   );
 }
@@ -313,7 +314,7 @@ const ttsSub = (f) => { tts.subs.add(f); return () => tts.subs.delete(f); };
 function say(id, text) {
   const s = window.speechSynthesis; s.cancel();
   if (tts.id === id || !text) { ttsSet(null); return; }
-  const u = new window.SpeechSynthesisUtterance(text); u.lang = 'ko-KR';
+  const u = new window.SpeechSynthesisUtterance(text); u.lang = locale();
   const ko = s.getVoices().find((v) => /^ko/i.test(v.lang)); if (ko) u.voice = ko;
   u.onend = u.onerror = () => { if (tts.id === id) ttsSet(null); };
   ttsSet(id); s.speak(u);
@@ -337,8 +338,8 @@ function MsgActs({ msg, human, readable }) { // readable = 읽을 마크다운 �
   const at = msg.createdAt;
   return (
     <div className="cm-act" ref={box} data-msg-acts>
-      <button type="button" className="ib cm-act-b" data-msg-copy title={copied ? '복사함' : '복사'} aria-label="복사" onClick={copy}>{copied ? <IconCheck size={15} /> : <IconCopy size={15} />}</button>
-      {!human && readable && canSpeak() && <button type="button" className={`ib cm-act-b ${speaking ? 'on' : ''}`} data-msg-say aria-pressed={speaking} title={speaking ? '읽기 멈춤' : '소리 내어 읽기'} aria-label="소리 내어 읽기" onClick={read}><IconSpeaker size={15} /></button>}
+      <button type="button" className="ib cm-act-b" data-msg-copy title={copied ? t('chatMessage.msgActs.copied') : t('common.copy')} aria-label={t('common.copy')} onClick={copy}>{copied ? <IconCheck size={15} /> : <IconCopy size={15} />}</button>
+      {!human && readable && canSpeak() && <button type="button" className={`ib cm-act-b ${speaking ? 'on' : ''}`} data-msg-say aria-pressed={speaking} title={speaking ? t('chatMessage.msgActs.stopReading') : t('chatMessage.msgActs.readAloud')} aria-label={t('chatMessage.msgActs.readAloud')} onClick={read}><IconSpeaker size={15} /></button>}
       {at && <time className="cm-act-t" data-msg-time dateTime={at} title={fullTime(at)}>{ago(at)}</time>}
     </div>
   );
@@ -350,14 +351,14 @@ function ChatMessage({ msg, agentId, as, onOpen, onSaved, live = false, onPanel,
   return (
     <div className={`aw-msg ${human ? 'me' : acts && !live ? 'cm-ai' : ''}`} data-msg={msg.id} {...(live ? { 'data-partial': '' } : {})}>
       {msg.steps?.length > 0 && <Steps steps={msg.steps} />}
-      {human && msg.viaApp && <div className="cm-via" data-via-app={msg.viaApp} title={`${msg.viaApp} 앱에서 보냄`}><IconBox size={12} /><span>{msg.viaApp}</span></div>}
+      {human && msg.viaApp && <div className="cm-via" data-via-app={msg.viaApp} title={t('chatMessage.message.viaApp', { viaApp: msg.viaApp })}><IconBox size={12} /><span>{msg.viaApp}</span></div>}
       {!human && msg.parts?.length > 0 && <AgentParts parts={msg.parts} msgId={msg.id} convId={convId} as={as} />}
       {!human && msg.wfUpload && <WfUploadCard planId={msg.wfUpload.planId} />}
       {human ? <HumanBody msg={msg} convId={convId} as={as} /> : parts.map((p, i) => (p.ui !== undefined
-        ? (live ? <div key={i} className="cm-wg" data-ui-pending><div className="cm-art-bar"><IconGrid size={14} /><b className="cm-art-title">화면 요소</b></div></div>
-          : <WidgetCard key={i} bare raw={JSON.stringify({ type: 'ui', title: '화면 요소', data: { raw: p.ui } })} as={as} />)
+        ? (live ? <div key={i} className="cm-wg" data-ui-pending><div className="cm-art-bar"><IconGrid size={14} /><b className="cm-art-title">{t('chatMessage.message.uiElement')}</b></div></div>
+          : <WidgetCard key={i} bare raw={JSON.stringify({ type: 'ui', title: t('chatMessage.message.uiElement'), data: { raw: p.ui } })} as={as} />)
         : p.wg !== undefined
-        ? (live ? <div key={i} className="cm-wg"><div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">위젯</b></div></div>
+        ? (live ? <div key={i} className="cm-wg"><div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{t('chatMessage.message.widget')}</b></div></div>
           : <WidgetCard key={i} raw={p.wg} as={as} />)
         : p.art
         ? (live ? <div key={i} className="cm-art"><div className="cm-art-bar"><IconChart size={14} /><b className="cm-art-title">{p.art.title}</b></div></div>

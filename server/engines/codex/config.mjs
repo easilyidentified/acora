@@ -9,6 +9,7 @@ import os from 'node:os';
 import { resolveMode } from '../engine.mjs';
 import { ACORA_MCP, rulePath, osPath } from '../../capabilities.mjs';
 import { MCP_HTTP_PATH, MCP_HTTP_HEADER } from '../mcp.mjs';
+import { t } from '../../../shared/i18n/index.mjs';
 
 export const SKILLS_SUB = 'skills'; // 스킬 묶음 안 배치 (skills/extraRoots/set에 넘기는 폴더)
 export const PROFILE = { ro: 'acora_ro', ws: 'acora_ws' }; // 권한 프로필 id (읽기 전용 · 작업 폴더 쓰기). 둘 다 데이터 폴더 금지를 가짐
@@ -106,9 +107,9 @@ export function buildThread(o, x = {}) {
 //   프로필을 넘긴 모드: 응답 activePermissionProfile.id가 우리 프로필이어야 함 (thread.rs:225-230). 아니면 프로필이 안 먹은 것
 //   엔진 기본(권한 칸 안 넘김): 응답 sandbox가 전체 쓰기면 못 지킴 · 작업 폴더 쓰기면 데이터 폴더가 쓰기 폴더 안에 없어야 함
 export function protectionProblem(resp, { perm, dataDir, cwd }) {
-  if (perm) return resp?.activePermissionProfile?.id === perm.profile ? '' : '데이터 폴더 보호(권한 프로필)를 적용하지 못해 시작하지 않았어요.';
+  if (perm) return resp?.activePermissionProfile?.id === perm.profile ? '' : t('codexConfig.err.profileNotApplied');
   const sb = resp?.sandbox, inside = (root) => { const r = norm(root || ''), d = norm(dataDir || ''); return !!r && !!d && (d === r || d.startsWith(r + '/')); };
-  if (!sb || (sb.type !== 'readOnly' && sb.type !== 'workspaceWrite')) return '엔진 기본 설정이 모든 폴더 쓰기를 허용해 데이터 폴더를 지킬 수 없어요. Mode를 바꿔 주세요.';
-  if (sb.type === 'workspaceWrite' && [resp.cwd || cwd, ...(sb.writableRoots || []), ...(sb.excludeTmpdirEnvVar ? [] : [os.tmpdir()])].some(inside)) return '엔진 기본 설정의 쓰기 폴더 안에 데이터 폴더가 있어 지킬 수 없어요. Mode를 바꿔 주세요.';
+  if (!sb || (sb.type !== 'readOnly' && sb.type !== 'workspaceWrite')) return t('codexConfig.err.writeAll');
+  if (sb.type === 'workspaceWrite' && [resp.cwd || cwd, ...(sb.writableRoots || []), ...(sb.excludeTmpdirEnvVar ? [] : [os.tmpdir()])].some(inside)) return t('codexConfig.err.dataInWritable');
   return '';
 }

@@ -12,6 +12,7 @@
 .wfp-err { color: var(--err); font-size: 12px; }
 .wfp-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 72px 0; color: var(--faint); font-size: 14px; }
 .wfp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.wfp-more { align-self: center; flex: none; }
 .wfp-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px; text-align: left; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
 .wfp-card:hover { border-color: var(--border-2); background: var(--hover); }
 .wfp-card.on { border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); }

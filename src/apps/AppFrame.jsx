@@ -6,6 +6,7 @@ import { IconRefresh, IconShield } from '../slots/icons.jsx';
 import { PERM_LABEL } from '../../shared/appRules.mjs';
 import { fetchApp, useAppHost } from './host.js';
 import './appFrame.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 설치 앱 화면 (앱 규격 v0 3절): 격리 iframe 1개 (sandbox="allow-scripts"만, same-origin 없음) + 그 위에 호스트가 그리는 승인 카드·짧은 알림
@@ -28,7 +29,7 @@ export default function AppFrame({ appId, ME, active = true }) {
 
   useEffect(() => {
     let off = false; setApp(null); setError('');
-    fetchApp(appId).then((a) => { if (!off) setApp(a); }, (e) => { if (!off) setError(e.status === 404 ? '앱을 찾지 못했어요' : `앱을 열지 못했어요 (${e.reason || e.message})`); });
+    fetchApp(appId).then((a) => { if (!off) setApp(a); }, (e) => { if (!off) setError(e.status === 404 ? t('appFrame.notFound') : t('appFrame.openFail', { v: e.reason || e.message })); });
     return () => { off = true; };
   }, [appId]);
 
@@ -47,21 +48,21 @@ export default function AppFrame({ appId, ME, active = true }) {
     <div className="appf" data-app={appId} style={active ? undefined : { display: 'none' }}>
       {error ? <div className="appf-note" data-app-note>{error}</div>
         : !app ? null
-        : !app.enabled ? <div className="appf-note" data-app-note>꺼진 앱이에요</div>
-        : moved ? <div className="appf-note" data-app-note>앱이 다른 페이지로 이동하려 해 멈췄어요<button className="ib db-ib" title="다시 열기" onClick={reopen}><IconRefresh size={14} /></button></div>
+        : !app.enabled ? <div className="appf-note" data-app-note>{t('appFrame.disabled')}</div>
+        : moved ? <div className="appf-note" data-app-note>{t('appFrame.navBlocked')}<button className="ib db-ib" title={t('appFrame.reopen')} onClick={reopen}><IconRefresh size={14} /></button></div>
         : <iframe key={nonce} ref={frameRef} data-app-frame title={app.name} sandbox="allow-scripts" csp={csp} src={app.url} onLoad={onLoad} />}
       {live && approvals.length > 0 && <div className="appf-apv" data-app-approvals>
         {approvals.map((a) => <ApprovalCard key={a.id} a={a} as={ME} onDone={reloadApprovals} flash={flash} />)}
       </div>}
       {live && prompt && <div className="appf-apv" data-app-prompt={prompt.perm}>
-        <div className="appf-ask" role="dialog" aria-label="권한 요청">
+        <div className="appf-ask" role="dialog" aria-label={t('appFrame.permissionRequest')}>
           <div className="appf-ask-head"><IconShield size={18} /><b>{app.name}</b></div>
           <div className="appf-ask-perm">{PERM_LABEL[prompt.perm] || prompt.perm}</div>
           {app.declared?.find((x) => x.name === prompt.perm)?.why && <div className="appf-ask-why">{app.declared.find((x) => x.name === prompt.perm).why}</div>}
           <div className="appf-ask-row">
-            <button className="aw-btn" data-prompt="deny" onClick={() => answer('deny')}>거절</button>
-            <button className="aw-btn" data-prompt="always" onClick={() => answer('always')}>항상 허락</button>
-            <button className="aw-btn pri" data-prompt="once" onClick={() => answer('once')}>이번만</button>
+            <button className="aw-btn" data-prompt="deny" onClick={() => answer('deny')}>{t('common.deny')}</button>
+            <button className="aw-btn" data-prompt="always" onClick={() => answer('always')}>{t('appFrame.allowAlways')}</button>
+            <button className="aw-btn pri" data-prompt="once" onClick={() => answer('once')}>{t('appFrame.allowOnce')}</button>
           </div>
         </div>
       </div>}

@@ -264,11 +264,11 @@ r.멤버_아티팩트탭 = !!(await until(`!!document.querySelector('${dpane} if
 // 9. Automation 칸 (11-28 C5): 가짜 GET /api/automations (CDP Fetch로 가로챔, Track A API 대신) → 줄: 이름 · 언제 짧은 글 · 켜기 스위치(PUT) · 지금 실행(POST run) · 줄 누르면 Automation 화면 (A3, 자세한 시험 automation_ui)
 const aconv = (await api('POST', '/api/convs', { as: '@나', projectId: pj.id })).conv;
 const fakeAutos = [
-  { id: 'AU-1', title: '아침 뉴스 요약', agentId: pj.id, convId: aconv.id, when: { every: 'day', at: '08:00' }, enabled: true, lastRun: { at: new Date().toISOString(), status: 'ok' }, nextAt: null },
-  { id: 'AU-2', title: '주간 보고', agentId: pj.id, convId: aconv.id, when: { every: 'week', days: [1, 3], at: '09:00' }, enabled: false, lastRun: null, nextAt: null },
-  { id: 'AU-3', title: '가격 확인', agentId: pj.id, convId: aconv.id, when: { every: 'hours', n: 3 }, enabled: true, lastRun: { at: new Date().toISOString(), status: 'error' }, nextAt: null,
+  { id: 'AU-1', title: '아침 뉴스 요약', agentId: pj.id, convId: aconv.id, when: { rules: [{ every: 'day', at: '08:00' }] }, enabled: true, runs: [{ at: new Date().toISOString(), status: 'done' }], nextAt: null },
+  { id: 'AU-2', title: '주간 보고', agentId: pj.id, convId: aconv.id, when: { rules: [{ every: 'week', days: [1, 3], at: '09:00' }] }, enabled: false, runs: [], nextAt: null },
+  { id: 'AU-3', title: '가격 확인', agentId: pj.id, convId: aconv.id, when: { rules: [{ every: 'hours', n: 3, m: 0 }] }, enabled: true, runs: [{ at: new Date().toISOString(), status: 'error' }], nextAt: null,
     plan: { nodes: [{ id: 'st', kind: 'start', when: { every: 'hours', n: 3 } }, { id: 'n1', kind: 'step', items: [{ type: 'query', text: '가격 확인' }] }], edges: [{ from: ['st', 'out'], to: ['n1', 'in'] }] } },
-  { id: 'AU-x', title: '남의 agent 것', agentId: 'AG-other', convId: aconv.id, when: null, enabled: true, lastRun: null, nextAt: null },
+  { id: 'AU-x', title: '남의 agent 것', agentId: 'AG-other', convId: aconv.id, when: null, enabled: true, runs: [], nextAt: null },
 ];
 const sent = [];
 onEvent.set('Fetch.requestPaused', (p) => {

@@ -2,6 +2,7 @@
 // 다른 엔진 번역기는 자기 도구를 이 이름으로 바꿔 tool_use·permission_request에 실음 (예: Codex commandExecution → Bash, fileChange → Edit). 승인 카드·진행 한 줄·경고는 이 이름만 봄
 // (P3에서 server/agents/claude.mjs에서 옮김, 내용 그대로)
 // 앱 도구 이름 ↔ 공통 도구 이름 (mcp__acora__<도구>). 엔진이 앱 도구를 어떤 이름으로 부르든 번역기가 이 이름으로 실음
+import { t } from '../../shared/i18n/index.mjs';
 export const appToolName = (t) => `mcp__acora__${t}`;
 export const appTool = (name) => (String(name || '').match(/^mcp__acora__(.+)$/) || [])[1] || '';
 // 외부 도구(MCP)의 정체 {server, tool}: 번역기가 tool_use·permission_request에 실음 → 화면은 이것만 읽음 (이름 글을 엔진별로 풀지 않음, Z2b)
@@ -17,12 +18,12 @@ const RISKY_CMD = [/\bnode(\.exe)?\s+(-e|--eval|-p|--print)\b/i, /\bpython[\d.]*
   /(^|[\s|])tee(\.exe)?(\s|$)/i, /\bTee-Object\b/i, /\bsed\b[^|;&]*\s-i/, /\bgit\s+clean\b/i, /\bgit\s+reset\b[^|;&]*--hard\b/i, /\bgit\s+checkout\s+(--\s|\.)/i, /\b(Copy-Item|cp|copy)\b[^|;&]*\s(-Force|-f|\/y)\b/i];
 export function warnOf(tool, input) {
   const i = input && typeof input === 'object' ? input : {};
-  if (FILE_TOOLS.includes(tool)) return `파일 수정: ${String(i.file_path || i.notebook_path || i.path || '').slice(0, 200)}`.trim();
+  if (FILE_TOOLS.includes(tool)) return t('tools.warn.fileEdit', { v: String(i.file_path || i.notebook_path || i.path || '').slice(0, 200) }).trim();
   if (tool === 'Bash' || tool === 'PowerShell') {
     const c = String(i.command || '').replace(/\d?>>?\s*(\$null|nul|\/dev\/null)(?![\w.])/gi, ' ').replace(/\d?>&\d/g, ' ');
-    if (RISKY_WORD.test(c) || RISKY_CMD.some((r) => r.test(c)) || /(^|[^>=\-])>{1,2}(?!=)/.test(c)) return '파일 삭제·덮어쓰기 가능';
+    if (RISKY_WORD.test(c) || RISKY_CMD.some((r) => r.test(c)) || /(^|[^>=\-])>{1,2}(?!=)/.test(c)) return t('tools.warn.deleteOverwrite');
   }
-  if (typeof tool === 'string' && tool.startsWith('mcp__') && !tool.startsWith('mcp__acora__')) return '외부 서비스 변경 가능';
+  if (typeof tool === 'string' && tool.startsWith('mcp__') && !tool.startsWith('mcp__acora__')) return t('tools.warn.externalChange');
   return null;
 }
 // 승인 메시지의 '무엇을' (기록 what): 명령 도구는 실제 명령 첫 줄 (AI가 쓴 설명 description은 note로 따로 — 설명이 명령과 다를 수 있음)

@@ -5,9 +5,10 @@ import AgentAv from '../slots/AgentAv.jsx';
 import { CardCanvas } from '../slots/WorkflowCard.jsx';
 import MdEditor from '../slots/MdEditor.jsx';
 import WfCard from './WfCard.jsx';
-import { TYPES, SKILLS_MAX, cleanSkills, packMap, planPrompt, readme0, timeOf } from '../../shared/wfpack.mjs';
+import { types, SKILLS_MAX, cleanSkills, packMap, planPrompt, readme0, timeOf } from '../../shared/wfpack.mjs';
 import { shortNum } from './SkillCard.jsx';
 import './workflows.css';
+import { t, fmtDate } from '../../shared/i18n/index.mjs';
 
 /**
  * workflow 올리기 창 (v7 W11~W14 · v9 B·E·H, 시안 계정·닉네임 보드 4): 계정(이메일 → 코드 → 닉네임) → workflow 고르기 3열 → 칸 + 카드 미리보기 → 소개 쓰기(md 편집기) → [올리기]
@@ -26,7 +27,7 @@ import './workflows.css';
  *   쓰는 skill [data-wfc-skills] [data-wfc-skill=<repo>][data-new] [data-wfc-skill-x] [data-wfc-skill-q] [data-wfc-skill-list] [data-wfc-skill-pick=<repo>][data-src=community|github]
  *   소개 [data-wfc-live] (편집기 = MdEditor.jsx) · 아래 줄 [data-wfc-saved] [data-wfc-submit] [data-wfc-err] · [data-wfc-done] [data-wfc-mine=<id>][data-status]
  */
-const STATUS = { pending: '검수 대기', approved: '공개됨', rejected: '반려' };
+const STATUS = { pending: t('wfUpload.status.pending'), approved: t('wfUpload.status.approved'), rejected: t('wfUpload.status.rejected') };
 const EMPTY = { title: '', summary: '', types: [], skills: [], time: { min: '', max: '' } }; // time: {min, max} 분 글자 | null(요청에 따라 다름)
 const timeVal = (t) => (t === null ? null : timeOf(t) || null); // 잘못된 값(앞 > 뒤 등) = 미리보기 '요청에 따라 다름', 올리기는 서버가 한 줄 오류
 const timeIn = (t) => (t == null ? null : { min: t.min ? String(t.min) : '', max: t.max ? String(t.max) : '' });
@@ -36,7 +37,7 @@ const wfName = (x) => x.steps.join(' → ') || 'workflow'; // 계획엔 이름�
 const dayTime = (ts) => {
   const d = new Date(ts); if (!ts || Number.isNaN(d.getTime())) return '';
   const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, now = new Date(), y = new Date(Date.now() - 86400000);
-  return d.toDateString() === now.toDateString() ? `오늘 ${hm}` : d.toDateString() === y.toDateString() ? `어제 ${hm}` : `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  return d.toDateString() === now.toDateString() ? t('wfUpload.day.today', { hm }) : d.toDateString() === y.toDateString() ? t('wfUpload.day.yesterday', { hm }) : fmtDate(d, { month: 'long', day: 'numeric' });
 };
 const b64 = (file) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(file); });
 
@@ -61,27 +62,27 @@ export function CommunityLogin({ ME, me = null, card = null, onDone }) {
   return (
     <div className="wfc-login" data-wfc-step={step}>
       {step === 'email' && <>
-        <label className="wfc-f" title="로그인에만 씀 · 다른 사람에게 보이지 않음"><span>이메일</span><input data-wfc-email type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && email.trim()) sendCode(); }} placeholder="me@example.com" /></label>
-        <button className="aw-btn pri" data-wfc-send-code disabled={busy || !email.trim()} onClick={sendCode}>코드 받기</button>
+        <label className="wfc-f" title={t('wfUpload.login.emailTip')}><span>{t('wfUpload.login.email')}</span><input data-wfc-email type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && email.trim()) sendCode(); }} placeholder="me@example.com" /></label>
+        <button className="aw-btn pri" data-wfc-send-code disabled={busy || !email.trim()} onClick={sendCode}>{t('wfUpload.login.getCode')}</button>
       </>}
       {step === 'code' && <>
-        <div className="wfc-me"><span>{email}</span><button className="wfc-link" data-wfc-email-change onClick={() => { setErr(''); setStep('email'); }}>바꾸기</button></div>
-        <div className="wfc-f"><span>메일로 받은 코드</span>
+        <div className="wfc-me"><span>{email}</span><button className="wfc-link" data-wfc-email-change onClick={() => { setErr(''); setStep('email'); }}>{t('common.change')}</button></div>
+        <div className="wfc-f"><span>{t('wfUpload.login.codeFromMail')}</span>
           <div className="wfc-code">{Array.from({ length: CODE_N }, (_, i) => (
-            <input key={i} ref={(el) => { boxes.current[i] = el; }} data-wfc-code={i} autoFocus={i === 0} inputMode="numeric" autoComplete={i ? 'off' : 'one-time-code'} aria-label={`코드 ${i + 1}번째`}
+            <input key={i} ref={(el) => { boxes.current[i] = el; }} data-wfc-code={i} autoFocus={i === 0} inputMode="numeric" autoComplete={i ? 'off' : 'one-time-code'} aria-label={t('wfUpload.login.codeDigit', { v: i + 1 })}
               value={code[i] || ''} onChange={(e) => put(i, e.target.value)} onKeyDown={(e) => key(i, e)} onFocus={(e) => e.target.select()} />))}</div>
         </div>
-        <button className="aw-btn pri" data-wfc-verify disabled={busy || code.length < CODE_N} onClick={verify}>확인</button>
-        <button className="wfc-link" data-wfc-resend disabled={busy} onClick={sendCode}>코드 다시 받기</button>
+        <button className="aw-btn pri" data-wfc-verify disabled={busy || code.length < CODE_N} onClick={verify}>{t('wfUpload.login.confirm')}</button>
+        <button className="wfc-link" data-wfc-resend disabled={busy} onClick={sendCode}>{t('wfUpload.login.resendCode')}</button>
       </>}
       {step === 'nick' && <>
         <div className="wfc-nick">
           <span className="aw-agav wfc-av" data-wfc-nick-av aria-hidden="true">{(nick.trim() || '?').slice(0, 1).toUpperCase()}</span>
-          <label className="wfc-f" title="모든 workflow에 같은 이름으로 보임 · 설정 > 계정에서 바꿈"><span>닉네임</span>
+          <label className="wfc-f" title={t('wfUpload.login.nickTip')}><span>{t('wfUpload.login.nickname')}</span>
             <input data-wfc-nick autoFocus maxLength={20} value={nick} onChange={(e) => setNick(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && nick.trim().length >= 2) saveNick(); }} /></label>
         </div>
-        {card && <WfCard w={{ ...card, author: nick.trim() || '닉네임' }} />}
-        <button className="aw-btn pri" data-wfc-nick-ok disabled={busy || nick.trim().length < 2} onClick={saveNick}>{me?.nickname ? '저장' : '시작하기'}</button>
+        {card && <WfCard w={{ ...card, author: nick.trim() || t('wfUpload.login.nickname') }} />}
+        <button className="aw-btn pri" data-wfc-nick-ok disabled={busy || nick.trim().length < 2} onClick={saveNick}>{me?.nickname ? t('common.save') : t('wfUpload.login.getStarted')}</button>
       </>}
       {err && <div className="wfp-err" data-wfc-err>{err}</div>}
     </div>
@@ -103,27 +104,27 @@ function Picker({ drafts, agents, nav, setNav, pick, onPick, onView }) {
           return (
             <button key={pid || 'solo'} type="button" className={`wfu-r ${nav.pid === pid ? 'on' : ''}`} data-wfc-pk-agent={pid || 'solo'} onClick={() => setNav({ pid, conv: firstConv(pid) })}>
               {a ? <AgentAv a={a} /> : <span className="wfu-ic"><IconChat size={14} /></span>}
-              <span className="wfu-t"><b>{a ? a.name : '독립 대화'}</b></span><IconChevron size={12} />
+              <span className="wfu-t"><b>{a ? a.name : t('wfUpload.picker.standaloneChat')}</b></span><IconChevron size={12} />
             </button>
           );
         })}
       </div>
       <div className="wfu-col">
-        <div className="wfu-ch">대화</div>
+        <div className="wfu-ch">{t('wfUpload.picker.chat')}</div>
         {convs.map((x) => (
           <button key={x.convId} type="button" className={`wfu-r ${nav.conv === x.convId ? 'on' : ''}`} data-wfc-pk-conv={x.convId} onClick={() => setNav({ ...nav, conv: x.convId })}>
-            <span className="wfu-t"><b>{x.convTitle || '대화'}</b><span>{dayTime(x.at)}</span></span><IconChevron size={12} />
+            <span className="wfu-t"><b>{x.convTitle || t('wfUpload.picker.chat')}</b><span>{dayTime(x.at)}</span></span><IconChevron size={12} />
           </button>
         ))}
       </div>
       <div className="wfu-col">
-        <div className="wfu-ch">workflow(최신순)</div>
+        <div className="wfu-ch">{t('wfUpload.picker.workflowsNewest')}</div>
         {wfs.map((x) => (
           <div key={x.planId} role="button" tabIndex={0} className={`wfu-r ${pick?.planId === x.planId ? 'on' : ''}`} data-wfc-pk-wf={x.planId} title={wfName(x)}
             onClick={() => onPick(x)} onKeyDown={(e) => { if (e.key === 'Enter') onPick(x); }}>
             <span className="wfu-ic"><IconFlow size={14} /></span>
-            <span className="wfu-t"><b>{wfName(x)}</b><span>{dayTime(x.at)} · {x.steps.length}단계</span></span>
-            <button type="button" className="wfu-v" data-wfc-view={x.planId} title="workflow 보기" onClick={(e) => { e.stopPropagation(); onView(x); }}>보기</button>
+            <span className="wfu-t"><b>{wfName(x)}</b><span>{t('wfUpload.picker.timeSteps', { dayTime: dayTime(x.at), n: x.steps.length })}</span></span>
+            <button type="button" className="wfu-v" data-wfc-view={x.planId} title={t('wfUpload.picker.viewWorkflow')} onClick={(e) => { e.stopPropagation(); onView(x); }}>{t('wfUpload.picker.view')}</button>
           </div>
         ))}
       </div>
@@ -136,7 +137,7 @@ function Viewer({ x, onClose }) {
   return (
     <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="bi wfu-viewer" role="dialog" aria-label={wfName(x)} data-wfc-viewer={x.planId}>
-        <div className="bi-head"><span className="wfu-vh"><IconFlow size={15} /><b className="aw-ellipsis">{wfName(x)}</b></span><button className="ib bi-x" data-wfc-viewer-x onClick={onClose} title="닫기"><IconX size={13} /></button></div>
+        <div className="bi-head"><span className="wfu-vh"><IconFlow size={15} /><b className="aw-ellipsis">{wfName(x)}</b></span><button className="ib bi-x" data-wfc-viewer-x onClick={onClose} title={t('common.close')}><IconX size={13} /></button></div>
         <div className="wfu-vbody"><CardCanvas dkey={`wfview:${x.planId}`} plan={x.plan} readOnly big /></div>
       </div>
     </div>
@@ -150,14 +151,14 @@ const fieldsOf = (f) => ({ title: f.title, summary: f.summary, types: f.types, s
 // 쓰는 skill (v13): 고른 칩 + 찾기 칸. 목록 = 등록된 skill(말이 맞는 것) → 구분선 → GitHub 저장소 (두 글자부터, 0.4초 뒤 찾음)
 function SkillField({ ME, known, value, onChange, onError }) {
   const [q, setQ] = useState(''); const [gh, setGh] = useState([]); const [note, setNote] = useState(''); const [busy, setBusy] = useState('');
-  const t = q.trim().toLowerCase(), full = value.length >= SKILLS_MAX;
+  const t_ = q.trim().toLowerCase(), full = value.length >= SKILLS_MAX;
   useEffect(() => {
-    setGh([]); setNote(''); if (t.length < 2) return undefined;
+    setGh([]); setNote(''); if (t_.length < 2) return undefined;
     let off = false;
-    const h = setTimeout(() => api('GET', `/api/wf-community/skill-search?as=${encodeURIComponent(ME)}&q=${encodeURIComponent(t)}`).then((r) => { if (!off) { setGh(r.github || []); setNote(r.error || ''); } }).catch((e) => { if (!off) setNote(e.reason || e.message); }), 400);
+    const h = setTimeout(() => api('GET', `/api/wf-community/skill-search?as=${encodeURIComponent(ME)}&q=${encodeURIComponent(t_)}`).then((r) => { if (!off) { setGh(r.github || []); setNote(r.error || ''); } }).catch((e) => { if (!off) setNote(e.reason || e.message); }), 400);
     return () => { off = true; clearTimeout(h); };
-  }, [t, ME]);
-  const reg = t ? known.filter((s) => !value.includes(s.repo) && `${s.title} ${s.repo} ${s.summary || ''}`.toLowerCase().includes(t)) : [];
+  }, [t_, ME]);
+  const reg = t_ ? known.filter((s) => !value.includes(s.repo) && `${s.title} ${s.repo} ${s.summary || ''}`.toLowerCase().includes(t_)) : [];
   const more = gh.filter((g) => !value.includes(g.repo) && !known.some((s) => s.repo === g.repo));
   const add = (repo) => { onChange(cleanSkills([...value, repo])); setQ(''); };
   const addGh = async (repo) => {
@@ -169,10 +170,10 @@ function SkillField({ ME, known, value, onChange, onError }) {
   return (
     <div className="wfu-sk" data-wfc-skills>
       {value.length > 0 && <div className="wfu-chips">{value.map((r) => { const s = known.find((x) => x.repo === r); return (
-        <span key={r} className={`wfu-skc ${s ? '' : 'new'}`} data-wfc-skill={r} data-new={s ? undefined : '1'} title={s ? r : '검토 뒤 연결됩니다'}>{s ? s.title : r}
-          <button type="button" className="ib" data-wfc-skill-x title="빼기" aria-label={`${r} 빼기`} onClick={() => onChange(value.filter((y) => y !== r))}><IconX size={11} /></button></span>); })}</div>}
-      <input data-wfc-skill-q value={q} disabled={full} maxLength={60} placeholder={full ? `최대 ${SKILLS_MAX}개` : 'skill 이름 · GitHub 저장소'} aria-label="쓰는 skill 찾기" onChange={(e) => setQ(e.target.value)} />
-      {t && (reg.length > 0 || more.length > 0 || note) && (
+        <span key={r} className={`wfu-skc ${s ? '' : 'new'}`} data-wfc-skill={r} data-new={s ? undefined : '1'} title={s ? r : t('wfUpload.skill.connectAfterReview')}>{s ? s.title : r}
+          <button type="button" className="ib" data-wfc-skill-x title={t('wfUpload.skill.remove')} aria-label={t('wfUpload.skill.removeNamed', { r })} onClick={() => onChange(value.filter((y) => y !== r))}><IconX size={11} /></button></span>); })}</div>}
+      <input data-wfc-skill-q value={q} disabled={full} maxLength={60} placeholder={full ? t('wfUpload.skill.max', { SKILLS_MAX }) : t('wfUpload.skill.searchPlaceholder')} aria-label={t('wfUpload.skill.findLabel')} onChange={(e) => setQ(e.target.value)} />
+      {t_ && (reg.length > 0 || more.length > 0 || note) && (
         <div className="wfu-skl" data-wfc-skill-list>
           {reg.map((s) => <button key={s.repo} type="button" className="wfu-r" data-wfc-skill-pick={s.repo} data-src="community" onClick={() => add(s.repo)}><span className="wfu-t"><b>{s.title}</b><span>{s.repo}</span></span><IconPlus size={13} /></button>)}
           {reg.length > 0 && more.length > 0 && <div className="wfp-pk-sep" role="separator" />}
@@ -236,65 +237,65 @@ export default function WfUpload({ ME, me, mine, skills = [], planId = '', onCha
   const set = (k) => (e) => edit((v) => ({ ...v, [k]: e.target.value }));
   const setTime = (k) => (e) => edit((v) => ({ ...v, time: { ...v.time, [k]: e.target.value.replace(/[^0-9]/g, '').slice(0, 3) } }));
   const upload = async (file) => api('POST', '/api/wf-community/draft/file', { as: ME, planId: pick.planId, name: file.name, data: await b64(file) });
-  const card = useMemo(() => pick && { title: f.title || '제목', summary: f.summary, types: f.types, time: timeVal(f.time), author: me?.nickname || '닉네임', map: packMap(pick.plan) }, [pick, f, me]);
+  const card = useMemo(() => pick && { title: f.title || t('wfUpload.card.titleFallback'), summary: f.summary, types: f.types, time: timeVal(f.time), author: me?.nickname || t('wfUpload.login.nickname'), map: packMap(pick.plan) }, [pick, f, me]);
   const wf = useMemo(() => pick && { id: pick.planId, plan: pick.plan, big: false, onExpand: () => setView(pick) }, [pick]);
   const mineList = ready && mine.length > 0 && <>
-    <div className="wfp-h3">내가 올린 것</div>
+    <div className="wfp-h3">{t('wfUpload.mine')}</div>
     {mine.map((x) => <div key={x.id} className="wfc-mine" data-wfc-mine={x.id} data-status={x.status} title={x.note || undefined}><span>{x.title}</span><span className={`wfc-st ${x.status}`}>{STATUS[x.status] || x.status}</span></div>)}
   </>;
   const head = (
     <div className="wfu-edh">
-      <span className="wfu-edt">소개 쓰기</span>
-      <label className="wfu-lv" title="켜면 Obsidian처럼 md가 바로 보이고, 고치는 줄만 표시 글자가 보임">
-        <span>라이브 모드</span>
+      <span className="wfu-edt">{t('wfUpload.writeIntro')}</span>
+      <label className="wfu-lv" title={t('wfUpload.liveModeTip')}>
+        <span>{t('wfUpload.liveMode')}</span>
         <span className="st-sw"><input type="checkbox" role="switch" data-wfc-live checked={live} onChange={(e) => setLive(e.target.checked)} /><span /></span>
       </label>
     </div>
   );
   return (
     <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className={`bi wfu ${ready && !done ? 'full' : ''}`} role="dialog" aria-label="workflow 올리기" data-wfc-up>
-        <div className="bi-head"><b>workflow 올리기</b>
-          {ready && <button className="wfc-chip" data-wfc-me title="계정 설정" onClick={openAccount}><span className="aw-agav" aria-hidden="true">{me.nickname.slice(0, 1).toUpperCase()}</span>{me.nickname}</button>}
-          <button className="ib bi-x" onClick={close} title="닫기"><IconX size={13} /></button></div>
+      <div className={`bi wfu ${ready && !done ? 'full' : ''}`} role="dialog" aria-label={t('wfUpload.dialogLabel')} data-wfc-up>
+        <div className="bi-head"><b>{t('wfUpload.dialogLabel')}</b>
+          {ready && <button className="wfc-chip" data-wfc-me title={t('wfUpload.accountSettings')} onClick={openAccount}><span className="aw-agav" aria-hidden="true">{me.nickname.slice(0, 1).toUpperCase()}</span>{me.nickname}</button>}
+          <button className="ib bi-x" onClick={close} title={t('common.close')}><IconX size={13} /></button></div>
         {!ready ? <div className="bi-body"><CommunityLogin key={me ? 'in' : 'out'} ME={ME} me={me} onDone={onChanged} /></div>
-          : done ? <div className="bi-body"><div className="wfp-empty" data-wfc-done><IconCheck size={28} />검수 대기에 올렸어요</div>{mineList}</div>
+          : done ? <div className="bi-body"><div className="wfp-empty" data-wfc-done><IconCheck size={28} />{t('wfUpload.doneSubmitted')}</div>{mineList}</div>
           : <>
             <div className="wfu-scroll">
               <div className="wfu-body">
-                <div className="wfc-f"><span>올릴 workflow</span>
-                  {drafts === null ? <div className="wfp-muted">불러오는 중</div> : !drafts.length ? <div className="wfp-muted">대화 속 workflow 없음</div>
+                <div className="wfc-f"><span>{t('wfUpload.field.workflowToUpload')}</span>
+                  {drafts === null ? <div className="wfp-muted">{t('common.loading')}</div> : !drafts.length ? <div className="wfp-muted">{t('wfUpload.noWorkflowInChats')}</div>
                     : <Picker drafts={drafts} agents={agents} nav={nav} setNav={setNav} pick={pick} onPick={choose} onView={setView} />}
                 </div>
                 {pick && <>
                   <div className="wfu-grid">
                     <div className="wfu-fields">
-                      <label className="wfc-f"><span>제목</span><input data-wfc-title maxLength={40} value={f.title} onChange={set('title')} /></label>
-                      <label className="wfc-f"><span>한 줄 설명</span><input data-wfc-summary maxLength={120} value={f.summary} onChange={set('summary')} /></label>
-                      <div className="wfc-f"><span>평균 소요 시간</span>
+                      <label className="wfc-f"><span>{t('wfUpload.card.titleFallback')}</span><input data-wfc-title maxLength={40} value={f.title} onChange={set('title')} /></label>
+                      <label className="wfc-f"><span>{t('wfUpload.field.summary')}</span><input data-wfc-summary maxLength={120} value={f.summary} onChange={set('summary')} /></label>
+                      <div className="wfc-f"><span>{t('wfUpload.field.avgTime')}</span>
                         <div className="wfu-tm">
-                          <label className={`wfu-tin ${f.time === null ? 'off' : ''}`}><input data-wfc-tmin inputMode="numeric" aria-label="최소 분" disabled={f.time === null} value={f.time?.min ?? ''} onChange={setTime('min')} /></label>
+                          <label className={`wfu-tin ${f.time === null ? 'off' : ''}`}><input data-wfc-tmin inputMode="numeric" aria-label={t('wfUpload.time.minAria')} disabled={f.time === null} value={f.time?.min ?? ''} onChange={setTime('min')} /></label>
                           <span className="wfu-tsep">~</span>
-                          <label className={`wfu-tin ${f.time === null ? 'off' : ''}`}><input data-wfc-tmax inputMode="numeric" aria-label="최대 분" disabled={f.time === null} value={f.time?.max ?? ''} onChange={setTime('max')} /><span>분</span></label>
-                          <label className="wfu-vary"><input type="checkbox" data-wfc-vary checked={f.time === null} onChange={(e) => { const c = e.target.checked; edit((v) => ({ ...v, time: c ? null : { min: '', max: '' } })); }} />요청에 따라 다름</label>
+                          <label className={`wfu-tin ${f.time === null ? 'off' : ''}`}><input data-wfc-tmax inputMode="numeric" aria-label={t('wfUpload.time.maxAria')} disabled={f.time === null} value={f.time?.max ?? ''} onChange={setTime('max')} /><span>{t('wfUpload.time.min')}</span></label>
+                          <label className="wfu-vary"><input type="checkbox" data-wfc-vary checked={f.time === null} onChange={(e) => { const c = e.target.checked; edit((v) => ({ ...v, time: c ? null : { min: '', max: '' } })); }} />{t('wfUpload.time.varies')}</label>
                         </div>
                       </div>
                     </div>
-                    <div className="wfc-f" data-wfc-preview><span>카드 미리보기</span><WfCard w={card} /></div>
+                    <div className="wfc-f" data-wfc-preview><span>{t('wfUpload.field.cardPreview')}</span><WfCard w={card} /></div>
                   </div>
-                  <div className="wfc-f"><span>작업 유형</span><div className="wfu-chips">{TYPES.map(([k, w]) => { const on = f.types.includes(k); return (
+                  <div className="wfc-f"><span>{t('wfUpload.field.type')}</span><div className="wfu-chips">{types().map(([k, w]) => { const on = f.types.includes(k); return (
                     <button key={k} type="button" className={`wfu-chip ${on ? 'on' : ''}`} data-wfc-type={k} aria-pressed={on}
                       onClick={() => edit((v) => ({ ...v, types: on ? v.types.filter((y) => y !== k) : [...v.types, k] }))}>{w}</button>); })}</div></div>
-                  <div className="wfc-f"><span>쓰는 skill</span><SkillField ME={ME} known={skills} value={f.skills} onChange={(v) => edit((y) => ({ ...y, skills: v }))} onError={setErr} /></div>
+                  <div className="wfc-f"><span>{t('wfUpload.field.skills')}</span><SkillField ME={ME} known={skills} value={f.skills} onChange={(v) => edit((y) => ({ ...y, skills: v }))} onError={setErr} /></div>
                   <MdEditor key={`${pick.planId}:${ver}`} initial={readme} onChange={(t) => { setReadme(t); changed({ readme: t }); }} live={live} head={head} upload={upload} onError={setErr} as={ME} wf={wf} />
                 </>}
                 {mineList}
               </div>
             </div>
             <div className="wfu-foot">
-              {err ? <div className="wfp-err aw-ellipsis" data-wfc-err title={err}>{err}</div> : savedAt ? <span className="wfp-muted" data-wfc-saved title="이 PC에만 저장, 다시 고르면 이어 씀">저장됨 {hhmm(savedAt)}</span> : <span />}
+              {err ? <div className="wfp-err aw-ellipsis" data-wfc-err title={err}>{err}</div> : savedAt ? <span className="wfp-muted" data-wfc-saved title={t('wfUpload.savedTip')}>{t('wfUpload.savedAt', { hhmm: hhmm(savedAt) })}</span> : <span />}
               <span className="wfp-fill" />
-              <button className="aw-btn pri" data-wfc-submit disabled={busy || !pick || !f.title.trim()} title="빈칸에 넣었던 값은 비우고 올림. 검수 뒤 공개" onClick={submit}><IconUpload size={14} />올리기</button>
+              <button className="aw-btn pri" data-wfc-submit disabled={busy || !pick || !f.title.trim()} title={t('wfUpload.submitTip')} onClick={submit}><IconUpload size={14} />{t('wfUpload.submit')}</button>
             </div>
           </>}
       </div>

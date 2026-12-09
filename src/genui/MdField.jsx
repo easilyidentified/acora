@@ -7,6 +7,7 @@
 import React, { createContext, useContext, useState } from 'react';
 import Markdown from 'react-markdown';
 import { MD_PLUGINS, CodeBlock } from '../md.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 // 표 줄 원문 → 칸 자리 [{s, e}] (줄 안 위치). 앞뒤 | 는 경계일 뿐 칸이 아님 (GFM)
 export function rowCells(line) {
@@ -62,7 +63,7 @@ function Cell({ node, children, ...p }) {
 }
 const Table = ({ node, children, ...p }) => (
   <div className="md-grid"><table {...p}>{children}</table>
-    <button type="button" className="md-addrow" data-md-addrow={`${p['data-md-s']}:${p['data-md-e']}`} title="줄 더하기" aria-label="줄 더하기">+</button></div>
+    <button type="button" className="md-addrow" data-md-addrow={`${p['data-md-s']}:${p['data-md-e']}`} title={t('mdField.addRow')} aria-label={t('mdField.addRow')}>+</button></div>
 );
 const COMPONENTS = { pre: CodeBlock, td: Cell, th: Cell, table: Table, a: ({ children }) => <span>{children}</span>, img: () => null };
 const MdView = ({ src, base }) => <Markdown remarkPlugins={[...MD_PLUGINS, mdPos(base)]} urlTransform={() => ''} components={COMPONENTS}>{src}</Markdown>;
@@ -100,7 +101,7 @@ export default function MdField({ value, onChange, label, placeholder }) {
         <MdView src={edit ? v.slice(0, edit.s) : v} base={0} />
         {edit && src('md-src')}
         {edit && <MdView src={v.slice(edit.e)} base={edit.e} />}
-        {!edit && <button type="button" className="md-more" data-md-more title="이어서 쓰기" onClick={more}>이어서 쓰기</button>}
+        {!edit && <button type="button" className="md-more" data-md-more title={t('mdField.continueWriting')} onClick={more}>{t('mdField.continueWriting')}</button>}
       </div>
     </CellCtx.Provider>
   );

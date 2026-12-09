@@ -13,6 +13,7 @@ import { parseUi, uiPlainText } from './expand.js';
 import { useUiPrefs } from './prefs.js';
 import { useZoom } from './Zoom.jsx';
 import './genui.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 const Md = ({ markdown }) => <Markdown remarkPlugins={MD_PLUGINS} urlTransform={(u) => (/^https?:/i.test(u) ? u : '')} components={{ pre: CodeBlock, img: () => null, a: ({ href, children }) => (href ? <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> : <span>{children}</span>) }}>{markdown}</Markdown>;
 let seq = 0;
@@ -21,7 +22,7 @@ let seq = 0;
 class Guard extends React.Component {
   constructor(p) { super(p); this.state = { err: null }; }
   static getDerivedStateFromError(e) { return { err: String(e?.message || e).split('\n')[0].slice(0, 160) }; }
-  render() { return this.state.err ? <div className="gu-err" data-ui-error><div className="gu-err-t">{`그리지 못했어요 (${this.state.err})`}</div></div> : this.props.children; }
+  render() { return this.state.err ? <div className="gu-err" data-ui-error><div className="gu-err-t">{t('uiBlock.err.guard', { err: this.state.err })}</div></div> : this.props.children; }
 }
 export default function UiBlock(props) { return <Guard><UiBlockInner {...props} /></Guard>; }
 function UiBlockInner({ raw, onSubmit, always = false }) {
@@ -48,7 +49,7 @@ function UiBlockInner({ raw, onSubmit, always = false }) {
       p.processMessages([{ version: '1.0', createSurface: { surfaceId: sid, catalogId: ACORA_CATALOG_ID, components: parsed.components, ...(parsed.dataModel ? { dataModel: parsed.dataModel } : {}) } }]);
       surf.current = p.model.surfacesMap.get(sid);
       return { s: surf.current };
-    } catch (e) { return { err: `그리지 못했어요 (${String(e?.message || e).split('\n')[0].slice(0, 120)})` }; }
+    } catch (e) { return { err: t('uiBlock.err.render', { v: String(e?.message || e).split('\n')[0].slice(0, 120) }) }; }
   }, [parsed, prefs.viz, onAction, keep]);
 
   if (prefs.viz === 'off' && !parsed.error && !keep) {
@@ -59,7 +60,7 @@ function UiBlockInner({ raw, onSubmit, always = false }) {
     return (
       <div className="gu-err" data-ui-error>
         <div className="gu-err-t">{surface.err}</div>
-        <button type="button" className="aw-link" onClick={() => setCode((c) => !c)}>{code ? '접기' : '코드'}</button>
+        <button type="button" className="aw-link" onClick={() => setCode((c) => !c)}>{code ? t('common.collapse') : t('uiBlock.code')}</button>
         {code && <pre className="gu-code">{raw}</pre>}
       </div>
     );
@@ -68,8 +69,8 @@ function UiBlockInner({ raw, onSubmit, always = false }) {
     <div ref={root} className={`gu-ui ${sent === 'sent' ? 'gu-sent' : ''}`} data-ui-block {...(sent ? { 'data-ui-sent': sent } : {})} onClick={(e) => { const t = e.target; if (t?.tagName === 'IMG' && /^\/api\/media\/m[0-9a-z]+$/.test(t.getAttribute('src') || '')) zoom(t.getAttribute('src'), t.alt); }}>
       <MarkdownComponentContext.Provider value={Md}><A2uiSurface surface={surface.s} /></MarkdownComponentContext.Provider>
       {zoomView}
-      {sent === 'sent' && <div className="gu-sent-t" data-ui-sent-line>보냄</div>}
-      {sent === 'nowhere' && <div className="gu-err-t">대화에서만 보낼 수 있어요</div>}
+      {sent === 'sent' && <div className="gu-sent-t" data-ui-sent-line>{t('uiBlock.sent')}</div>}
+      {sent === 'nowhere' && <div className="gu-err-t">{t('uiBlock.chatOnly')}</div>}
     </div>
   );
 }

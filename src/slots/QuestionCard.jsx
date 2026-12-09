@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useMemo, useState } from 'react';
 import { api } from './awUtil.js';
 import { IconChat, IconCheck, IconSend } from './icons.jsx';
 import './question.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 만들기 전 질문 카드 (대화 · 아티팩트 패널 공용, docs/specs/batch-night-2.md [다])
@@ -30,21 +31,21 @@ const isRec =(o, i) => /\(권장\)|\(추천\)/.test(o.label) || (i === 0 && !/\(
 
 export default function QuestionCard(props) { return props.a.form ? <FormCard {...props} /> : <ChoiceCard {...props} />; }
 
-const shown = (v) => (Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? '예' : '아니오') : String(v ?? ''));
-// 양식 질문: 머리(단계 이름) · 제목 · 칸 · [보내기]. 칸 값은 생성형 UI 양식의 값 (고르기 하나 = 글 하나로 보냄)
+const shown = (v) => (Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? t('questionCard.yes') : t('questionCard.no')) : String(v ?? ''));
+// 양식 질문: 머리(AI가 쓴 짧은 이름) · 제목 · 칸 · [보내기]. 칸 값은 생성형 UI 양식의 값 (고르기 하나 = 글 하나로 보냄)
 function FormCard({ a, as, onDone, flash }) {
   const f = a.form, done = a.status === 'answered';
   const [busy, setBusy] = useState(false);
-  const raw = useMemo(() => JSON.stringify({ bundle: 'form', fields: f.fields, submit: f.submit || '보내기' }), [f]);
+  const raw = useMemo(() => JSON.stringify({ bundle: 'form', fields: f.fields, submit: f.submit || t('common.send') }), [f]);
   const send = async (vals) => {
     if (busy) return; setBusy(true);
     const ans = Object.fromEntries(Object.entries(vals).map(([k, v], i) => [k, f.fields[i]?.type === 'choice' && Array.isArray(v) ? v[0] ?? '' : v]));
     try { await answerQuestion(a.id, ans, as); onDone?.(); }
-    catch (e) { flash?.(e.status === 409 ? '이미 끝난 질문이에요' : `보내지 못했어요 (${e.reason || e.message})`); onDone?.(); }
+    catch (e) { flash?.(e.status === 409 ? t('questionCard.alreadyDone') : t('questionCard.sendFail', { v: e.reason || e.message })); onDone?.(); }
     finally { setBusy(false); }
   };
   return (
-    <div className={`qc qc-form ${done ? 'done' : ''}`} data-question={a.id} data-qc-form {...(done ? { 'data-qc-done': '' } : {})} role="group" aria-label={done ? '질문과 답' : 'AI의 질문'}>
+    <div className={`qc qc-form ${done ? 'done' : ''}`} data-question={a.id} data-qc-form {...(done ? { 'data-qc-done': '' } : {})} role="group" aria-label={done ? t('questionCard.groupLabelAnswered') : t('questionCard.groupLabelAsk')}>
       <div className="qc-h"><span className="qc-ic"><IconChat size={14} /></span>{f.header && <span className="qc-hd">{f.header}</span>}</div>
       {f.title && <div className="qc-t">{f.title}</div>}
       {done ? f.fields.map((x) => (
@@ -76,13 +77,13 @@ function ChoiceCard({ a, as, onDone, flash }) {
   const send = async () => {
     if (busy || !ready) return; setBusy(true);
     try { await answerQuestion(a.id, Object.fromEntries(qs.map((q) => [kOf(q), val(q).join(', ')])), as); onDone?.(); }
-    catch (e) { flash?.(e.status === 409 ? '이미 끝난 질문이에요' : `보내지 못했어요 (${e.reason || e.message})`); onDone?.(); }
+    catch (e) { flash?.(e.status === 409 ? t('questionCard.alreadyDone') : t('questionCard.sendFail', { v: e.reason || e.message })); onDone?.(); }
     finally { setBusy(false); }
   };
 
   if (done) {
     return (
-      <div className="qc done" data-question={a.id} data-qc-done role="group" aria-label="질문과 답">
+      <div className="qc done" data-question={a.id} data-qc-done role="group" aria-label={t('questionCard.groupLabelAnswered')}>
         {qs.map((q, qi) => (
           <div className="qc-q" key={qi}>
             <div className="qc-t">{q.question}</div>
@@ -93,7 +94,7 @@ function ChoiceCard({ a, as, onDone, flash }) {
     );
   }
   return (
-    <div className="qc" data-question={a.id} role="group" aria-label="AI의 질문">
+    <div className="qc" data-question={a.id} role="group" aria-label={t('questionCard.groupLabelAsk')}>
       {qs.map((q, qi) => (
         <div className="qc-q" key={qi}>
           <div className="qc-h"><span className="qc-ic"><IconChat size={14} /></span>{q.header && <span className="qc-hd">{q.header}</span>}</div>
@@ -103,7 +104,7 @@ function ChoiceCard({ a, as, onDone, flash }) {
               <button key={o.label} type="button" className={`qc-opt ${isRec(o, i) ? 'rec' : ''} ${(sel[kOf(q)] || []).includes(o.label) ? 'on' : ''}`} data-qc-opt data-rec={isRec(o, i) ? '1' : '0'}
                 aria-pressed={(sel[kOf(q)] || []).includes(o.label)} title={o.description || o.label} disabled={busy} onClick={() => onOpt(q, o.label)}>{o.label}</button>
             ))}
-            <button type="button" className={`qc-opt ${cus[kOf(q)] != null ? 'on' : ''}`} data-qc-custom-btn aria-pressed={cus[kOf(q)] != null} title="직접 입력" disabled={busy} onClick={() => onCustom(q)}>직접 입력</button>
+            <button type="button" className={`qc-opt ${cus[kOf(q)] != null ? 'on' : ''}`} data-qc-custom-btn aria-pressed={cus[kOf(q)] != null} title={t('questionCard.custom')} disabled={busy} onClick={() => onCustom(q)}>{t('questionCard.custom')}</button>
           </div>
           {cus[kOf(q)] != null && (
             <input className="qc-in" data-qc-custom autoFocus maxLength={300} value={cus[kOf(q)]} disabled={busy} onChange={(e) => setCus((c) => ({ ...c, [kOf(q)]: e.target.value }))}
@@ -112,7 +113,7 @@ function ChoiceCard({ a, as, onDone, flash }) {
         </div>
       ))}
       <div className="qc-acts">
-        <button className="aw-btn pri" data-qc-send disabled={busy || !ready} title="보내기" onClick={send}><IconSend size={13} />보내기</button>
+        <button className="aw-btn pri" data-qc-send disabled={busy || !ready} title={t('common.send')} onClick={send}><IconSend size={13} />{t('common.send')}</button>
       </div>
     </div>
   );

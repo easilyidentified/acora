@@ -23,6 +23,7 @@
 //   items:[{ key, kind:'connector'|'skill', name, description, origin:'account'|'user'|'plugin'|'acora'|'personal', plugin:{key, name}|null, engines:[id], enabled, on, status, error,
 //            url, command, local, path, toggle, manage, remove:{action, name}|null, service(계정 커넥터의 서비스 이름), link:{path, engines:[{id, on}]}|null, linked:[id], tools:[{name, description}] }]
 //   plugins:[{ key, id, name, version, description, origin:'acora'|'engine'|'account', source, engines, enabled, mcp:[{name, url?, command?}], skills:[이름], only:{commands, hooks, agents, mcp(Acora 것: 넣지 않은 커넥터 수)}, toggle, manage, remove, update, catalogKey(Acora 것: 둘러보기에서 넣었으면 그 항목 key = 새 판으로 올릴 때 씀) }]
+import { t } from '../shared/i18n/index.mjs';
 const norm = (p) => String(p || '').replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
 const uniq = (xs) => [...new Set(xs)];
 const ORDER = { account: 0, user: 1, personal: 1, acora: 2, plugin: 3 };
@@ -39,7 +40,7 @@ export function mergeInUse({ acora, engines = [], updates = new Set(), curated =
     const inv = e.inv; if (!inv) continue;
     const manage = e.account ? { label: e.account.label, url: e.account.url } : null;
     // 커넥터 줄의 [<엔진>에서 관리]: 계정 것 = 계정 화면 · MCP = 그 엔진의 안내 (엔진이 알려 준 곳이 없으면 버튼 없음)
-    const inAccount = e.account ? { label: e.label, url: e.account.url, title: `${e.account.label} 계정에서 연결·관리` } : null;
+    const inAccount = e.account ? { label: e.label, url: e.account.url, title: t('pluginlist.manageInAccount', { label: e.account.label }) } : null;
     const inEngine = e.mcpManage ? { label: e.label, url: e.mcpManage.url, title: e.mcpManage.title } : null;
     const shown = new Map((inv.plugins || []).filter((p) => p.source !== 'builtin').map((p) => [p.id, p]));
     for (const p of shown.values()) {
@@ -127,12 +128,12 @@ export function browseList({ catalogs = [], registry = [], curated = [], inuse, 
   const accounts = inuse.engines.filter((e) => e.installed && e.account);
   const seen = new Set();
   const plug = catalogs.flatMap(({ engine, items }) => items.filter((i) => !pluginIds.has(i.id) && !acoraNames.has(i.name)).map((i) => ({ official: !!i.official, installs: i.installs || 0, same: `${i.name}|${i.link || i.id}`,
-    out: { key: `cat:${engine.id}:${i.id}`, kind: 'plugin', name: i.name, description: i.description || '', from: i.official ? `${engine.label} 공식` : i.market, version: i.version || '', url: '', link: i.link || '', addable: !!i.source } })))
+    out: { key: `cat:${engine.id}:${i.id}`, kind: 'plugin', name: i.name, description: i.description || '', from: i.official ? t('pluginlist.official', { label: engine.label }) : i.market, version: i.version || '', url: '', link: i.link || '', addable: !!i.source } })))
     .sort((a, b) => (b.official - a.official) || (b.installs - a.installs))
     .filter((x) => (seen.has(x.same) ? false : (seen.add(x.same), true)) && hit(x.out)); // 같은 플러그인이 여러 마켓에 있으면 앞의 것 하나
   const cur = curated.filter((c) => !services.has(c.name.toLowerCase())).map((c) => ({ key: `cur:${c.id}`, kind: 'connector', name: c.name, description: c.description || '', from: '', version: '', url: '', link: '', addable: false,
     connect: accounts.map((e) => ({ engine: e.id, label: e.account.label, url: c.links?.[e.id] || e.account.url })) })).filter((x) => x.connect.length && hit(x));
-  const reg = registry.filter((s) => !urls.has(s.url)).map((s) => ({ key: `reg:${s.id}`, kind: 'mcp', name: s.title, description: s.description || '', from: '공식 레지스트리', version: s.version || '', url: s.url, link: s.link || '', addable: false })).filter(hit);
+  const reg = registry.filter((s) => !urls.has(s.url)).map((s) => ({ key: `reg:${s.id}`, kind: 'mcp', name: s.title, description: s.description || '', from: t('pluginlist.officialRegistry'), version: s.version || '', url: s.url, link: s.link || '', addable: false })).filter(hit);
   const official = plug.filter((x) => x.official).map((x) => x.out), other = plug.filter((x) => !x.official).map((x) => x.out);
   const weave = (...lists) => { const out = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]); return out; };
   const all = kind === 'connector' ? [...cur, ...reg] : kind === 'skill' ? [...official, ...other] : [...weave(official, cur, reg), ...other];

@@ -3,7 +3,7 @@ import { api, q, when, onSse, stopTask } from './awUtil.js';
 import { IconChevron, IconClock, IconPlus, IconX } from './icons.jsx';
 import { StatusMark } from '../status.jsx';
 import ChatMessage, { stepText, lastTool, StepList } from './ChatMessage.jsx';
-import { termName } from '../../shared/terms.mjs';
+import { termLabel } from '../../shared/terms.mjs';
 import { PlanEditor, PlanBar, PlanMsg, PlanPauseCard, usePlanTestConv, loadPlanDraft, pastePlanDraft, PLAN_ERR } from './Plan.jsx';
 import Composer from './Composer.jsx';
 import ApprovalCard from './ApprovalCard.jsx';
@@ -16,6 +16,7 @@ import { useRise } from '../motion.js';
 import { useStickToBottom } from './useStickToBottom.js';
 import JumpBottom from './JumpBottom.jsx';
 import { LimitLine } from './LimitLine.jsx'; // 한도 기다림 줄 (v5 S3)
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 오른쪽 패널 대화 (Workflow 편집기·아티팩트 보기 공용). 계약: docs/specs/batch-night-1.md [가]
@@ -39,26 +40,26 @@ const EMPTY = { conv: null, messages: [], approvals: [], working: false, steps: 
 
 // ---- [마] 대화 화면·패널 공용 ----
 // 뒤에서 도는 작업 (v14): 서버 bg = 엔진이 알려 준 목록 그대로. 칩 = 'n개', 누르면 줄마다 멈춤 (Claude /tasks의 멈춤과 같은 stop_task)
-const BG_WORD = { local_bash: '명령', local_agent: 'Sub Agent', local_workflow: 'Workflow', remote_agent: '원격 agent' };
+const BG_WORD = { local_bash: t('panelChat.bg.command'), local_agent: 'Sub Agent', local_workflow: 'Workflow', remote_agent: t('panelChat.bg.remoteAgent') };
 export function BgTasks({ bg, convId, ME, flash }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState('');
   if (!bg?.length) return null;
   const stop = (id) => {
     setBusy(id);
-    stopTask(convId, ME, id).then((d) => { if (!d?.stopped) flash?.('멈추지 못했어요'); })
-      .catch((e) => flash?.(`멈추지 못했어요 (${e.reason || e.message})`)).finally(() => setBusy(''));
+    stopTask(convId, ME, id).then((d) => { if (!d?.stopped) flash?.(t('panelChat.stopTaskFail')); })
+      .catch((e) => flash?.(t('panelChat.stopTaskFailReason', { v: e.reason || e.message }))).finally(() => setBusy(''));
   };
   return (
     <div className="aw-msg">
       <div className={`cm-steps ${open ? 'open' : ''}`} data-bg>
-        <button type="button" className="cm-live" data-bg-chip aria-expanded={open} title={open ? '접기' : '목록'} onClick={() => setOpen((o) => !o)}>
-          <StatusMark st={{ s: 'working' }} /><span className="cm-live-t">{`백그라운드 작업 ${bg.length}개`}</span><IconChevron size={12} />
+        <button type="button" className="cm-live" data-bg-chip aria-expanded={open} title={open ? t('common.collapse') : t('panelChat.bg.listTip')} onClick={() => setOpen((o) => !o)}>
+          <StatusMark st={{ s: 'working' }} /><span className="cm-live-t">{t('panelChat.bg.count', { n: bg.length })}</span><IconChevron size={12} />
         </button>
-        {open && <ul className="bg-list" data-bg-list>{bg.map((t) => (
-          <li key={t.id} data-bg-task={t.id} title={[BG_WORD[t.type] || t.type, t.description].filter(Boolean).join(' · ')}>
-            <span className="aw-ellipsis">{t.description || BG_WORD[t.type] || t.type}</span>
-            <button type="button" className="ib" data-bg-stop={t.id} aria-label="멈춤" title="멈춤" disabled={busy === t.id} onClick={() => stop(t.id)}><span className="cmp-stop" /></button>
+        {open && <ul className="bg-list" data-bg-list>{bg.map((t_) => (
+          <li key={t_.id} data-bg-task={t_.id} title={[BG_WORD[t_.type] || t_.type, t_.description].filter(Boolean).join(' · ')}>
+            <span className="aw-ellipsis">{t_.description || BG_WORD[t_.type] || t_.type}</span>
+            <button type="button" className="ib" data-bg-stop={t_.id} aria-label={t('panelChat.bg.stop')} title={t('panelChat.bg.stop')} disabled={busy === t_.id} onClick={() => stop(t_.id)}><span className="cmp-stop" /></button>
           </li>))}</ul>}
       </div>
     </div>
@@ -72,13 +73,13 @@ export const turnOn = (d) => !!d.working && !(d.bg?.length && !d.turn && !(d.que
 export function LiveLine({ data }) {
   const [open, setOpen] = useState(false);
   const s = lastTool(data.steps);
-  const t = data.doing || (s ? stepText(s) : '') || '생각 중';
+  const t_ = data.doing || (s ? stepText(s) : '') || t('panelChat.live.thinking');
   const n = data.steps.length;
   return (
     <div className="aw-msg">
       <div className={`cm-steps ${open ? 'open' : ''}`}>
-        <button type="button" className="cm-live" data-live aria-expanded={open} disabled={!n} title={n ? (open ? '접기' : `단계 ${n}개 보기`) : t} onClick={() => setOpen((o) => !o)}>
-          <StatusMark st={{ s: 'working' }} /><span className="cm-live-t" data-live-step>{t}</span>{n > 0 && <IconChevron size={12} />}
+        <button type="button" className="cm-live" data-live aria-expanded={open} disabled={!n} title={n ? (open ? t('common.collapse') : t('panelChat.live.showSteps', { n })) : t_} onClick={() => setOpen((o) => !o)}>
+          <StatusMark st={{ s: 'working' }} /><span className="cm-live-t" data-live-step>{t_}</span>{n > 0 && <IconChevron size={12} />}
         </button>
         {open && n > 0 && <StepList steps={data.steps} live />}
       </div>
@@ -88,10 +89,10 @@ export function LiveLine({ data }) {
 // 대기 중인 말 (답하는 중에 보낸 것): 흐린 말풍선 + 취소
 export function QueuedMsg({ msg, convId, ME, flash, onDone }) {
   const cancel = () => api('DELETE', `/api/convs/${convId}/queue/${msg.id}?${q(ME)}`).then(onDone)
-    .catch((e) => { flash(e.message === 'QUEUE_NOT_FOUND' ? '이미 답하기 시작했어요' : `취소하지 못했어요 (${e.message})`); onDone(); });
+    .catch((e) => { flash(e.message === 'QUEUE_NOT_FOUND' ? t('panelChat.queue.alreadyAnswering') : t('panelChat.queue.cancelFail', { message: e.message })); onDone(); });
   return (
     <div className="aw-msg me cq" data-queued={msg.id}>
-      <button className="ib cq-x" data-queue-cancel title="보내기 취소" aria-label="보내기 취소" onClick={cancel}><IconX size={12} /></button>
+      <button className="ib cq-x" data-queue-cancel title={t('panelChat.queue.cancelSend')} aria-label={t('panelChat.queue.cancelSend')} onClick={cancel}><IconX size={12} /></button>
       <div className="aw-bubble" data-prompt-body>{msg.text}</div>
     </div>
   );
@@ -194,10 +195,10 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
       const r = await api('POST', `/api/convs/${id}/plan`, { as: ME, plan, ...(fromMsg ? { fromMsg } : {}) });
       setMode('text'); if (id === convId) load();
       return r;
-    } catch (err) { flash(err.reason || PLAN_ERR[err.message] || `보내지 못했어요 (${err.message})`); throw err; }
+    } catch (err) { flash(err.reason || PLAN_ERR[err.message] || t('panelChat.sendFail', { message: err.message })); throw err; }
   };
-  const stopPlan = () => api('POST', `/api/convs/${convId}/plan/stop`, { as: ME }).then(load).catch((e) => flash(`멈추지 못했어요 (${e.message})`));
-  const planAct = (act, body = {}) => api('POST', `/api/convs/${convId}/plan/${act}`, { as: ME, ...body }).then(load).catch((e) => { flash(PLAN_ERR[e.message] || `보내지 못했어요 (${e.message})`); load(); throw e; });
+  const stopPlan = () => api('POST', `/api/convs/${convId}/plan/stop`, { as: ME }).then(load).catch((e) => flash(t('panelChat.stopPlanFail', { message: e.message })));
+  const planAct = (act, body = {}) => api('POST', `/api/convs/${convId}/plan/${act}`, { as: ME, ...body }).then(load).catch((e) => { flash(PLAN_ERR[e.message] || t('panelChat.sendFail', { message: e.message })); load(); throw e; });
   usePlanTestConv(convId, setData);
   useImperativeHandle(apiRef, () => ({ send: post }));
   // workflow 부품 [가져오기] (S3): 이 패널 대화 캔버스에 붙여넣기 (대화가 아직 없으면 받지 않음 → 부품이 한 줄로 알림)
@@ -215,15 +216,15 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
     el.addEventListener('acora-wf-run', on); return () => el.removeEventListener('acora-wf-run', on);
   }, [convId]);
   const send = async (body, parts = []) => { // 입력칸(Composer): 글 + 첨부 조각 (11-28 S3)
-    const t = String(body || '').trim(); if (!t && !parts.length) return;
+    const t_ = String(body || '').trim(); if (!t_ && !parts.length) return;
     const typed = text; setText('');
-    try { await post(t, parts); } catch (err) { flash(`보내지 못했어요 (${err.message})`); setText(typed); }
+    try { await post(t_, parts); } catch (err) { flash(t('panelChat.sendFail', { message: err.message })); setText(typed); }
   };
-  const stop = () => api('POST', `/api/convs/${convId}/stop`, { as: ME, ...(data.turn ? { turn: data.turn } : {}) }).then(() => flash('멈췄어요')).catch((e) => flash(`멈추지 못했어요 (${e.message})`));
+  const stop = () => api('POST', `/api/convs/${convId}/stop`, { as: ME, ...(data.turn ? { turn: data.turn } : {}) }).then(() => flash(t('panelChat.stopped'))).catch((e) => flash(t('panelChat.stopPlanFail', { message: e.message })));
   const openList = () => {
     if (list) { setList(null); return; }
     setAllOpen(false);
-    api('GET', `/api/convs?${q(ME)}`).then((d) => setList((d.convs || []).filter((c) => (c.projectId || null) === (agentId || null)))).catch((e) => flash(`대화 목록을 열지 못했어요 (${e.message})`));
+    api('GET', `/api/convs?${q(ME)}`).then((d) => setList((d.convs || []).filter((c) => (c.projectId || null) === (agentId || null)))).catch((e) => flash(t('panelChat.listFail', { message: e.message })));
   };
   // acora: 링크 → 다른 탭 (지금 보는 아티팩트면 그대로)
   const onOpen = (kind, oid, extra) => {
@@ -232,7 +233,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
   };
   const pending = data.approvals.filter((a) => a.status === 'pending');
   const [shown, queued] = splitQueued([...data.messages, ...testMsgs], data.queue);
-  const title = convId ? data.conv?.title || '' : '새 대화';
+  const title = convId ? data.conv?.title || '' : t('common.newChat');
   // 히스토리: 맥락 없으면 전부 위에 (펼침 행 없음)
   const [first, rest] = list && origin ? [list.filter(mine), list.filter((c) => !mine(c))] : [list || [], []];
   const row = (c) => (
@@ -245,14 +246,14 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
     <div className="av-chat pc" ref={rootRef} data-pc data-conv={convId || ''} data-conv-view={convId || ''}>
       <div className="pc-h">
         {!fixed && <div className="pc-hist" ref={histRef}>
-          <button className="ib wf-ib pc-ib" data-pc-history aria-haspopup="menu" aria-expanded={!!list} title="대화 기록" aria-label="대화 기록" onClick={openList}><IconClock size={15} /></button>
+          <button className="ib wf-ib pc-ib" data-pc-history aria-haspopup="menu" aria-expanded={!!list} title={t('panelChat.history')} aria-label={t('panelChat.history')} onClick={openList}><IconClock size={15} /></button>
           {list && (
-            <div className="pc-menu" role="menu" aria-label="대화 기록" data-pc-list>
-              <button role="menuitem" className="pc-new" data-pc-new title="새 대화" onClick={() => pick('')}><IconPlus size={14} /><span>새 대화</span></button>
+            <div className="pc-menu" role="menu" aria-label={t('panelChat.history')} data-pc-list>
+              <button role="menuitem" className="pc-new" data-pc-new title={t('common.newChat')} onClick={() => pick('')}><IconPlus size={14} /><span>{t('common.newChat')}</span></button>
               {first.map(row)}
               {rest.length > 0 && (
-                <button role="menuitem" className={`pc-all ${allOpen ? 'open' : ''}`} data-pc-all aria-expanded={allOpen} title={`다른 대화 ${rest.length}개`} onClick={() => setAllOpen((v) => !v)}>
-                  <IconChevron size={14} /><span>모든 채팅 보기</span>
+                <button role="menuitem" className={`pc-all ${allOpen ? 'open' : ''}`} data-pc-all aria-expanded={allOpen} title={t('panelChat.otherChats', { n: rest.length })} onClick={() => setAllOpen((v) => !v)}>
+                  <IconChevron size={14} /><span>{t('panelChat.viewAllChats')}</span>
                 </button>
               )}
               {allOpen && rest.map(row)}
@@ -271,7 +272,7 @@ export default function PanelChat({ agentId, ctx, storeKey, fallback, fixed, via
             : x.m.planStep || x.m.planJudge ? <PlanMsg key={x.m.id} msg={x.m} />
             : x.m.proposal ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><ProposalCard msg={x.m} ME={ME} onDone={load} /></div>
             : x.m.wfStart ? <div key={x.m.id} className="aw-msg" data-msg={x.m.id}><WfStart msg={x.m} conv={data.conv} onStart={sendPlan} onEdit={(plan) => { loadPlanDraft(`pc:${storeKey}:${convId}`, plan); setMode('plan'); }} /></div>
-            : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash(`${termName('artifact_save')}했어요`)} acts convId={convId} />))}
+            : <ChatMessage key={x.m.id} msg={x.m} agentId={agentId} as={ME} onOpen={onOpen} onSaved={() => flash(t('panelChat.termDone', { termName: termLabel('artifact_save') }))} acts convId={convId} />))}
           {pending.map((a) => (isQuestion(a) ? <QuestionCard key={a.id} a={a} as={ME} flash={flash} onDone={load} /> : <ApprovalCard key={a.id} a={a} as={ME} flash={flash} onDone={load} />))}
           {turnOn(data) && <LiveLine data={data} />}
           {turnOn(data) && partial && <ChatMessage live msg={{ id: 'partial', authorType: 'agent', text: partial }} agentId={agentId} as={ME} onOpen={onOpen} />}

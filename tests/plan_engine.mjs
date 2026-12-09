@@ -1,6 +1,6 @@
 // workflow 규격 시험 (11-28 C1, shared/plan.mjs · planOrder · workspace 실행 순서 함수). 서버·화면 없음
 // G1 옛 workflow → 시작점 붙임 · G2 시작점 규칙 · G3 갈래 출구 여러 화살표 그대로 · G4 말없이 안 바꿈(닿지 않음·잘못된 화살표 = 오류, 같은 화살표만 하나로)
-// G5 공식 꾸러미 8개 통과 · G6 첫 묶음(시작점 병렬·옛 계획) · G7 번호·지도에 시작점 · G8 언제 형식 · G9 화살표 꺾임 보존 · G10 배치 · G12 도구 입력 스키마 ↔ 검사 같은 판정
+// G5 공식 꾸러미 8개 통과 · G6 첫 묶음(시작점 병렬·옛 계획) · G7 번호·지도에 시작점 · G8 언제 형식 · G9 화살표 꺾임 보존 · G10 배치 · G12 도구 입력 스키마 ↔ 검사 같은 판정 · G24 다음 시각 (12-07)
 // G16 답변 형식 칸 answer (12-02 T7) · G17 '다시 돌 차례' run.again (12-02 T6) · G18 보충 내용 파일 지시·앞 단계 결과·파일 이름·옛 첨부 경로 (v5 S6)
 // G19 실제 계획 b1·b2 함께 · G20 지름길 · G21 옛 태그 별칭 · G22 회차 이름 (v6 U7f·U8·U2)
 import { checkPlan, cleanPlan, cleanWhen, whenText, layoutPlan, nodeHeight, START_GAP, PLAN_SCHEMA, WHEN_SCHEMA } from '../shared/plan.mjs';
@@ -8,7 +8,7 @@ import { planOrder, planStart, planBack, stepFile, keepsFile, CONV_DIR } from '.
 import { checkPack } from '../shared/wfpack.mjs';
 import { planFirst, planMap, planPick, planNexts, planAdvance, LOOP_MAX, loopError, partsToAI, stepText, groupText, judgeText, attPath } from '../server/agents/workspace.mjs';
 import { ANSWER, handoff } from '../shared/terms.mjs';
-import { checkAuto } from '../server/automations.mjs';
+import { checkAuto, nextAfter } from '../server/automations.mjs';
 
 const r = {};
 const log = (k, ok, extra = '') => { r[k] = !!ok; console.log(`${ok ? 'PASS' : 'FAIL'} ${k}${extra ? ' — ' + extra : ''}`); };
@@ -57,11 +57,14 @@ const o7 = planOrder(p6), t7 = planMap(p6), q7 = partsToAI([{ type: 'workflow', 
 log('G7 시작점은 번호 없음 · 지도 맨 앞', o7.order[0].id === 's' && o7.num.s === undefined && o7.num.a === 1 && o7.num.b === 1 && o7.num.d === 2 && o7.N === 2 && planStart(p6).id === 's'
   && t7.indexOf('<start id="s" next="a,b,q"/>') > 0 && t7.indexOf('<start') < t7.indexOf('<step') && !/<step id="s"/.test(t7) && t7.includes('<plan steps="2">') && !q7.includes('bend') && q7.includes('"kind":"start"'), t7.split('\n').find((l) => l.startsWith('<start')));
 
-// G8 언제
-const w = [cleanWhen(null), cleanWhen({ every: 'day', at: '08:00' }), cleanWhen({ every: 'week', days: [3, 1, 1], at: '09:30' }), cleanWhen({ every: 'hours', n: 3 }), cleanWhen({ every: 'day', at: '8:00' }), cleanWhen({ every: 'week', days: [0], at: '09:00' }), cleanWhen({ every: 'hours', n: 25 })];
+// G8 언제 (12-07: {rules:[…]} 규칙 여러 개 · 옛 모양 하나 → rules 1개 · 몇 분 m)
+const w = [cleanWhen(null), cleanWhen({ every: 'day', at: '08:00' }), cleanWhen({ every: 'week', days: [3, 1, 1], at: '09:30' }), cleanWhen({ every: 'hours', n: 3 }), cleanWhen({ every: 'day', at: '8:00' }), cleanWhen({ every: 'week', days: [0], at: '09:00' }), cleanWhen({ every: 'hours', n: 25 }),
+  cleanWhen({ every: 'hours', n: 3, m: 60 }), cleanWhen({ every: 'hours', n: 3, m: -1 }), cleanWhen({ rules: [] }), cleanWhen({ rules: [{ every: 'day', at: '08:00' }, { every: 'day', at: '8:00' }] })];
+const w2 = cleanWhen({ rules: [{ every: 'day', at: '08:00' }, { every: 'day', at: '19:00' }] }), w3 = cleanWhen({ rules: [{ every: 'hours', n: 3, m: 15 }] });
 const p8 = checkPlan({ nodes: [{ id: 's', kind: 'start', when: { every: 'day', at: '08:00' } }, st('a')], edges: [E('s', 'out', 'a')] }).plan, bad8 = checkPlan({ nodes: [{ id: 's', kind: 'start', when: { every: 'month' } }, st('a')], edges: [E('s', 'out', 'a')] });
-log('G8 언제 형식', w[0] === null && w[1].at === '08:00' && w[2].days.join() === '1,3' && w[3].n === 3 && w.slice(4).every((x) => x === undefined) && whenText(w[2]) === '매주 월·수 09:30' && whenText(w[3]) === '3시간마다'
-  && p8?.nodes[0].when.every === 'day' && planMap(p8).includes('when="매일 08:00"') && /when 형식/.test(bad8.error), JSON.stringify(w));
+log('G8 언제 형식', w[0] === null && w[1].rules.length === 1 && w[1].rules[0].at === '08:00' && w[2].rules[0].days.join() === '1,3' && w[3].rules[0].n === 3 && w[3].rules[0].m === 0 && w.slice(4).every((x) => x === undefined)
+  && whenText(w[2]) === '매주 월·수 09:30' && whenText(w[3]) === '3시간마다' && whenText({ every: 'hours', n: 3 }) === '3시간마다' && w2.rules.length === 2 && whenText(w2) === '매일 08:00 · 매일 19:00' && w3.rules[0].m === 15 && whenText(w3) === '3시간마다 :15'
+  && p8?.nodes[0].when.rules[0].every === 'day' && planMap(p8).includes('when="매일 08:00"') && /when 형식/.test(bad8.error), JSON.stringify(w));
 
 // G9 꺾임
 const p9 = cleanPlan({ nodes: [st('a'), st('b'), st('c')], edges: [{ ...E('a', 'out', 'b'), bend: { dx: 12.5, dy: -9000 } }, { ...E('b', 'out', 'c'), bend: { dx: 'x', dy: 1 } }] });
@@ -78,15 +81,17 @@ log('G11 갈래 뒤 병렬 묶음', planPick(g3, run).join() === 'g,h,i');
 // G12 (11-29 G) 도구 입력 스키마(PLAN_SCHEMA·WHEN_SCHEMA)와 검사(checkPlan·cleanWhen)가 주요 경우에 같은 판정 (한 원본에서 만듦 → 어긋나면 여기서 잡힘)
 const Ajv = (await import('ajv/dist/2020.js')).default, ajv = new Ajv({ strict: false });
 const vW = ajv.compile(WHEN_SCHEMA), vP = ajv.compile(PLAN_SCHEMA);
-const whens = [[{ every: 'day', at: '08:00' }, true], [{ every: 'week', days: [1, 7], at: '23:59' }, true], [{ every: 'hours', n: 24 }, true],
-  [{ every: 'day', at: '25:00' }, false], [{ every: 'day', at: '8:00' }, false], [{ every: 'week', days: [0], at: '09:00' }, false], [{ every: 'week', days: [], at: '09:00' }, false],
-  [{ every: 'hours', n: 0 }, false], [{ every: 'hours', n: 1.5 }, false], [{ mode: 'daily', at: '08:00' }, false], [{ kind: 'daily', time: '08:00' }, false], ['{"every":"day","at":"08:00"}', false]];
+const R = (...rules) => ({ rules });
+const whens = [[R({ every: 'day', at: '08:00' }), true], [R({ every: 'week', days: [1, 7], at: '23:59' }), true], [R({ every: 'hours', n: 24 }), true], [R({ every: 'hours', n: 3, m: 59 }), true], [R({ every: 'day', at: '08:00' }, { every: 'day', at: '19:00' }), true],
+  [R({ every: 'day', at: '25:00' }), false], [R({ every: 'day', at: '8:00' }), false], [R({ every: 'week', days: [0], at: '09:00' }), false], [R({ every: 'week', days: [], at: '09:00' }), false],
+  [R({ every: 'hours', n: 0 }), false], [R({ every: 'hours', n: 1.5 }), false], [R({ every: 'hours', n: 3, m: 60 }), false], [R({ every: 'hours', n: 3, m: 1.5 }), false], [R(), false], [R({ every: 'day', at: '08:00' }, { every: 'day', at: '8:00' }), false],
+  [R({ mode: 'daily', at: '08:00' }), false], [{ kind: 'daily', time: '08:00' }, false], ['{"rules":[{"every":"day","at":"08:00"}]}', false]];
 const wBad = whens.filter(([w, ok]) => vW(w) !== ok || (cleanWhen(w) !== undefined) !== ok).map(([w]) => JSON.stringify(w));
 const S0 = { id: 's', kind: 'start' }, A = st('a'), plans = [
   [{ nodes: [S0, A], edges: [E('s', 'out', 'a')] }, true],
   [{ nodes: [S0, A, br('b'), st('c')], edges: [E('s', 'out', 'a'), E('a', 'out', 'b'), E('b', 'yes', 'c'), E('b', 'no', 'a')] }, true],
-  [{ nodes: [{ ...S0, when: { every: 'day', at: '08:00' } }, A], edges: [E('s', 'out', 'a')] }, true],
-  [{ nodes: [{ ...S0, when: { every: 'day', at: '99:00' } }, A], edges: [E('s', 'out', 'a')] }, false],
+  [{ nodes: [{ ...S0, when: R({ every: 'day', at: '08:00' }) }, A], edges: [E('s', 'out', 'a')] }, true],
+  [{ nodes: [{ ...S0, when: R({ every: 'day', at: '99:00' }) }, A], edges: [E('s', 'out', 'a')] }, false],
   [{ nodes: [S0, { ...A, kind: 'task' }], edges: [E('s', 'out', 'a')] }, false],
   [{ nodes: [S0, { ...A, id: 'a b' }], edges: [E('s', 'out', 'a b')] }, false],
   [{ nodes: [S0, A], edges: [E('s', 'side', 'a')] }, false],
@@ -190,6 +195,16 @@ log('G22 보충 파일 회차 이름', stepFile(2, 'b1') === '2-b1.md' && stepFi
 const auto23 = (opt) => checkAuto({ nodes: [{ id: 's', kind: 'start' }, { id: 'a', kind: 'step', items: [{ type: 'blank', label: '파일', text: '', ...(opt ? { optional: true } : {}) }, { type: 'query', text: '읽기' }] }], edges: [E('s', 'out', 'a')] }, { every: 'day', at: '08:00' });
 const a23 = auto23(false), b23 = auto23(true);
 log('G23 Automation 빈칸(필수) 빔 = 등록 막음', /^빈칸\(필수\)이 비어 있음: 파일\./.test(a23.error || '') && a23.field === 'plan' && !a23.error.includes('\n') && !b23.error && !!b23.plan, `${a23.error} | ${b23.error}`);
+
+// G24 다음 시각 (12-07 n8n 방식): 규칙마다 따로 → 가장 이른 것 + 그 규칙 열쇠 · N시간 = m분 · 24 못 나누면 runs의 그 규칙 마지막 실행부터 (0시에 안 끊김)
+const T = (d, h, m = 0, sec = 0) => new Date(2026, 11, d, h, m, sec), hm = (x) => x && `${x.at.getDate()} ${String(x.at.getHours()).padStart(2, '0')}:${String(x.at.getMinutes()).padStart(2, '0')}`; // 12-07 = 월
+const d2 = R({ every: 'day', at: '08:00' }, { every: 'day', at: '19:00' }), h3 = R({ every: 'hours', n: 3, m: 15 }), h5 = R({ every: 'hours', n: 5 }), k5 = nextAfter(h5, T(7, 0)).rule, mix = R({ every: 'week', days: [3], at: '07:00' }, { every: 'day', at: '08:00' });
+const n24 = [hm(nextAfter(d2, T(7, 7))), hm(nextAfter(d2, T(7, 9))), hm(nextAfter(d2, T(7, 20))), hm(nextAfter(h3, T(7, 0))), hm(nextAfter(h3, T(7, 0, 15))), hm(nextAfter(h3, T(7, 23))),
+  hm(nextAfter(h5, T(7, 22, 0, 30), [{ at: T(7, 23).toISOString(), rule: 'x' }, { at: T(7, 22, 0, 12).toISOString(), rule: k5 }])), hm(nextAfter(h5, T(7, 22, 10), [])), hm(nextAfter(R({ every: 'hours', n: 5, m: 20 }), T(7, 22, 30))),
+  hm(nextAfter(mix, T(7, 9))), hm(nextAfter(mix, T(8, 9))), hm(nextAfter({ every: 'day', at: '08:00' }, T(7, 7))),
+  hm(nextAfter(h5, T(7, 22, 0, 30), [...Array.from({ length: 30 }, (_, i) => ({ at: T(7, 21, 30 - i).toISOString(), rule: 'x' })), { at: T(1, 22, 0, 12).toISOString(), rule: k5 }]))]; // 12-07 보관 7일: 6일 전 실행이 30줄 뒤에 있어도 거기서 셈 (145시간 뒤)
+log('G24 다음 시각: 규칙 여러 개 · 몇 분 · 5시간 = 마지막 실행부터 · 기록 없음 = 다음 m분 · 매주+매일', n24.join() === '7 08:00,7 19:00,8 08:00,7 00:15,7 03:15,8 00:15,8 03:00,7 23:00,7 23:20,8 08:00,9 07:00,7 08:00,7 23:00'
+  && nextAfter(d2, T(7, 9)).rule === JSON.stringify(d2.rules[1]) && nextAfter(mix, T(8, 9)).rule === JSON.stringify(mix.rules[0]) && nextAfter(null, T(7, 9)) === null, n24.join());
 
 const n =Object.values(r).filter(Boolean).length, all = Object.keys(r).length;
 console.log(`\n${n}/${all} 통과`);

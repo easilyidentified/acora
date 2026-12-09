@@ -63,8 +63,12 @@ function envFor(claudeBin, extra = {}) {
     PATH: `${process.env.SystemRoot}\\System32;${process.env.SystemRoot};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0`,
     USERPROFILE: HOME, APPDATA: path.join(HOME, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(HOME, 'AppData', 'Local'),
     ACORA_DATA_DIR: DATA, ACORA_HOME: path.join(DATA, 'home'), ACORA_PORT: String(PORT), CLAUDE_BIN: claudeBin, CODEX_BIN: NONE, ...fk.env,
-    LLM_PREWARM: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_OPEN_LOG: OPEN_LOG, ...extra };
+    LLM_PREWARM: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_OPEN_LOG: OPEN_LOG, ACORA_TELEMETRY_HOST: TM_HOST, ACORA_TELEMETRY_KEY: 'phc_test', ...(process.env.ACORA_EXE ? { DO_NOT_TRACK: '1' } : {}), ...extra }; // 설치본은 시험 주소가 지워짐 → 진짜 키로 보내지 않게 끔
 }
+// 익명 사용 통계: 가짜 받는 서버 (켜짐·ID = main 한 곳 → server에 넘김, docs/specs/telemetry-v0.md). 설치본(ACORA_EXE)은 시험 주소가 지워져 안 보냄
+const TM_GOT = [], tmSrv = http.createServer((req, res) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { try { TM_GOT.push(JSON.parse(b)); } catch {} res.end('{}'); }); });
+await new Promise((r) => tmSrv.listen(0, '127.0.0.1', r)); tmSrv.unref();
+const TM_HOST = `http://127.0.0.1:${tmSrv.address().port}`;
 // 본 앱 실행은 1500MB 초과일 때만. 두 번째 실행·종료 명령(창 없이 바로 끝남)은 900MB 이상이면 허용
 function launch(env, args = [`--remote-debugging-port=${CDP}`]) {
   const need = args.some((a) => a.startsWith('--remote-debugging-port')) ? 1500 : 900;
@@ -244,6 +248,14 @@ try {
   if (m) {
     await until(() => m.ev(`document.readyState === 'complete'`));
     ok((await m.ev(`typeof window.acora`)) === 'undefined', '앱 화면에는 preload 기능 없음');
+    if (!process.env.ACORA_EXE) { // 통계: main 이벤트(앱 켬·엔진 확인·첫 실행 [시작]) + main이 넘긴 설정으로 server도 같은 ID (화면 오류 라우트)
+      await m.ev(`fetch('/api/telemetry/error', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'SmokeError', code: '', fn: 'smoke' }) }).then((r) => r.status)`);
+      const tmOk = await until(() => ['app_opened', 'engine_checked', 'onboarding_completed', 'app_error'].every((e) => TM_GOT.some((x) => x.event === e)), 10000);
+      let tmId = ''; try { tmId = JSON.parse(fs.readFileSync(path.join(DATA, 'telemetry.json'), 'utf8')).id; } catch {}
+      const eng = TM_GOT.find((x) => x.event === 'engine_checked')?.properties || {};
+      ok(tmOk && !!tmId && TM_GOT.every((x) => x.distinct_id === tmId) && TM_GOT.some((x) => x.event === 'app_error' && x.properties.where === 'renderer' && x.properties.name === 'SmokeError') && ['ready', 'not_installed', 'not_logged_in', 'error'].includes(eng.claude) && eng.trigger === 'startup',
+        '통계: app_opened·engine_checked·onboarding_completed + server 이벤트 = 같은 ID (main이 정해 넘김)', JSON.stringify(TM_GOT.map((x) => [x.event, x.distinct_id === tmId])));
+    }
     const desk = await m.ev(`JSON.stringify({ keys: Object.keys(window.acoraDesktop || {}).sort(), wco: navigator.windowControlsOverlay?.visible })`);
     ok(desk === JSON.stringify({ keys: ['clipboardFiles', 'copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openBackups', 'openData', 'openEngineSetup', 'openWork', 'pathOfDropped', 'pickFolder', 'revealPath', 'revealWork', 'setTheme', 'trashWork', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 18개만(설정 2 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름 + 백업 폴더 열기 + 데이터 폴더 열기 + 위치 링크 + 작업 폴더 다리 6) + 창 틀 없음(창 버튼 오버레이)', desk);
     // F6 작업 폴더 다리: 메인은 서버 resolve가 확인한 경로만 씀 → 확인 안 되는 경로(밖·절대·없는 agent·잘못된 모양)는 아무것도 안 하고 거절. 폴더 창은 열지 않음(있음만)

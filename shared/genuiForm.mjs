@@ -1,24 +1,25 @@
 // 생성형 UI 양식(form) 검사 원본 하나 (v6 U7b, 12-03). 화면(src/genui/expand.js 옛 메시지 속 양식)과 서버(앱 도구 ask_user 양식 질문 카드)가 같이 씀. 화면 API 없음
 // form = {title?, fields:[{key, label, type: text|long|number|choice|multi|check, options?, value?, placeholder?}], submit?}
 // - 칸 1~FORM_FIELDS_MAX개: 넘으면 오류 (말없이 자르지 않음 → AI가 같은 턴에서 고침)
+// - AI가 쓴 글(제목·칸 이름·보기·안내·버튼·기본값)은 자르지 않음, 화면이 줄바꿈 (12-06). 글자 상한은 주인이 채운 답에만
 // - long = 긴 글 칸 (마크다운 글 하나, 표도 그대로 글). 답도 글
 // - 비밀번호·결제·카드·계좌·인증번호 입력은 만들 수 없음 (피싱 막기, docs/specs/generative-ui-v0.md 8절)
 export const FORM_TYPES = ['text', 'long', 'number', 'choice', 'multi', 'check'];
 export const FORM_FIELDS_MAX = 6, FORM_OPTIONS_MAX = 12;
-const LONG_MAX = 20000, TEXT_MAX = 2000, OPT_MAX = 60;
+const LONG_MAX = 20000, TEXT_MAX = 2000;
 export const PHISHING_RE = /비밀\s*번호|패스워드|password|passcode|\bpin\b|카드\s*번호|card\s*number|cvc|cvv|유효\s*기간|결제|계좌|인증\s*번호|otp|주민(등록)?\s*번호|보안\s*코드|security\s*code/i;
 export const PHISHING_ERR = '비밀번호·결제·인증 입력은 만들 수 없어요';
 const KEY = /^[a-z][\w]{0,30}$/i;
-const str = (v, n) => String(v ?? '').slice(0, n);
-const optOf = (o) => (typeof o === 'string' ? { label: str(o, OPT_MAX), value: str(o, OPT_MAX) } : { label: str(o?.label, OPT_MAX), value: str(o?.value ?? o?.label, OPT_MAX) });
-// 칸 값 정리 (기본값·답 같은 규칙): 글 칸 = 글 · choice = 보기 값 하나('' 허용) · multi = 보기 값 목록 · check = 참거짓
-function valueOf(f, v) {
+const str = (v) => String(v ?? '');
+const optOf = (o) => (typeof o === 'string' ? { label: str(o), value: str(o) } : { label: str(o?.label), value: str(o?.value ?? o?.label) });
+// 칸 값 정리 (기본값·답 같은 규칙): 글 칸 = 글 · choice = 보기 값 하나('' 허용) · multi = 보기 값 목록 · check = 참거짓. ai = AI가 쓴 기본값 (글자 상한 없음)
+function valueOf(f, v, ai = false) {
   if (f.type === 'check') return v === true || v === 'true';
   if (f.type === 'choice' || f.type === 'multi') {
     const ok = new Set(f.options.map((o) => o.value)), list = (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(String).filter((x) => ok.has(x));
     return f.type === 'multi' ? [...new Set(list)] : list[0] || '';
   }
-  return v == null ? '' : str(v, f.type === 'long' ? LONG_MAX : TEXT_MAX);
+  return v == null ? '' : ai ? str(v) : str(v).slice(0, f.type === 'long' ? LONG_MAX : TEXT_MAX);
 }
 
 // 검사·정리 → { form } | { error: 한 줄 (화면 오류·AI 도구 오류에 그대로) }
@@ -35,7 +36,7 @@ export function checkForm(raw) {
     const key = KEY.test(f.key || '') ? f.key : `f${i + 1}`;
     if (keys.has(key)) return { error: `양식 칸 key "${key}" 중복` };
     keys.add(key);
-    const x = { key, label: str(f.label || key, 60), type };
+    const x = { key, label: str(f.label || key), type };
     if (labels.has(x.label)) return { error: `양식 칸 이름 "${x.label}" 중복` }; // 답은 칸 이름으로 AI에게 감
     labels.add(x.label);
     if (type === 'choice' || type === 'multi') {
@@ -43,12 +44,12 @@ export function checkForm(raw) {
       if (!x.options.length) return { error: `양식 칸 ${i + 1}(${x.label}): ${type}는 보기(options)가 있어야 함` };
       if (x.options.length > FORM_OPTIONS_MAX) return { error: `양식 칸 ${i + 1}(${x.label}): 보기는 ${FORM_OPTIONS_MAX}개까지` };
     }
-    if (f.placeholder) x.placeholder = str(f.placeholder, 80);
+    if (f.placeholder) x.placeholder = str(f.placeholder);
     if (PHISHING_RE.test([x.label, x.placeholder, ...(x.options || []).map((o) => o.label)].filter(Boolean).join(' '))) return { error: PHISHING_ERR };
-    if (f.value != null) x.value = valueOf(x, f.value);
+    if (f.value != null) x.value = valueOf(x, f.value, true);
     fields.push(x);
   }
-  const title = str(raw.title, 80).trim(), submit = str(raw.submit, 30).trim();
+  const title = str(raw.title).trim(), submit = str(raw.submit).trim();
   if (PHISHING_RE.test(title)) return { error: PHISHING_ERR };
   return { form: { ...(title ? { title } : {}), fields, ...(submit ? { submit } : {}) } };
 }

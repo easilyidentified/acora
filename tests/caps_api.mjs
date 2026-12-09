@@ -137,8 +137,11 @@ try {
   const roots5 = EID === 'claude' ? V.last().raw.flatMap((x, i, r) => (x === '--add-dir' ? [path.resolve(r[i + 1]).toLowerCase()] : [])) : null;
   if (roots5) log('A5b agent 대화 = 그 agent 아티팩트 폴더를 엔진이 읽고 고침 (--add-dir, v9 S6)', roots5.includes(path.resolve(adir, 'artifacts').toLowerCase()) && fs.existsSync(path.join(adir, 'artifacts')), JSON.stringify(roots5));
   const shown = (await api('GET', `/api/projects/${ag.id}?${Q}`)).body.project?.instructions;
-  log('A5 지침.md·메모리를 손으로 고치면 다음 세션 지시문에 · 화면 지침도 그 글', sys5.includes('손으로 고친 지침 XYZ') && !sys5.includes('화면에서 쓴 지침') && sys5.includes('손으로 쓴 기억 MEM1') && shown === '손으로 고친 지침 XYZ',
-    JSON.stringify({ shown, has: sys5.includes('XYZ'), mem: sys5.includes('MEM1') }));
+  // v18: 메모리는 지시문에 넣지 않음 → Claude = --settings autoMemoryDirectory(그 agent 메모리 폴더) + 끄기 환경 변수 없음 · 기본 비서 세션은 꺼짐 · Codex = 메모리 없음
+  const set5 = EID === 'claude' ? JSON.parse(argOf(V.last().raw, '--settings') || '{}') : null, memEnv = (() => { try { return fs.readFileSync(LOG + '.mem', 'utf8').split('\n').slice(0, -1); } catch { return []; } })();
+  const memOk = EID === 'claude' ? set5.autoMemoryDirectory === path.join(adir, 'memory').split(path.sep).join('/') && memEnv.at(-1) === '' && memEnv.includes('1') : true;
+  log('A5 지침.md를 손으로 고치면 다음 세션 지시문에 · 화면 지침도 그 글 · 메모리는 지시문 밖(엔진이 폴더에서)', sys5.includes('손으로 고친 지침 XYZ') && !sys5.includes('화면에서 쓴 지침') && !sys5.includes('손으로 쓴 기억 MEM1') && shown === '손으로 고친 지침 XYZ' && memOk,
+    JSON.stringify({ shown, has: sys5.includes('XYZ'), mem: sys5.includes('MEM1'), dir: set5?.autoMemoryDirectory, env: memEnv.slice(-3) }));
 
   // A6 권한 모드 = rules.json mode
   const put = await api('PUT', '/api/settings/permission', { as: ME, mode: 'manual' }, H);
@@ -175,7 +178,7 @@ try {
   // 사용자 규칙 Bash(*) 허용이 닿았나: Claude = --settings allow에 있음 · Codex = 명령 승인 요청에 번역기가 바로 허용 (2겹, 카드 없음)
   const userRule = { claude: async () => s9.rules.allow?.includes('Bash(*)') && gold.permissions.deny.every((x) => s9.rules.deny?.includes(x)) && gold.permissions.allow.every((x) => s9.rules.allow?.includes(x)),
     codex: async () => { await api('POST', `/api/convs/${c9.id}/messages`, { as: ME, text: 'TOOL:Bash 규칙으로' }); return !!(await reply(c9.id, /도구 허용됨/)) && !(await view(c9.id)).approvals?.length && GOLD(s9); } }[EID];
-  log('A9 rules.json을 비워도 앱 자체 금지·허용은 세션에 그대로 (코드 원본) · 사용자 규칙은 더함', !!s9 && s9.protects(DIR) && s9.allows('mcp__acora__memory_read') && await userRule(), JSON.stringify(s9?.rules).slice(0, 300));
+  log('A9 rules.json을 비워도 앱 자체 금지·허용은 세션에 그대로 (코드 원본) · 사용자 규칙은 더함', !!s9 && s9.protects(DIR) && s9.allows('mcp__acora__artifact_list') && await userRule(), JSON.stringify(s9?.rules).slice(0, 300));
 
   // A10 엔진 목록 (P3, P4 고르는 화면용): GET /api/engines → 설치된 엔진 · default(안 골랐을 때 엔진) · 모델 = 엔진이 준 목록 (가짜 claude initialize models[] · 가짜 codex model/list, 숨긴 모델 뺌)
   const E10 = { claude: { label: 'Claude Code', models: '["default","sonnet"]', efforts: 3 }, codex: { label: 'Codex (GPT)', models: '["gpt-5.5","gpt-5.5-mini"]', efforts: 2 } }[EID];

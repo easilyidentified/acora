@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import { copyText } from './slots/awUtil.js';
 import { IconCheck, IconCopy } from './slots/icons.jsx';
 import './md.css';
+import { t } from '../shared/i18n/index.mjs';
 
 const U_OPEN = /^<u>$/i, U_CLOSE = /^<\/u>$/i;
 // 같은 부모 안의 <u> … </u> 짝 = 밑줄 마디 (hName 'u'). 짝 없는 쪽은 그대로 (글자)
@@ -36,7 +37,7 @@ export function CodeBox({ text, children }) {
   return (
     <div className="md-code" data-code-block>
       <pre>{children ?? text}</pre>
-      <button type="button" className="ib md-copy" data-code-copy title={done ? '복사함' : '복사'} aria-label="복사" onClick={copy}>{done ? <IconCheck size={14} /> : <IconCopy size={14} />}</button>
+      <button type="button" className="ib md-copy" data-code-copy title={done ? t('md.copied') : t('common.copy')} aria-label={t('common.copy')} onClick={copy}>{done ? <IconCheck size={14} /> : <IconCopy size={14} />}</button>
     </div>
   );
 }

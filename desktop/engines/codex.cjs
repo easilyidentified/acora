@@ -8,6 +8,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const { candidates } = require('../../shared/codex-bin.cjs');
 const osx = require('../../shared/os.cjs');
+const { t } = require('../i18n.cjs');
 const { isCmd, exists, run, testScript } = require('./util.cjs');
 
 const INSTALL_PS = 'irm https://chatgpt.com/codex/install.ps1 | iex';
@@ -32,9 +33,9 @@ function loginStatus({ code, out = '', err = '' }) {
 // 상태: { bin, version, loggedIn, apiKey, account } · 못 쓰면 { version: null, error }
 async function checkCodex(bin) {
   // ACORA_TEST_ALLOW_CMD=1은 시험(가짜 codex.cmd) 전용
-  if (isCmd(bin) && process.env.ACORA_TEST_ALLOW_CMD !== '1') return { bin, version: null, loggedIn: false, apiKey: false, error: '쓸 수 없는 설치 (codex.exe 없음)' };
+  if (isCmd(bin) && process.env.ACORA_TEST_ALLOW_CMD !== '1') return { bin, version: null, loggedIn: false, apiKey: false, error: t('desktopCodex.err.unusableInstall') };
   const v = await run(bin, ['--version'], { timeout: 10000 });
-  if (v.code !== 0) return { bin, version: null, loggedIn: false, apiKey: false, error: (v.err || v.out).trim().split(/\r?\n/)[0].slice(0, 120) || '실행 실패' };
+  if (v.code !== 0) return { bin, version: null, loggedIn: false, apiKey: false, error: (v.err || v.out).trim().split(/\r?\n/)[0].slice(0, 120) || t('desktopCodex.err.runFailed') };
   return { bin, version: v.out.trim().split(/\r?\n/)[0], ...loginStatus(await run(bin, ['login', 'status'], { timeout: 10000 })) };
 }
 
@@ -51,7 +52,7 @@ function createInstaller({ ready, onChange }) {
     if (job && job.running) return state(); // 이미 설치 중 → 그 설치에 붙음
     job = { id: ++seq, phase: 'download', running: true, startedAt: Date.now(), attempt: 0, lines: [], timeout: +(process.env.ACORA_TEST_INSTALL_TIMEOUT_MS || 10 * 60 * 1000) };
     const j = job;
-    go(j).catch((e) => { if (job === j) { log('오류: ' + e.message); set({ phase: 'failed', running: false, cause: 'other' }); } });
+    go(j).catch((e) => { if (job === j) { log(t('desktopClaude.err.generic', { message: e.message })); set({ phase: 'failed', running: false, cause: 'other' }); } });
     return state();
   }
   async function steps() {
@@ -62,11 +63,11 @@ function createInstaller({ ready, onChange }) {
   const once = (j, file, args, opts, ms) => new Promise((resolve) => {
     const c = spawn(file, args, opts);
     let timedOut = false;
-    const t = setTimeout(() => { timedOut = true; osx.killTree(c); }, Math.max(1, ms)); // 이 앱이 띄운 설치 프로세스(와 그 자식)만 종료
+    const timer = setTimeout(() => { timedOut = true; osx.killTree(c); }, Math.max(1, ms)); // 이 앱이 띄운 설치 프로세스(와 그 자식)만 종료
     const pipe = (d) => String(d).split(/\r?\n/).filter((s) => s.trim()).forEach((s) => { if (j.phase === 'download') set({ phase: 'install' }); log(s); });
     c.stdout.on('data', pipe); c.stderr.on('data', pipe);
-    c.on('error', (e) => log('실행 실패: ' + e.message));
-    c.on('close', (code) => { clearTimeout(t); resolve({ code: code ?? -1, timedOut }); });
+    c.on('error', (e) => log(t('desktopInstall.log.runFailed', { message: e.message })));
+    c.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? -1, timedOut }); });
   });
   async function go(j) {
     const left = () => j.startedAt + j.timeout - Date.now();
@@ -76,14 +77,14 @@ function createInstaller({ ready, onChange }) {
       set({ phase: 'download', attempt: j.attempt + 1 });
       log('> ' + name);
       const r = await once(j, file, args, opts, left());
-      if (r.timedOut) return fail('timeout', '설치가 ' + Math.round(j.timeout / 60000) + '분 안에 끝나지 않아 중단했습니다');
+      if (r.timedOut) return fail('timeout', t('desktopCodex.err.installTimeout', { v: Math.round(j.timeout / 60000) }));
       if (r.code === 0) { done = true; break; }
-      log('설치 실패 (코드 ' + r.code + ')');
+      log(t('desktopClaude.err.installFailedCode', { code: r.code }));
     }
     if (!done) return set({ phase: 'failed', running: false, cause: 'other' });
     set({ phase: 'verify' });
-    if (await ready()) { log('설치 끝'); return set({ phase: 'done', running: false }); }
-    fail('notfound', '설치는 끝났지만 Codex를 찾지 못함');
+    if (await ready()) { log(t('desktopInstall.log.done')); return set({ phase: 'done', running: false }); }
+    fail('notfound', t('desktopCodex.err.notFoundAfterInstall'));
   }
   return { start, state };
 }
@@ -128,10 +129,10 @@ function setup() {
     apiKey: {
       async save(key) {
         key = String(key || '').trim();
-        if (!/^sk-[\w-]{10,}$/.test(key)) return { ok: false, error: 'API 키 형식이 아님 (sk-로 시작)' };
-        if (!bin) return { ok: false, error: 'Codex를 찾지 못함' };
+        if (!/^sk-[\w-]{10,}$/.test(key)) return { ok: false, error: t('desktopCodex.err.keyFormat') };
+        if (!bin) return { ok: false, error: t('desktopCodex.err.notFound') };
         const r = await run(bin, ['login', '--with-api-key'], { timeout: 20000, input: key + '\n' });
-        return r.code === 0 ? { ok: true } : { ok: false, error: '저장하지 못함 (코드 ' + r.code + ')' };
+        return r.code === 0 ? { ok: true } : { ok: false, error: t('desktopCodex.err.saveFailedCode', { code: r.code }) };
       },
       async clear() { if (bin) await run(bin, ['logout'], { timeout: 20000 }); return { ok: true }; },
     },

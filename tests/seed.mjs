@@ -20,6 +20,12 @@ export async function seedStore(dir, domain) {
   const repo = createRepo({ dataDir: dir, home: homeOf(dir) }), d = await repo.load();
   for (const [k, v] of Object.entries(domain)) if (k !== 'version') d[k] = v;
   await repo.save(d);
+  seedLang(dir);
+}
+// 시험 데이터의 화면 언어 = 한국어 (실제 사용자와 같은 길: 데이터 폴더 settings.json lang. 영어 시험은 설정 API로 바꿈, v15 4-0)
+export function seedLang(dir, lang = 'ko') {
+  const f = path.join(dir, 'settings.json'); let s = {}; try { s = JSON.parse(fs.readFileSync(f, 'utf8')) || {}; } catch {}
+  if (!s.lang) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, JSON.stringify({ ...s, lang })); }
 }
 // 지금 디스크의 도메인 읽기 (서버가 쓴 것 확인용)
 export const readStore = (dir) => createRepo({ dataDir: dir, home: homeOf(dir) }).load({ write: false });

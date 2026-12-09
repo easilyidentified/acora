@@ -32,13 +32,20 @@ import { COMMUNITY } from '../shared/community-config.mjs';
 import { sniffFile } from './media.mjs';
 import { safeGet } from './netguard.mjs';
 import { humanOnly } from './uisecret.mjs';
+import { t, getLang } from '../shared/i18n/index.mjs';
+import { pick } from '../shared/wftr.mjs';
+import { capture } from './telemetry.mjs'; // 익명 사용 통계 (Community 사용 = tried·added 두 곳)
 
 const TTL = 60 * 1000, BODY_MAX = 2 * 1024 * 1024, BUCKET = 'wf-media';
 const FILE_BODY = Math.ceil(WF_FILE_MAX / 3) * 4 + 64 * 1024; // base64 + JSON 여유
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
-const LIST_COLS = 'id,version,title,summary,types,author_id,time_min,time_max,reviewed,likes,tries,map,created_at,skills:pack->skills'; // skills = 꾸러미 속 값을 꺼내 읽음 (칸 따로 없음, v13 D3)
-const SKILL_COLS = 'id,repo,ref,plugin,title,summary,types,stars,likes,tries,created_at';
+const LIST_COLS = 'id,version,title,summary,types,author_id,time_min,time_max,reviewed,likes,tries,map,created_at,tr,skills:pack->skills'; // tr = 번역 (v17, 고르기는 응답 때 pick) · skills = 꾸러미 속 값을 꺼내 읽음 (칸 따로 없음, v13 D3)
+const SKILL_COLS = 'id,repo,ref,plugin,title,summary,types,stars,likes,tries,created_at,tr';
+// 목록 한 쪽 줄 수 = 한 응답 상한 BODY_MAX(2MB) ÷ 한 줄 최대 크기 (평균 어림 아님)
+//   workflow 줄 최대 약 18KB = 지도 노드 41개(약 90B) + 화살표 120개(약 110B) + 제목·요약(한글 3B × 160자) + skills → 2MB ÷ 18KB ≈ 110 → 100줄
+//   skill 줄 최대 1KB 아래 (제목 40·요약 120자·저장소·종류) → 2,000줄이 들어가지만 Supabase 한 번 최대 1,000줄(기본값) → 1,000줄
+const PAGE = { workflows: 100, skills: 1000 };
 export const SKILL_SOURCE = 'community'; // Plugins 목록 출처 id (넣은 기록 catalog.engine · 주소 cat:community:<skill id>)
 // GitHub에서 skill 저장소 찾기 (주소 고정, 로그인 없이 분당 10회). 한도 = 429
 const GH_SEARCH_TTL = 10 * 60 * 1000;
@@ -67,10 +74,10 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
       r = await fetch(base + p, { method, signal: AbortSignal.timeout(bin ? 60000 : 10000),
         headers: { apikey: key, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(bin ? { 'content-type': bin.type, 'x-upsert': 'false' } : body !== undefined ? { 'content-type': 'application/json' } : {}), ...(prefer ? { prefer } : {}) },
         body: bin ? bin.buf : body !== undefined ? JSON.stringify(body) : undefined });
-    } catch { throw err(502, 'COMMUNITY_FETCH_FAILED', '서버에 연결하지 못했어요.'); }
-    const t = await r.text(); if (t.length > BODY_MAX) throw err(502, 'COMMUNITY_FETCH_FAILED', '서버 답이 너무 커요.');
-    let j = null; try { j = t ? JSON.parse(t) : null; } catch { /* 빈 답 */ }
-    if (!r.ok) { const m = str(j?.msg || j?.message || j?.error_description || j?.error, 120); throw Object.assign(err(r.status === 401 || r.status === 403 ? r.status : 502, 'COMMUNITY_FETCH_FAILED', m || `서버가 ${r.status}로 답했어요.`), { upstream: r.status, code: j?.code || j?.error_code }); }
+    } catch { throw err(502, 'COMMUNITY_FETCH_FAILED', t('wfcommunity.err.connectFailed')); }
+    const t_ = await r.text(); if (t_.length > BODY_MAX) throw err(502, 'COMMUNITY_FETCH_FAILED', t('wfcommunity.err.responseTooLarge'));
+    let j = null; try { j = t_ ? JSON.parse(t_) : null; } catch { /* 빈 답 */ }
+    if (!r.ok) { const m = str(j?.msg || j?.message || j?.error_description || j?.error, 120); throw Object.assign(err(r.status === 401 || r.status === 403 ? r.status : 502, 'COMMUNITY_FETCH_FAILED', m || t('wfcommunity.err.serverStatus', { status: r.status })), { upstream: r.status, code: j?.code || j?.error_code }); }
     return j;
   }
   // Storage 공개 파일 읽기 (community: 주소). 10MB 넘으면 거절
@@ -105,59 +112,74 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
     const rows = await sb(`/rest/v1/profiles?select=id,nickname&id=in.(${want.join(',')})`).catch(() => []);
     return new Map((Array.isArray(rows) ? rows : []).map((r) => [r.id, str(r.nickname, 20)]));
   }
+  // 공개된 줄 전부 읽기 (v16 3단계, 상한 없음): id 순으로 한 쪽씩, 둘째 쪽부터 앞 쪽 마지막 id 뒤(keyset) · 덜 찬 쪽 = 끝
+  //   id 순 = 읽는 사이 바뀌지 않음 → 겹침·빠짐 없음 (좋아요 → 최신 순서는 list()의 정렬 한 곳)
+  async function readAll(table, cols, page) {
+    const out = [];
+    for (let last = null; ;) {
+      const rows = await sb(`/rest/v1/${table}?select=${cols}&status=eq.approved&order=id.asc&limit=${page}${last === null ? '' : `&id=gt.${encodeURIComponent(last)}`}`);
+      if (!Array.isArray(rows)) break;
+      out.push(...rows); last = rows[rows.length - 1]?.id;
+      if (rows.length < page || typeof last !== 'string') break;
+    }
+    return out;
+  }
   // 목록 = 카드 정보 (글이 늘어도 응답이 작게). 지도 = map 칸 (packMap으로 다시 거름). 순서 = ♥ → 최신
   let cache = null, cacheAt = 0;
   async function list(fresh) {
     if (!fresh && cache && Date.now() - cacheAt < TTL) return cache;
     // skill 표는 따로 읽어 한 목록으로 (v13). skill 표를 못 읽으면(005 실행 전 등) workflow만
-    const [rows, srows] = await Promise.all([sb(`/rest/v1/workflows?select=${LIST_COLS}&status=eq.approved&order=likes.desc,created_at.desc&limit=200`),
-      sb(`/rest/v1/skills?select=${SKILL_COLS}&status=eq.approved&order=likes.desc,created_at.desc&limit=200`).catch(() => [])]);
+    const [rows, srows] = await Promise.all([readAll('workflows', LIST_COLS, PAGE.workflows), readAll('skills', SKILL_COLS, PAGE.skills).catch(() => [])]);
     const ok = (Array.isArray(rows) ? rows : []), who = await names(ok.map((x) => x.author_id)), num = (v) => Math.max(0, +v || 0);
     const wfs = ok.filter((x) => typeof x?.id === 'string' && PACK_ID.test(x.id) && !/^acora\./.test(x.id) && PACK_VERSION.test(x.version || '') && str(x.title, 41))
       .map((x) => ({ kind: 'workflow', id: x.id, version: x.version, title: str(x.title, 40), summary: str(x.summary, 120), types: cleanTypes(x.types), time: timeOf({ min: x.time_min, max: x.time_max }) || null, author: who.get(x.author_id) || '',
-        reviewed: x.reviewed === true, likes: num(x.likes), tries: num(x.tries), map: packMap(x.map), skills: cleanSkills(x.skills), at: String(x.created_at || '') }));
+        reviewed: x.reviewed === true, likes: num(x.likes), tries: num(x.tries), map: packMap(x.map), skills: cleanSkills(x.skills), tr: x.tr, at: String(x.created_at || '') }));
     const sks = (Array.isArray(srows) ? srows : []).map((x) => ({ c: checkSkill(x), x })).filter(({ c }) => !c.error)
-      .map(({ c, x }) => ({ kind: 'skill', id: c.id, title: c.title, summary: c.summary, types: c.types, repo: c.repo, ref: c.ref, plugin: c.plugin, author: c.repo.split('/')[0], stars: num(x.stars), likes: num(x.likes), tries: num(x.tries), at: String(x.created_at || '') }));
+      .map(({ c, x }) => ({ kind: 'skill', id: c.id, title: c.title, summary: c.summary, types: c.types, repo: c.repo, ref: c.ref, plugin: c.plugin, author: c.repo.split('/')[0], stars: num(x.stars), likes: num(x.likes), tries: num(x.tries), tr: x.tr, at: String(x.created_at || '') }));
     cache = [...wfs, ...sks].sort((a, b) => b.likes - a.likes || b.at.localeCompare(a.at)).map(({ at, ...x }) => x);
     cacheAt = Date.now(); return cache;
   }
+  // 보이는 글 = 앱 언어대로 (v17 pick, 보이는 곳 전부 이 한 곳을 거침). 번역 칸 tr은 밖으로 안 냄
+  const shown = (x) => { const { tr, ...y } = x; return { ...y, ...pick(x, getLang()) }; };
   const LIKES = { workflow: ['likes', 'workflow_id', 'workflows'], skill: ['skill_likes', 'skill_id', 'skills'] }; // 종류 → [좋아요 표, 그 칸, 본 표]
   // skill 하나 전체 (패널): 소개 readme 포함
   async function fullSkill(id) {
     if (typeof id !== 'string' || !PACK_ID.test(id)) throw err(400, 'INVALID_ID');
     needOn();
-    const rows = await sb(`/rest/v1/skills?select=${SKILL_COLS},readme&id=eq.${id}&status=eq.approved`);
-    const x = Array.isArray(rows) && rows[0]; if (!x) throw err(404, 'SKILL_NOT_FOUND', '목록에 없는 skill이에요.');
-    const c = checkSkill(x); if (c.error) throw err(422, 'SKILL_INVALID', `규격에 맞지 않는 skill이에요: ${c.error}`);
-    return { ...c, author: c.repo.split('/')[0], stars: Math.max(0, +x.stars || 0) };
+    const rows = await sb(`/rest/v1/skills?select=${SKILL_COLS},readme,tr_readme&id=eq.${id}&status=eq.approved`);
+    const x = Array.isArray(rows) && rows[0]; if (!x) throw err(404, 'SKILL_NOT_FOUND', t('wfcommunity.err.skillNotFound'));
+    const c = checkSkill(x); if (c.error) throw err(422, 'SKILL_INVALID', t('wfcommunity.err.skillInvalid', { error: c.error }));
+    return { ...c, author: c.repo.split('/')[0], stars: Math.max(0, +x.stars || 0), ...pick({ ...c, tr: x.tr, tr_readme: x.tr_readme }, getLang()) }; // 패널 전용 (설치는 목록 출처 길)
   }
   // Plugins 목록 출처 (v13): 등록된 skill = 받아 넣을 수 있는 목록. 출처 = 등록한 커밋 고정 · 넣으면 설치 횟수 +1 (한 곳)
   const skillSource = () => ({ id: SKILL_SOURCE, label: 'Community',
-    catalog: async () => ({ items: (on ? await list(false).catch(() => []) : []).filter((x) => x.kind === 'skill')
+    catalog: async () => ({ items: (on ? await list(false).catch(() => []) : []).filter((x) => x.kind === 'skill').map(shown)
       .map((s) => ({ id: s.id, name: s.plugin, description: s.summary, market: 'Community', official: false, installs: s.tries, version: '', link: `https://github.com/${s.repo}`, source: `${s.repo}@${s.ref}`, rev: s.ref })), at: null, refreshing: false }),
-    added: (id) => { sb('/rest/v1/rpc/skill_tried', { method: 'POST', body: { sk_id: id } }).then(() => bump(id, 'tries', (n) => n + 1)).catch(() => {}); } });
+    added: (id) => { capture('community_used', { action: 'skill_install' }); sb('/rest/v1/rpc/skill_tried', { method: 'POST', body: { sk_id: id } }).then(() => bump(id, 'tries', (n) => n + 1)).catch(() => {}); } });
   const ghFound = new Map(); // 찾은 말 → {at, github}
   const bump = (id, k, v) => { if (cache) cache = cache.map((x) => (x.id === id ? { ...x, [k]: v(x[k]) } : x)); };
-  const person = (d, as) => { if (typeof as !== 'string' || !(d.people || []).some((x) => x?.handle === as)) throw err(400, 'INVALID_AS', '사용자를 확인할 수 없어요.'); return as; };
-  const needOn = () => { if (!on) throw err(503, 'COMMUNITY_OFF', '서버가 아직 연결되지 않았어요.'); };
+  const person = (d, as) => { if (typeof as !== 'string' || !(d.people || []).some((x) => x?.handle === as)) throw err(400, 'INVALID_AS', t('wfcommunity.err.unknownUser')); return as; };
+  const needOn = () => { if (!on) throw err(503, 'COMMUNITY_OFF', t('wfcommunity.err.serverOff')); };
   const prefs = (d, as) => ({ saved: prefOf(d, 'wfSaved', as), trusted: prefOf(d, 'wfTrust', as) });
   // 남이 만든 꾸러미: 규격 검사 + 작성자 = 서버에 적힌 이름
-  async function fullPack(id) {
+  // 돌려줌 = 꾸러미 원문 (바로 써보기 = 실행 내용 하나). 패널은 shownPack으로 소개 글만 앱 언어대로
+  const shownPack = async (id) => { const { trs, ...p } = await fullPack(id, true); return { ...p, ...pick({ title: p.title, summary: p.summary, readme: p.readme, ...trs }, getLang()) }; }; // 꾸러미 제목·요약 = 줄의 제목·요약 (올리기가 같은 값을 씀)
+  async function fullPack(id, withTr = false) {
     if (typeof id !== 'string' || !PACK_ID.test(id)) throw err(400, 'INVALID_ID');
     needOn();
-    const rows = await sb(`/rest/v1/workflows?select=id,version,author_id,pack&id=eq.${id}&status=eq.approved`);
-    const x = Array.isArray(rows) && rows[0]; if (!x) throw err(404, 'WF_PACK_NOT_FOUND', '목록에 없는 workflow예요.');
+    const rows = await sb(`/rest/v1/workflows?select=id,version,author_id,pack${withTr ? ',tr,tr_readme' : ''}&id=eq.${id}&status=eq.approved`);
+    const x = Array.isArray(rows) && rows[0]; if (!x) throw err(404, 'WF_PACK_NOT_FOUND', t('wfcommunity.err.workflowNotFound'));
     const c = checkPack(x.pack && typeof x.pack === 'object' ? x.pack : {}, { id: x.id, version: x.version });
-    if (c.error) throw err(422, 'WF_PACK_INVALID', `규격에 맞지 않는 workflow예요: ${c.error}`);
-    return { ...c, author: (await names([x.author_id])).get(x.author_id) || '' };
+    if (c.error) throw err(422, 'WF_PACK_INVALID', t('wfcommunity.err.workflowInvalid', { error: c.error }));
+    return { ...c, author: (await names([x.author_id])).get(x.author_id) || '', ...(withTr ? { trs: { tr: x.tr, tr_readme: x.tr_readme } } : {}) };
   }
   // 바로 써보기 (wf-start, workspace.mjs): 신뢰 = 이번에 [신뢰하고 써보기](trust) 또는 '다시 묻지 않음' 목록. 앱 설치의 게시자 신뢰와 같은 모양 (server/apps.mjs PUBLISHER_UNTRUSTED)
   async function startPack(d, as, id, trust) {
-    if (!trust && !prefOf(d, 'wfTrust', as).includes(id)) throw err(409, 'WF_UNTRUSTED', '이 workflow를 신뢰할지 먼저 정해 주세요.');
+    if (!trust && !prefOf(d, 'wfTrust', as).includes(id)) throw err(409, 'WF_UNTRUSTED', t('wfcommunity.err.untrusted'));
     return fullPack(id);
   }
   // 써 본 횟수 +1 (한 곳 = wf-start). 실패해도 시작은 그대로
-  const tried = (id) => sb('/rest/v1/rpc/wf_tried', { method: 'POST', body: { wf_id: id } }).then(() => bump(id, 'tries', (n) => n + 1)).catch(() => {});
+  const tried = (id) => { capture('community_used', { action: 'try' }); return sb('/rest/v1/rpc/wf_tried', { method: 'POST', body: { wf_id: id } }).then(() => bump(id, 'tries', (n) => n + 1)).catch(() => {}); }; // 통계: 사용 횟수가 오르는 곳 하나
 
   // 올라갈 모양 하나 (v9 F1): 빈칸에 채운 값(내 파일 경로 등)은 비움. 올리기와 목록 묶기가 같이 씀
   const uploadPlan = (p) => ({ nodes: p.nodes.map((n) => ({ id: n.id, kind: n.kind, ...(n.name ? { name: n.name } : {}), ...(n.pause ? { pause: true } : {}), ...(n.answer ? { answer: n.answer } : {}), pos: n.pos,
@@ -176,7 +198,7 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
       .filter((x) => { const k = JSON.stringify(uploadPlan(x.p)); if (seen.has(k)) return false; seen.add(k); return true; })
       .sort((a, b) => String(b.p.createdAt).localeCompare(String(a.p.createdAt)));
   };
-  const myPlan = (d, as, planId) => { if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw err(400, 'INVALID_PLAN_ID'); const hit = drafts(d, as).find((x) => x.p.id === planId); if (!hit) throw err(404, 'DRAFT_NOT_FOUND', '올릴 workflow를 찾지 못했어요.'); return hit; };
+  const myPlan = (d, as, planId) => { if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw err(400, 'INVALID_PLAN_ID'); const hit = drafts(d, as).find((x) => x.p.id === planId); if (!hit) throw err(404, 'DRAFT_NOT_FOUND', t('wfcommunity.err.draftNotFound')); return hit; };
   // 임시 저장 (W14): <데이터 폴더>/wf_drafts/<planId>/draft.json {fields, readme} + 같은 폴더의 그림·첨부. 올리면 폴더째 지움
   const draftDir = (planId) => path.join(DRAFTS, planId);
   const readDraft = (planId) => {
@@ -187,7 +209,7 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
   // 임시 저장 쓰기 하나 (v9 G1): 올리기 창 자동 저장(base = 읽은 rev, 다르면 409) · AI 도구 workflow_upload_draft(base 없음 = 지금 것 위에 씀 → 열린 창은 다음 저장 때 409로 최신을 다시 읽음)
   const writeDraft = (planId, { fields, readme }, base) => {
     const j = { fields: cleanFields(fields), readme: checkReadme(readme) }, cur = readDraft(planId)?.rev || 0;
-    if (base !== undefined && base !== cur) throw err(409, 'DRAFT_CHANGED', '다른 곳에서 고친 내용이 있어 다시 읽었어요.');
+    if (base !== undefined && base !== cur) throw err(409, 'DRAFT_CHANGED', t('wfcommunity.err.draftChanged'));
     j.rev = cur + 1;
     fs.mkdirSync(draftDir(planId), { recursive: true });
     const f = path.join(draftDir(planId), 'draft.json'), tmp = `${f}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify(j)); fs.renameSync(tmp, f);
@@ -197,7 +219,7 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
   const nickFor = async (s) => (s ? str((await sb(`/rest/v1/profiles?select=nickname&id=eq.${s.user.id}`, { token: s.access_token }).catch(() => []))?.[0]?.nickname, 20) : '');
   const meOf = async (s) => (s ? { email: s.user.email, nickname: await nickFor(s) } : null);
   const cleanFields = (f) => ({ title: str(f?.title, 40), summary: str(f?.summary, 120), types: cleanTypes(f?.types), time: timeOf(f?.time) || null, skills: cleanSkills(f?.skills) });
-  const checkReadme = (v) => { const r = v == null ? '' : v; if (typeof r !== 'string' || Buffer.byteLength(r) > README_MAX) throw err(400, 'INVALID_README', `소개 글은 ${README_MAX / 1024}KB까지예요.`); return r; };
+  const checkReadme = (v) => { const r = v == null ? '' : v; if (typeof r !== 'string' || Buffer.byteLength(r) > README_MAX) throw err(400, 'INVALID_README', t('wfcommunity.err.readmeTooLarge', { v: README_MAX / 1024 })); return r; };
   // 파일 보내기 (그림 = 화면에 · 첨부 = 내려받기). 앞 바이트가 확장자와 다르면 415
   const sendFile = (res, buf, ext, name) => {
     if (sniffFile(buf, ext) !== ext) { res.writeHead(415, { 'content-type': 'application/json' }); res.end('{"ok":false,"error":"WF_FILE_TYPE"}'); return; }
@@ -231,21 +253,25 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
     if (p === '/api/wf-community' && M === 'GET') {
       const d = await loadDomainStore(), as = person(d, u.searchParams.get('as'));
       if (!on) { sendJson(res, 200, { ok: true, on: false, items: [], ...prefs(d, as), me: null, mine: [] }); return true; }
-      const email = await sess(as, 'email').catch(() => null);
+      // 동시에 묻기 (v16 3단계): 세션 둘 → 목록(→ 설치 상태) · 좋아요 · 내 글 · 닉네임 (서로 기다리지 않음). 목록 실패만 error, 나머지 실패 = 빈 값
+      const [email, ls] = await Promise.all([sess(as, 'email').catch(() => null), likeSess(as, false).catch(() => null)]);
+      const me = meOf(email).catch(() => null);
       try {
-        const items = await list(u.searchParams.get('fresh') === '1');
-        const ls = await likeSess(as, false).catch(() => null);
-        const liked = new Set(ls ? (await Promise.all(Object.values(LIKES).map(([t, c]) => sb(`/rest/v1/${t}?select=${c}`, { token: ls.access_token }).then((r) => (r || []).map((x) => x[c])).catch(() => [])))).flat() : []);
-        const inst = (await plugins()?.installedFrom(SKILL_SOURCE).catch(() => null)) || new Map(); // 이 PC에 넣은 skill (기억한 목록에 섞지 않고 답할 때마다 읽음)
-        const mine = email ? ((await sb(`/rest/v1/workflows?select=id,title,status,review_note&author_id=eq.${email.user.id}&order=created_at.desc`, { token: email.access_token }).catch(() => [])) || [])
-          .map((x) => ({ id: x.id, title: x.title, status: x.status, note: x.review_note || '' })) : [];
-        sendJson(res, 200, { ok: true, on: true, items: items.map((x) => ({ ...x, liked: liked.has(x.id), ...(x.kind === 'skill' ? { installed: inst.has(x.id), update: !!inst.get(x.id)?.update } : {}) })), ...prefs(d, as), me: await meOf(email), mine });
-      } catch (e) { sendJson(res, 200, { ok: true, on: true, items: [], ...prefs(d, as), me: await meOf(email).catch(() => null), mine: [], error: e.reason || '목록을 읽지 못했어요.' }); }
+        const items_ = list(u.searchParams.get('fresh') === '1');
+        const [items, liked, inst, mine] = await Promise.all([
+          items_,
+          Promise.all(ls ? Object.values(LIKES).map(([t, c]) => sb(`/rest/v1/${t}?select=${c}`, { token: ls.access_token }).then((r) => (r || []).map((x) => x[c])).catch(() => [])) : []).then((r) => new Set(r.flat())),
+          items_.then(() => plugins()?.installedFrom(SKILL_SOURCE)).catch(() => null).then((m) => m || new Map()), // 이 PC에 넣은 skill (기억한 목록에 섞지 않고 답할 때마다 읽음). 새 판 판정이 방금 받은 목록을 읽음 → 목록 뒤에 (주고받기 없음)
+          email ? sb(`/rest/v1/workflows?select=id,title,status,review_note&author_id=eq.${email.user.id}&order=created_at.desc`, { token: email.access_token }).catch(() => [])
+            .then((r) => (r || []).map((x) => ({ id: x.id, title: x.title, status: x.status, note: x.review_note || '' }))) : [],
+        ]);
+        sendJson(res, 200, { ok: true, on: true, items: items.map((x) => ({ ...shown(x), liked: liked.has(x.id), ...(x.kind === 'skill' ? { installed: inst.has(x.id), update: !!inst.get(x.id)?.update } : {}) })), ...prefs(d, as), me: await me, mine });
+      } catch (e) { sendJson(res, 200, { ok: true, on: true, items: [], ...prefs(d, as), me: await me, mine: [], error: e.reason || t('wfcommunity.err.listFailed') }); }
       return true;
     }
     if (p === '/api/wf-community/pack' && M === 'GET') {
       person(await loadDomainStore(), u.searchParams.get('as'));
-      sendJson(res, 200, { ok: true, pack: await fullPack(u.searchParams.get('id')) }); return true;
+      sendJson(res, 200, { ok: true, pack: await shownPack(u.searchParams.get('id')) }); return true;
     }
     if (p === '/api/wf-community/skill' && M === 'GET') {
       person(await loadDomainStore(), u.searchParams.get('as'));
@@ -261,13 +287,13 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
         if (ghFound.size >= 50) ghFound.delete(ghFound.keys().next().value);
         ghFound.set(q, { at: Date.now(), github });
         sendJson(res, 200, { ok: true, github });
-      } catch (e) { sendJson(res, 200, { ok: true, github: [], error: e.statusCode === 429 ? 'GitHub 찾기를 잠시 쉬어요. 1분 뒤 다시 해 주세요.' : 'GitHub에서 찾지 못했어요.' }); }
+      } catch (e) { sendJson(res, 200, { ok: true, github: [], error: e.statusCode === 429 ? t('wfcommunity.err.githubRateLimit') : t('wfcommunity.err.githubFailed') }); }
       return true;
     }
     if (p === '/api/wf-community/drafts' && M === 'GET') {
       const d = await loadDomainStore(), as = person(d, u.searchParams.get('as'));
       sendJson(res, 200, { ok: true, drafts: drafts(d, as).map(({ c, p: pl }) => ({ convId: c.id, convTitle: c.title, projectId: c.projectId || null, planId: pl.id, at: pl.createdAt,
-        steps: pl.nodes.filter((n) => n.kind === 'step' || !n.kind).map((n) => n.name || n.items?.find((i) => i.text?.trim())?.text?.slice(0, 30) || '단계'), plan: { nodes: pl.nodes, edges: pl.edges || [] } })) });
+        steps: pl.nodes.filter((n) => n.kind === 'step' || !n.kind).map((n) => n.name || n.items?.find((i) => i.text?.trim())?.text?.slice(0, 30) || t('wfcommunity.stepFallback')), plan: { nodes: pl.nodes, edges: pl.edges || [] } })) });
       return true;
     }
     if (p === '/api/wf-community/draft' && M === 'GET') {
@@ -284,9 +310,9 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
     if (p === '/api/wf-community/draft/file') {
       const { p: pl } = myPlan(d, as, b.planId);
       const buf = Buffer.from(typeof b.data === 'string' ? b.data : '', 'base64'); if (!buf.length) throw err(400, 'EMPTY_FILE');
-      if (buf.length > WF_FILE_MAX) throw err(413, 'WF_FILE_TOO_LARGE', `파일은 ${WF_FILE_MAX / 1024 / 1024}MB까지예요.`);
+      if (buf.length > WF_FILE_MAX) throw err(413, 'WF_FILE_TOO_LARGE', t('wfcommunity.err.fileTooLarge', { v: WF_FILE_MAX / 1024 / 1024 }));
       const given = String(b.name || '').toLowerCase().split('.').pop().replace(/^jpeg$/, 'jpg'), ext = sniffFile(buf, given);
-      if (!ext) throw err(415, 'WF_FILE_TYPE', '그림·pdf·xlsx·csv·docx·pptx만 넣을 수 있어요.');
+      if (!ext) throw err(415, 'WF_FILE_TYPE', t('wfcommunity.err.fileType'));
       const name = `${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}.${ext}`;
       fs.mkdirSync(draftDir(pl.id), { recursive: true }); fs.writeFileSync(path.join(draftDir(pl.id), name), buf);
       sendJson(res, 200, { ok: true, addr: `draft:${pl.id}/${name}`, name, image: WF_IMAGES.includes(ext) }); return true;
@@ -294,9 +320,9 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
     // 올리기 창 '쓰는 skill': 고른 GitHub 저장소에 스킬이 있는지 (받아서 세기만, 넣지 않음 · 실행 없음). 받기 = 사람·바탕화면 앱 화면만 (Plugins 미리 보기와 같음)
     if (p === '/api/wf-community/skill-check') {
       humanOnly(req, { desktop: true });
-      if (typeof b.repo !== 'string' || !SKILL_REPO.test(b.repo)) throw err(400, 'INVALID_REPO', 'GitHub 저장소를 확인해 주세요.');
+      if (typeof b.repo !== 'string' || !SKILL_REPO.test(b.repo)) throw err(400, 'INVALID_REPO', t('wfcommunity.err.invalidRepo'));
       const n = (await plugins().peek(b.repo.toLowerCase())).skills;
-      if (!n) throw err(422, 'SKILL_REPO_EMPTY', 'SKILL.md가 있는 저장소만 넣을 수 있어요.');
+      if (!n) throw err(422, 'SKILL_REPO_EMPTY', t('wfcommunity.err.repoNoSkill'));
       sendJson(res, 200, { ok: true, skills: n }); return true;
     }
     needOn();
@@ -313,22 +339,22 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
       sendJson(res, 200, { ok: true, liked: b.liked, likes }); return true;
     }
     if (p === '/api/wf-community/login') {
-      const email = str(b.email, 254).toLowerCase(); if (!EMAIL.test(email)) throw err(400, 'INVALID_EMAIL', '이메일 주소를 확인해 주세요.');
+      const email = str(b.email, 254).toLowerCase(); if (!EMAIL.test(email)) throw err(400, 'INVALID_EMAIL', t('wfcommunity.err.invalidEmail'));
       await sb('/auth/v1/otp', { method: 'POST', body: { email, create_user: true } });
       sendJson(res, 200, { ok: true }); return true;
     }
     if (p === '/api/wf-community/verify') {
       const email = str(b.email, 254).toLowerCase(), code = str(b.code, 10);
-      if (!EMAIL.test(email) || !/^\d{6,10}$/.test(code)) throw err(400, 'INVALID_CODE', '메일로 받은 숫자 코드를 넣어 주세요.');
+      if (!EMAIL.test(email) || !/^\d{6,10}$/.test(code)) throw err(400, 'INVALID_CODE', t('wfcommunity.err.codeFormat'));
       let s; try { s = await sb('/auth/v1/verify', { method: 'POST', body: { type: 'email', email, token: code } }); }
-      catch (e) { if (e.upstream >= 400 && e.upstream < 500) throw err(400, 'INVALID_CODE', '코드가 맞지 않거나 시간이 지났어요.'); throw e; }
+      catch (e) { if (e.upstream >= 400 && e.upstream < 500) throw err(400, 'INVALID_CODE', t('wfcommunity.err.codeWrong')); throw e; }
       setSess(as, 'email', s); sendJson(res, 200, { ok: true, me: { email: s.user?.email || email, nickname: await nickFor(keep(s)) } }); return true;
     }
     if (p === '/api/wf-community/nickname') { // 닉네임 정하기·바꾸기 (v9 B1): 내 profiles 행 넣기 또는 고치기. 같은 이름·금지 이름은 Supabase 규칙이 막고 여기서는 코드만 바꿔 줌
-      const s = await sess(as, 'email'); if (!s) throw err(401, 'LOGIN_REQUIRED', '이메일로 로그인해 주세요.');
-      const n = nickOf(b.nickname); if (n.error) throw err(400, n.error, n.error === 'NICK_RESERVED' ? '쓸 수 없는 닉네임이에요.' : '닉네임은 2~20자예요.');
+      const s = await sess(as, 'email'); if (!s) throw err(401, 'LOGIN_REQUIRED', t('wfcommunity.err.loginRequired'));
+      const n = nickOf(b.nickname); if (n.error) throw err(400, n.error, n.error === 'NICK_RESERVED' ? t('wfcommunity.err.nickReserved') : t('wfcommunity.err.nickLength'));
       try { await sb('/rest/v1/profiles?on_conflict=id', { method: 'POST', token: s.access_token, prefer: 'resolution=merge-duplicates,return=minimal', body: { id: s.user.id, nickname: n.nick } }); }
-      catch (e) { if (e.code === '23505') throw err(409, 'NICK_TAKEN', '이미 쓰는 닉네임이에요.'); if (e.code === '23514') throw err(400, 'NICK_RESERVED', '쓸 수 없는 닉네임이에요.'); throw e; }
+      catch (e) { if (e.code === '23505') throw err(409, 'NICK_TAKEN', t('wfcommunity.err.nickTaken')); if (e.code === '23514') throw err(400, 'NICK_RESERVED', t('wfcommunity.err.nickReserved')); throw e; }
       cache = null; // 목록 이름이 바로 바뀌게
       sendJson(res, 200, { ok: true, me: { email: s.user.email, nickname: n.nick } }); return true;
     }
@@ -339,27 +365,27 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
     }
     // 올리기 (W15): 소개 속 draft: 파일 → Storage wf-media/<사용자>/<꾸러미>/<n>.<확장자> (내 토큰) → community:로 바꿈 → 행 (pack·map·types)
     if (p === '/api/wf-community/upload') {
-      const s = await sess(as, 'email'); if (!s) throw err(401, 'LOGIN_REQUIRED', '올리려면 이메일로 로그인해 주세요.');
-      const hit = drafts(d, as).find((x) => x.c.id === b.convId && x.p.id === b.planId); if (!hit) throw err(404, 'DRAFT_NOT_FOUND', '올릴 workflow를 찾지 못했어요.');
-      if (!(await nickFor(s))) throw err(409, 'NICKNAME_REQUIRED', '닉네임을 먼저 정해 주세요.'); // B3 (Supabase insert guard와 같은 조건, 한 줄 오류를 먼저)
+      const s = await sess(as, 'email'); if (!s) throw err(401, 'LOGIN_REQUIRED', t('wfcommunity.err.loginToPublish'));
+      const hit = drafts(d, as).find((x) => x.c.id === b.convId && x.p.id === b.planId); if (!hit) throw err(404, 'DRAFT_NOT_FOUND', t('wfcommunity.err.draftNotFound'));
+      if (!(await nickFor(s))) throw err(409, 'NICKNAME_REQUIRED', t('wfcommunity.err.nickRequired')); // B3 (Supabase insert guard와 같은 조건, 한 줄 오류를 먼저)
       const title = str(b.title, 41), time = timeOf(b.time);
-      if (!title || title.length > 40) throw err(400, 'INVALID_TITLE', '제목은 1~40자예요.');
-      if (time === false) throw err(400, 'INVALID_TIME', '평균 소요 시간(분)을 확인해 주세요. 1~600분, 앞 칸 ≤ 뒤 칸');
+      if (!title || title.length > 40) throw err(400, 'INVALID_TITLE', t('wfcommunity.err.titleLength'));
+      if (time === false) throw err(400, 'INVALID_TIME', t('wfcommunity.err.invalidTime'));
       const readme = checkReadme(b.readme);
       const id = `u${s.user.id.replace(/-/g, '').slice(0, 8)}.w${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
       // 소개 속 초안 파일: 같은 주소는 한 번만 올림. 없는 파일 = 400 (깨진 그림을 올리지 않게)
       const files = new Map();
       for (const raw of new Set(readme.match(ADDR_IN_TEXT) || [])) {
         const a = addrOf(raw); if (a?.kind !== 'draft') continue;
-        let buf; try { buf = fs.readFileSync(path.join(DRAFTS, ...a.value.split('/'))); } catch { throw err(400, 'DRAFT_FILE_NOT_FOUND', `소개 글의 파일을 찾지 못했어요: ${a.value.split('/').pop()}`); }
+        let buf; try { buf = fs.readFileSync(path.join(DRAFTS, ...a.value.split('/'))); } catch { throw err(400, 'DRAFT_FILE_NOT_FOUND', t('wfcommunity.err.draftFileNotFound', { pop: a.value.split('/').pop() })); }
         files.set(raw, { buf, ext: a.ext, key: `${s.user.id}/${id}/${files.size + 1}.${a.ext}` });
       }
       // 빈칸에 채웠던 값(내 파일 경로 등)은 비우고 보냄 (uploadPlan). 그 밖의 단계 글은 사람이 올리기 화면에서 보고 고침
       const plan = uploadPlan(hit.p);
       const raw = { id, version: '1.0.0', title, summary: str(b.summary, 120), types: cleanTypes(b.types), time, plan, skills: cleanSkills(b.skills),
         readme: readme.replace(ADDR_IN_TEXT, (a) => (files.has(a) ? `community:${files.get(a).key}` : a)) };
-      const c = checkPack(raw, { id, version: '1.0.0' }); if (c.error) throw err(400, 'WF_PACK_INVALID', `올릴 수 없는 workflow예요: ${c.error}`);
-      if (Buffer.byteLength(JSON.stringify(raw)) > PACK_MAX) throw err(400, 'WF_PACK_TOO_LARGE', '단계 글이 너무 길어요.');
+      const c = checkPack(raw, { id, version: '1.0.0' }); if (c.error) throw err(400, 'WF_PACK_INVALID', t('wfcommunity.err.cantPublish', { error: c.error }));
+      if (Buffer.byteLength(JSON.stringify(raw)) > PACK_MAX) throw err(400, 'WF_PACK_TOO_LARGE', t('wfcommunity.err.packTooLarge'));
       for (const f of files.values()) await sb(`/storage/v1/object/${BUCKET}/${f.key}`, { method: 'POST', token: s.access_token, bin: { type: WF_FILES[f.ext], buf: f.buf } });
       await sb('/rest/v1/workflows', { method: 'POST', token: s.access_token, prefer: 'return=minimal',
         body: { id, version: '1.0.0', title, summary: raw.summary, types: c.types, time_min: time?.min ?? null, time_max: time?.max ?? null, pack: raw, map: packMap(c.plan) } }); // author_name·industries·step_names 칸은 옛 앱용으로 남음 (안 씀, 이름 = profiles)
@@ -376,5 +402,5 @@ export function createWfCommunity({ loadDomainStore, mutateDomain, sendSseTo, da
     if (!hit || (convId && hit.c.id !== convId)) throw err(404, 'DRAFT_NOT_FOUND', '이 대화에 올릴 workflow가 없음 (workflow_draft로 먼저 보여 주거나 주인이 보낸 workflow가 있어야 함)');
     return { planId: hit.p.id, rev: writeDraft(hit.p.id, { fields, readme }) };
   }
-  return { route, items: async () => (on ? list(false) : []), startPack, tried, aiDraft, skillSource };
+  return { route, items: async () => (on ? (await list(false)).map(shown) : []), startPack, tried, aiDraft, skillSource };
 }

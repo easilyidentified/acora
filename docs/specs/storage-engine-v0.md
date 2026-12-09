@@ -73,10 +73,10 @@
 ### 2-4. P1에서 실제로 만든 것 (11-30, 설계와 다른 점)
 
 - 코드: `server/store/` (paths · repo · migrations). 바깥 약속(`loadDomainStore`·`mutateDomain`)과 API 모양은 그대로, 밑의 저장만 바꿈 → 기존 시험이 회귀 그물
-- 메모리 = `memory\MEMORY.md` 한 파일. 사용자가 올린 자료 = `files\자료\` (Claude `--add-dir`). 작업 폴더 = `files\` (agent.folder를 고르면 그 폴더)
+- 메모리 = `memory\` 폴더 (v18: 목차 `MEMORY.md` + 주제 파일, Claude Code auto memory 방식. 엔진이 씀, 폴더 = `autoMemoryDirectory`). 사용자가 올린 자료 = `files\자료\` (Claude `--add-dir`). 작업 폴더 = `files\` (agent.folder를 고르면 그 폴더)
 - 기본 비서(agent 없음) 작업 폴더 = `문서\Acora\files\`
 - 지운 agent = `문서\Acora\.deleted\<이름> <시각>\`로 옮김 (작업 파일 보존, 앱이 지우지 않음). 아티팩트를 지우면 그 폴더는 지움 (전과 같음)
-- workflow 파일 = `{schema, id, title, plan}` (id = Automation id). `automations.json` = `{schema, items:[{id, owner, agentId, convId, enabled, nextAt, lastRun, createdAt, updatedAt, workflow:'agents/<이름>/workflows/<이름>.json'}]}`. 읽을 때 id로 이음. workflow 파일이 없으면 기록은 지우지 않고 남김 (plan 없음 = 실행 안 됨, 파일을 되살리면 이어짐)
+- workflow 파일 = `{schema, id, title, plan}` (id = Automation id). `automations.json` = `{schema, items:[{id, owner, agentId, convId, enabled, nextAt, runs, createdAt, updatedAt, workflow:'agents/<이름>/workflows/<이름>.json'}]}`. 읽을 때 id로 이음. workflow 파일이 없으면 기록은 지우지 않고 남김 (plan 없음 = 실행 안 됨, 파일을 되살리면 이어짐). v16: 두 파일 schema 2 (workflow 시작점 when = {rules:[…]} · runs = 최근 7일 실행 줄, 옛 lastRun·규칙 하나는 시작 때 server/store/migrations.mjs가 옮김)
 - 대화 목록 `index.json` = 대화 기록 전체(계획 plans·실행 run 포함). 글 `.jsonl` 한 줄 = `{schema, …글}`, 고침·지움(`{id,_deleted}`)도 덧붙임 → 읽을 때 id마다 마지막 기록. approvals·proposals도 같은 방식
 - `state.json` = 도메인에서 묶음(agents·convs·messages·dashboards·automations·approvals·proposals)을 뺀 나머지 전부 (people · wfSaved · wfTabs …). `wfTabs`는 Workflows 화면이 아직 쓰므로 남김
 - `settings.json`(권한 모드·생성형 UI)은 그대로 (state.json으로 합치지 않음). Community에서 받은 workflow는 지금처럼 `데이터 폴더\workflows\<id>\<버전>\` (팩 형식이 달라 사용자 자산 workflows와 섞지 않음, 나중)
@@ -91,7 +91,8 @@
 
 | 무엇 | 원본 | 엔진에 넣는 방법 |
 |---|---|---|
-| 지침 + 메모리 | `지침.md` + `memory\` | 대화를 열 때 시스템 지시로 (Claude `--append-system-prompt`, 그 밖 엔진은 그 엔진의 시스템 지시 칸) |
+| 지침 | `지침.md` | 대화를 열 때 시스템 지시로 (Claude `--append-system-prompt`, 그 밖 엔진은 그 엔진의 시스템 지시 칸) |
+| 메모리 (v18) | `memory\` | 엔진 자체 메모리에 맡김 (Claude = `--settings autoMemoryDirectory`, 엔진 약속 `capabilities().memory`. 없는 엔진 = agent 메모리 없음) |
 | 앱 도구 (workflow_draft·automation_*·workflow_resume …) | Acora 내장 MCP | 대화를 열 때 MCP로 연결 |
 | 외부 도구 (Notion·Slack …) | `capabilities\mcp.json` | 같은 목록을 엔진별 MCP 설정 형식으로 바꿔 대화마다 넣음 |
 | 스킬 | `capabilities\skills\` | 엔진이 스킬을 지원하면 그 경로·옵션으로, 아니면 필요할 때 설명서를 대화에 붙임 |

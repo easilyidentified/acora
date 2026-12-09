@@ -1,7 +1,8 @@
 import React, { createContext, useEffect, useRef, useState } from 'react';
 import { IconAnswer, IconAnswerShort, IconAnswerNone, IconCheck, IconDown } from './icons.jsx';
 import { ANSWER } from '../../shared/terms.mjs';
-import { ITEM_MENU, itemMenuValue, itemName, itemType } from '../../shared/plan.mjs';
+import { itemMenu, itemMenuValue, itemName, itemType } from '../../shared/plan.mjs';
+import { t } from '../../shared/i18n/index.mjs';
 
 // workflow 편집기 공용 조각 (11-29 Track I): 캔버스 노드(Plan.jsx)·화살표(PlanEdge.jsx)·목록 보기(ListView.jsx)가 같이 씀
 export const PlanCtx = createContext(null);
@@ -11,7 +12,7 @@ export const tagText = (it) => (itemType(it.type) === 'blank' ? it.label || item
 export const tagPatch = (v) => (v === 'blank?' ? { type: 'blank', optional: true } : v === 'blank' ? { type: 'blank', optional: false } : { type: v, optional: undefined });
 // 칸 태그 버튼 (노드·목록 보기): 누르면 편집기의 태그 메뉴 (ed.openTag, Plan.jsx Editor). 보기 전용이면 이름만
 export function TagButton({ id, i, it, ed, className }) {
-  const nm = itemName(it), tip = ITEM_MENU.find((m) => m.value === itemMenuValue(it)).desc;
+  const nm = itemName(it), tip = itemMenu().find((m) => m.value === itemMenuValue(it)).desc;
   if (ed.readOnly || !ed.openTag) return <span className={`${className} ro`} data-plan-type={itemMenuValue(it)} title={tip}>{nm}</span>;
   return <button type="button" className={`${className} nodrag`} data-plan-type={itemMenuValue(it)} title={tip} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); ed.openTag(id, i, e.currentTarget); }}>{nm}<IconDown size={10} /></button>;
 }
@@ -20,7 +21,7 @@ export function TagMenu({ at, it, onPick, menuRef }) {
   const cur = itemMenuValue(it);
   return (
     <div className="pl-menu pl-tag-menu" role="menu" data-plan-tag-menu ref={menuRef} style={{ left: at.x, top: at.y }}>
-      {ITEM_MENU.map((m) => (
+      {itemMenu().map((m) => (
         <button key={m.value} type="button" role="menuitemradio" aria-checked={cur === m.value} data-plan-tag-pick={m.value} title={m.desc} onClick={() => onPick(m.value)}>
           {m.name}{cur === m.value && <span className="pl-ans-ck"><IconCheck size={12} /></span>}</button>
       ))}
@@ -44,7 +45,7 @@ export const ANS_ICON = { '': IconAnswer, short: IconAnswerShort, none: IconAnsw
 export const ANS_KEYS = Object.keys(ANSWER);
 // 노드 머리 말풍선 (단계만): 늘 보임 · 기본 = 흐리게 · 누르면 그 노드의 답변 형식 메뉴 (ed.openAns, Plan.jsx Editor). 보기 전용이면 표시만
 export function AnsBubble({ id, node, ed, className = 'pl-ans' }) {
-  const v = node.answer || '', Ic = ANS_ICON[v], tip = `답변 형식 · ${ANSWER[v].name}`;
+  const v = node.answer || '', Ic = ANS_ICON[v], tip = t('planShared.answerFormatNamed', { name: ANSWER[v].name });
   if (ed.readOnly || !ed.openAns) return <span className={`${className} ${v ? 'set' : ''}`} data-plan-ans={v} title={tip} aria-label={tip}><Ic size={13} /></span>;
   return <button type="button" className={`${className} nodrag ${v ? 'set' : ''}`} data-plan-ans={v} title={tip} aria-label={tip} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); ed.openAns([id], e.currentTarget); }}><Ic size={13} /></button>;
 }

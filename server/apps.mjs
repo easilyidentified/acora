@@ -33,6 +33,7 @@ import { privateHost } from './netguard.mjs';
 import { cleanRel, MIME, extOf, STATIC_EXT } from './blockimport.mjs';
 import { uiCaller, humanOnly, APP_HEADER } from './uisecret.mjs';
 import { fetchGithub, readZipPackage, readLocalFolder, checkPackage } from './appinstall.mjs';
+import { t } from '../shared/i18n/index.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const OFFICIAL_DIR = path.join(ROOT, 'apps', 'built');
@@ -49,32 +50,32 @@ const newer = (a, b) => { const x = semver(a), y = semver(b); for (let i = 0; i 
 // app.json 검사 (설치 화면 L5도 씀). 통과하면 정리한 선언, 아니면 { error }
 export function checkManifest(m, { official = false, id = null, version = null } = {}) {
   const bad = (why) => ({ error: why });
-  if (!m || typeof m !== 'object' || Array.isArray(m)) return bad('app.json이 객체가 아님');
-  if (typeof m.id !== 'string' || m.id.length > 80 || !APP_ID.test(m.id)) return bad('id 형식 (소문자·숫자·점·하이픈, 2단 이상)');
-  if (id && m.id !== id) return bad('id가 폴더 이름과 다름');
-  if (!official && /^acora\./.test(m.id)) return bad('acora.* 는 공식 앱만');
-  if (typeof m.version !== 'string' || !APP_VERSION.test(m.version)) return bad('version 형식 (1.0.0)');
-  if (version && m.version !== version) return bad('version이 폴더 이름과 다름');
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return bad(t('apps.err.manifestNotObject'));
+  if (typeof m.id !== 'string' || m.id.length > 80 || !APP_ID.test(m.id)) return bad(t('apps.err.idFormat'));
+  if (id && m.id !== id) return bad(t('apps.err.idFolderMismatch'));
+  if (!official && /^acora\./.test(m.id)) return bad(t('apps.err.acoraReserved'));
+  if (typeof m.version !== 'string' || !APP_VERSION.test(m.version)) return bad(t('apps.err.versionFormat'));
+  if (version && m.version !== version) return bad(t('apps.err.versionFolderMismatch'));
   const name = typeof m.name === 'string' ? m.name.trim() : '';
-  if (!name || name.length > 40) return bad('name 1~40자');
+  if (!name || name.length > 40) return bad(t('apps.err.nameLength'));
   const entry = m.entry === undefined ? 'index.html' : cleanRel(m.entry);
-  if (!entry || !/\.html?$/i.test(entry)) return bad('entry는 패키지 안 html');
+  if (!entry || !/\.html?$/i.test(entry)) return bad(t('apps.err.entryHtml'));
   const icon = m.icon === undefined || m.icon === '' ? '' : cleanRel(m.icon);
-  if (icon === null) return bad('icon 경로');
+  if (icon === null) return bad(t('apps.err.iconPath'));
   const perms = m.permissions === undefined ? [] : m.permissions;
-  if (!Array.isArray(perms) || perms.length > 20) return bad('permissions 목록');
+  if (!Array.isArray(perms) || perms.length > 20) return bad(t('apps.err.permissionsList'));
   const permissions = [];
   for (const p of perms) {
-    if (!p || !APP_PERMS.includes(p.name)) return bad(`모르는 권한 ${String(p?.name).slice(0, 40)}`);
+    if (!p || !APP_PERMS.includes(p.name)) return bad(t('apps.err.unknownPermission', { name: String(p?.name).slice(0, 40) }));
     const why = typeof p.why === 'string' ? p.why.trim() : '';
-    if (!why || [...why].length > 60) return bad(`권한 ${p.name}: why 1~60자`);
-    if (permissions.some((x) => x.name === p.name)) return bad(`권한 ${p.name} 중복`);
+    if (!why || [...why].length > 60) return bad(t('apps.err.permissionWhy', { name: p.name }));
+    if (permissions.some((x) => x.name === p.name)) return bad(t('apps.err.permissionDuplicate', { name: p.name }));
     permissions.push({ name: p.name, why });
   }
-  if (m.style !== undefined && (typeof m.style !== 'string' || [...m.style].length > 500)) return bad('style 500자 이하');
+  if (m.style !== undefined && (typeof m.style !== 'string' || [...m.style].length > 500)) return bad(t('apps.err.styleLength'));
   const allow = m.network?.allow === undefined ? [] : m.network.allow;
-  if (!Array.isArray(allow) || allow.length > NET_MAX) return bad(`network.allow ${NET_MAX}곳 이하`);
-  for (const o of allow) if (!originOk(o) || privateHost(new URL(o).hostname)) return bad(`network.allow 주소 ${String(o).slice(0, 80)} (https 출처만, 내 PC·사설망 거부)`);
+  if (!Array.isArray(allow) || allow.length > NET_MAX) return bad(t('apps.err.networkAllowCount', { NET_MAX }));
+  for (const o of allow) if (!originOk(o) || privateHost(new URL(o).hostname)) return bad(t('apps.err.networkAllowAddress', { o: String(o).slice(0, 80) }));
   return { id: m.id, name, version: m.version, entry, icon, permissions, allow: [...allow],
     description: typeof m.description === 'string' ? m.description.slice(0, 300) : '', style: m.style || '', author: typeof m.author === 'string' ? m.author.slice(0, 80) : '' };
 }
@@ -205,7 +206,7 @@ export function createApps({ loadDomainStore, dataDir, workspace }) {
     const u = readJson(usageFile, {}), day = today(), counts = u.day === day && u.counts && typeof u.counts === 'object' ? u.counts : {};
     if ((counts[a.id] || 0) >= DAILY_SEND_MAX) {
       if (counts[a.id] === DAILY_SEND_MAX) { counts[a.id]++; writeJson(usageFile, { day, counts }); logAct(a.id, 'limit', { limit: DAILY_SEND_MAX }); } // 처음 넘을 때 한 번만 기록
-      throw err(429, 'APP_DAILY_LIMIT', `이 앱은 오늘 agent에게 ${DAILY_SEND_MAX}번 보냈어요.`);
+      throw err(429, 'APP_DAILY_LIMIT', t('apps.err.dailyLimit', { DAILY_SEND_MAX }));
     }
     counts[a.id] = (counts[a.id] || 0) + 1; writeJson(usageFile, { day, counts });
   }
@@ -223,7 +224,7 @@ export function createApps({ loadDomainStore, dataDir, workspace }) {
     'storage.set': (a, p) => withStore(a.id, (s) => {
       key(p.key); if (p.value === undefined) throw err(400, 'INVALID_VALUE');
       const next = { ...s, [p.key]: p.value }, text = JSON.stringify(next);
-      if (Buffer.byteLength(text) > STORAGE_MAX) throw err(413, 'STORAGE_FULL', '앱 저장 공간(5MB)이 꽉 찼어요.');
+      if (Buffer.byteLength(text) > STORAGE_MAX) throw err(413, 'STORAGE_FULL', t('apps.err.storageFull'));
       writeJson(storeFile(a.id), next); return { ok: true };
     }),
     'storage.remove': (a, p) => withStore(a.id, (s) => { key(p.key); if (Object.hasOwn(s, p.key)) { delete s[p.key]; writeJson(storeFile(a.id), s); } return { ok: true }; }),
@@ -231,13 +232,13 @@ export function createApps({ loadDomainStore, dataDir, workspace }) {
     'agent.list': (a, p, { d, as }) => ({ agents: (d.agents || []).filter((x) => x.owner === as).map((x) => ({ id: x.id, name: x.name, avatar: x.avatarV ? `/api/agents/${x.id}/avatar?v=${x.avatarV}` : null, default: !!x.autoDefault, talk: a.permissions.includes('agent.talk') && agentOk(a, x.id) })) }),
     'conv.create': async (a, p, { d, as }) => {
       const ag = myAgent(d, as, p.agentId);
-      if (!agentOk(a, ag.id)) throw err(403, 'AGENT_NOT_ALLOWED', '이 앱은 그 agent에게 말을 걸 수 없어요.');
+      if (!agentOk(a, ag.id)) throw err(403, 'AGENT_NOT_ALLOWED', t('apps.err.agentNotAllowed'));
       const title = (typeof p.title === 'string' && p.title.replace(/\s+/g, ' ').trim().slice(0, 60)) || a.name;
       return { conv: convOut(await workspace.newConv(as, ag.id, title, { app: a.id, appSource: a.source })) };
     },
     'conv.send': async (a, p, { d, as }) => {
       const c = appConv(d, a, as, p.convId);
-      if (!c.projectId || !agentOk(a, c.projectId)) throw err(403, 'AGENT_NOT_ALLOWED', '이 앱은 그 agent에게 말을 걸 수 없어요.'); // 만든 뒤 허락을 거뒀으면 막음
+      if (!c.projectId || !agentOk(a, c.projectId)) throw err(403, 'AGENT_NOT_ALLOWED', t('apps.err.agentNotAllowed')); // 만든 뒤 허락을 거뒀으면 막음
       const text = typeof p.text === 'string' ? p.text.trim() : '';
       if (!text || text.length > TEXT_MAX) throw err(400, 'INVALID_TEXT');
       countSend(a);
@@ -288,7 +289,7 @@ export function createApps({ loadDomainStore, dataDir, workspace }) {
   function uninstall(id) {
     const a = all().get(id), g = readG().apps[id];
     if (!a && !g) throw err(404, 'APP_NOT_FOUND');
-    if (a?.source === 'official') throw err(400, 'OFFICIAL_APP', '공식 앱은 끄기만 할 수 있어요');
+    if (a?.source === 'official') throw err(400, 'OFFICIAL_APP', t('apps.err.officialOffOnly'));
     if (!a?.localPath && !g?.path) fs.rmSync(path.join(instDir, id), { recursive: true, force: true }); // id는 APP_ID 형식만 (경로 넘기 없음). 내 폴더 앱은 그 폴더를 지우지 않음
     fs.rmSync(storeFile(id), { force: true });
     editG((G) => { delete G.apps[id]; });
@@ -324,8 +325,8 @@ export function createApps({ loadDomainStore, dataDir, workspace }) {
     const { manifest: m, warnings, license } = checkPackage(pkg, checkManifest);
     publisher ||= m.id.split('.')[0];
     const cur = all().get(m.id);
-    if (cur?.source === 'official' || fs.existsSync(path.join(OFFICIAL_DIR, m.id))) throw err(409, 'OFFICIAL_ID', '공식 앱과 같은 id예요');
-    if (cur && !newer(m.version, cur.version) && !(source === 'local' && cur.localPath)) throw err(409, 'APP_EXISTS', `이미 ${cur.version} 버전이 있어요`);
+    if (cur?.source === 'official' || fs.existsSync(path.join(OFFICIAL_DIR, m.id))) throw err(409, 'OFFICIAL_ID', t('apps.err.officialId'));
+    if (cur && !newer(m.version, cur.version) && !(source === 'local' && cur.localPath)) throw err(409, 'APP_EXISTS', t('apps.err.versionExists', { version: cur.version }));
     const token = crypto.randomBytes(18).toString('hex'), st = { manifest: m, source, publisher, origin, at: Date.now() };
     if (source === 'local') st.path = pkg.dir;
     else { // 임시 폴더에 풀어 둠 (동의 전엔 앱 목록에 안 잡힘)
@@ -341,12 +342,12 @@ export function createApps({ loadDomainStore, dataDir, workspace }) {
   }
   function install(b, req) {
     const st = typeof b.token === 'string' && stages.get(b.token);
-    if (!st) throw err(410, 'STAGE_EXPIRED', '다시 검사해 주세요');
+    if (!st) throw err(410, 'STAGE_EXPIRED', t('apps.err.stageExpired'));
     if (st.source === 'local') humanOnly(req, { desktop: true });
     const m = st.manifest, cur = all().get(m.id);
-    if (cur && !newer(m.version, cur.version) && !(st.source === 'local' && cur.localPath)) throw err(409, 'APP_EXISTS', `이미 ${cur.version} 버전이 있어요`);
+    if (cur && !newer(m.version, cur.version) && !(st.source === 'local' && cur.localPath)) throw err(409, 'APP_EXISTS', t('apps.err.versionExists', { version: cur.version }));
     const trusted = readG().publishers.includes(st.publisher);
-    if (!trusted && b.trust !== true) throw err(409, 'PUBLISHER_UNTRUSTED', '게시자를 믿을지 먼저 정해 주세요');
+    if (!trusted && b.trust !== true) throw err(409, 'PUBLISHER_UNTRUSTED', t('apps.err.publisherUntrusted'));
     const permissions = pickPerms(names(m), b.permissions), agents = cleanAgents(b.agents ?? []);
     if (st.dir) {
       const dst = path.join(instDir, m.id, m.version);
@@ -442,7 +443,7 @@ export function createApps({ loadDomainStore, dataDir, workspace }) {
       if (need && !a.permissions.includes(need)) throw err(403, 'PERMISSION_DENIED');
       const b = await readJsonBody(req), d = await loadDomainStore(), as = person(d, b.as);
       // 외부 앱의 민감 권한 첫 사용: 호스트 창에서 사람이 [이번만]을 눌러 받은 1회용 표가 있어야 함 ([항상 허락]이면 always에 기록)
-      if (need && PROMPT_PERMS.includes(need) && a.source !== 'official' && !a.always.includes(need) && !takeTicket(b.ticket, a.id, need)) throw err(403, 'CONSENT_REQUIRED', '사용자 허락이 필요해요');
+      if (need && PROMPT_PERMS.includes(need) && a.source !== 'official' && !a.always.includes(need) && !takeTicket(b.ticket, a.id, need)) throw err(403, 'CONSENT_REQUIRED', t('apps.err.consentRequired'));
       if (!Object.hasOwn(RPC, method)) throw err(501, 'NOT_IMPLEMENTED'); // 표에는 있지만 아직 만들지 않은 함수 (pick.* · workflow.run)
       const params = b.params && typeof b.params === 'object' && !Array.isArray(b.params) ? b.params : {};
       const result = await RPC[method](a, params, { d, as });

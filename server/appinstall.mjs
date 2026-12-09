@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readZip, pickFiles, classifyLicense, htmlWarnings, cleanRel, extOf, STATIC_EXT, PKG_MAX, FILES_MAX } from './blockimport.mjs';
 import { safeGet } from './netguard.mjs';
+import { t } from '../shared/i18n/index.mjs';
 
 const fail = (code, msg, reason) => Object.assign(new Error(msg), { statusCode: code, ...(reason ? { reason } : {}) });
 export const APP_FILE_MAX = 5 * 1024 * 1024; // 파일 1개 (앱 규격 2절)
@@ -70,10 +71,10 @@ export function systemFolder(real, extra = []) {
 }
 export function readLocalFolder(input, { forbid = [] } = {}) {
   const p = String(input || '').trim();
-  if (!p || p.length > 500 || !path.isAbsolute(p)) throw fail(400, 'INVALID_PATH', '폴더 전체 경로를 적어 주세요');
-  let real; try { real = fs.realpathSync(p); } catch { throw fail(404, 'FOLDER_NOT_FOUND', '폴더를 찾지 못했어요'); }
-  if (!fs.statSync(real).isDirectory()) throw fail(400, 'NOT_A_FOLDER', '폴더가 아니에요');
-  if (systemFolder(real, forbid)) throw fail(400, 'SYSTEM_FOLDER', '시스템 폴더는 쓸 수 없어요');
+  if (!p || p.length > 500 || !path.isAbsolute(p)) throw fail(400, 'INVALID_PATH', t('appinstall.err.invalidPath'));
+  let real; try { real = fs.realpathSync(p); } catch { throw fail(404, 'FOLDER_NOT_FOUND', t('appinstall.err.folderNotFound')); }
+  if (!fs.statSync(real).isDirectory()) throw fail(400, 'NOT_A_FOLDER', t('appinstall.err.notFolder'));
+  if (systemFolder(real, forbid)) throw fail(400, 'SYSTEM_FOLDER', t('appinstall.err.systemFolder'));
   const files = [], skipped = []; let total = 0;
   const walk = (dir, pre) => {
     for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -96,17 +97,17 @@ export function readLocalFolder(input, { forbid = [] } = {}) {
 export function checkPackage(pkg, checkManifest) {
   const read = (rel) => { const f = pkg.files.find((x) => x.rel === rel); if (!f) return null; return f.data || pkg.read(rel); };
   const mf = read('app.json');
-  if (!mf) throw fail(422, 'NO_MANIFEST', 'app.json이 없어요');
-  let raw; try { raw = JSON.parse(mf.toString('utf8').replace(/^﻿/, '')); } catch { throw fail(422, 'INVALID_MANIFEST', 'app.json을 읽지 못했어요'); }
+  if (!mf) throw fail(422, 'NO_MANIFEST', t('appinstall.err.noManifest'));
+  let raw; try { raw = JSON.parse(mf.toString('utf8').replace(/^﻿/, '')); } catch { throw fail(422, 'INVALID_MANIFEST', t('appinstall.err.invalidManifest')); }
   const m = checkManifest(raw, { official: false });
   if (m.error) throw fail(422, 'INVALID_MANIFEST', m.error);
-  for (const f of pkg.files) if ((f.size ?? f.data.length) > APP_FILE_MAX) throw fail(413, 'FILE_TOO_LARGE', `${f.rel.slice(0, 80)}: 파일 하나는 5MB까지`);
+  for (const f of pkg.files) if ((f.size ?? f.data.length) > APP_FILE_MAX) throw fail(413, 'FILE_TOO_LARGE', t('appinstall.err.fileTooLarge', { rel: f.rel.slice(0, 80) }));
   const html = read(m.entry);
-  if (!html) throw fail(422, 'NO_ENTRY', `시작 파일 ${m.entry}이 없어요`);
+  if (!html) throw fail(422, 'NO_ENTRY', t('appinstall.err.noEntry', { entry: m.entry }));
   const warnings = htmlWarnings(html.toString('utf8'));
-  if (m.icon && !read(m.icon)) warnings.push(`아이콘 ${m.icon}이 없어요`);
-  if (pkg.skipped?.length) warnings.push(`정적 파일이 아닌 ${pkg.skipped.length}개는 뺐어요`);
+  if (m.icon && !read(m.icon)) warnings.push(t('appinstall.warn.noIcon', { icon: m.icon }));
+  if (pkg.skipped?.length) warnings.push(t('appinstall.warn.skipped', { n: pkg.skipped.length }));
   const lic = pkg.license ? classifyLicense(pkg.license.text) : null;
-  if (lic?.kind === 'copyleft') warnings.push(`카피레프트 라이선스(${lic.spdx})예요`);
+  if (lic?.kind === 'copyleft') warnings.push(t('appinstall.warn.copyleft', { spdx: lic.spdx }));
   return { manifest: m, warnings, license: lic?.spdx || '' };
 }

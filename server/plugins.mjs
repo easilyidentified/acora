@@ -36,6 +36,7 @@ import { humanOnly } from './uisecret.mjs';
 import { validMcpName, skillMeta } from './capabilities.mjs';
 import { mergeInUse, browseList, updatesOf } from './pluginlist.mjs';
 import { createRegistry } from './mcpregistry.mjs';
+import { t } from '../shared/i18n/index.mjs';
 
 const CURATED = (() => { try { return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'shared', 'connectors.json'), 'utf8')).items || []; } catch { return []; } })(); // 추천 커넥터 (앱과 함께 배포)
 
@@ -61,8 +62,8 @@ const joinRel = (...ps) => ps.filter(Boolean).join('/').split('/').filter((x) =>
 // ---------- 받기 → 패키지 files: Map(rel → Buffer) ----------
 function addFile(files, rel, data, size) {
   if (!relOk(rel) || SKIP.test(rel)) return;
-  if (files.size >= FILES_MAX) throw fail(413, 'TOO_MANY_FILES', `파일이 ${FILES_MAX}개를 넘어요`);
-  files.total = (files.total || 0) + size; if (files.total > PKG_MAX) throw fail(413, 'PACKAGE_TOO_LARGE', '30MB를 넘어요');
+  if (files.size >= FILES_MAX) throw fail(413, 'TOO_MANY_FILES', t('plugins.err.tooManyFiles', { FILES_MAX }));
+  files.total = (files.total || 0) + size; if (files.total > PKG_MAX) throw fail(413, 'PACKAGE_TOO_LARGE', t('plugins.err.tooLarge'));
   files.set(rel, data);
 }
 function fromZip(buf, sub = '') {
@@ -70,13 +71,13 @@ function fromZip(buf, sub = '') {
   const root = tops.size === 1 && entries.every((e) => e.name.includes('/')) ? [...tops][0] + '/' : '';
   const pre = root + (sub ? sub.replace(/\/?$/, '/') : ''), files = new Map();
   for (const e of entries) if (e.name.startsWith(pre)) { const rel = e.name.slice(pre.length); if (relOk(rel) && !SKIP.test(rel)) addFile(files, rel, e.get(), e.size); }
-  if (!files.size) throw fail(404, 'EMPTY_PACKAGE', '받은 것 안에 파일이 없어요');
+  if (!files.size) throw fail(404, 'EMPTY_PACKAGE', t('plugins.err.emptyPackage'));
   return files;
 }
 function fromFolder(p, forbid) {
-  let real; try { real = fs.realpathSync(p); } catch { throw fail(404, 'FOLDER_NOT_FOUND', '폴더를 찾지 못했어요'); }
-  if (!fs.statSync(real).isDirectory()) throw fail(400, 'NOT_A_FOLDER', '폴더가 아니에요');
-  if (systemFolder(real, forbid)) throw fail(400, 'SYSTEM_FOLDER', '시스템·Acora 폴더는 쓸 수 없어요');
+  let real; try { real = fs.realpathSync(p); } catch { throw fail(404, 'FOLDER_NOT_FOUND', t('plugins.err.folderNotFound')); }
+  if (!fs.statSync(real).isDirectory()) throw fail(400, 'NOT_A_FOLDER', t('plugins.err.notAFolder'));
+  if (systemFolder(real, forbid)) throw fail(400, 'SYSTEM_FOLDER', t('plugins.err.systemFolder'));
   const files = new Map();
   const walk = (dir, pre) => {
     for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -92,12 +93,12 @@ function fromFolder(p, forbid) {
 async function fromGithub(input) {
   const { owner, repo, ref, sub } = parseGithub(input);
   const c = await safeGet(`https://api.github.com/repos/${owner}/${repo}/commits/${ref || 'HEAD'}`, { timeoutMs: 20000, maxBytes: 64 * 1024, headers: { accept: 'application/vnd.github.sha' }, httpsOnly: true });
-  if (c.status === 404 || c.status === 422) throw fail(404, 'GITHUB_NOT_FOUND', '저장소를 찾지 못했어요');
-  if (c.status !== 200) throw fail(502, `UPSTREAM_${c.status}`, 'GitHub가 응답하지 않아요');
+  if (c.status === 404 || c.status === 422) throw fail(404, 'GITHUB_NOT_FOUND', t('plugins.err.repoNotFound'));
+  if (c.status !== 200) throw fail(502, `UPSTREAM_${c.status}`, t('plugins.err.githubNoResponse'));
   const sha = c.body.toString('utf8').trim(); if (!/^[0-9a-f]{40}$/.test(sha)) throw fail(502, 'GITHUB_SHA');
   const r = await safeGet(`https://codeload.github.com/${owner}/${repo}/zip/${sha}`, { timeoutMs: 120000, maxBytes: 100 * 1024 * 1024, httpsOnly: true })
-    .catch((e) => { throw e.message === 'FETCH_TOO_LARGE' ? fail(413, 'PACKAGE_TOO_LARGE', '저장소가 너무 커요') : e; });
-  if (r.status !== 200) throw fail(502, `UPSTREAM_${r.status}`, '내려받지 못했어요');
+    .catch((e) => { throw e.message === 'FETCH_TOO_LARGE' ? fail(413, 'PACKAGE_TOO_LARGE', t('plugins.err.repoTooLarge')) : e; });
+  if (r.status !== 200) throw fail(502, `UPSTREAM_${r.status}`, t('plugins.err.downloadFailed'));
   return { files: fromZip(r.body, sub), source: `github:${owner}/${repo}${sub ? '/' + sub : ''}@${sha.slice(0, 12)}` };
 }
 // 출처 종류 판정 한 곳 → 'folder'(이 PC 절대 경로만: 드라이브 C:\… · Mac·Linux /…, \\서버\공유·//서버 거부) | 'github'(owner/repo·https://github.com/…, parseGithub 통과) | 'zip'(https …zip) | null
@@ -109,16 +110,16 @@ export function sourceKind(input) {
   const u = httpsOk(s); return u && /\.zip$/i.test(u.pathname) ? 'zip' : null;
 }
 // GitHub만 받기 (마켓 안 다른 저장소 항목: 패키지 속 글이 고른 출처라 GitHub 말고는 절대 안 감)
-export const fetchGithubOnly = (repo) => (sourceKind(repo) === 'github' ? fromGithub(String(repo).trim()) : Promise.reject(fail(422, 'INVALID_SOURCE', 'GitHub 저장소가 아닌 출처')));
+export const fetchGithubOnly = (repo) => (sourceKind(repo) === 'github' ? fromGithub(String(repo).trim()) : Promise.reject(fail(422, 'INVALID_SOURCE', t('plugins.err.notGithubSource'))));
 // 출처 글(사람이 적음) → { files, source }
 export async function fetchSource(input, { forbid = [] } = {}) {
   const s = String(input || '').trim(), kind = sourceKind(s);
   if (kind === 'folder') return { files: fromFolder(s, forbid), source: s };
   if (kind === 'github') return fromGithub(s);
-  if (kind !== 'zip') throw fail(400, 'INVALID_SOURCE', 'GitHub owner/repo · https zip 주소 · 폴더 경로');
+  if (kind !== 'zip') throw fail(400, 'INVALID_SOURCE', t('plugins.err.sourceHint'));
   const u = httpsOk(s);
-  const r = await safeGet(u.href, { timeoutMs: 120000, maxBytes: PKG_MAX, httpsOnly: true }).catch((e) => { throw e.message === 'FETCH_TOO_LARGE' ? fail(413, 'PACKAGE_TOO_LARGE', '30MB를 넘어요') : e; });
-  if (r.status !== 200) throw fail(502, `UPSTREAM_${r.status}`, '내려받지 못했어요');
+  const r = await safeGet(u.href, { timeoutMs: 120000, maxBytes: PKG_MAX, httpsOnly: true }).catch((e) => { throw e.message === 'FETCH_TOO_LARGE' ? fail(413, 'PACKAGE_TOO_LARGE', t('plugins.err.tooLarge')) : e; });
+  if (r.status !== 200) throw fail(502, `UPSTREAM_${r.status}`, t('plugins.err.downloadFailed'));
   return { files: fromZip(r.body), source: u.href };
 }
 
@@ -160,14 +161,14 @@ export function discover(files, fallback = 'plugin') {
     const root = typeof mk.metadata?.pluginRoot === 'string' ? mk.metadata.pluginRoot : '';
     return mk.plugins.filter((e) => e && typeof e.name === 'string').slice(0, 200).map((e) => {
       const src = e.source, empty = inspectPlugin(new Map(), '', e, e.name);
-      if (typeof src === 'string') { const base = joinRel(root, src); return base === '' || relOk(base) ? inspectPlugin(files, base, e, e.name) : { ...empty, error: '경로 오류' }; }
+      if (typeof src === 'string') { const base = joinRel(root, src); return base === '' || relOk(base) ? inspectPlugin(files, base, e, e.name) : { ...empty, error: t('plugins.err.pathError') }; }
       const cand = src?.source === 'github' ? src.repo : src?.source === 'url' ? String(src.url || '').replace(/\.git$/, '') : null;
       const gh = typeof cand === 'string' && sourceKind(cand) === 'github' ? cand.trim() : null; // 내 PC 경로·\\서버·http 등은 여기서 끝 (fetchSource로 안 감)
-      return { ...empty, ...(gh ? { remote: gh } : { error: '지원하지 않는 출처' }) };
+      return { ...empty, ...(gh ? { remote: gh } : { error: t('plugins.err.unsupportedSource') }) };
     });
   }
   const one = inspectPlugin(files, '', null, fallback);
-  if (!one.looks) throw fail(422, 'NOT_A_PLUGIN', '플러그인을 찾지 못했어요 (.claude-plugin · skills · .mcp.json)');
+  if (!one.looks) throw fail(422, 'NOT_A_PLUGIN', t('plugins.err.notAPlugin'));
   return [one];
 }
 // 마켓 안 다른 저장소 항목: 미리 보기 때 받아서 실제 MCP 명령·스킬을 보여 줌 (fetchGh = fetchGithubOnly, 시험은 가짜). 한 번에 max개까지
@@ -175,10 +176,10 @@ export async function resolveRemotes(items, fetchGh = fetchGithubOnly, max = 10)
   let n = 0; const out = [];
   for (const it of items) {
     if (!it.remote || it.error) { out.push(it); continue; }
-    if (n++ >= max) { out.push({ ...it, error: '다른 저장소 플러그인이 많아요. 그 저장소를 따로 불러와 주세요' }); continue; }
+    if (n++ >= max) { out.push({ ...it, error: t('plugins.err.manyOtherRepos') }); continue; }
     try {
       const r = await fetchGh(it.remote), x = inspectPlugin(r.files, '', null, it.name);
-      out.push(x.looks ? { ...x, name: it.name, remote: it.remote, files: r.files, source: r.source } : { ...it, error: '플러그인을 찾지 못했어요' });
+      out.push(x.looks ? { ...x, name: it.name, remote: it.remote, files: r.files, source: r.source } : { ...it, error: t('plugins.err.pluginNotFound') });
     } catch (e) { out.push({ ...it, error: e.reason || e.message }); }
   }
   return out;
@@ -249,13 +250,13 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
   const catSeen = new Map(); // '<엔진>:<id>' → { token, name, rev }
   async function catalogPreview(engineId, id) {
     const e = [...engines(), ...sources()].find((x) => x.id === engineId), it = e && (await e.catalog()).items.find((x) => x.id === id);
-    if (!it) throw fail(404, 'CATALOG_NOT_FOUND', '목록에서 찾지 못했어요. 새로 고침해 주세요');
-    if (!it.source || sourceKind(it.source) !== 'github') throw fail(422, 'PLUGIN_UNSUPPORTED', 'GitHub에 있는 플러그인만 추가할 수 있어요');
+    if (!it) throw fail(404, 'CATALOG_NOT_FOUND', t('plugins.err.notInCatalog'));
+    if (!it.source || sourceKind(it.source) !== 'github') throw fail(422, 'PLUGIN_UNSUPPORTED', t('plugins.err.githubOnly'));
     const k = `${engineId}:${id}`, c = catSeen.get(k), kept = c && c.rev === it.rev && previews.get(c.token);
     if (kept && Date.now() - kept.at < PREVIEW_TTL) return { it, token: c.token, item: summary(kept.items.find((x) => x.name === c.name)) };
     const pv = await preview(it.source, fetchGh);
     const item = pv.items.find((x) => x.name === it.name) || (pv.items.length === 1 ? pv.items[0] : null);
-    if (!item) throw fail(422, 'NOT_A_PLUGIN', '플러그인을 찾지 못했어요');
+    if (!item) throw fail(422, 'NOT_A_PLUGIN', t('plugins.err.pluginNotFound'));
     for (const [kk, v] of catSeen) if (!previews.has(v.token)) catSeen.delete(kk);
     catSeen.set(k, { token: pv.token, name: item.name, rev: it.rev });
     return { it, token: pv.token, item };
@@ -283,16 +284,16 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
   // 플러그인 넣기 = 스킬만 (같은 이름이 있으면 새 판으로 바꿈, 켜짐 상태 유지). 이름이 겹치는 스킬(다른 주인)이 있으면 아무것도 쓰지 않고 오류
   //   플러그인의 MCP는 넣지 않음 (커넥터는 엔진에서) → 개수만 skipped.mcp. 전에 이 플러그인으로 들어온 MCP(mcp.json)·그 파일(plugins\<이름>\)은 건드리지 않음 (지우기는 커넥터 줄에서)
   async function add(token, name, catalog = null) {
-    const pv = previews.get(token); if (!pv) throw fail(410, 'PREVIEW_EXPIRED', '다시 불러와 주세요');
+    const pv = previews.get(token); if (!pv) throw fail(410, 'PREVIEW_EXPIRED', t('plugins.err.previewExpired'));
     const it = pv.items.find((x) => x.name === name); if (!it) throw fail(404, 'PLUGIN_NOT_FOUND');
     if (it.error) throw fail(422, 'PLUGIN_UNSUPPORTED', it.error);
     const files = it.files || pv.files, source = it.source || pv.source; // 다른 저장소 항목 = 미리 보기 때 받은 것 (여기서 새로 받지 않음)
-    if (!validPluginName(it.name)) throw fail(422, 'INVALID_PLUGIN', '플러그인 이름은 영문·숫자·.-_ 만 돼요');
+    if (!validPluginName(it.name)) throw fail(422, 'INVALID_PLUGIN', t('plugins.err.invalidPluginName'));
     const plugins = caps.plugins(), prev = plugins.find((p) => p.name === it.name);
     const skillOwner = new Map(plugins.flatMap((p) => (p.skills || []).map((s) => [s, p.name])));
     for (const s of it.skills) {
-      if (!relOk(s.dir) || s.dir.startsWith('.')) throw fail(422, 'INVALID_SKILL', `스킬 폴더 이름을 쓸 수 없어요: ${s.dir.slice(0, 40)}`);
-      if (fs.existsSync(path.join(caps.skillsDir, s.dir)) && skillOwner.get(s.dir) !== it.name) throw fail(409, 'SKILL_NAME_TAKEN', `같은 이름의 스킬이 있어요: ${s.dir}`);
+      if (!relOk(s.dir) || s.dir.startsWith('.')) throw fail(422, 'INVALID_SKILL', t('plugins.err.invalidSkillDir', { dir: s.dir.slice(0, 40) }));
+      if (fs.existsSync(path.join(caps.skillsDir, s.dir)) && skillOwner.get(s.dir) !== it.name) throw fail(409, 'SKILL_NAME_TAKEN', t('plugins.err.skillNameTaken', { dir: s.dir }));
     }
     // 스킬 → skills\<폴더>\ (옛 판에만 있던 스킬은 지움)
     for (const old of prev?.skills || []) if (relOk(old) && !it.skills.some((s) => s.dir === old)) fs.rmSync(path.join(caps.skillsDir, old), { recursive: true, force: true });
@@ -377,9 +378,9 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
       if (!it) { sendJson(res, 404, { ok: false, error: 'SKILL_NOT_FOUND' }); return true; }
       try {
         const f = path.join(it.path, 'SKILL.md'), st = fs.statSync(f);
-        if (st.size > 512 * 1024) { sendJson(res, 200, { ok: false, error: 'SKILL.md가 너무 커요' }); return true; }
+        if (st.size > 512 * 1024) { sendJson(res, 200, { ok: false, error: t('plugins.err.skillMdTooLarge') }); return true; }
         sendJson(res, 200, { ok: true, text: fs.readFileSync(f, 'utf8').replace(/^﻿/, '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '') });
-      } catch { sendJson(res, 200, { ok: false, error: 'SKILL.md를 읽지 못했어요' }); }
+      } catch { sendJson(res, 200, { ok: false, error: t('plugins.err.skillMdUnread') }); }
       return true;
     }
     if (p === '/api/plugins/browse' && req.method === 'GET') {

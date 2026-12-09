@@ -1,13 +1,16 @@
 // 아티팩트 보기 화면 시험 (CDP, headless Edge). 계약 docs/specs/batch-next-2.md '아티팩트 보기 화면'
 // 왼쪽 아티팩트(격리 iframe) + 오른쪽 AI 패널(이 아티팩트 전용 대화, 대화 목록에선 숨김, 말풍선 아이콘) · 패널 접기 · 덮어써 저장 → 왼쪽 다시 읽음(버전 기록·화면 없음)
 // · 메모(iframe 안 아무 요소 클릭 → 메모 → 패널 대화로) · 기본 앱에서 보기 · 옛 '새 창으로'·'고쳐 달라'·내보내기 없음 · 멤버는 패널·메모 없음
+// · 8c (v15 3단계) 커넥터 부르기 claude.use('mcp'): 허용 띠 한 줄 → [허용] → payload · watchTool 간격마다 · 다시 읽으면 캐시 먼저 · [거절] = not_granted (서버 답은 가짜, 서버 쪽 = artifact_mcp_api)
 // · 11 (12-02 R5·R6) 저장 안 한 아티팩트 대화 옆 창: 도구 줄 아이콘(코드·⋮ 없음) · 메시지 속 raw 길 · 크게 보기 팝업 · 기본 앱에서 보기 · 메모 → 이 대화로 인용 · 고칠 점 → 인용 첨부 → 그 글의 답 아티팩트로 창 바뀜(제목 달라도)
+// · 13 (v16 2단계) 저장한 아티팩트의 대화 옆 창도 커넥터·데이터 칸 중계: 창 머리 아래 허용 띠 · 데이터 칸 add·change · 거절 뒤 다시 열면 다시 물음
 // 실서버(4200)에 쓰지 말 것. tests/run.mjs가 띄운 시험 서버(가짜 claude) + 시험 창을 씀 (dist 서빙)
 //   실행: BASE=http://localhost:4315 CDP_PORT=9338 [SHOTS=docs/shots/artifact_view] node tests/artifact_view_ui.mjs
 // 시험 고리: localStorage 'acora.test' === '1' → window 'acora:test-msg' {convId, msg} 로 패널에 AI 글 넣기 (진짜 claude 없음)
 import fs from 'node:fs';
 import { artifactDirOf } from './seed.mjs';
 import { reduceMotionOn } from './reduce-motion.mjs';
+import { artRev } from '../server/agents/projects.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
 const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || process.env.TEST_CDP || 9338}/json`)).json();
@@ -32,6 +35,7 @@ await reduceMotionOn(call); // OS '움직임 줄이기' (8절: 사용자와 같�
 
 // 준비: agent(@동료 공유) + html 아티팩트 (판 1). 제목 h1(위 0~82px) 아래 글 없는 상자 div#box(82~162px)
 const ME = '@나', meQ = encodeURIComponent(ME);
+const baseOf = async (id) => artRev((await api('GET', `/api/dashboards/${id}?as=${meQ}`)).html); // 덮어쓰기 판 (12-07)
 const AG = (await api('POST', '/api/agents', { as: ME, name: '보기화면' + Date.now().toString(36).slice(-4), role: '', visibility: 'public' })).agent;
 await api('PUT', `/api/projects/${AG.id}/share`, { as: ME, members: ['@동료'] });
 const page = (ver) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;font:16px sans-serif;background:#fff;color:#111">
@@ -113,7 +117,7 @@ r.패널열기 = !!(await until(`document.querySelector('${dp} [data-av-panel]')
 // 6. 덮어써 저장 (버전 기록 없음): API로 같은 id에 저장 → 왼쪽 iframe을 바로 다시 읽음 · 기록 1개 · 제목만 바뀜은 iframe 그대로
 const mark = (m) => ev(`(() => { const f = document.querySelector('${dp} iframe'); if (!f) return false; f.dataset.mark = '${m}'; return true; })()`);
 await mark('old');
-const s2 = await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', id: HD.id, html: page(2) });
+const s2 = await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', id: HD.id, base: await baseOf(HD.id), html: page(2) });
 r.덮어쓰기_API = s2.status === 201 && s2.dashboard?.id === HD.id && s2.dashboard?.versionCount === 1;
 r.덮어쓰기_바로보임 = !!(await until(`(() => { const f = document.querySelector('${dp} iframe'); return !!f && f.dataset.mark !== 'old' && !f.getAttribute('src').includes('v='); })()`));
 const g2 = await api('GET', `/api/dashboards/${HD.id}?as=${meQ}`);
@@ -124,7 +128,7 @@ await mark('same');
 await api('PATCH', `/api/dashboards/${HD.id}`, { as: ME, title: '월별 매출 새 제목' });
 r.제목만_바뀜_iframe그대로 = !!(await until(`(document.querySelector('${dp} .db-bar > b')?.textContent || '') === '월별 매출 새 제목'`))
   && (await ev(`document.querySelector('${dp} iframe').dataset.mark === 'same'`));
-await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', id: HD.id, html: page(3) });
+await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', id: HD.id, base: await baseOf(HD.id), html: page(3) });
 r.다시덮어쓰기_다시읽음 = !!(await until(`document.querySelector('${dp} iframe')?.dataset.mark !== 'same'`));
 
 // 7. 메모: 아이콘 켜기 → (가짜 postMessage는 무시) → iframe 안 글 없는 상자 클릭(CDP 마우스) → 태그·경로 → 제목 클릭 → 글 → 메모 입력 → 패널 대화로
@@ -178,7 +182,7 @@ addEventListener('message', (e) => { if (e.source === parent && e.data && e.data
 Acora.data.get().then((rows) => { draw(rows); say({ k: 'got', n: rows.length }); });
 </script></body></html>`;
 await ev(`window.__t9 = []; window.addEventListener('message', (e) => { if (e.data && e.data.t9) window.__t9.push(e.data); }); true`);
-await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', id: HD.id, title: '월별 매출', html: dataDoc });
+await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', id: HD.id, base: await baseOf(HD.id), title: '월별 매출', html: dataDoc });
 r.데이터_live주소 = !!(await until(`(document.querySelector('${dp} iframe')?.getAttribute('src') || '').includes('data=live')`));
 r.데이터_처음get = !!(await until(`window.__t9.some((m) => m.k === 'got' && m.n === 0)`));
 await ev(`document.querySelector('${dp} iframe').contentWindow.postMessage({ t9add: '가' }, '*'); true`);
@@ -197,6 +201,72 @@ await sleep(1200);
 const rows2 = (await api('GET', `/api/dashboards/${HD.id}/data?as=${meQ}`)).rows || [];
 r.데이터_출처검사 = rows2.length === 2 && !rows2.some((x) => x.name === '가짜');
 
+// 8c. 커넥터 부르기 claude.use('mcp') (v15 3단계): 문서 watchTool → 화면이 POST …/mcp로 중계 → 허용 전이면 위 띠 한 줄 [허용] [거절] → 허용 뒤 다시 불러 payload → 간격마다 다시 → 다시 읽으면 캐시 먼저 → 거절 = not_granted
+//     이 시험 서버에는 엔진이 없음(선언 = AI 도구, 부르기 = 엔진) → 서버 답만 가짜로: /raw 도우미 설정에 mcp:true (CDP Fetch) · GET 선언 · POST …/mcp · PATCH grantMcp (화면 fetch). 서버 쪽은 artifact_mcp_api
+//     문서는 결과를 parent.postMessage({t15}) 로 알림 (시험만 받음)
+const mcpDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><p id="out">-</p><script>
+const say = (m) => parent.postMessage(Object.assign({ t15: 1 }, m), '*');
+say({ k: 'sync', has: !!(window.claude && typeof claude.use === 'function') });
+claude.use('mcp').then((mcp) => { if (!mcp) { say({ k: 'null' }); return; } say({ k: 'ready' });
+  mcp.watchTool('Gmail', 'list_labels', {}, (e) => { if (e.type === 'data') { document.getElementById('out').textContent = 'n=' + e.result.payload.n; say({ k: 'data', n: e.result.payload.n, at: e.cache.storedAt }); } else say({ k: 'error', code: e.error.code, retryable: e.error.retryable }); }, { refetchInterval: 600 }); });
+</script></body></html>`;
+const rawNull = async (q) => { const t = await (await fetch(`${BASE}/api/dashboards/${HD.id}/raw?as=${meQ}${q}`)).text(); return (t.match(/var C=(\{.*?\}|null);/) || [])[1]; };
+r.커넥터_엔진없으면_null설정 = (await rawNull('&data=live')) === '{"live":true}' && !/"mcp"/.test(await rawNull('') || ''); // 엔진 없음·읽기 전용 화면 = mcp 없음 → use('mcp') null
+const onPaused = async (m) => { const d = JSON.parse(m.data); if (d.method !== 'Fetch.requestPaused') return; const p = d.params, b = await call('Fetch.getResponseBody', { requestId: p.requestId });
+  const text = Buffer.from(b.result.body, b.result.base64Encoded ? 'base64' : 'utf8').toString('utf8').replace('var C={"live":true};', 'var C={"live":true,"mcp":true};');
+  await call('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: p.responseStatusCode, responseHeaders: p.responseHeaders.filter((h) => h.name.toLowerCase() !== 'content-length'), body: Buffer.from(text).toString('base64') }); };
+ws.addEventListener('message', onPaused);
+await call('Fetch.enable', { patterns: [{ urlPattern: '*/raw?*data=live*', requestStage: 'Response' }] });
+await ev(`window.__t15 = []; window.addEventListener('message', (e) => { if (e.data && e.data.t15) window.__t15.push({ ...e.data, _t: Date.now() }); });
+window.__m = { granted: false, n: 0, posts: 0, patches: 0, changed: 0, ruleDeny: false, sig: 's1', mcp: { servers: [{ server: 'Gmail', tools: ['list_labels', 'get_thread'] }, { server: 'host:notes', tools: ['search'] }] } }; window.__f1 = window.fetch;
+window.fetch = async (u, o = {}) => { const url = String(u), M = String(o.method || 'GET').toUpperCase(), J = (s, j) => new Response(JSON.stringify(j), { status: s, headers: { 'Content-Type': 'application/json' } });
+  if (url.includes('/api/dashboards/${HD.id}/mcp') && M === 'POST') { __m.posts++; return __m.ruleDeny ? J(403, { ok: false, error: 'not_granted' }) : __m.granted ? J(200, { ok: true, payload: { n: ++__m.n } }) : J(403, { ok: false, error: 'not_granted', needsGrant: true }); } // 금지 규칙에 걸림 = needsGrant 없음
+  if (url.includes('/api/dashboards/${HD.id}') && M === 'PATCH' && String(o.body).includes('grantMcp')) { if (JSON.parse(o.body).grantMcp !== __m.sig) { __m.changed++; return J(409, { ok: false, error: 'MCP_CHANGED' }); } __m.patches++; __m.granted = true; return J(200, { ok: true }); } // 본 선언의 판이 아니면 409
+  const res = await window.__f1(u, o);
+  if (url.includes('/api/dashboards/${HD.id}?') && M === 'GET' && res.ok) { const j = await res.json(); j.dashboard.mcp = __m.mcp; j.dashboard.mcpSig = __m.sig; return J(200, j); }
+  return res; }; true`);
+const saveMcp = async () => api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', id: HD.id, base: await baseOf(HD.id), title: '월별 매출', html: mcpDoc });
+const t15 = (js) => until(`(() => { const l = window.__t15; return ${js}; })()`);
+await saveMcp();
+const band = await until(`(() => { const b = document.querySelector('${dp} [data-av-grant]'); if (!b) return null; const bs = [...b.querySelectorAll('button')], f = document.querySelector('${dp} iframe').getBoundingClientRect(), r0 = b.getBoundingClientRect();
+  return { rows: [...b.querySelectorAll('li')].map((li) => [li.dataset.avGrantServer, li.querySelector('b').textContent, li.querySelector('span').textContent, !!li.querySelector('svg')].join('|')), tip: b.title, btn: bs.map((x) => x.textContent), icon: !!b.querySelector('svg'), above: r0.bottom <= f.top + 1, h: r0.height, kids: b.children.length, radius: bs.map((x) => getComputedStyle(x).borderRadius) }; })()`);
+r.커넥터_허용띠 = !!band && band.rows.join(' / ') === 'Gmail|Gmail|list_labels, get_thread|true / host:notes|host:notes|search|true' && band.tip === '이 아티팩트가 이 도구를 씀' && band.btn.join() === '허용,거절' && band.icon && band.above && band.h <= 72 && band.kids === 3 && band.radius.every((x) => ['6px', '8px', '12px'].includes(x));
+if (!r.커넥터_허용띠) console.log('허용 띠', band);
+r.커넥터_use는_다음차례 = await ev(`window.__t15.some((m) => m.k === 'sync' && m.has) && window.__t15.some((m) => m.k === 'ready') && !window.__t15.some((m) => m.k === 'data' || m.k === 'error') && window.__m.posts >= 1`); // 답을 기다리는 중 (띠가 떠 있는 동안 오류도 안 냄)
+await shot('8c_grant.png');
+// 허용하는 사이 선언이 바뀜 (12-07): 띠가 본 판(s1)으로 [허용] → 409 MCP_CHANGED → 띠가 새 선언으로 다시 물음 (아직 payload 없음) → 다시 [허용] = 새 판(s2)
+await ev(`window.__m.sig = 's2'; window.__m.mcp = { servers: [{ server: 'Gmail', tools: ['list_labels', 'send_message'] }] }; true`);
+await ev(`[...document.querySelectorAll('${dp} [data-av-grant] button')].find((b) => b.textContent === '허용').click(); true`);
+const re = await until(`(() => { const l = [...document.querySelectorAll('${dp} [data-av-grant] li')]; return window.__m.changed === 1 && l.length === 1 && l[0].textContent.includes('send_message') && window.__m.posts >= 2; })()`, 5000);
+r.커넥터_선언바뀜_다시물음 = !!re && (await ev(`window.__m.patches === 0 && !window.__m.granted && !window.__t15.some((m) => m.k === 'data' || m.k === 'error')`));
+if (!r.커넥터_선언바뀜_다시물음) console.log('선언 바뀜', await ev(`JSON.stringify([window.__m, document.querySelector('${dp} [data-av-grant]')?.textContent])`));
+await ev(`[...document.querySelectorAll('${dp} [data-av-grant] button')].find((b) => b.textContent === '허용').click(); true`);
+const d1 = await t15(`l.find((m) => m.k === 'data')`);
+r.커넥터_허용뒤_payload = d1?.n === 1 && typeof d1.at === 'number' && (await ev(`!document.querySelector('${dp} [data-av-grant]') && window.__m.patches === 1`));
+const d2 = await t15(`l.filter((m) => m.k === 'data')[1]`);
+r.커넥터_watch_두번 = d2?.n === 2 && d2.at >= d1.at;
+// 금지 규칙·훅에 걸린 not_granted (needsGrant 없음, 12-07) = 띠 없이 그대로 오류
+await ev(`window.__m.ruleDeny = true; window.__mark = window.__t15.length; true`);
+const eR = await t15(`l.slice(window.__mark).find((m) => m.k === 'error')`);
+r.커넥터_금지규칙_띠없음 = eR?.code === 'not_granted' && (await ev(`!document.querySelector('${dp} [data-av-grant]')`));
+await ev(`window.__m.ruleDeny = false; true`);
+// 다시 읽음(덮어써 저장) → 캐시 먼저: 새 문서의 첫 data = 부르지 않고 마지막 값 그대로 (storedAt 같음)
+const before = await ev(`(() => { const l = window.__t15.filter((m) => m.k === 'data'); window.__mark = window.__t15.length; return { last: l.at(-1), posts: window.__m.posts }; })()`);
+await saveMcp();
+const rd = await t15(`(() => { const i = l.findIndex((m, j) => j >= window.__mark && m.k === 'ready'); return i < 0 ? null : l.slice(i).find((m) => m.k === 'data') || null; })()`);
+r.커넥터_캐시먼저 = !!rd && rd.n >= before.last.n && (await ev(`(() => { const l = window.__t15, i = l.findIndex((m, j) => j >= window.__mark && m.k === 'ready'), d = l.slice(i).find((m) => m.k === 'data'); return d.at < l[i]._t; })()`)); // 저장 시각이 새 문서가 뜨기 전 = 부르지 않고 캐시
+if (!r.커넥터_캐시먼저) console.log('캐시', before, rd);
+// 선언이 바뀜(허용 풀림) → 다시 띠 → 거절 = not_granted, 그 뒤 호출은 띠 없이 not_granted
+await ev(`window.__m.granted = false; window.__mark = window.__t15.length; true`);
+r.커넥터_다시물음 = !!(await until(`!!document.querySelector('${dp} [data-av-grant]')`));
+await ev(`[...document.querySelectorAll('${dp} [data-av-grant] button')].find((b) => b.textContent === '거절').click(); true`);
+const e1 = await t15(`l.slice(window.__mark).find((m) => m.k === 'error')`);
+await sleep(1500);
+r.커넥터_거절 = e1?.code === 'not_granted' && e1.retryable === false && (await ev(`!document.querySelector('${dp} [data-av-grant]') && window.__m.patches === 1 && window.__t15.slice(window.__mark).filter((m) => m.k === 'error').length >= 2`));
+if (!r.커넥터_거절) console.log('거절', e1, await ev(`JSON.stringify(window.__t15.slice(window.__mark))`));
+await call('Fetch.disable'); ws.removeEventListener('message', onPaused);
+await ev(`window.fetch = window.__f1; true`);
+
 // 9. 멤버(@동료): 아티팩트·기본 앱에서 보기만, AI 패널·메모 없음, 고르기 스크립트 안 받음
 await go(`${BASE}/?mode=agent&as=@동료`);
 await until(`!!document.querySelector('.aw-side [data-project="${AG.id}"]')`);
@@ -205,7 +275,8 @@ await until(`!!document.querySelector('${ppane} .pp-dashrow')`);
 await click(`${ppane} .pp-dashrow`);
 r.멤버_패널없음 = !!(await until(`!!document.querySelector('${dp} iframe[sandbox="allow-scripts"]') && !!document.querySelector('${dp} [data-open-out]')`))
   && (await ev(`!document.querySelector('${dp} [data-av-panel], ${dp} [data-memo-toggle], ${dp} [data-panel-toggle]')`)) && !(await frameSrc()).includes('pick=1');
-r.멤버_데이터중계없음 = !(await frameSrc()).includes('data=live');
+const mateRaw = await (await fetch(`${BASE}/api/dashboards/${HD.id}/raw?as=${encodeURIComponent('@동료')}&data=live`)).text();
+r.멤버_데이터중계없음 = (await frameSrc()).includes('data=live') && mateRaw.includes('var C={"rows":[]};'); // v16 2단계: 화면은 html이면 늘 열어 둠(주인 조건 없음), 서버가 멤버에겐 읽기 사본만 줌 → 문서가 묻지 않음
 
 // 10. 아티팩트 지워도 패널 대화(agent 일반 대화)는 남음
 const del = await api('DELETE', `/api/dashboards/${HD.id}?as=${meQ}`);
@@ -355,6 +426,63 @@ await click(`${cp} [data-msg="${L1.id}"] [data-art-card]`);
 await until(`!!document.querySelector('${DW} iframe')`);
 r.S_다시열면_새칸 = await ev(`!!document.querySelector('${cp} .aw-artpanel') && document.querySelector('${cp} .aw-artpanel') !== window.__ap`);
 await ev(`window.fetch = window.__f0; true`);
+
+// 13. (v16 2단계, 사례 97) 대화 옆 창도 커넥터·데이터 칸 중계 (artRelay.jsx = 탭과 같은 부품): 창 iframe = /raw?data=live · 첫 호출 → 창 머리 아래 띠 → [허용] → payload
+//     · 창 문서의 Acora.data.add → 데이터 칸 · 밖에서 바꾸면 창 문서가 change · [거절] = not_granted, 창을 다시 열면 다시 물음. 서버 답은 8c처럼 가짜 (엔진 없음)
+//     문서는 결과를 parent.postMessage({t16}) 로 알림 (시험만 받음)
+const winDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><p id="out">-</p><script>
+const say = (m) => parent.postMessage(Object.assign({ t16: 1 }, m), '*');
+Acora.data.onChange((rows) => say({ k: 'change', n: rows.length }));
+addEventListener('message', (e) => { if (e.source === parent && e.data && e.data.t16add) Acora.data.add({ name: e.data.t16add }).then((row) => say({ k: 'added', id: row._id }), (er) => say({ k: 'err', m: er.message })); });
+claude.use('mcp').then((mcp) => { if (!mcp) { say({ k: 'null' }); return; }
+  mcp.callTool('Gmail', 'list_labels', {}).then((x) => { document.getElementById('out').textContent = 'n=' + x.payload.n; say({ k: 'text', text: document.getElementById('out').textContent }); }, (e) => say({ k: 'error', code: e.code })); });
+</script></body></html>`;
+const S3 = (await api('POST', `/api/projects/${AG.id}/dashboards`, { as: ME, kind: 'html', title: '창 커넥터', html: winDoc })).dashboard;
+const L3 = (await api('POST', `/api/convs/${C2.id}/messages/_test`, { as: ME, text: `[창 커넥터](acora:artifact/${AG.id}/${S3.id})` })).message;
+const card3 = `${cp} [data-msg="${L3.id}"] [data-art-card]`, DW3 = `${cp} .aw-artpanel [data-dash-win="${S3.id}"]`;
+await until(`!!document.querySelector('${card3}')`);
+ws.addEventListener('message', onPaused);
+await call('Fetch.enable', { patterns: [{ urlPattern: '*/raw?*data=live*', requestStage: 'Response' }] });
+await ev(`window.__t16 = []; window.addEventListener('message', (e) => { if (e.data && e.data.t16) window.__t16.push(e.data); });
+window.__m = { granted: false, n: 0, posts: 0, patches: 0, sig: 'w1', mcp: { servers: [{ server: 'Gmail', tools: ['list_labels'] }, { server: 'host:notes', tools: ['search'] }] } }; window.__f1 = window.fetch;
+window.fetch = async (u, o = {}) => { const url = String(u), M = String(o.method || 'GET').toUpperCase(), J = (s, j) => new Response(JSON.stringify(j), { status: s, headers: { 'Content-Type': 'application/json' } });
+  if (url.includes('/api/dashboards/${S3.id}/mcp') && M === 'POST') { __m.posts++; return __m.granted ? J(200, { ok: true, payload: { n: ++__m.n } }) : J(403, { ok: false, error: 'not_granted', needsGrant: true }); }
+  if (url.includes('/api/dashboards/${S3.id}') && M === 'PATCH' && String(o.body).includes('grantMcp')) { if (JSON.parse(o.body).grantMcp !== __m.sig) return J(409, { ok: false, error: 'MCP_CHANGED' }); __m.patches++; __m.granted = true; return J(200, { ok: true }); }
+  const res = await window.__f1(u, o);
+  if (url.includes('/api/dashboards/${S3.id}?') && M === 'GET' && res.ok) { const j = await res.json(); j.dashboard.mcp = __m.mcp; j.dashboard.mcpSig = __m.sig; return J(200, j); }
+  return res; }; true`);
+const t16 = (js) => until(`(() => { const l = window.__t16.slice(window.__mark || 0); return ${js}; })()`);
+const wBtn = (name) => ev(`[...document.querySelectorAll('${DW3} [data-av-grant] button')].find((b) => b.textContent === '${name}').click(); true`);
+await click(card3);
+const wband = await until(`(() => { const b = document.querySelector('${DW3} [data-av-grant]'); if (!b) return null; const f = document.querySelector('${DW3} iframe'), h = document.querySelector('${DW3} .cm-art-bar').getBoundingClientRect(), r0 = b.getBoundingClientRect();
+  return { rows: [...b.querySelectorAll('li')].map((li) => [li.dataset.avGrantServer, li.querySelector('b').textContent, li.querySelector('span').textContent, !!li.querySelector('svg')].join('|')).join(' / '), tip: b.title, btn: [...b.querySelectorAll('button')].map((x) => x.textContent).join(),
+    below: r0.top >= h.bottom - 1 && r0.bottom <= f.getBoundingClientRect().top + 1, live: (f.getAttribute('src') || '').includes('data=live'), sandbox: f.getAttribute('sandbox') }; })()`);
+await shot('13_window_grant.png');
+const wWait = await ev(`window.__m.posts >= 1 && !window.__t16.some((m) => m.k === 'text' || m.k === 'error' || m.k === 'null')`); // 띠가 떠 있는 동안 답을 기다림
+if (wband) await wBtn('허용');
+const wt = await t16(`l.find((m) => m.k === 'text' || m.k === 'error' || m.k === 'null')`);
+r.W_창_허용띠 = !!wband && wband.rows === 'Gmail|Gmail|list_labels|true / host:notes|host:notes|search|true' && wband.tip === '이 아티팩트가 이 도구를 씀' && wband.btn === '허용,거절' && wband.below && wband.live && wband.sandbox === 'allow-scripts'
+  && wWait && wt?.text === 'n=1' && (await ev(`!document.querySelector('${DW3} [data-av-grant]') && window.__m.patches === 1`));
+if (!r.W_창_허용띠) console.log('창 허용 띠', wband, wWait, wt);
+// 데이터 칸: 창 문서에서 add → 저장 → 밖에서 쓰기 → 창 문서 onChange
+await ev(`document.querySelector('${DW3} iframe').contentWindow.postMessage({ t16add: '창' }, '*'); true`);
+const wadd = await t16(`l.find((m) => m.k === 'added' || m.k === 'err')`);
+const wrows = (await api('GET', `/api/dashboards/${S3.id}/data?as=${meQ}`)).rows || [];
+await api('POST', `/api/dashboards/${S3.id}/data`, { as: ME, op: 'add', row: { name: '밖' } });
+r.W_창_데이터칸 = wadd?.k === 'added' && wrows.length === 1 && wrows[0].name === '창' && wrows[0]._id === wadd.id && !!(await t16(`l.some((m) => m.k === 'change' && m.n === 2)`));
+if (!r.W_창_데이터칸) console.log('창 데이터 칸', wadd, wrows, await ev(`JSON.stringify(window.__t16)`));
+// 거절 = not_granted (띠 사라짐, 서버에 적지 않음) · 창을 다시 열면(새 보기) 다시 물음
+const reopen = async () => { await click(`${DW3} [data-art-close]`); await until(`!document.querySelector('${cp} .aw-artpanel')`); await ev(`window.__mark = window.__t16.length; true`); await click(card3); return until(`!!document.querySelector('${DW3} [data-av-grant]')`); };
+await ev(`window.__m.granted = false; true`);
+const wask2 = await reopen();
+if (wask2) await wBtn('거절');
+const we = await t16(`l.find((m) => m.k === 'error' || m.k === 'text')`);
+const wgone = await ev(`!document.querySelector('${DW3} [data-av-grant]') && window.__m.patches === 1`);
+const wask3 = await reopen();
+r.W_창_거절 = !!wask2 && we?.code === 'not_granted' && wgone && !!wask3 && (await ev(`window.__m.patches === 1 && !window.__m.granted`));
+if (!r.W_창_거절) console.log('창 거절', wask2, we, wgone, wask3);
+await call('Fetch.disable'); ws.removeEventListener('message', onPaused);
+await ev(`window.fetch = window.__f1; true`);
 
 ws.close();
 console.log(r);

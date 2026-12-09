@@ -6,57 +6,60 @@
 // - 뜻을 말없이 바꾸지 않음: 시작점에서 닿지 않는 노드·잘못된 화살표 = 오류 (지우지 않음). 같은 화살표 두 번만 하나로
 // - 옛 workflow(시작점 없음)는 읽을 때 시작점을 붙여 planStart가 고르던 노드로 이음
 import { planOrder, planStart } from './planOrder.mjs';
+import { t, tAi } from './i18n/index.mjs';
 
 // 노드 칸 태그 원본 하나 (v6 U8, 12-03): 역할로 나눔. 서버(단계 글·지도·검사·도구 설명)·화면(편집기·목록 보기·카드)·꾸러미가 모두 여기서 읽음
 //   빈칸은 필수·선택 둘 (데이터 = blank + optional). 옛 태그는 itemType이 한 곳에서 바꿔 읽음 (url → 자료, ban → 규칙)
-export const ITEM_DEFS = [
-  { type: 'query', name: '할 일', desc: '이 단계가 하는 일 (갈래에서는 조건)' },
-  { type: 'ref', name: '자료', desc: '읽고 쓸 것: 주소 · 파일 · 출발 사례' },
-  { type: 'rule', name: '규칙', desc: '지킬 것: 기준 · 방법 · 순서 · 하지 말 것' },
-  { type: 'out', name: '결과', desc: '이 단계가 내놓을 것과 형식' },
-  { type: 'blank', name: '빈칸', desc: '주인이 채울 입력' },
-];
-export const ITEM_TYPES = ITEM_DEFS.map((d) => d.type);
+//   이름·뜻 = 사전 item.<type>.name·desc (v15 4-1). tr = 화면이면 t(기본), AI에게 가는 글이면 tAi
+export const ITEM_TYPES = ['query', 'ref', 'rule', 'out', 'blank'];
+export const itemDefs = (tr = t) => ITEM_TYPES.map((type) => ({ type, name: tr(`item.${type}.name`), desc: tr(`item.${type}.desc`) }));
 const ITEM_ALIAS = { url: 'ref', ban: 'rule' };
 export const itemType = (t) => (ITEM_TYPES.includes(t) ? t : ITEM_ALIAS[t] || 'query');
 export const knownItemType = (t) => ITEM_TYPES.includes(t) || Object.hasOwn(ITEM_ALIAS, t); // 꾸러미 검사(wfpack): 옛 태그도 받고, 모르는 글은 오류
 // 빈칸 선택 여부: 값 optional. 옛 빈칸(값 없음)은 라벨에 '선택' 글자가 있으면 선택 (옛 바로 써보기 규칙, checkPlan이 한 번 읽어 값으로 적음)
 export const itemOptional = (i) => (i?.optional != null ? !!i.optional : /선택/.test(String(i?.label || '')));
 // 태그 고르기 목록 (화면): 빈칸은 필수·선택 두 줄. value = 'blank' | 'blank?'
-export const ITEM_MENU = [...ITEM_DEFS.filter((d) => d.type !== 'blank').map((d) => ({ value: d.type, name: d.name, desc: d.desc })),
-  { value: 'blank', name: '빈칸(필수)', desc: '주인이 채워야 시작하는 입력' }, { value: 'blank?', name: '빈칸(선택)', desc: '비워도 시작하는 입력' }];
+export const itemMenu = (tr = t) => [...itemDefs(tr).filter((d) => d.type !== 'blank').map((d) => ({ value: d.type, name: d.name, desc: d.desc })),
+  { value: 'blank', name: tr('item.blankReq.name'), desc: tr('item.blankReq.desc') }, { value: 'blank?', name: tr('item.blankOpt.name'), desc: tr('item.blankOpt.desc') }];
 export const itemMenuValue = (i) => (itemType(i?.type) === 'blank' ? (itemOptional(i) ? 'blank?' : 'blank') : itemType(i?.type));
-export const itemName = (i) => ITEM_MENU.find((m) => m.value === itemMenuValue(i)).name;
+export const itemName = (i, tr = t) => itemMenu(tr).find((m) => m.value === itemMenuValue(i)).name;
 // 비어 있는 빈칸(필수) [{node, label}] (v6 U7g): 시작 전에 받음 (startPlan이 빈칸 카드를 올림) · Automation 등록은 막음 (checkAuto)
 export const emptyBlanks = (plan) => plan.nodes.flatMap((n) => (n.items || []).filter((i) => itemType(i.type) === 'blank' && !itemOptional(i) && !String(i.text ?? '').trim()).map((i) => ({ node: n.id, label: i.label || '메모' })));
 export const KINDS = ['start', 'step', 'branch'];
 export const NODES_MAX = 40; // 시작점 빼고
 export const ANSWERS = ['short', 'none']; // 단계 답변 형식 (12-02 T7): 칸 없음 = 그냥 답변하기(기본). 이름·AI 지시는 shared/terms.mjs ANSWER
 export const EDGES_MAX = 120;
+export const PLANS_MAX = 20; // 대화에 남기는 직접 쓴 계획 수 (workspace capPlans)
 const ITEMS_MAX = 20, TEXT_MAX = 4000, NAME_MAX = 60, LABEL_MAX = 30;
 const ID_SRC = '^[\\w-]{1,40}$', HHMM_SRC = '^([01]\\d|2[0-3]):[0-5]\\d$'; // 검사(정규식)와 도구 입력 스키마(pattern)가 같은 글을 씀
 const ID = new RegExp(ID_SRC);
 const HHMM = new RegExp(HHMM_SRC);
 
-// 언제 (시작점): null = 비움(사람이 보낼 때 한 번) | {every:'day', at:'HH:MM'} | {every:'week', days:[1~7, 월=1], at} | {every:'hours', n:1~24}
-// 반환: 정리한 값 | null(비움) | undefined(형식 틀림)
-export function cleanWhen(w) {
-  if (w === undefined || w === null || w === '') return null;
+// 언제 (시작점, 12-07 n8n Schedule Trigger 방식): null = 비움(사람이 보낼 때 한 번) | {rules:[규칙, …]} 1개 이상, 하나라도 맞으면 돎
+//   규칙 = {every:'day', at:'HH:MM'} | {every:'week', days:[1~7, 월=1], at} | {every:'hours', n:1~24, m:0~59 (몇 분, 없으면 0)}
+// 반환: 정리한 값 | null(비움) | undefined(형식 틀림). 옛 모양(규칙 하나)은 여기서 {rules:[그것]}으로 바꿔 읽음 = 저장소 밖에서 오는 입력을 받는 일 (이어 쓰는 세션의 옛 도구 형식 · 옛 제안 카드 · 옛 초안). 저장본은 새 모양만 (옛 저장본은 시작 때 데이터 버전 올리기, server/store/migrations.mjs)
+const cleanRule = (w) => {
   if (w?.every === 'day' && HHMM.test(w.at)) return { every: 'day', at: w.at };
   if (w?.every === 'week' && HHMM.test(w.at) && Array.isArray(w.days) && w.days.length && w.days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)) return { every: 'week', days: [...new Set(w.days)].sort(), at: w.at };
-  if (w?.every === 'hours' && Number.isInteger(w.n) && w.n >= 1 && w.n <= 24) return { every: 'hours', n: w.n };
+  const m = w?.m ?? 0;
+  if (w?.every === 'hours' && Number.isInteger(w.n) && w.n >= 1 && w.n <= 24 && Number.isInteger(m) && m >= 0 && m <= 59) return { every: 'hours', n: w.n, m };
   return undefined;
+};
+export function cleanWhen(w) {
+  if (w === undefined || w === null || w === '') return null;
+  const rules = (Array.isArray(w?.rules) ? w.rules : w?.every ? [w] : []).map(cleanRule);
+  return rules.length && !rules.includes(undefined) ? { rules } : undefined;
 }
-export const WHEN_GUIDE = '{"every":"day","at":"08:00"} · {"every":"week","days":[1,3],"at":"09:00"} (월=1~일=7) · {"every":"hours","n":3} (1~24)';
+export const WHEN_GUIDE = '{"rules":[{"every":"day","at":"08:00"},{"every":"day","at":"19:00"}]} · {"rules":[{"every":"week","days":[1,3],"at":"09:00"}]} (월=1~일=7) · {"rules":[{"every":"hours","n":3,"m":15}]} (n 1~24시간마다, m 몇 분 0~59). 규칙 여러 개 = 하나라도 맞으면 돎';
 
 // 도구 입력 JSON 스키마 (11-29 G): AI가 형식을 글 설명보다 잘 따름. 위 검사(cleanWhen·checkPlan)와 같은 상수에서 만듦 → 어긋나지 않게 (tests/plan_engine G12가 견줌)
 const AT = { type: 'string', pattern: HHMM_SRC, description: 'HH:MM (24시간)' };
-export const WHEN_SCHEMA = { type: 'object', description: '언제 (셋 중 하나)', oneOf: [
+export const WHEN_SCHEMA = { type: 'object', description: '언제 (규칙 1개 이상, 하나라도 맞으면 돎)', properties: { rules: { type: 'array', minItems: 1, items: { oneOf: [
   { type: 'object', properties: { every: { const: 'day' }, at: AT }, required: ['every', 'at'], additionalProperties: false },
   { type: 'object', properties: { every: { const: 'week' }, days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, minItems: 1, description: '월=1 ~ 일=7' }, at: AT }, required: ['every', 'days', 'at'], additionalProperties: false },
-  { type: 'object', properties: { every: { const: 'hours' }, n: { type: 'integer', minimum: 1, maximum: 24 } }, required: ['every', 'n'], additionalProperties: false },
-] };
-const ITEM_SCHEMA = { type: 'object', properties: { type: { enum: ITEM_TYPES, description: ITEM_DEFS.map((d) => `${d.type} ${d.name}: ${d.desc}`).join(' · ') }, label: { type: 'string', maxLength: LABEL_MAX, description: 'blank의 칸 이름 (blank면 필수)' }, optional: { type: 'boolean', description: 'blank만: true = 빈칸(선택, 비워도 시작) · 없음·false = 빈칸(필수, 채워야 시작)' }, text: { type: 'string', maxLength: TEXT_MAX } }, required: ['type', 'text'] };
+  { type: 'object', properties: { every: { const: 'hours' }, n: { type: 'integer', minimum: 1, maximum: 24 }, m: { type: 'integer', minimum: 0, maximum: 59, description: '몇 분 (없으면 0)' } }, required: ['every', 'n'], additionalProperties: false },
+] } } }, required: ['rules'], additionalProperties: false };
+const ITEM_SCHEMA = { type: 'object', properties: { type: { enum: ITEM_TYPES, description: itemDefs(tAi).map((d) => `${d.type} ${d.name}: ${d.desc}`).join(' · ') }, label: { type: 'string', maxLength: LABEL_MAX, description: 'blank의 칸 이름 (blank면 필수)' }, optional: { type: 'boolean', description: 'blank만: true = 빈칸(선택, 비워도 시작) · 없음·false = 빈칸(필수, 채워야 시작)' }, text: { type: 'string', maxLength: TEXT_MAX } }, required: ['type', 'text'] };
 const NODE_SCHEMA = { type: 'object', properties: {
   id: { type: 'string', pattern: ID_SRC, description: '영문·숫자·_·-' },
   kind: { enum: KINDS, description: 'start 시작점(꼭 하나, 단계 아님) · step 단계 · branch 갈래(출구 yes·no, 조건은 query)' },
@@ -74,8 +77,9 @@ export const PLAN_SCHEMA = { type: 'object', description: 'workflow 그림. 모�
   nodes: { type: 'array', minItems: 1, maxItems: NODES_MAX + 1, items: NODE_SCHEMA },
   edges: { type: 'array', maxItems: EDGES_MAX, items: EDGE_SCHEMA },
 }, required: ['nodes', 'edges'] };
-const DAY = '월화수목금토일';
-export const whenText = (w) => (!w ? '' : w.every === 'day' ? `매일 ${w.at}` : w.every === 'week' ? `매주 ${w.days.map((d) => DAY[d - 1]).join('·')} ${w.at}` : `${w.n}시간마다`);
+const ruleText = (r, tr) => (r.every === 'day' ? tr('when.everyDay', { at: r.at }) : r.every === 'week' ? tr('when.everyWeek', { days: r.days.map((d) => tr('when.days').split(',')[d - 1]).join('·'), at: r.at }) : tr('when.everyHours', { n: r.n, m: r.m ? ` :${String(r.m).padStart(2, '0')}` : '' }));
+// tr = 화면이면 t(기본), AI에게 가는 글이면 tAi
+export const whenText = (w, tr = t) => (cleanWhen(w)?.rules || []).map((r) => ruleText(r, tr)).join(' · '); // 규칙마다 글 → ' · ' (옛 제안 카드·초안의 옛 모양도 cleanWhen이 받음)
 const bendOf = (b) => (b && Number.isFinite(b.dx) && Number.isFinite(b.dy) ? { dx: Math.max(-5000, Math.min(5000, b.dx)), dy: Math.max(-5000, Math.min(5000, b.dy)) } : null); // 사람이 끌어 둔 화살표 꺾임 (편집기)
 const hasText = (n) => n.kind === 'step' && n.items.some((i) => i.text.trim());
 

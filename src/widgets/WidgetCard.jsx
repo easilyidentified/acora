@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { parseWidget } from './parse.js';
 import WidgetView, { WIDGET_META } from './Widget.jsx';
 import { IconCode } from '../slots/icons.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 채팅 속 ```widget 카드: 머리(종류 아이콘·제목 · '코드') + 본문(WidgetView)
@@ -17,7 +18,7 @@ export default function WidgetCard({ raw, as, bare = false }) {
   if (parsed.error) {
     return (
       <div className="cm-wg cm-wg-bad" data-widget-error>
-        <div className="cm-art-err">위젯을 그리지 못했어요: {parsed.error}</div>
+        <div className="cm-art-err">{t('widgetCard.renderFail', { error: parsed.error })}</div>
         <pre className="cm-art-code"><code>{raw}</code></pre>
       </div>
     );
@@ -28,7 +29,7 @@ export default function WidgetCard({ raw, as, bare = false }) {
     <div className="cm-art-bar" data-wg-bar>
       <Icon size={14} />
       <b className="cm-art-title" title={title}>{title}</b>
-      <button className={`cm-tb ${code ? 'on' : ''}`} data-wg-code aria-pressed={code} title="위젯 코드 보기" onClick={() => setCode((c) => !c)}><IconCode size={13} />코드</button>
+      <button className={`cm-tb ${code ? 'on' : ''}`} data-wg-code aria-pressed={code} title={t('widgetCard.codeTip')} onClick={() => setCode((c) => !c)}><IconCode size={13} />{t('widgetCard.code')}</button>
     </div>
   );
   return (

@@ -1,4 +1,5 @@
 // 앱 규격 v0 (docs/specs/app-spec-v0.md) 4·5절: 권한 이름과 SDK 함수 → 필요한 권한. 서버(server/apps.mjs)와 호스트(src/apps/host.js)가 같은 표를 씀
+import { t } from './i18n/index.mjs';
 export const APP_PERMS = ['agent.talk', 'agent.list', 'notify', 'net', 'data.read', 'file.pick', 'workflow.run'];
 // null = 기본 (설치만으로). 표에 없는 함수는 없음 (METHOD_NOT_FOUND)
 export const APP_METHODS = {
@@ -15,7 +16,8 @@ export const SENSITIVE_PERMS = ['agent.talk', 'data.read', 'file.pick', 'workflo
 export const PROMPT_PERMS = ['data.read', 'file.pick', 'workflow.run'];
 export const needsPrompt = (app, method) => { const p = APP_METHODS[method]; return !!p && app?.source !== 'official' && PROMPT_PERMS.includes(p) && !(app?.always || []).includes(p); };
 // 권한 이름 → 사람이 읽는 짧은 이름 (App 관리·동의 창)
-export const PERM_LABEL = { 'agent.talk': 'agent와 대화', 'agent.list': 'agent 목록 보기', notify: '알림', net: '인터넷 접속', 'data.read': '고른 대화·아티팩트 읽기', 'file.pick': '고른 파일 읽기', 'workflow.run': 'Automation 실행' };
+const PERM_KEY = { 'agent.talk': 'appPerm.agentTalk', 'agent.list': 'appPerm.agentList', notify: 'appPerm.notify', net: 'appPerm.net', 'data.read': 'appPerm.dataRead', 'file.pick': 'appPerm.filePick', 'workflow.run': 'appPerm.workflowRun' };
+export const PERM_LABEL = Object.defineProperties({}, Object.fromEntries(Object.entries(PERM_KEY).map(([p, k]) => [p, { enumerable: true, get: () => t(k) }]))); // 읽을 때 지금 언어 (v15 4-1)
 // 호스트가 직접 처리하는 함수 (서버로 안 감)
 export const HOST_METHODS = ['ui.theme', 'ui.toast'];
 export const methodAllowed = (method, granted = []) => Object.hasOwn(APP_METHODS, method) && (APP_METHODS[method] === null || granted.includes(APP_METHODS[method]));

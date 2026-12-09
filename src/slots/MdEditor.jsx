@@ -5,11 +5,12 @@ import { Decoration, EditorView, WidgetType, keymap, lineNumbers } from '@codemi
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { tags as t } from '@lezer/highlight';
+import { tags as t_ } from '@lezer/highlight';
 import ChatMessage from './ChatMessage.jsx';
 import { IconBold, IconClip, IconCode, IconCodeBlock, IconDown, IconFlow, IconHeading, IconHtml, IconImage, IconItalic, IconLink, IconList, IconNumList, IconQuote, IconRule, IconStrike, IconTable, IconTerminal, IconUnderline, IconTaskList } from './icons.jsx';
 import { WF_FILES, WF_IMAGES } from '../../shared/wfpack.mjs';
 import './mdEditor.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * md 편집기 하나 (v7 W13, 시안 1-1·1-2): CodeMirror 6. 쓰는 곳 = workflow 올리기 창 소개 쓰기 (WfUpload.jsx)
@@ -75,14 +76,14 @@ const CMD = {
   h1: heading(1), h2: heading(2), h3: heading(3),
   ul: (v) => prefix(v, () => '- '), ol: (v) => prefix(v, (i) => `${i + 1}. `), task: (v) => prefix(v, () => '- [ ] '), quote: (v) => prefix(v, () => '> '),
   hr: (v) => block(v, '---'),
-  table: (v) => block(v, '| 칸 | 칸 |\n|---|---|\n|  |  |', 2),
+  table: (v) => block(v, t('mdEditor.cmd.tableTemplate'), 2),
   codeblock: (v) => block(v, (s) => `\`\`\`\n${s}\n\`\`\``, 4),
-  html: (v) => block(v, (s) => `\`\`\`artifact title="제목"\n${s || '<div></div>'}\n\`\`\``, (b) => b.indexOf('\n') + 1),
+  html: (v) => block(v, (s) => t('mdEditor.cmd.htmlTemplate', { v: s || '<div></div>' }), (b) => b.indexOf('\n') + 1),
   workflow: (v) => block(v, '```workflow\n```'),
   prompt: (v) => block(v, (s) => `\`\`\`prompt\n${s}\n\`\`\``, 10),
   link: (v) => {
     v.dispatch(v.state.changeByRange((r) => {
-      const s = v.state.sliceDoc(r.from, r.to) || '링크', url = 'https://', at = r.from + s.length + 3;
+      const s = v.state.sliceDoc(r.from, r.to) || t('mdEditor.cmd.linkDefault'), url = 'https://', at = r.from + s.length + 3;
       return { changes: { from: r.from, to: r.to, insert: `[${s}](${url})` }, range: EditorSelection.range(at, at + url.length) };
     }));
   },
@@ -91,10 +92,10 @@ const run = (k) => (view) => { CMD[k](view); view.focus(); return true; };
 
 // ---- 소스 모드 색 (표시 글자 흐리게)
 const srcStyle = HighlightStyle.define([
-  { tag: t.processingInstruction, color: 'var(--faint)' }, { tag: [t.url, t.labelName], color: 'var(--faint)' },
-  { tag: t.heading1, fontWeight: '700', fontSize: '1.15em' }, { tag: t.heading2, fontWeight: '700', fontSize: '1.08em' }, { tag: [t.heading3, t.heading4, t.heading5, t.heading6], fontWeight: '700' },
-  { tag: t.strong, fontWeight: '700' }, { tag: t.emphasis, fontStyle: 'italic' }, { tag: t.strikethrough, textDecoration: 'line-through' },
-  { tag: t.monospace, color: 'var(--muted)' }, { tag: t.link, color: 'var(--muted)' }, { tag: t.quote, color: 'var(--muted)' }, { tag: t.contentSeparator, color: 'var(--faint)' },
+  { tag: t_.processingInstruction, color: 'var(--faint)' }, { tag: [t_.url, t_.labelName], color: 'var(--faint)' },
+  { tag: t_.heading1, fontWeight: '700', fontSize: '1.15em' }, { tag: t_.heading2, fontWeight: '700', fontSize: '1.08em' }, { tag: [t_.heading3, t_.heading4, t_.heading5, t_.heading6], fontWeight: '700' },
+  { tag: t_.strong, fontWeight: '700' }, { tag: t_.emphasis, fontStyle: 'italic' }, { tag: t_.strikethrough, textDecoration: 'line-through' },
+  { tag: t_.monospace, color: 'var(--muted)' }, { tag: t_.link, color: 'var(--muted)' }, { tag: t_.quote, color: 'var(--muted)' }, { tag: t_.contentSeparator, color: 'var(--faint)' },
 ]);
 
 // ---- 라이브 모드 위젯
@@ -185,10 +186,10 @@ const FILE_ACCEPT = Object.keys(WF_FILES).map((e) => `.${e}`).concat('.jpeg').jo
 const fileLine = (r, file) => (r.image ? `![](${r.addr})` : `[${String(file.name || r.name).replace(/[[\]]/g, '')}](${r.addr})`);
 
 const TB = [
-  [['b', IconBold, '굵게 (Ctrl+B)'], ['i', IconItalic, '기울임 (Ctrl+I)'], ['u', IconUnderline, '밑줄 (Ctrl+U)'], ['s', IconStrike, '취소선'], ['code', IconCode, '인라인 코드']],
-  [['h', IconHeading, '제목 1·2·3'], ['ul', IconList, '글머리 목록'], ['ol', IconNumList, '번호 목록'], ['task', IconTaskList, '체크 목록'], ['quote', IconQuote, '인용'], ['hr', IconRule, '구분선']],
-  [['table', IconTable, '표'], ['codeblock', IconCodeBlock, '코드 블록'], ['html', IconHtml, 'html 블록 (박스 안에서 상호작용)'], ['workflow', IconFlow, 'workflow 캔버스 블록 · 사이트에는 단계 도식으로 바뀌어 올라갑니다'], ['prompt', IconTerminal, '프롬프트 블록 · 사이트에서만 보입니다. 앱 설명 창에는 나오지 않습니다']],
-  [['link', IconLink, '링크 (Ctrl+K)'], ['image', IconImage, '이미지 (2장 이상 연달아 넣으면 넘겨보기)'], ['file', IconClip, '파일 첨부']],
+  [['b', IconBold, t('mdEditor.toolbar.bold')], ['i', IconItalic, t('mdEditor.toolbar.italic')], ['u', IconUnderline, t('mdEditor.toolbar.underline')], ['s', IconStrike, t('mdEditor.toolbar.strike')], ['code', IconCode, t('mdEditor.toolbar.inlineCode')]],
+  [['h', IconHeading, t('mdEditor.toolbar.heading')], ['ul', IconList, t('mdEditor.toolbar.bulletList')], ['ol', IconNumList, t('mdEditor.toolbar.numberedList')], ['task', IconTaskList, t('mdEditor.toolbar.checklist')], ['quote', IconQuote, t('mdEditor.toolbar.quote')], ['hr', IconRule, t('mdEditor.toolbar.divider')]],
+  [['table', IconTable, t('mdEditor.toolbar.table')], ['codeblock', IconCodeBlock, t('mdEditor.toolbar.codeBlock')], ['html', IconHtml, t('mdEditor.toolbar.htmlBlock')], ['workflow', IconFlow, t('mdEditor.toolbar.workflowBlock')], ['prompt', IconTerminal, t('mdEditor.toolbar.promptBlock')]],
+  [['link', IconLink, t('mdEditor.toolbar.link')], ['image', IconImage, t('mdEditor.toolbar.image')], ['file', IconClip, t('mdEditor.toolbar.attachFile')]],
 ];
 
 export default function MdEditor({ initial, onChange, live = false, head, upload, onError, as, wf }) {
@@ -254,7 +255,7 @@ export default function MdEditor({ initial, onChange, live = false, head, upload
     <div className={`mde ${live ? 'live' : ''}`}>
       <div className="mde-top">
         {head}
-        <div className="mde-tb" role="toolbar" aria-label="서식">
+        <div className="mde-tb" role="toolbar" aria-label={t('mdEditor.toolbar.ariaLabel')}>
           {TB.map((g, gi) => (
             <React.Fragment key={gi}>
               {gi > 0 && <span className="mde-sep" />}
@@ -262,7 +263,7 @@ export default function MdEditor({ initial, onChange, live = false, head, upload
                 <span key={k} className="mde-hwrap" data-md-hwrap>
                   <button type="button" className="ib mde-b mde-hb" data-md-tb="h" title={tip} aria-label={tip} aria-haspopup="menu" aria-expanded={hMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => press('h')}><Icon size={15} /><IconDown size={10} /></button>
                   {hMenu && <div className="mde-menu" data-md-menu role="menu">{[1, 2, 3].map((n) => (
-                    <button key={n} type="button" role="menuitem" className={`mde-mi h${n}`} data-md-tb={`h${n}`} onMouseDown={(e) => e.preventDefault()} onClick={() => press(`h${n}`)}>제목 {n}</button>))}</div>}
+                    <button key={n} type="button" role="menuitem" className={`mde-mi h${n}`} data-md-tb={`h${n}`} onMouseDown={(e) => e.preventDefault()} onClick={() => press(`h${n}`)}>{t('mdEditor.toolbar.headingN', { n })}</button>))}</div>}
                 </span>
               ) : <button key={k} type="button" className="ib mde-b" data-md-tb={k} title={tip} aria-label={tip} onMouseDown={(e) => e.preventDefault()} onClick={() => press(k)}><Icon size={15} /></button>))}
             </React.Fragment>

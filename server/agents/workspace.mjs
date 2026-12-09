@@ -8,8 +8,8 @@ import crypto from 'node:crypto';
 import { getEngine, convEngine, pickEngine, engines, DEFAULT_ENGINE, MODES, EVENTS, isEffort, MODEL_RE, aiOpts, isEngine, PHRASES, phrasesOf, noteMcpStatus, noteUsage, cleanEngineOpts } from '../engines/index.mjs';
 import { toolWhat, warnOf, approvalWhat, appTool, appToolName } from '../engines/tools.mjs';
 import { genuiNote } from '../genui.mjs';
-import { appToolsPersona, AGENT_DATA_NOTE, ASK_WAIT_MAX } from './apptools.mjs';
-import { projNote, PROJECT_PERSONA, sendRaw } from './projects.mjs';
+import { appToolsPersona, AGENT_DATA_NOTE, ASK_WAIT_MAX, ASK_Q_MAX, ASK_OPT_MAX } from './apptools.mjs';
+import { PROJECT_PERSONA, sendRaw } from './projects.mjs';
 import { splitArtifacts } from '../../shared/artblocks.mjs';
 import { workRoot, workDir, sendFileAt, insideAbs } from './workfolder.mjs';
 import { writeAtomic } from '../store/repo.mjs';
@@ -20,10 +20,11 @@ import { planStart, planOrder, planBack, CONV_DIR, stepFile, keepsFile } from '.
 import { callModel } from '../ai/llm.mjs';
 import { toolName, answerOf, handoff } from '../../shared/terms.mjs';
 import { checkParts, partsLabel, msgParts, MSG_BODY_MAX, PART_BYTES_MAX } from '../../shared/parts.mjs';
-import { cleanPlan, checkPlan, whenText, ITEM_DEFS, itemType, itemName, emptyBlanks } from '../../shared/plan.mjs';
+import { cleanPlan, checkPlan, whenText, itemDefs, itemType, itemName, emptyBlanks, PLANS_MAX } from '../../shared/plan.mjs';
 import { checkForm, formAnswers, formByLabel } from '../../shared/genuiForm.mjs';
 import { checkAuto } from '../automations.mjs'; // 11-29 C7: 카드에서 고친 Automation 검사 (도구와 같은 검사)
 import { sniffImage, MEDIA_MAX } from '../media.mjs';
+import { mcpRuleHit, hookDecision } from '../capabilities.mjs';
 
 const IDLE_MS = +(process.env.AGENT_IDLE_MS || 5 * 60 * 1000);
 // v5 S2: 단계가 남긴 하위 agent를 기다리는 상한 = 하위 agent 신호(agent_*)가 끊긴 시간 (전체 시간 아님: 긴 정상 조사는 신호가 계속 옴)
@@ -36,6 +37,10 @@ const log = (e) => console.error('[workspace]', e?.message || e);
 // 승인 기록 줄이기: 대기(pending)는 모두, 처리된 것은 7일 안 최근 200개만 (처리된 것의 detail은 없앰)
 const APV_KEEP = 200, APV_DAYS = 7;
 import { SURFACES, surfaceOf } from './surface.mjs'; // 대화가 보이는 화면 규칙 하나
+import { t, tAi } from '../../shared/i18n/index.mjs';
+import { capture } from '../telemetry.mjs'; // 익명 사용 통계 (정해진 단어·숫자만, 꺼져 있으면 아무것도 안 함)
+const word = (v, list) => (list.includes(v) ? v : 'other');
+const runSource = (c) => (c?.automationId ? 'automation' : 'chat'); // 통계: workflow 출처 (Community 해 보기는 community_used로만 셈)
 export { SURFACES, surfaceOf };
 export function pruneApprovals(list) {
   const all = Array.isArray(list) ? list : [], since = new Date(Date.now() - APV_DAYS * 86400000).toISOString();
@@ -44,15 +49,15 @@ export function pruneApprovals(list) {
   return all.filter((x) => x.status === 'pending' || keep.has(x) || (x.status === 'answered' && (x.questions || x.form))).map((x) => (x.status !== 'pending' && 'detail' in x ? (({ detail, ...y }) => y)(x) : x)); // 답한 질문은 대화 기록이라 줄이지 않음
 }
 
-// 질문 공통 모양 (앱 도구 ask_user 인자 = 엔진 question 이벤트, 번역기가 이 모양으로 바꿈) → 카드용 질문 [{question, header, multiSelect, options:[{label, description}]}] (방어적으로 읽음: 보기는 글 또는 {label}도 허용, 질문 4개·보기 6개까지). 읽을 질문이 없으면 null (그냥 승인 카드)
+// 질문 공통 모양 (앱 도구 ask_user 인자 = 엔진 question 이벤트, 번역기가 이 모양으로 바꿈) → 카드용 질문 [{question, header, multiSelect, options:[{label, description}]}] (방어적으로 읽음: 보기는 글 또는 {label}도 허용). 글·개수를 자르지 않음 (12-06: 개수 상한은 앱 도구 입구 askUser, 엔진 질문은 엔진 규칙 그대로). 읽을 질문이 없으면 null (그냥 승인 카드)
 export function cleanQuestions(input) {
   const raw = Array.isArray(input?.questions) ? input.questions : [];
   const out = [];
-  for (const q of raw.slice(0, 4)) {
-    const key = String(q?.question ?? q?.text ?? ''), question = key.trim().slice(0, 300); if (!question || out.some((o) => o.key === key)) continue; // key = 원래 질문 글 (답의 열쇠, 같은 글은 첫 것만)
-    const options = (Array.isArray(q.options) ? q.options : []).slice(0, 6).map((o) => (typeof o === 'string' ? { label: o, description: '' } : { label: String(o?.label ?? '').trim(), description: String(o?.description ?? '').trim() }))
-      .filter((o) => o.label).map((o) => ({ label: o.label.slice(0, 100), description: o.description.slice(0, 300) }));
-    out.push({ key, question, header: String(q.header ?? '').trim().slice(0, 30), multiSelect: !!q.multiSelect, options });
+  for (const q of raw) {
+    const key = String(q?.question ?? q?.text ?? ''), question = key.trim(); if (!question || out.some((o) => o.key === key)) continue; // key = 원래 질문 글 (답의 열쇠, 같은 글은 첫 것만)
+    const options = (Array.isArray(q.options) ? q.options : []).map((o) => (typeof o === 'string' ? { label: o, description: '' } : { label: String(o?.label ?? '').trim(), description: String(o?.description ?? '').trim() }))
+      .filter((o) => o.label);
+    out.push({ key, question, header: String(q.header ?? '').trim(), multiSelect: !!q.multiSelect, options });
   }
   return out.length ? out : null;
 }
@@ -76,28 +81,26 @@ const baseName = (v) => String(v || '').split(/[\\/]/).filter(Boolean).pop() || 
 const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
 export function doingOf(name, i = {}) {
   const n = String(name || ''), w = (t, v) => (v ? `${t} · ${String(v).split('\n')[0].slice(0, 80)}` : t);
-  if (n === 'WebSearch') return w('웹 검색 중', i.query);
-  if (n === 'WebFetch') return w('웹 페이지 읽는 중', hostOf(i.url));
-  if (n === 'Read') return w('파일 읽는 중', baseName(i.file_path));
-  if (n === 'Write') return w('파일 쓰는 중', baseName(i.file_path));
-  if (/^(Edit|MultiEdit|NotebookEdit)$/.test(n)) return w('파일 고치는 중', baseName(i.file_path || i.notebook_path));
-  if (n === 'Glob' || n === 'Grep' || n === 'LS') return w('파일 찾는 중', i.pattern);
-  if (n === 'Bash' || n === 'PowerShell') return w('명령 실행 중', i.description || i.command); // 11-25: 무엇을 하는지 (AI 설명, 없으면 명령 첫 줄)
-  if (n === 'Task' || n === 'Agent') return w('일 나눠 맡기는 중', i.description);
-  const t = toolName(appTool(n)); // 옛 도구 이름도 같은 한 줄
-  if (t === 'todo_set') return '할 일 정리 중';
-  if (t === 'ask_user') return '질문 준비 중';
-  if (t === 'artifact_save' || t === 'artifact_add_url') return w('아티팩트 저장 중', i.title);
-  if (t === 'artifact_check') return '아티팩트 확인 중';
-  if (t === 'artifact_data_write') return '아티팩트 데이터 저장 중';
-  if (t === 'memory_write') return '메모리 저장 중';
-  if (t === 'memory_read') return '메모리 읽는 중';
-  if (t === 'workflow_draft') return w('workflow 짜는 중', i.title);
-  if (t === 'automation_create') return w('Automation 만드는 중', i.name);
-  if (t === 'agent_create' || t === 'agent_update') return 'agent 설정 중';
-  if (t) return '앱 자료 보는 중';
-  if (/^mcp__/.test(n)) return '외부 도구 쓰는 중';
-  return '작업 중';
+  if (n === 'WebSearch') return w(t('workspace.doing.webSearch'), i.query);
+  if (n === 'WebFetch') return w(t('workspace.doing.webFetch'), hostOf(i.url));
+  if (n === 'Read') return w(t('workspace.doing.readFile'), baseName(i.file_path));
+  if (n === 'Write') return w(t('workspace.doing.writeFile'), baseName(i.file_path));
+  if (/^(Edit|MultiEdit|NotebookEdit)$/.test(n)) return w(t('workspace.doing.editFile'), baseName(i.file_path || i.notebook_path));
+  if (n === 'Glob' || n === 'Grep' || n === 'LS') return w(t('workspace.doing.findFiles'), i.pattern);
+  if (n === 'Bash' || n === 'PowerShell') return w(t('workspace.doing.runCommand'), i.description || i.command); // 11-25: 무엇을 하는지 (AI 설명, 없으면 명령 첫 줄)
+  if (n === 'Task' || n === 'Agent') return w(t('workspace.doing.delegate'), i.description);
+  const t_ = toolName(appTool(n)); // 옛 도구 이름도 같은 한 줄
+  if (t_ === 'todo_set') return t('workspace.doing.todoSet');
+  if (t_ === 'ask_user') return t('workspace.doing.askUser');
+  if (t_ === 'artifact_save' || t_ === 'artifact_add_url') return w(t('workspace.doing.artifactSave'), i.title);
+  if (t_ === 'artifact_check') return t('workspace.doing.artifactCheck');
+  if (t_ === 'artifact_data_write') return t('workspace.doing.artifactDataWrite');
+  if (t_ === 'workflow_draft') return w(t('workspace.doing.workflowDraft'), i.title);
+  if (t_ === 'automation_create') return w(t('workspace.doing.automationCreate'), i.name);
+  if (t_ === 'agent_create' || t_ === 'agent_update') return t('workspace.doing.agentSetup');
+  if (t_) return t('workspace.doing.appData');
+  if (/^mcp__/.test(n)) return t('workspace.doing.externalTool');
+  return t('workspace.doing.working');
 }
 
 // 진행 단계 한 줄 (대화 '단계 N개'·진행 줄 펼침): '도구 · 무엇' + 명령 도구는 실제 명령 첫 줄도 (AI 설명과 다를 수 있어 둘 다)
@@ -131,7 +134,7 @@ export const PLAN_MAX_BYTES = PART_BYTES_MAX; // 계획 전체 글 안전선 (�
 // 대화의 계획 수 상한: 직접 쓴 것 20 · AI 할 일 10 (따로 셈). 도는 계획(run.planId)·bar 계획은 지우지 않음
 export const capPlans = (c) => {
   const keep = new Set([c.run?.planId, c.barPlan]), all = c.plans || [];
-  const ok = new Set([...all.filter((x) => x.by !== 'claude').slice(-20), ...all.filter((x) => x.by === 'claude').slice(-10)].map((x) => x.id));
+  const ok = new Set([...all.filter((x) => x.by !== 'claude').slice(-PLANS_MAX), ...all.filter((x) => x.by === 'claude').slice(-10)].map((x) => x.id));
   c.plans = all.filter((x) => ok.has(x.id) || keep.has(x.id));
 };
 // 시작 노드·번호 n/N = shared/planOrder.mjs (흐름 순서, 갈래 두 출구 뒤는 같은 번호, 갈래는 번호 없음. 화면과 같은 계산)
@@ -158,7 +161,7 @@ export function planPick(plan, run, max = Infinity) {
 //   반복 상한 loopMax (설정 plan.loopMax, 없으면 LOOP_MAX): 되돌아간 횟수를 run.loops {되돌아간 노드 id: n}에 셈 (여기 한 곳). 같은 노드로 loopMax번을 넘게 되돌아가려 하면 아무것도 기록하지 않고 run.error + null
 //   (planAfter가 그 자리에서 중단 → at = 방금 끝난 노드 그대로). 재개(resumePlan)는 run.loops를 지움 = 사람이 다시 누르면 또 loopMax번
 export const LOOP_MAX = 10;
-export const loopError = (n) => `반복이 ${n}번을 넘어 멈췄어요`;
+export const loopError = (n) => t('workspace.err.loopLimit', { n });
 export const cleanLoopMax = (v) => (Number.isInteger(v) && v >= 1 && v <= 100 ? v : null); // 설정값 검사: 1~100 정수만
 export function planAdvance(plan, run, batch, choice = null, max = Infinity, loopMax = LOOP_MAX) {
   const nexts = batch.flatMap((x) => planNexts(plan, plan.nodes.find((n) => n.id === x.id) || x, choice || 'yes'));
@@ -203,7 +206,7 @@ export function groupText(plan, nodes, ph = PHRASES, ioOf = () => ({})) {
 }
 // 갈래 판단 턴 글 (C2)
 // 칸 이름 (단계 글·갈래 조건): 태그 이름 원본 shared/plan.mjs (옛 태그는 itemType이 바꿔 읽음). 빈칸은 주인이 붙인 칸 이름
-const itemLabel = (i) => (itemType(i.type) === 'blank' ? i.label || '메모' : itemName(i));
+const itemLabel = (i) => (itemType(i.type) === 'blank' ? i.label || '메모' : itemName(i, tAi));
 const condText = (node) => node.items.filter((i) => i.text.trim()).map((i) => (itemType(i.type) === 'query' ? i.text.trim() : `${itemLabel(i)}: ${i.text.trim()}`)).join(' / ');
 export const judgeText = (node) => `[계획 갈래${node.name ? ` · ${node.name}` : ''}] 조건: ${condText(node) || '-'} — 지금까지 결과로 판단해 첫 줄에 맞음 또는 아님 한 단어만 답`;
 // 판단 답 → 'yes'|'no'|null (처음 나온 맞음/아님/yes/no)
@@ -229,7 +232,7 @@ function planBody(plan) {
   const { order, num, N } = planOrder(plan);
   const nm = (n) => (n.name ? ` name="${xa(n.name)}"` : '');
   const body = order.map((n) => {
-    if (n.kind === 'start') return `<start id="${n.id}" next="${nextOf(plan, n, 'out')}"${n.when ? ` when="${xa(whenText(n.when))}"` : ''}/>`; // 시작점: 단계 아님 (11-28 C1)
+    if (n.kind === 'start') return `<start id="${n.id}" next="${nextOf(plan, n, 'out')}"${n.when ? ` when="${xa(whenText(n.when, tAi))}"` : ''}/>`; // 시작점: 단계 아님 (11-28 C1)
     if (n.kind === 'branch') return `<branch id="${n.id}"${nm(n)} yes="${nextOf(plan, n, 'yes')}" no="${nextOf(plan, n, 'no')}">조건: ${condText(n) || '-'}</branch>`;
     const lines = stepText(plan, n).split('\n').slice(1);
     return `<step id="${n.id}" no="${num[n.id]}"${nm(n)}${n.pause ? ' pause="주인 확인"' : ''} next="${nextOf(plan, n, 'out')}">\n${lines.join('\n') || '(비어 있음)'}\n</step>`;
@@ -237,7 +240,7 @@ function planBody(plan) {
   return [
     `<plan steps="${N}">`,
     '<numbering>start = 시작점 (단계 아님, 여기서 출발). no = 흐름 순서 번호. 갈래의 두 출구 뒤 단계는 같은 번호 (둘 중 하나만 실행). next·yes·no에 id가 여럿 = 병렬</numbering>',
-    `<labels>${ITEM_DEFS.filter((x) => x.type !== 'blank').map((x) => `${x.name} = ${x.desc}`).join(' / ')} / 그 밖의 라벨 = 주인이 채운 빈칸 (라벨 이름 뜻대로)</labels>`,
+    `<labels>${itemDefs(tAi).filter((x) => x.type !== 'blank').map((x) => `${x.name} = ${x.desc}`).join(' / ')} / 그 밖의 라벨 = 주인이 채운 빈칸 (라벨 이름 뜻대로)</labels>`,
     ...body, '</plan>'];
 }
 // 옛 첨부 경로 → 새 자리 (v5 S6): <작업 폴더>/attachments/<대화>/… = <작업 폴더>/.acora/<대화>/attachments/… (옛 경로를 든 글은 이 규칙 하나로 읽음, 파일은 convFolder가 옮김)
@@ -301,7 +304,7 @@ export function createWorkspace(ctx) {
   // 화면의 '일하는 중': 계획이 멈춰(paused) 기다리는 동안 대기열만 있으면 아님 (busy는 세션 정리용으로 그대로)
   const live = (p) => !!p.cur || p.bg.length > 0 || (p.inbox.length > 0 && !(planRunning(p.convId) && !p.inbox.some((t) => t.plan)));
   const bgNames = (l) => l.map((t) => t.description || t.type || '작업').slice(0, 5).join(', ') + (l.length > 5 ? ` 외 ${l.length - 5}개` : '');
-  const BG_LOST = (l) => `뒤에서 돌던 작업 ${l.length}개가 끝나기 전에 세션이 끝났어요 (${bgNames(l)}). 이어서 하려면 다시 맡겨 주세요.`;
+  const BG_LOST = (l) => t('workspace.err.bgLost', { n: l.length, bgNames: bgNames(l) });
   const retire = (p) => { if (procs.get(p.key) === p) procs.delete(p.key); p.s.close(); };
   // 프로세스 상한 (registry.room()이 놀고 있는 세션부터 끝내 자리를 만듦)
   registry?.share?.({ count: () => procs.size, evictIdle: () => { const p = [...procs.values()].find((q) => !busy(q) && !q.pending.size); if (p) retire(p); return !!p; },
@@ -347,7 +350,10 @@ export function createWorkspace(ctx) {
 
   // ---------- 계획 실행 상태 (conv.run) 끝내기 한 곳 ----------
   const clearPause = (r) => { delete r.paused; delete r.pausedGroup; delete r.why; delete r.waiting; }; // 여기서 확인 대기 표시 (끝·계속·다시가 지움)
-  const endRun = (r, status) => { r.status = status; r.endedAt = new Date().toISOString(); clearPause(r); }; // 끝 (planEnd·서버 재시작이 같이 씀). endedAt = 화면 상태 '오류로 멈춤'을 봤는지 판단
+  // 끝 (planEnd·서버 재시작이 같이 씀, 둘 다 mutateDomain 안). endedAt = 화면 상태 '오류로 멈춤'을 봤는지 판단 · 끝남을 등록된 함수에 같은 쓰기 안에서 알림 (onRunEnd, 12-07: Automation이 실행 기록 줄에 끝 결과를 적음)
+  let runEnd = null;
+  const endRun = (d, c, status) => { const r = c.run; r.status = status; r.endedAt = new Date().toISOString(); clearPause(r); runEnd?.(d, c, r.planId, status);
+    capture('workflow_run_ended', { status: word(status, ['done', 'stopped', 'failed']), steps_done: (r.done || []).length, duration_s: Math.max(0, Math.round((Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 1000)) || 0, source: runSource(c) }); };
 
   // ---------- 처음: 대화 목록 ----------
   // 서버가 꺼질 때 돌던 계획은 '중단'으로 (실행 상태는 메모리에만 있음)
@@ -357,7 +363,7 @@ export function createWorkspace(ctx) {
   const btwLive = (c) => (c.btw || []).some((x) => x.status === 'pending');
   const bgDead = []; // 앱이 꺼지며 끊긴 뒤 작업이 있던 대화 → 시작 때 한 줄 남김
   const ready = loadDomainStore().then((d0) => (Array.isArray(d0.convs) && !d0.convs.some((c) => c.run?.status === 'running' || c.run?.status === 'paused' || agentLive(c) || btwLive(c) || c.bg?.length) ? null
-    : mutateDomain((d) => { d.convs ||= []; for (const c of d.convs) { if (c.run?.status === 'running' || c.run?.status === 'paused') endRun(c.run, 'stopped'); if (agentLive(c)) stopAgents(c); if (c.bg?.length) { c.bgLost = c.bg; delete c.bg; bgDead.push({ c, name: (d.agents || []).find((a) => a.id === c.projectId)?.name || 'AI' }); } for (const x of c.btw || []) if (x.status === 'pending') Object.assign(x, { status: 'failed', error: '세션 끝남' }); } }))).catch(log);
+    : mutateDomain((d) => { d.convs ||= []; for (const c of d.convs) { if (c.run?.status === 'running' || c.run?.status === 'paused') endRun(d, c, 'stopped'); if (agentLive(c)) stopAgents(c); if (c.bg?.length) { c.bgLost = c.bg; delete c.bg; bgDead.push({ c, name: (d.agents || []).find((a) => a.id === c.projectId)?.name || 'AI' }); } for (const x of c.btw || []) if (x.status === 'pending') Object.assign(x, { status: 'failed', error: '세션 끝남' }); } }))).catch(log);
 
   // ---------- 대화 저장 ----------
   ready.then(() => { for (const { c, name } of bgDead) addMessage(c, { author: name, authorType: 'agent', text: BG_LOST(c.bgLost), failed: true }).catch(log); }).catch(log);
@@ -420,7 +426,7 @@ export function createWorkspace(ctx) {
   const persona = (a, ph) => (a
     ? `너는 Acora의 업무 agent "${a.name}"다. 주인: ${a.owner}. 역할: ${a.role || '-'}.${a.instructions ? `\n지침: ${a.instructions}` : ''}
 주인과 1:1 대화에서 일한다. 너의 마지막 답 글이 그대로 대화에 올라가니 결론부터 짧게 쓴다. 마크다운 강조(**)는 쓰지 않는다.
-${PROJECT_PERSONA}${projNote(store, a.id)}`
+${PROJECT_PERSONA}`
     : `너는 협업툴 Acora의 기본 비서 AI다. 주인과 1:1 대화를 한다. 질문이면 짧게 답하고, 일을 맡기면 도구를 써서 처리한다.
 너의 마지막 답 글이 그대로 대화에 올라가니 결론부터 짧게 쓴다. 마크다운 강조(**)는 쓰지 않는다.`) + (ph.cmdNote ? '\n' + ph.cmdNote : '');
 
@@ -442,9 +448,12 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     const addDirs = [];
     const ad = a && store.agentDir(a.id); // 그 agent의 아티팩트 폴더 = 엔진이 읽고 고칠 수 있게 (v9 S6, 대화 종류 무관 한 규칙. 기본 비서 = 없음). 고친 파일은 server/artwatch.mjs가 알아챔
     if (ad) { const dir = path.join(ad, 'artifacts'); try { fs.mkdirSync(dir, { recursive: true }); addDirs.push(dir); } catch (e) { log(e); } }
+    // agent 메모리 (v18): 엔진이 직접 다루면(capabilities().memory) 그 폴더만 넘김. Automation 실행 전용(wf) = 읽기 전용이라 안 넘김 (메모리 쓰기도 쓰기)
+    let memoryDir;
+    if (a && !wf && eng.capabilities?.().memory) { memoryDir = store.agentPaths(a.id).memDir; try { fs.mkdirSync(memoryDir, { recursive: true }); } catch (e) { log(e); } }
     const mode = modeFor(conv, a);
     const o = optsOf(conv, a);
-    const s = eng.start({ convId: conv.id, cwd, system, addDirs, mode, resume: sessOf(eid)[key] || null, engineOpts: engOptsOf(conv),
+    const s = eng.start({ convId: conv.id, cwd, system, addDirs, mode, memoryDir, resume: sessOf(eid)[key] || null, engineOpts: engOptsOf(conv),
       model: o.model || process.env.AGENT_MODEL, effort: o.effort, // 대화 → agent → 앱 기본값 (입력칸·agent 설정·설정 화면)
       appTools: tools?.(a || { id: 'assistant', name: 'AI', owner: conv.owner }, { readOnly: wf, convId: conv.id }) || null,
       caps: caps.forSession({ readOnly: wf, convId: conv.id, engine: eid }) }); // rules.json·mcp.json·스킬·훅 (세션마다 다시 읽음) → 번역기가 엔진 설정으로
@@ -471,9 +480,9 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       if (a) await freshInstructions(a);
       const fail = async (msg) => { await addMessage(conv, { author: a ? a.name : 'AI', authorType: 'agent', text: msg, failed: true }); done?.({ ok: false, error: msg }); if (plan) planEnd(convId, 'stopped').catch(log); };
       // 대화의 엔진 (만들 때 고정): 모르는 이름 = 다른 엔진으로 바꾸지 않고 오류 · 설치 안 됨 = 한 줄 오류 (띄워 보고 조용히 실패하지 않게)
-      let eng; try { eng = getEngine(convEngine(conv)); } catch (e) { log(`대화 ${conv.id} 엔진 오류: ${e.message}`); await fail(`이 대화의 엔진(${conv.engine})을 알 수 없어요.`); return; }
-      if (!eng.installed()) { await fail(`이 대화의 엔진(${eng.label})이 설치되어 있지 않아요.`); return; }
-      if (!room()) { await fail('지금 일하는 AI가 많아 시작하지 못했어요. 잠시 뒤 다시 보내 주세요.'); return; }
+      let eng; try { eng = getEngine(convEngine(conv)); } catch (e) { log(`대화 ${conv.id} 엔진 오류: ${e.message}`); await fail(t('workspace.err.engineUnknown', { engine: conv.engine })); return; }
+      if (!eng.installed()) { await fail(t('workspace.err.engineNotInstalled', { label: eng.label })); return; }
+      if (!room()) { await fail(t('workspace.err.tooBusy')); return; }
       try { p = spawnProc(conv, a); } catch (e) { if (!e.reason) throw e; await fail(e.reason); return; } // 작업 폴더 없음 등 한 줄 오류 (Agent·Bots·Automation 대화 모두 이 길)
       if (conv.bgLost?.length) { // 앞 세션이 뒤 작업을 남긴 채 끝남 → AI에게도 알림 (한 번)
         text = `[알림] 앞서 뒤에서 돌리던 작업(${bgNames(conv.bgLost)})이 끝나기 전에 세션이 끝나 중단됐음. 어디까지 됐는지 먼저 확인하고, 주인에게 알린 뒤 필요하면 다시 시작할 것.\n\n` + text;
@@ -494,7 +503,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     if (planRunning(p.convId) && !p.inbox[0].plan) return; // 계획이 도는 동안: 일반 말은 계획이 끝날 때까지 기다림. 멈춤(paused) = 사람 차례 → 바로 (v6 U7d)
     // 멈춤 중 보낸 말: 세션에만 '[단계] 확인 중' 머리 + 그 단계 보충 파일 줄 (planAfter가 멈출 때 만듦, 저장되는 글·화면은 그대로) → AI가 고친 결과를 같은 파일에
     const head = !p.inbox[0].plan && planOn.get(p.convId)?.head;
-    p.cur = p.inbox.shift(); p.steps = []; p.stepBytes = 0; p.partial = ''; p.doing = '생각 중'; p.cur.uuid = crypto.randomUUID(); p.s.send((head ? head + '\n' : '') + p.cur.text, p.cur.uuid); convEvent(p.conv);
+    p.cur = p.inbox.shift(); p.steps = []; p.stepBytes = 0; p.partial = ''; p.doing = t('workspace.doing.thinking'); p.cur.uuid = crypto.randomUUID(); p.s.send((head ? head + '\n' : '') + p.cur.text, p.cur.uuid); convEvent(p.conv);
     if (p.cur.plan) p.subs.clear(); // 단계 턴 = 하위 agent 셈 새로 (그 턴 이후 시작된 것만, v5 S2)
     if (p.cur.waited && p.cur.qid) moveToEnd(p, p.cur.qid);
     if (p.agent) broadcastSse({ type: 'AGENT_STATUS', agentId: p.agent.id, state: 'working' });
@@ -515,7 +524,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     if (n === 'session_start') { const m = sessOf(p.engine); if (m[p.key] && JSON.stringify(m[p.key]) !== JSON.stringify(v.state)) { m[p.key] = v.state; saveSess(p.engine); } } // 바뀐 때만 씀 · 그사이 지운·옮긴 대화(열쇠 없음)는 다시 적지 않음
     else if (n === 'turn_start') { if (p.cur?.uuid && v.id === p.cur.uuid) { p.texts = []; p.steps = []; p.stepBytes = 0; } } // 11-25 턴 맞추기: 엔진이 내 글을 처리하기 시작함 → 여기부터 쌓인 글·단계가 이 차례 답
     else if (n === 'message_start') {
-      if (p.cur && p.doing !== '생각 중') { p.doing = '생각 중'; convEvent(p.conv); } // 도구가 끝나고 다음 글 = 생각 중
+      if (p.cur && p.doing !== t('workspace.doing.thinking')) { p.doing = t('workspace.doing.thinking'); convEvent(p.conv); } // 도구가 끝나고 다음 글 = 생각 중
       if (p.partial) { clearTimeout(p.dt); p.dt = null; toOwner(p.conv.owner, { type: 'CONV_DELTA', convId: p.convId, text: '' }); } p.partial = ''; // 새 글 시작: 화면의 부분 답을 비움
     } else if (n === 'text') {
       if (v.delta !== undefined) { if (p.partial.length < 200000) { p.partial += v.delta; deltaSoon(p); } }
@@ -592,7 +601,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   }
   async function waitOver(p) {
     if (!p.wait) return; p.wait = null;
-    await mutateDomain((d) => { const r = findConv(d, p.convId)?.run; if (r?.status === 'running') r.error = `하위 agent가 ${Math.round(PLAN_WAIT_MS / 60000)}분 동안 소식이 없어 멈췄어요`; });
+    await mutateDomain((d) => { const r = findConv(d, p.convId)?.run; if (r?.status === 'running') r.error = t('workspace.err.subAgentSilent', { v: Math.round(PLAN_WAIT_MS / 60000) }); });
     await planEnd(p.convId, 'stopped');
   }
   // 하위 agent (12-01 E): 번역기 agent_* → 대화 기록 conv.agents 한 칸 (엔진 중립 모양, 원본 = 엔진 stream 하나). 주인 창에 CONV_UPDATED {agents:true} → 화면이 GET /api/convs/:id/agents
@@ -654,7 +663,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     if (!started) { delete sessOf(p.engine)[p.key]; saveSess(p.engine); } // 이어가기 실패 → 다음엔 새 세션
     for (const [id, v] of p.pending) { clearTimeout(v.expire); v.settle({ behavior: 'deny', message: '세션이 끝났습니다.' }); resolveApproval(id, 'expired'); }
     for (const t of [p.cur, ...p.inbox]) t?.done?.({ ok: false, error: `작업 중 종료됨 ${stderr.trim().slice(-200)}`.trim() });
-    if (p.cur || p.inbox.length) addMessage(p.conv, { author: p.agent ? p.agent.name : 'AI', authorType: 'agent', text: `작업 중 종료됐어요. 다시 보내 주세요. ${stderr.trim().slice(-300)}`.trim(), failed: true }).catch(log);
+    if (p.cur || p.inbox.length) addMessage(p.conv, { author: p.agent ? p.agent.name : 'AI', authorType: 'agent', text: t('workspace.err.endedWhileWorking', { stderr: stderr.trim().slice(-300) }).trim(), failed: true }).catch(log);
     const lost = p.bg; p.bg = [];
     if (lost.length) addMessage(p.conv, { author: p.agent ? p.agent.name : 'AI', authorType: 'agent', text: BG_LOST(lost), failed: true }).catch(log); // 조용히 끊기지 않게: 사람에게 한 줄 (AI에게는 다음 말 앞에 bgLost)
     p.cur = null; dropQueue(p); p.steps = []; p.stepBytes = 0; convEvent(p.conv);
@@ -706,7 +715,11 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     if ((questions == null) === (form == null)) throw new Error('questions(객관식 질문) 또는 form(양식) 중 하나만 준다');
     let qs = null, fm = null;
     if (form != null) { const ck = checkForm(form); if (ck.error) throw new Error(`양식 형식 오류: ${ck.error}`); fm = ck.form; }
-    else { qs = cleanQuestions({ questions }); if (!qs) throw new Error('질문 형식 오류: questions = [{question, header, multiSelect, options:[{label, description}]}]'); }
+    else {
+      if (Array.isArray(questions) && questions.length > ASK_Q_MAX) throw new Error(`질문은 ${ASK_Q_MAX}개까지 (지금 ${questions.length}개)`); // 칸 개수처럼 넘으면 오류 (말없이 버리지 않음 → AI가 같은 턴에서 고침)
+      const over = Array.isArray(questions) ? questions.findIndex((q) => Array.isArray(q?.options) && q.options.length > ASK_OPT_MAX) : -1;
+      if (over >= 0) throw new Error(`질문 ${over + 1}: 보기는 ${ASK_OPT_MAX}개까지 (지금 ${questions[over].options.length}개)`);
+      qs = cleanQuestions({ questions }); if (!qs) throw new Error('질문 형식 오류: questions = [{question, header, multiSelect, options:[{label, description}]}]'); }
     if (wait != null && !(Number.isInteger(wait) && wait >= 1 && wait <= ASK_WAIT_MAX)) throw new Error(`wait = 기다릴 분 (1~${ASK_WAIT_MAX} 정수, 없으면 답이 올 때까지)`);
     clearTimeout(p.timer);
     let settle; const answered = new Promise((res) => { settle = res; });
@@ -721,6 +734,16 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   // extra: 앱이 만든 대화 {app, appSource} (server/apps.mjs conv.create)
   // 엔진 = 만들 때 정함 (4-3: agent 기본값 agent.ai.engine → 앱 기본값 d.ai.engine(state.json) → 설치된 첫 엔진, pickEngine). 첫 말을 보낸 뒤 고정 (대화 기록 형식이 엔진마다 달라 대화 안에서는 안 바꿈)
   const engineFor = (d, projectId) => pickEngine((d.agents || []).find((a) => a.id === projectId)?.ai?.engine, d.ai?.engine);
+  // 아티팩트가 커넥터 부르기 (v15 3단계, 엔진 약속 callTool): 그 agent의 엔진(새 대화와 같은 계산 engineFor)이 설치돼 있고 callTool을 가지면 그 엔진, 아니면 null
+  //   부를 때는 그 agent 세션과 같은 것으로 (작업 폴더·켜기 칸·caps) → 같은 커넥터·MCP를 봄
+  //   denied (12-07) = 사용자의 금지: 대화 세션과 같은 규칙(caps rules)의 deny + hooks.json 도구 전 시점 deny (깨진 hooks.json = 훅 끝점처럼 닫힌 쪽)
+  const toolEngine = (d, projectId) => { const e = getEngine(engineFor(d, projectId)); return e.callTool && e.installed() ? e : null; };
+  const callTool = (d, a, { server, tool, input }) => {
+    const e = toolEngine(d, a.id); if (!e) throw err(400, 'ENGINE_NO_MCP');
+    const c = caps.forSession({ convId: 'mcp-' + a.id, engine: e.id }), hk = caps.hooks();
+    const denied = (name) => c.rules.deny.some((r) => mcpRuleHit(r, name)) || !!hk.broken || hookDecision(hk, { event: 'PreToolUse', tool: name, input })?.decision === 'deny';
+    return e.callTool({ agentOpts: { agentId: a.id, cwd: workDir(store, a), engineOpts: d.engineOpts?.[e.id] || {}, caps: c }, server, tool, input, denied });
+  };
   const newConv = (owner, projectId = null, title = '새 대화', extra = {}) => mutate('CONVS_UPDATED', (d) => {
     const now = new Date().toISOString();
     const c = { ...extra, id: makeId('CONV'), title, projectId, owner, engine: extra.engine || engineFor(d, projectId), createdAt: now, updatedAt: now };
@@ -842,7 +865,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       if (!alive()) return null; // 지난 세대: 새 세대의 remap을 건드리지 않음
       const c = findConv(d, convId), r = c?.run; if (!r || r.status !== 'running') return null;
       const plan = (c.plans || []).find((x) => x.id === r.planId), node = plan && plan.nodes.find((n) => n.id === r.at);
-      if (!plan) { r.error = 'workflow를 찾지 못해 멈췄어요'; lost = true; return c; }
+      if (!plan) { r.error = t('workspace.err.workflowNotFound'); lost = true; return c; }
       const group = node && Array.isArray(r.group) ? r.group.map((id) => plan.nodes.find((n) => n.id === id && n.kind === 'step')).filter(Boolean) : [];
       // 이 실행의 단계 카드 (v6 U2): 회차 = 그 노드가 든 카드 수 (묶음 포함) · 앞 단계 결과 = 이 실행의 보충 파일 전부 · root = 작업 폴더 (보충 파일 자리)
       const cards = (d.messages || []).filter((m) => m.channelId === 'conv:' + c.id && m.planStep?.planId === plan.id).map((m) => m.planStep);
@@ -892,7 +915,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const c = findConv(d, convId), r = c?.run; if (!r || r.status !== 'running' || r.at !== turn.plan || failed) return;
       delete r.waiting;
       const plan = (c.plans || []).find((x) => x.id === r.planId), node = plan?.nodes.find((n) => n.id === r.at); if (!node) return;
-      if (turn.judge && !choice) { r.error = '갈래 판단(맞음/아님)을 읽지 못해 멈췄어요'; return; }
+      if (turn.judge && !choice) { r.error = t('workspace.err.branchJudgeUnread'); return; }
       // 끝난 묶음(병렬이면 여럿) 기록 → 그 다음 노드들을 대기(queue)에 → 다음 묶음 고름 (planPick)
       const batch = (Array.isArray(r.group) && r.group.length > 1 ? r.group : [node.id]).map((id) => plan.nodes.find((n) => n.id === id)).filter(Boolean);
       const pick = planAdvance(plan, r, batch.map((x) => ({ id: x.id, msgId: turn.qid })), turn.judge ? choice : null, groupMax(c), d.plan?.loopMax || LOOP_MAX); if (!pick) return; // 반복 상한 (run.error는 planAdvance가 적음)
@@ -918,7 +941,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   // 계획 끝 (done·stopped): 상태 저장, 남은 단계 글 빼고 기다리던 일반 말 이어 처리
   async function planEnd(convId, status) {
     planOn.delete(convId); nextGen(convId);
-    const conv = (await mutateDomain((d) => { const c = findConv(d, convId); if (c?.run && (c.run.status === 'running' || c.run.status === 'paused')) endRun(c.run, status); return c; })).result;
+    const conv = (await mutateDomain((d) => { const c = findConv(d, convId); if (c?.run && (c.run.status === 'running' || c.run.status === 'paused')) endRun(d, c, status); return c; })).result;
     const q = [...procs.values()].find((x) => x.convId === convId);
     if (q?.wait) { clearTimeout(q.wait.timer); q.wait = null; }
     if (q) { q.inbox = q.inbox.filter((t) => !t.plan); pump(q); if (!busy(q)) arm(q); }
@@ -930,8 +953,8 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   async function setTodos({ convId, todos }) {
     if (!Array.isArray(todos)) return;
     const p = [...procs.values()].find((q) => q.convId === convId);
-    const nodes = todos.slice(0, 40).map((t, i) => ({ id: 't' + i, kind: 'step', name: String(t?.content || t?.activeForm || '').replace(/\s+/g, ' ').trim().slice(0, 80) || `할 일 ${i + 1}`, items: [],
-      status: TODO_ST.includes(t?.status) ? t.status : 'pending', pos: { x: 0, y: 0 } }));
+    const nodes = todos.slice(0, 40).map((t_, i) => ({ id: 't' + i, kind: 'step', name: String(t_?.content || t_?.activeForm || '').replace(/\s+/g, ' ').trim().slice(0, 80) || t('workspace.todoName', { v: i + 1 }), items: [],
+      status: TODO_ST.includes(t_?.status) ? t_.status : 'pending', pos: { x: 0, y: 0 } }));
     if (!nodes.length) return;
     const turnKey = p?.cur?.qid || '', edges = nodes.slice(1).map((n, i) => ({ from: [nodes[i].id, 'out'], to: [n.id, 'in'] }));
     const conv = (await mutateDomain((d) => {
@@ -997,7 +1020,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const clean = ck.plan;
       if (Buffer.byteLength(JSON.stringify(clean)) > PLAN_MAX_BYTES) throw err(400, 'PLAN_TOO_BIG');
       const eb = emptyBlanks(clean);
-      if (eb.length && (fromMsg || automationId)) throw Object.assign(err(400, 'BLANKS_EMPTY'), { reason: `빈칸(필수)이 비어 있음: ${eb.map((x) => x.label).join(', ')}` });
+      if (eb.length && (fromMsg || automationId)) throw Object.assign(err(400, 'BLANKS_EMPTY'), { reason: t('workspace.err.requiredBlanksEmpty', { v: eb.map((x) => x.label).join(', ') }) });
       if (eb.length) blank = clean;
       else {
         const now = new Date().toISOString();
@@ -1019,6 +1042,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       return { card: m.id, message: m };
     }
     nextGen(c0.id);
+    capture('workflow_run_started', { source: runSource(c0), steps: plan.nodes.filter((n) => n.kind === 'step').length, has_branch: plan.nodes.some((n) => n.kind === 'branch') });
     aiBrief({ conv: c0, plan, wantTitle, text: planOrder(plan).order.filter((n) => n.kind === 'step').map((n) => [n.name, ...n.items.map((i) => i.text)].filter((x) => x && x.trim()).join(': ')).join(' / ') }); // 단계 이름·글 (흐름 순서)
     planStep(c0.id).catch((e) => { log(e); planEnd(c0.id, 'stopped').catch(log); });
     return { plan, run: prun };
@@ -1307,6 +1331,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       const text = String(b.text || '').trim(); if ((!text && !cp.parts.length) || text.length > 8000) throw err(400, 'INVALID_TEXT'); // 8000자 = 글 조각만 (붙인 조각은 따로 셈)
       const surface = SURFACES.includes(b.via) ? b.via : 'agent'; // 보낸 화면 (Bots = 짧게·자율 · Automation 화면 = 전용 대화 그대로)
       if (surfaceOf(c) !== surface) { await mutateDomain((dd) => { const x = findConv(dd, c.id); if (x) x.surface = surface; }); c.surface = surface; }
+      capture('message_sent', { engine: word(c.engine, ['claude', 'codex']), is_first_in_conv: !(d.messages || []).some((m) => m.channelId === 'conv:' + c.id), conv_kind: word(surface, SURFACES) });
       sendJson(res, 201, { ok: true, message: await say(c, text, b.as, undefined, ctxNote(d, b.ctx, b.as) + (surface === 'bots' ? BOTS_NOTE : ''), cp.parts.length ? { parts: cp.parts } : {}) }); return true; // ctx: 패널 맥락 (세션에만)
     }
     // 대화 → agent로 만들기: agent를 만들고 이 대화를 그 agent 대화로 옮김 (저장된 세션도 옮겨 이어서 대화)
@@ -1536,7 +1561,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
       await setPropStatus(x.id, 'applying'); // 두 번 눌러도 한 번만
       const ag = x.agentId === 'assistant' ? { id: 'assistant', name: 'AI', owner: x.owner } : (d.agents || []).find((a) => a.id === x.agentId);
       let out;
-      try { if (!ag) throw new Error('agent가 없어졌어요'); out = await tools.applyProposal(x, ag); }
+      try { if (!ag) throw new Error(t('workspace.err.agentGone')); out = await tools.applyProposal(x, ag); }
       catch (e) { const f = await setPropStatus(x.id, 'failed', { result: e.message }); convEvent({ id: x.convId, owner: x.owner }); sendJson(res, 400, { ok: false, error: 'PROPOSAL_FAILED', reason: String(e.message).slice(0, 300), proposal: f }); return true; }
       const done = await setPropStatus(x.id, 'applied', { result: out });
       convEvent({ id: x.convId, owner: x.owner });
@@ -1564,7 +1589,7 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
     return false;
   }
 
-  const quit = () => { clearInterval(tick); for (const q of procs.values()) q.s.kill(); };
+  const quit = () => { clearInterval(tick); for (const q of procs.values()) q.s.kill(); for (const e of engines()) e.quit?.(); };
   // 지운 대화(아티팩트 삭제 때 projects.mjs가 저장소에서 지움)의 세션 끝냄 + 이어가기 정보 지움
   const dropConvs = (ids) => { try { ctx.onDropConvs?.(ids); } catch (e) { log(e); } for (const id of ids) caps.dropConv(id); /* run\settings·run\mcp 인자 파일 */ /* 그 대화의 사진 (server/media.mjs) */ for (const q of [...procs.values()]) if (ids.includes(q.convId)) { q.inbox = []; q.cur = null; q.s.kill(); } /* 지운 대화에 '작업 중 종료' 글을 남기지 않게 */ dropSess((k) => ids.includes(k.slice(k.indexOf(':') + 1))); };
   // ---------- 대화 지우기 (B3a, docs/specs/next-build-v3.md 1절) ----------
@@ -1607,5 +1632,5 @@ ${PROJECT_PERSONA}${projNote(store, a.id)}`
   const stopTask = async (convId, id) => { const q = [...procs.values()].find((x) => x.convId === convId); return !!q?.s.stopTask && !!id && (await q.s.stopTask(String(id)).catch(() => false)) === true; };
   const renameConv = (convId, title) => mutate('CONVS_UPDATED', (d) => { const c = (d.convs || []).find((x) => x.id === convId); if (!c) return null; c.title = title; delete c.autoTitle; return c; }); // 직접 붙인 제목은 자동 제목이 덮지 않음
   const uiChanged = () => { for (const q of [...procs.values()]) arm(q); }; // 생성형 UI 설정이 바뀜: 쉬는 세션은 지금 끝냄, 일하는 세션은 이 턴 뒤 (다음 말부터 새 지시)
-  return { startPlan, resumePlan, limitTick, propose, showParts, askUser, setTodos, setWfPacks: (f) => { wfPacks = f; }, uiChanged, route, quit, dropConvs, deleteConv, permChanged, newConv, appSay, stopByConv, stopTask, renameConv, modeFor, setTools: (f) => { tools = f; }, convWorking: (id) => [...procs.values()].some((q) => q.convId === id && busy(q)) };
+  return { startPlan, resumePlan, onRunEnd: (f) => { runEnd = f; }, limitTick, propose, showParts, askUser, setTodos, setWfPacks: (f) => { wfPacks = f; }, uiChanged, route, quit, dropConvs, deleteConv, permChanged, newConv, appSay, stopByConv, stopTask, toolEngine, callTool, renameConv, modeFor, setTools: (f) => { tools = f; }, convWorking: (id) => [...procs.values()].some((q) => q.convId === id && busy(q)) };
 }

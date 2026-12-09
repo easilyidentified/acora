@@ -11,10 +11,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { callModel as realCallModel, appAiReady } from './ai/llm.mjs';
-import { timeText, TYPES } from '../shared/wfpack.mjs';
+import { timeText, types } from '../shared/wfpack.mjs';
+import { t, tAi } from '../shared/i18n/index.mjs';
 
 const TEXT_MAX = 1000, HISTORY = 16, PICKS = 3;
-const TYPE_NAME = Object.fromEntries(TYPES);
+const TYPE_NAME = Object.fromEntries(types(tAi)); // AI에게 가는 목록 = 한국어 고정
 const SYS = `너는 PC용 agent 앱 Acora의 'Community 도우미'다. 사용자는 개발자가 아니다.
 할 일: 주어진 목록(workflow와 skill, kind로 구분)에서 사용자 일에 맞는 것을 찾아 주고, 물으면 그것이 무엇을 하는지·작업 유형·걸리는 시간·작성자를 목록 내용대로 설명한다.
 workflow = 일하는 순서를 단계로 짠 것 (바로 실행). skill = AI에게 넣어 두는 능력 묶음 (설치하면 모든 대화에서 쓰임).
@@ -26,7 +27,7 @@ workflow = 일하는 순서를 단계로 짠 것 (바로 실행). skill = AI에�
 const parseJson = (s) => { const t = String(s || ''), a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b <= a) return null; try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; } };
 // 목록 하나 → AI에게 줄 요약 (카드 정보: 단계 내용·소개는 패널에서)
 const brief = (p) => (p.kind === 'skill' ? { kind: 'skill', id: p.id, title: p.title, summary: p.summary, types: p.types.map((k) => TYPE_NAME[k]), repo: p.repo, stars: p.stars, likes: p.likes, installs: p.tries }
-  : { kind: 'workflow', id: p.id, title: p.title, summary: p.summary, types: p.types.map((k) => TYPE_NAME[k]), time: `작성자 예상 ${timeText(p.time)}`, author: p.author, likes: p.likes, tries: p.tries });
+  : { kind: 'workflow', id: p.id, title: p.title, summary: p.summary, types: p.types.map((k) => TYPE_NAME[k]), time: `작성자 예상 ${timeText(p.time, tAi)}`, author: p.author, likes: p.likes, tries: p.tries });
 
 export function createWfHelper({ dataDir, loadDomainStore, packs, callModel = realCallModel, max = 200,
   mock = () => process.env.WORKFLOW_AGENT_MOCK === '1', claudeReady = appAiReady }) {
@@ -39,7 +40,7 @@ export function createWfHelper({ dataDir, loadDomainStore, packs, callModel = re
   const edit = (as, fn) => { const k = fileOf(as), q = (queues.get(k) || Promise.resolve()).then(() => { const ms = read(as); const r = fn(ms); write(as, ms); return r; }); queues.set(k, q.catch(() => {})); return q; };
   const busy = new Set();
   const msgId = () => `H-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
-  const person = (d, as) => { if (typeof as !== 'string' || !(d.people || []).some((x) => x?.handle === as)) throw err(400, 'INVALID_AS', '사용자를 확인할 수 없어요.'); return as; };
+  const person = (d, as) => { if (typeof as !== 'string' || !(d.people || []).some((x) => x?.handle === as)) throw err(400, 'INVALID_AS', t('wfhelper.err.invalidAs')); return as; };
   const onlyKnown = (ids, list) => [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string' && list.some((p) => p.id === id)))].slice(0, PICKS);
 
   function mockTurn(list, text) {
@@ -52,12 +53,12 @@ export function createWfHelper({ dataDir, loadDomainStore, packs, callModel = re
     let prompt = `목록:\n${JSON.stringify(list.map(brief))}\n\n지난 대화:\n${talk || '(없음)'}\n\n사용자 새 말: ${text}\n\nJSON만 출력.`;
     for (let i = 0; i < 2; i++) {
       const r = await callModel({ system: SYS, prompt, timeoutMs: 90000 });
-      if (!r.ok) return { error: 'AI가 답하지 못했어요. 잠시 뒤 다시 보내 주세요.' };
+      if (!r.ok) return { error: t('wfhelper.err.aiNoAnswer') };
       const j = parseJson(r.output);
       if (j && typeof j.reply === 'string' && j.reply.trim()) return { reply: j.reply.trim().slice(0, TEXT_MAX), picks: onlyKnown(j.picks, list) };
       prompt += '\n\n직전 답이 형식에서 떨어짐. {"reply":..., "picks":[...]} JSON만 다시 출력.';
     }
-    return { error: 'AI 답을 읽지 못했어요. 다시 보내 주세요.' };
+    return { error: t('wfhelper.err.aiAnswerUnread') };
   }
 
   async function route(req, res, url, { readJsonBody, sendJson }) {
@@ -67,16 +68,16 @@ export function createWfHelper({ dataDir, loadDomainStore, packs, callModel = re
     if (M !== 'POST') return false;
     const b = await readJsonBody(req), d = await loadDomainStore(), as = person(d, b.as);
     const text = typeof b.text === 'string' ? b.text.trim() : '';
-    if (!text) throw err(400, 'INVALID_TEXT', '보낼 말을 입력해 주세요.');
-    if (text.length > TEXT_MAX) throw err(400, 'INVALID_TEXT', `말은 ${TEXT_MAX}자까지 보낼 수 있어요.`);
-    if (busy.has(as)) throw err(409, 'HELPER_BUSY', '도우미가 앞 말에 답하는 중이에요.');
-    if (!mock() && !claudeReady()) throw err(503, 'CLAUDE_UNAVAILABLE', '엔진이 연결되지 않았어요.');
+    if (!text) throw err(400, 'INVALID_TEXT', t('wfhelper.err.textEmpty'));
+    if (text.length > TEXT_MAX) throw err(400, 'INVALID_TEXT', t('wfhelper.err.textTooLong', { TEXT_MAX }));
+    if (busy.has(as)) throw err(409, 'HELPER_BUSY', t('wfhelper.err.helperBusy'));
+    if (!mock() && !claudeReady()) throw err(503, 'CLAUDE_UNAVAILABLE', t('wfhelper.err.engineUnavailable'));
     busy.add(as);
     try {
       const at = () => new Date().toISOString();
       const history = await edit(as, (ms) => { const h = ms.slice(); ms.push({ id: msgId(), role: 'user', text, at: at() }); return h; });
       const list = await packs().catch(() => []);
-      let r; if (mock()) r = mockTurn(list, text); else { try { r = await modelTurn(list, history, text); } catch { r = { error: 'AI가 답하지 못했어요. 잠시 뒤 다시 보내 주세요.' }; } }
+      let r; if (mock()) r = mockTurn(list, text); else { try { r = await modelTurn(list, history, text); } catch { r = { error: t('wfhelper.err.aiNoAnswer') }; } }
       const msg = r.error ? { id: msgId(), role: 'assistant', text: r.error, error: true, at: at() }
         : { id: msgId(), role: 'assistant', text: r.reply, picks: r.picks, ...(mock() ? { mock: true } : {}), at: at() };
       await edit(as, (ms) => { ms.push(msg); });

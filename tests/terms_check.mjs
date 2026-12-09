@@ -44,7 +44,7 @@ log('T4 모든 도구가 처리기에 닿음 · app_help는 글', !miss.length &
 
 // T5
 const oldCall = await rpc('tools/call', { name: 'dashboard_list', arguments: {} });
-log('T5 옛 이름도 같은 도구', toolName('workflow_create') === 'automation_create' && toolName('memory_read') === 'memory_read' && !/모르는 도구/.test(oldCall.result.content[0].text));
+log('T5 옛 이름도 같은 도구', toolName('workflow_create') === 'automation_create' && toolName('artifact_list') === 'artifact_list' && !/모르는 도구/.test(oldCall.result.content[0].text));
 
 // T6 옛 위젯 automation·workflow(연결도 Automation 미니 그림, 11-28 제거)는 모르는 종류, chart는 그대로
 const { checkWidget } = await import('../src/widgets/parse.js');

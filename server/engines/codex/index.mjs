@@ -6,6 +6,7 @@ import { startSession } from './session.mjs';
 import { createCodexInfo } from './info.mjs';
 import { complete } from './complete.mjs';
 import { createCodexInventory } from './inventory.mjs';
+import { t } from '../../../shared/i18n/index.mjs';
 
 let ctx = { port: () => 0, dataDir: null, caps: null };
 const info = createCodexInfo({ dataDir: () => ctx.dataDir });
@@ -14,7 +15,7 @@ const inv = createCodexInventory({ dataDir: () => ctx.dataDir });
 export const codexEngine = {
   id: 'codex', label: 'Codex (GPT)', short: 'Codex', get bin() { return codexBin(); },
   // Plugins: 이 엔진에 있는 것 · 켜고 끄기(config.toml 한 줄) · 마켓 목록 (inventory.mjs). 계정 소유 항목을 관리하는 곳(account)은 없음 (계정 커넥터 목록을 주는 명령이 없음)
-  mcpManage: { url: 'https://developers.openai.com/codex/mcp', title: 'Codex 설정(config.toml) · codex mcp 명령으로 관리 (안내 문서)' },
+  mcpManage: { url: 'https://developers.openai.com/codex/mcp', get title() { return t('codexEngine.mcpManageTitle'); } },
   inventory: (o) => inv.inventory(o),
   setEnabled: (kind, id, on) => inv.setEnabled(kind, id, on),
   catalog: (o) => inv.catalog(o),
@@ -26,6 +27,6 @@ export const codexEngine = {
   get fastModel() { return info.fastModel(); },
   installed,
   status: async () => ({ installed: installed(), ...(installed() ? await info.status() : {}) }),
-  capabilities: () => ({ rules: ['mode', 'path', 'mcp'], ask: true, hooks: [], mcp: true, skills: true, live: ['model', 'effort', 'mode'], parallelSubagents: false, side: false }), // side: app-server에 곁 질문 요청 없음 (openai/codex main common.rs 요청 목록, 12-01 G5)
+  capabilities: () => ({ rules: ['mode', 'path', 'mcp'], ask: true, hooks: [], mcp: true, skills: true, live: ['model', 'effort', 'mode'], parallelSubagents: false, memory: false, side: false }), // side: app-server에 곁 질문 요청 없음 (openai/codex main common.rs 요청 목록, 12-01 G5)
   complete,
 };

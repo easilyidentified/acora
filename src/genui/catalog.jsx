@@ -10,6 +10,7 @@ import WidgetView from '../widgets/Widget.jsx';
 import { checkWidget } from '../widgets/parse.js';
 import WorkflowCard from '../slots/WorkflowCard.jsx';
 import MdField from './MdField.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 const Table = createComponentImplementation({
   name: 'Table',
@@ -68,7 +69,7 @@ const Chart = createComponentImplementation({
 const Workflow = createComponentImplementation({
   name: 'Workflow',
   schema: z.object({ title: z.string().optional(), plan: z.any(), weight: z.number().optional() }),
-}, ({ props }) => (props.plan?.nodes ? <WorkflowCard title={props.title || '이름 없는 workflow'} plan={props.plan} /> : <div className="gu-callout warn"><span>workflow 형식이 맞지 않아요</span></div>));
+}, ({ props }) => (props.plan?.nodes ? <WorkflowCard title={props.title || t('catalog.untitledWorkflow')} plan={props.plan} /> : <div className="gu-callout warn"><span>{t('catalog.workflowInvalid')}</span></div>));
 
 // 글 칸 (v6 9-1 #2): 양식이 그려지는 모든 곳(대화 속 양식 · 질문 카드)이 이 하나. 긴 글(longText) = md 글 칸 (MdField), 그 밖 = 한 줄·숫자 입력
 const TextField = createComponentImplementation(TextFieldApi, ({ props }) => (

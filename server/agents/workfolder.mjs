@@ -13,10 +13,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { systemFolder } from '../appinstall.mjs';
 import { humanOnly, mainCaller } from '../uisecret.mjs';
+import { t } from '../../shared/i18n/index.mjs';
 
 const err = (code, msg, reason) => Object.assign(new Error(msg), { statusCode: code, ...(reason ? { reason } : {}) });
-export const WORK_MISSING = '작업 폴더를 찾을 수 없어요';
-const FOLDER_BAD = { INVALID_PATH: '폴더 전체 경로를 적어 주세요', FOLDER_NOT_FOUND: WORK_MISSING, NOT_A_FOLDER: '폴더가 아니에요', SYSTEM_FOLDER: '시스템·Acora 폴더는 쓸 수 없어요' };
+const WORK_MISSING = () => t('workfolder.err.missing'); // 읽을 때 지금 언어
+const FOLDER_BAD = { INVALID_PATH: () => t('workfolder.err.invalidPath'), FOLDER_NOT_FOUND: WORK_MISSING, NOT_A_FOLDER: () => t('workfolder.err.notFolder'), SYSTEM_FOLDER: () => t('workfolder.err.systemFolder') };
 
 // 지정 폴더 검사 하나 → 문제 코드 (괜찮으면 null). 시스템 폴더·드라이브 맨 위·사용자 폴더 자체·Acora 데이터 폴더 안 = SYSTEM_FOLDER (appinstall.mjs systemFolder)
 export function folderProblem(store, folder) {
@@ -29,7 +30,7 @@ export function folderProblem(store, folder) {
 // 저장 때 (PATCH·POST /api/agents {folder}): '' = 기본 폴더로. 틀리면 400 (코드 + 한 줄 이유)
 export function checkFolder(store, folder) {
   const p = String(folder ?? '').trim(); if (!p) return '';
-  const bad = folderProblem(store, p); if (bad) throw err(400, bad, FOLDER_BAD[bad]);
+  const bad = folderProblem(store, p); if (bad) throw err(400, bad, FOLDER_BAD[bad]());
   return path.resolve(p);
 }
 export function workRoot(store, a) {
@@ -40,7 +41,7 @@ export function workRoot(store, a) {
 }
 // 대화 세션 cwd (workspace.mjs): 폴더가 없으면 한 줄 오류 (그 agent의 모든 실행 = Agent·Bots·Automation 대화가 같은 오류)
 export function workDir(store, a) {
-  const r = workRoot(store, a); if (r.missing) throw err(409, 'WORK_FOLDER_MISSING', WORK_MISSING);
+  const r = workRoot(store, a); if (r.missing) throw err(409, 'WORK_FOLDER_MISSING', WORK_MISSING());
   return r.abs;
 }
 
@@ -74,7 +75,7 @@ const safeName = (n) => {
 function freeName(dir, name, isDir) {
   if (!fs.existsSync(path.join(dir, name))) return name;
   const ext = isDir ? '' : path.extname(name), base = ext ? name.slice(0, -ext.length) : name;
-  for (let i = 1; ; i++) { const n = `${base} 복사본${i > 1 ? ' ' + i : ''}${ext}`; if (!fs.existsSync(path.join(dir, n))) return n; }
+  for (let i = 1; ; i++) { const n = t('workfolder.copyName', { base, v: i > 1 ? ' ' + i : '', ext }); if (!fs.existsSync(path.join(dir, n))) return n; }
 }
 
 // 보기 창 Content-Type (없으면 application/octet-stream). 스크립트가 돌 수 있는 형식(html·svg·xml)은 CSP sandbox로 (같은 출처에서 실행되지 않게)
@@ -115,9 +116,9 @@ export function createWorkFolder({ loadDomainStore, store }) {
     return a;
   };
   // 읽기도 사람만: AI 도구 요청(X-Agent-Id·app-tools)은 거절 (AI는 세션 안에서 폴더를 직접 봄). GET은 같은 출처라도 Origin이 안 붙어 humanOnly 대신 이 검사
-  const noTool = (req) => { if (req.headers['x-origin-id'] === 'app-tools' || req.headers['x-agent-id']) throw err(403, 'HUMAN_ONLY', 'Acora 화면에서만 할 수 있어요.'); };
+  const noTool = (req) => { if (req.headers['x-origin-id'] === 'app-tools' || req.headers['x-agent-id']) throw err(403, 'HUMAN_ONLY', t('workfolder.err.humanOnly')); };
   const rootOf = (a) => { const r = workRoot(store, a); return { ...r, name: r.custom ? (path.basename(r.abs) || r.abs) : (a?.name || path.basename(r.abs)) }; }; // 기본 폴더(…iles)는 이름 대신 agent 이름으로 보임 (경로 맨 앞)
-  const realRoot = (r) => { if (r.missing) throw err(409, 'WORK_FOLDER_MISSING', WORK_MISSING); try { return fs.realpathSync(r.abs); } catch { throw err(409, 'WORK_FOLDER_MISSING', WORK_MISSING); } };
+  const realRoot = (r) => { if (r.missing) throw err(409, 'WORK_FOLDER_MISSING', WORK_MISSING()); try { return fs.realpathSync(r.abs); } catch { throw err(409, 'WORK_FOLDER_MISSING', WORK_MISSING()); } };
 
   function list(r, rel) {
     if (r.missing) return { path: '', items: [] };
@@ -142,15 +143,15 @@ export function createWorkFolder({ loadDomainStore, store }) {
     const out = (real) => ({ path: relOf(root, real), name: path.basename(real) });
     const folder = (rel) => { const d = inside(root, rel ?? ''); if (!fs.statSync(d).isDirectory()) throw err(400, 'NOT_A_FOLDER'); return d; };
     if (op === 'mkdir') {
-      const dir = folder(b.to), name = freeName(dir, safeName(b.name || '새 폴더'), true), t = path.join(dir, name);
-      fs.mkdirSync(t); return [out(t)];
+      const dir = folder(b.to), name = freeName(dir, safeName(b.name || t('workfolder.newFolder')), true), t_ = path.join(dir, name);
+      fs.mkdirSync(t_); return [out(t_)];
     }
     if (op === 'rename') {
       const src = inside(root, from[0]?.path); if (src === root) throw err(400, 'BAD_PATH');
-      const name = safeName(b.name), t = path.join(path.dirname(src), name);
-      if (t === src) return [out(src)];
-      if (fs.existsSync(t)) { let same = false; try { same = fs.realpathSync(t) === src; } catch {} if (!same) throw err(409, 'NAME_TAKEN', '같은 이름이 이미 있어요'); } // 대소문자만 바꾸기는 같은 파일
-      fs.renameSync(src, t); return [out(t)];
+      const name = safeName(b.name), t_ = path.join(path.dirname(src), name);
+      if (t_ === src) return [out(src)];
+      if (fs.existsSync(t_)) { let same = false; try { same = fs.realpathSync(t_) === src; } catch {} if (!same) throw err(409, 'NAME_TAKEN', t('workfolder.err.nameTaken')); } // 대소문자만 바꾸기는 같은 파일
+      fs.renameSync(src, t_); return [out(t_)];
     }
     if (!from.length) throw err(400, 'BAD_FROM');
     const dest = folder(b.to);
@@ -184,7 +185,7 @@ export function createWorkFolder({ loadDomainStore, store }) {
     if (sub === 'resolve' && M === 'GET') { // 바탕화면 메인 프로세스가 받은 상대 경로를 열기·휴지통 전에 확인 (주인 확인 없음: 메인은 화면 요청을 이미 받은 쪽)
       mainCaller(req);
       const a = (await loadDomainStore()).agents?.find((x) => x.id === id); if (!a) throw err(404, 'AGENT_NOT_FOUND');
-      const r = rootOf(a); if (r.missing) throw err(404, 'WORK_FOLDER_MISSING', WORK_MISSING);
+      const r = rootOf(a); if (r.missing) throw err(404, 'WORK_FOLDER_MISSING', WORK_MISSING());
       sendJson(res, 200, { ok: true, abs: inside(realRoot(r), url.searchParams.get('path') || '') }); return true;
     }
     if (sub === 'ops' && M === 'POST') {

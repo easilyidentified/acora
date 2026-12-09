@@ -54,9 +54,6 @@
       "automation_list": {
        "approval_mode": "approve"
       },
-      "memory_read": {
-       "approval_mode": "approve"
-      },
       "artifact_list": {
        "approval_mode": "approve"
       },
@@ -73,6 +70,9 @@
        "approval_mode": "approve"
       },
       "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_declare": {
        "approval_mode": "approve"
       },
       "artifact_guide": {
@@ -152,9 +152,6 @@
       "automation_list": {
        "approval_mode": "approve"
       },
-      "memory_read": {
-       "approval_mode": "approve"
-      },
       "artifact_list": {
        "approval_mode": "approve"
       },
@@ -171,6 +168,9 @@
        "approval_mode": "approve"
       },
       "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_declare": {
        "approval_mode": "approve"
       },
       "artifact_guide": {
@@ -381,9 +381,6 @@
       "automation_list": {
        "approval_mode": "approve"
       },
-      "memory_read": {
-       "approval_mode": "approve"
-      },
       "artifact_list": {
        "approval_mode": "approve"
       },
@@ -400,6 +397,9 @@
        "approval_mode": "approve"
       },
       "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_declare": {
        "approval_mode": "approve"
       },
       "artifact_guide": {
@@ -505,9 +505,6 @@
       "automation_list": {
        "approval_mode": "approve"
       },
-      "memory_read": {
-       "approval_mode": "approve"
-      },
       "artifact_list": {
        "approval_mode": "approve"
       },
@@ -524,6 +521,9 @@
        "approval_mode": "approve"
       },
       "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_declare": {
        "approval_mode": "approve"
       },
       "artifact_guide": {
@@ -616,9 +616,6 @@
       "list_org": {
        "approval_mode": "approve"
       },
-      "memory_read": {
-       "approval_mode": "approve"
-      },
       "artifact_list": {
        "approval_mode": "approve"
       },
@@ -675,9 +672,6 @@
      "mcp_servers.acora.default_tools_approval_mode": "prompt",
      "mcp_servers.acora.tools": {
       "list_org": {
-       "approval_mode": "approve"
-      },
-      "memory_read": {
        "approval_mode": "approve"
       },
       "artifact_list": {
@@ -828,9 +822,6 @@
       "automation_list": {
        "approval_mode": "approve"
       },
-      "memory_read": {
-       "approval_mode": "approve"
-      },
       "artifact_list": {
        "approval_mode": "approve"
       },
@@ -847,6 +838,9 @@
        "approval_mode": "approve"
       },
       "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_declare": {
        "approval_mode": "approve"
       },
       "artifact_guide": {
@@ -951,9 +945,6 @@
       "automation_list": {
        "approval_mode": "approve"
       },
-      "memory_read": {
-       "approval_mode": "approve"
-      },
       "artifact_list": {
        "approval_mode": "approve"
       },
@@ -970,6 +961,9 @@
        "approval_mode": "approve"
       },
       "artifact_data_write": {
+       "approval_mode": "approve"
+      },
+      "artifact_declare": {
        "approval_mode": "approve"
       },
       "artifact_guide": {

@@ -3,6 +3,7 @@ import { api } from './awUtil.js';
 import Composer from './Composer.jsx';
 import { PlanEditor } from './Plan.jsx';
 import { IconPlus, IconFlow } from './icons.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 시작 입력칸 (S1): 대화가 아직 없는 자리의 입력칸 하나 = 새 탭 · 첫 화면(탭 없음) · agent 페이지 위쪽
@@ -13,7 +14,7 @@ import { IconPlus, IconFlow } from './icons.jsx';
  * props: ME, agent?(그 agent의 새 대화), dkey(workflow 초안 열쇠), flash, onStart, placeholder
  * 붙이는 길(acora:attach) 열쇠 = agent 화면이면 'start:<agent id>' (작업 폴더 칸 [대화에 첨부] → 이 입력칸에 칩, 12-02 F9)
  */
-export default function StartComposer({ ME, agent = null, dkey, flash, onStart, placeholder = '무엇이든 맡기세요', inputId }) {
+export default function StartComposer({ ME, agent = null, dkey, flash, onStart, placeholder = t('startComposer.composer.placeholder'), inputId }) {
   const [text, setText] = useState('');
   const [mode, setMode] = useState('text');
   const [picks, setPicks] = useState({}); // {permMode?, engine?, model?, effort?} 고른 것만
@@ -26,10 +27,10 @@ export default function StartComposer({ ME, agent = null, dkey, flash, onStart, 
   }, [ME, pid, picks.engine]);
   // 엔진을 바꾸면 모델·생각 깊이는 비움 (대화의 /opts와 같음)
   const pick = (p) => setPicks((x) => Object.fromEntries(Object.entries('engine' in p ? { permMode: x.permMode, engine: p.engine } : { ...x, ...p }).filter(([, v]) => v != null)));
-  const start = async (t, parts = [], plan = null) => {
+  const start = async (t_, parts = [], plan = null) => {
     setText('');
-    try { await onStart(pid, { text: t, parts, plan, picks }); setPicks({}); setMode('text'); }
-    catch (e) { setText(t); flash?.(`보내지 못했어요 (${e.message})`); if (plan) throw e; }
+    try { await onStart(pid, { text: t_, parts, plan, picks }); setPicks({}); setMode('text'); }
+    catch (e) { setText(t_); flash?.(t('startComposer.composer.sendFail', { message: e.message })); if (plan) throw e; }
   };
   return (
     <Composer fold convId={null} conv={{ engine: base?.engine, aiBase: base?.aiBase || {}, ...picks }} agent={agent} ME={ME} mode={mode} setMode={setMode} text={text} setText={setText}
@@ -41,11 +42,11 @@ export default function StartComposer({ ME, agent = null, dkey, flash, onStart, 
 export function StartScreen({ ME, dkey, flash, onStart, onNewAgent, onWorkflows }) {
   return (
     <div className="aw-start" data-start>
-      <h1>무엇을 맡길까요</h1>
+      <h1>{t('startComposer.start.heading')}</h1>
       <StartComposer ME={ME} dkey={dkey} flash={flash} onStart={onStart} />
       <div className="aw-start-acts">
-        <button className="aw-btn" data-start-agent onClick={onNewAgent}><IconPlus size={16} />agent 만들기</button>
-        <button className="aw-btn" data-start-workflows onClick={onWorkflows}><IconFlow size={16} />Community 둘러보기</button>
+        <button className="aw-btn" data-start-agent onClick={onNewAgent}><IconPlus size={16} />{t('startComposer.start.newAgent')}</button>
+        <button className="aw-btn" data-start-workflows onClick={onWorkflows}><IconFlow size={16} />{t('startComposer.start.browseCommunity')}</button>
       </div>
     </div>
   );

@@ -32,11 +32,11 @@ const OLD_FILES = [...['~/AppData/Roaming/Acora/data', '**/Acora/data', claudeAb
   ...['**/Acora', claudeAbs(home)].flatMap((h) => [`${h}/agents/*/agent.json`, `${h}/agents/*/지침.md`, `${h}/agents/*/workflows/**`, `${h}/workflows/**`])];
 const OLD_DENY = [...['*127.0.0.1*/api/*', '*localhost*/api/*'].flatMap((c) => [...new Set([c, c.toLowerCase()])].flatMap((x) => [`Bash(${x})`, `PowerShell(${x})`])),
   ...OLD_FILES.flatMap((f) => [`Write(${f})`, `Edit(${f})`])].filter((x) => !x.includes(','));
-const OLD_ALLOW = ['list_org', 'workflow_draft', 'workflow_resume', 'automation_list', 'memory_read', 'artifact_list', 'artifact_read', 'artifact_save', 'artifact_check', 'artifact_data_read', 'artifact_data_write', 'artifact_guide', 'app_help', 'agent_create', 'agent_update', 'automation_create', 'automation_update'].map((t) => 'mcp__acora__' + t);
+const OLD_ALLOW = ['list_org', 'workflow_draft', 'workflow_resume', 'automation_list', 'artifact_list', 'artifact_read', 'artifact_save', 'artifact_check', 'artifact_data_read', 'artifact_data_write', 'artifact_guide', 'app_help', 'agent_create', 'agent_update', 'automation_create', 'automation_update'].map((t) => 'mcp__acora__' + t);
 const seed = mergeRules(userRulesSeed());
 const gold = claudeSettings({ rules: seed, dataDir, home });
 const added = gold.permissions.allow.filter((x) => !OLD_ALLOW.includes(x));
-log('K1 앱 자체 규칙 = 옛 목록 (금지 같음 · 허용 = 옛 + ask_user·todo_set · workflow_start v5 · workflow_upload_draft v9) · rules.json 처음 = 빈 사용자 몫', same(gold.permissions.deny, OLD_DENY) && OLD_ALLOW.every((x) => gold.permissions.allow.includes(x)) && same(added, ['mcp__acora__workflow_upload_draft', 'mcp__acora__ask_user', 'mcp__acora__todo_set', 'mcp__acora__workflow_start'])
+log('K1 앱 자체 규칙 = 옛 목록 (금지 같음 · 허용 = 옛 + ask_user·todo_set · workflow_start v5 · workflow_upload_draft v9 · artifact_declare v15) · rules.json 처음 = 빈 사용자 몫', same(gold.permissions.deny, OLD_DENY) && OLD_ALLOW.every((x) => gold.permissions.allow.includes(x)) && same(added, ['mcp__acora__workflow_upload_draft', 'mcp__acora__ask_user', 'mcp__acora__todo_set', 'mcp__acora__workflow_start', 'mcp__acora__artifact_declare'])
   && same(gold.permissions.ask, []) && seed.mode === 'claude' && !('hooks' in gold) && same(userRulesSeed('manual'), { mode: 'manual', allow: [], ask: [], deny: [] }) && Object.isFrozen(BASE_RULES), `deny ${gold.permissions.deny.length}/${OLD_DENY.length} 더한 허용 ${added}`);
 
 // K2

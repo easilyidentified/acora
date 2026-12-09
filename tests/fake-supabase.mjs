@@ -2,6 +2,9 @@
 //   skills·skill_likes 표 · rpc/skill_tried (005: 읽기 = 공개된 것 · 쓰기 = 관리자만 → 시험은 addSkill) · select의 '별칭:pack->칸' (꾸러미 속 값 꺼내 읽기)
 //   profiles(id, nickname) = 읽기 공개 · 쓰기 자기 행 · 같은 이름(대소문자 무시) 23505 · 금지 이름 23514 · workflows 넣기 = 내 profiles 행이 있어야 (004 insert guard)
 //   써 본 횟수 함수 rpc/wf_tried · Storage 버킷 wf-media (올리기 = 이메일 로그인한 사람의 자기 폴더만 · 10MB · 허용 형식 · 공개 읽기)
+// 목록 읽기 (v16 3단계): workflows·skills GET은 order=id.asc · id=gt.<id> · limit 받음, 한 번 최대 1,000줄 (진짜 기본값). 요청마다 기록 log = [{method, path, query, start, end}] (start·end = 순번: 요청이 닿은 차례 · 답이 끝난 차례, 시간 아님)
+//   ctl.delay(ms) = 답하기 전 기다림 (동시에 묻는지 볼 때)
+// 번역 (006): 두 표의 tr·tr_readme 칸 · rpc/push_tr(tok, kind, rows) = 토큰 sha256이 pushTok과 같을 때만 번역 두 칸을 씀 · 사용자 insert는 번역 칸을 비움 (insert guard)
 // 메일 코드는 항상 123456. 관리자 승인 = approve(id). 사용: const fk = await startFakeSupabase(port); … fk.close()
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -10,16 +13,26 @@ const TYPES = ['research', 'marketing', 'sales', 'ops', 'dev', 'design', 'video'
 const MIMES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'];
 
-export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
+export async function startFakeSupabase(port, { key = 'fake-anon-key', pushTok = 'fake-push-token' } = {}) {
   const users = new Map(), tokens = new Map(), refresh = new Map(), workflows = new Map(), likes = new Set(), files = new Map(), profiles = new Map(), skills = new Map(), skillLikes = new Set();
   const issue = (u) => { const at = 't' + crypto.randomBytes(8).toString('hex'), rt = 'r' + crypto.randomBytes(8).toString('hex'); tokens.set(at, u.id); refresh.set(rt, u.id);
     return { access_token: at, refresh_token: rt, expires_in: 3600, user: { id: u.id, email: u.email || '', is_anonymous: !u.email } }; };
   const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body === undefined ? '' : JSON.stringify(body)); };
   const pick = (row, sel) => (sel === '*' ? row : Object.fromEntries(sel.split(',').map((k) => { const m = k.match(/^(\w+):(\w+)->(\w+)$/); return m ? [m[1], row[m[2]]?.[m[3]] ?? null] : [k, row[k]]; })));
+  const log = [], ctl = { delay: 0 }; let tick = 0;
+  // 쪽 읽기: id 순(order=id.asc) · 그 id 뒤(id=gt.) · limit (한 번 최대 1,000줄)
+  const paged = (rows, u) => {
+    const gt = (u.searchParams.get('id') || '').match(/^gt[.](.*)$/), lim = +u.searchParams.get('limit') || 1000;
+    if (gt) rows = rows.filter((r) => r.id > gt[1]);
+    if ((u.searchParams.get('order') || '').startsWith('id.asc')) rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return rows.slice(0, Math.min(lim, 1000));
+  };
   const srv = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'), M = req.method;
+    const rec = { method: M, path: u.pathname, query: u.search, start: ++tick, end: 0 }; log.push(rec); res.on('finish', () => { rec.end = ++tick; });
     const chunks = []; for await (const ch of req) chunks.push(ch); const buf = Buffer.concat(chunks);
     const body = /json/.test(req.headers['content-type'] || '') && buf.length ? JSON.parse(buf.toString('utf8')) : {};
+    if (ctl.delay) await new Promise((r) => setTimeout(r, ctl.delay));
     // Storage 공개 읽기 (공개 버킷은 키 없이도 됨)
     const pub = u.pathname.match(/^\/storage\/v1\/object\/public\/wf-media\/(.+)$/);
     if (pub && M === 'GET') { const f = files.get(decodeURIComponent(pub[1])); if (!f) return send(res, 400, { error: 'not_found', message: 'Object not found' }); res.writeHead(200, { 'content-type': f.type, 'content-length': f.buf.length }); return res.end(f.buf); }
@@ -50,11 +63,17 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
     // 써 본 횟수 (003 wf_tried): 공개된 것만 +1, 로그인 없이
     if (u.pathname === '/rest/v1/rpc/wf_tried' && M === 'POST') { const w = workflows.get(body.wf_id); if (w && w.status === 'approved') w.tries++; return send(res, 204); }
     // skill (005): 읽기 = 공개된 것만 · 설치 횟수 함수 · 좋아요 = likes와 같은 모양
+    if (u.pathname === '/rest/v1/rpc/push_tr' && M === 'POST') {
+      if (crypto.createHash('sha256').update(String(body.tok ?? '')).digest('hex') !== crypto.createHash('sha256').update(pushTok).digest('hex')) return send(res, 400, { message: 'denied', code: 'P0001' });
+      const tb = body.kind === 'workflow' ? workflows : body.kind === 'skill' ? skills : null; if (!tb) return send(res, 400, { message: 'kind must be workflow or skill', code: 'P0001' });
+      let n = 0; for (const r of Array.isArray(body.rows) ? body.rows.slice(0, 60) : []) { const x = tb.get(r.id); if (x) { x.tr = r.tr || {}; x.tr_readme = r.tr_readme || {}; n++; } }
+      return send(res, 200, n);
+    }
     if (u.pathname === '/rest/v1/rpc/skill_tried' && M === 'POST') { const s = skills.get(body.sk_id); if (s && s.status === 'approved') s.tries++; return send(res, 204); }
     if (u.pathname === '/rest/v1/skills' && M === 'GET') {
       let rows = [...skills.values()].filter((s) => s.status === 'approved'); const id = q('id'); if (id) rows = rows.filter((s) => s.id === id);
       rows.sort((a, b) => b.likes - a.likes || b.created_at.localeCompare(a.created_at));
-      return send(res, 200, rows.map((s) => pick(s, u.searchParams.get('select') || '*')));
+      return send(res, 200, paged(rows, u).map((s) => pick(s, u.searchParams.get('select') || '*')));
     }
     if (u.pathname === '/rest/v1/skill_likes') {
       if (!me) return send(res, 401, { message: 'JWT required' });
@@ -84,7 +103,7 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
         let rows = [...workflows.values()].filter((w) => w.status === 'approved' || (me && w.author_id === uid)); // 행 보안 규칙
         for (const k of ['id', 'status', 'author_id']) { const v = q(k); if (v) rows = rows.filter((w) => w[k] === v); }
         rows.sort((a, b) => b.likes - a.likes || b.created_at.localeCompare(a.created_at));
-        return send(res, 200, rows.map((w) => pick(w, sel)));
+        return send(res, 200, paged(rows, u).map((w) => pick(w, sel)));
       }
       if (M === 'POST') {
         if (!me || !me.email || !profiles.has(uid)) return send(res, 403, { message: 'new row violates row-level security policy', code: '42501' }); // 004 insert guard = 닉네임 있어야
@@ -92,7 +111,7 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
         const bad = !(Array.isArray(body.types) ? body.types : []).every((t) => TYPES.includes(t)) || Buffer.byteLength(JSON.stringify(body.pack || {})) > 1048576 || JSON.stringify(body.map || {}).length > 16384
           || [body.time_min, body.time_max].some((t) => t != null && !(t >= 1 && t <= 600)) || (body.time_min != null && body.time_max != null && body.time_min > body.time_max); // 003 types_known · pack_small · map_small · 시간
         if (bad) return send(res, 400, { message: 'new row violates check constraint', code: '23514' });
-        workflows.set(body.id, { types: [], map: { nodes: [], edges: [] }, time_min: null, industries: [], time_max: null, step_names: [], ...body, reviewed: false, review_note: '', author_id: uid, status: 'pending', likes: 0, tries: 0, created_at: new Date().toISOString() });
+        workflows.set(body.id, { types: [], map: { nodes: [], edges: [] }, time_min: null, industries: [], time_max: null, step_names: [], ...body, tr: {}, tr_readme: {}, reviewed: false, review_note: '', author_id: uid, status: 'pending', likes: 0, tries: 0, created_at: new Date().toISOString() });
         return send(res, 201);
       }
     }
@@ -108,10 +127,10 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key' } = {}) {
   });
   await new Promise((r) => srv.listen(port, '127.0.0.1', r));
   return {
-    url: `http://127.0.0.1:${port}`, key, workflows, likes, users, files, profiles, skills, skillLikes,
-    addSkill: (row) => skills.set(row.id, { summary: '', types: [], readme: '', stars: 0, stars_at: null, likes: 0, tries: 0, status: 'approved', created_at: new Date().toISOString(), ...row }), // 관리자 등록 (tools/skill-push)
+    url: `http://127.0.0.1:${port}`, key, log, ctl, workflows, likes, users, files, profiles, skills, skillLikes,
+    addSkill: (row) => skills.set(row.id, { summary: '', types: [], readme: '', tr: {}, tr_readme: {}, stars: 0, stars_at: null, likes: 0, tries: 0, status: 'approved', created_at: new Date().toISOString(), ...row }), // 관리자 등록 (tools/skill-push)
     approve: (id, reviewed = true) => { const w = workflows.get(id); if (w) { w.status = 'approved'; w.reviewed = reviewed; } return !!w; },
-    seed: (row, authorId = crypto.randomUUID()) => workflows.set(row.id, { summary: '', types: [], map: { nodes: [], edges: [] }, time_min: null, time_max: null, author_name: '', reviewed: false, review_note: '', likes: 0, tries: 0, status: 'approved', created_at: new Date().toISOString(), author_id: authorId, ...row }),
+    seed: (row, authorId = crypto.randomUUID()) => workflows.set(row.id, { summary: '', types: [], tr: {}, tr_readme: {}, map: { nodes: [], edges: [] }, time_min: null, time_max: null, author_name: '', reviewed: false, review_note: '', likes: 0, tries: 0, status: 'approved', created_at: new Date().toISOString(), author_id: authorId, ...row }),
     putFile: (k, buf, type) => files.set(k, { buf, type }), // 시험: 이미 올라간 파일
     close: () => new Promise((r) => srv.close(r)),
   };

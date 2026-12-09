@@ -1,6 +1,7 @@
 // Workflows 서버 시험 (v7 Z1, docs/specs/next-build-v7.md 5절 약속, Claude 안 씀, 가짜 Supabase tests/fake-supabase.mjs)
 //   원본(TYPES·timeText·checkPack·packMap·주소 표) · 목록 하나(업종·탭·공식 없음, 옛 받은 폴더 안 읽음·안 지움) · Saved·신뢰 기억(사람별 id) · 바로 써보기(신뢰 문·서버에서 읽음·tries +1·독립 대화)
 //   · 꾸러미 전체 · 좋아요 · 도우미(목록 하나) · 올리기 고르기(drafts) · 임시 저장·초안 파일(그림 판정·SVG·zip 거절·10MB) · 올리기(Storage·community: 바꿈·map·types·초안 지움) · 파일 길 · 쓰기 규칙
+//   · v16 받기: 상한 없음(쪽 읽기) · 동시에 묻기 (가짜 기록 FK.log)
 //   · v13 Community: 한 목록(workflow + skill, kind) · skill 전체 · 좋아요 두 표 · 설치 = Plugins 목록 출처 길(가짜 GitHub 폴더, 설치됨·새 판·횟수) · GitHub 찾기·저장소 확인 · 올린 꾸러미의 skills
 // 사용: node tests/wf_catalog_api.mjs   (포트 PORT=4315 기본, 빈 저장소)
 import { spawn } from 'node:child_process';
@@ -9,7 +10,7 @@ import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { TYPES, README_HEADS, checkPack, checkSkill, cleanSkills, planPrompt, promptOf, readme0, packBlanks, packMap, timeText, timeOf, addrOf, README_MAX } from '../shared/wfpack.mjs';
+import { types, README_HEADS, checkPack, checkSkill, cleanSkills, planPrompt, promptOf, readme0, packBlanks, packMap, timeText, timeOf, addrOf, README_MAX } from '../shared/wfpack.mjs';
 import { startFakeSupabase } from './fake-supabase.mjs';
 import { createUpdate } from '../server/update.mjs';
 import { appHelp, READONLY_TOOLS, appToolsPersona } from '../server/agents/apptools.mjs';
@@ -98,7 +99,7 @@ try {
     && skOk.repo === 'blader/humanizer' && skOk.types.join() === 'design' && skBad.every((x) => checkSkill(x).error)
     && pp.includes('목표: 주간 보고서') && pp.includes('- 종목: {{종목}}') && pp.includes('## 1단계. 하나') && pp.includes('- 정리') && !pp.includes('undefined'),
     `${ckS.skills} · ${skBad.map((x) => checkSkill(x).error).join(' | ')}`);
-  log('C1 원본', TYPES.map(([k]) => k).join() === 'research,marketing,sales,ops,dev,design,video' && timeText(null) === '요청에 따라 다름' && timeText({ min: 25, max: 40 }) === '25~40분' && timeText({ max: 40 }) === '~40분' && timeText({ min: 25 }) === '25분~' && timeText({ min: 30, max: 30 }) === '30분' && timeText(5) === '요청에 따라 다름'
+  log('C1 원본', types().map(([k]) => k).join() === 'research,marketing,sales,ops,dev,design,video' && timeText(null) === '요청에 따라 다름' && timeText({ min: 25, max: 40 }) === '25~40분' && timeText({ max: 40 }) === '~40분' && timeText({ min: 25 }) === '25분~' && timeText({ min: 30, max: 30 }) === '30분' && timeText(5) === '요청에 따라 다름'
     && timeOf(undefined) === null && timeOf({}) === null && timeOf({ min: '', max: null }) === null && JSON.stringify(timeOf({ min: '7', max: 9 })) === '{"min":7,"max":9}' && timeOf(7) === false && !ck.error && ck.time.max === 3 && !('author' in ck) && ck.types.join() === 'research' && ck.readme.startsWith('## ')
     && ['industries', 'rec', 'rank', 'official', 'setup', 'unit', 'does', 'result'].every((k) => !(k in ck)) && ckNull.time === null && bad.every((x) => checkPack(x).error)
     && JSON.stringify(mp) === '{"nodes":[{"id":"s","kind":"start","pos":{"x":1,"y":2}},{"id":"a","kind":"step","pos":{"x":300,"y":0}}],"edges":[{"from":["s","out"],"to":["a","in"]}]}' && addrOk,
@@ -161,8 +162,10 @@ try {
   // C8 올리기 고르기 (drafts, v9 F1): 내 대화의 workflow · 올라갈 모양이 같으면 한 줄(먼저 만든 판) · 단계를 고친 판은 따로 · agent(projectId)·plan 포함 · 독립 대화 = projectId null · 최신순 · 남은 안 보임
   const fill = (msg) => ({ ...msg.wfStart.plan, nodes: msg.wfStart.plan.nodes.map((n) => ({ ...n, items: n.items.map((it) => (it.type === 'blank' ? { ...it, text: 'C:/내 파일.txt' } : it)) })) });
   const p1 = await api('POST', `/api/convs/${conv.id}/plan`, { as: '@나', plan: fill(m), fromMsg: m.id }); await sleep(500);
-  const p2 = await api('POST', `/api/convs/${solo.id}/plan`, { as: '@나', plan: fill(sm), fromMsg: sm.id }); await sleep(20); // 빈칸만 다르게 채운 같은 판 = 앞 줄로 합쳐짐
-  const sp = fill(sm), p3 = await api('POST', `/api/convs/${solo.id}/plan`, { as: '@나', plan: { ...sp, nodes: sp.nodes.map((n) => (n.kind === 'step' ? { ...n, name: '고친 단계' } : n)) } });
+  const p2 = await api('POST', `/api/convs/${solo.id}/plan`, { as: '@나', plan: fill(sm), fromMsg: sm.id }); // 빈칸만 다르게 채운 같은 판 = 앞 줄로 합쳐짐
+  // 같은 대화 = p2가 도는 동안 409 → 받아 줄 때까지 다시 보냄 (바쁨 판단은 서버 하나, wf_upload_ui send와 같은 방식 · 사례 99)
+  const send = async (cid, body) => { let x; for (let i = 0; i < 40; i++) { x = await api('POST', `/api/convs/${cid}/plan`, body); if (x.status !== 409) break; await sleep(300); } return x; };
+  const sp = fill(sm), p3 = await send(solo.id, { as: '@나', plan: { ...sp, nodes: sp.nodes.map((n) => (n.kind === 'step' ? { ...n, name: '고친 단계' } : n)) } });
   const dr = (await api('GET', '/api/wf-community/drafts?as=%40나')).body.drafts || [], dy = (await api('GET', '/api/wf-community/drafts?as=%40동료')).body.drafts || [];
   const dA = dr.find((x) => x.convId === conv.id), dS = dr.find((x) => x.convId === solo.id);
   log('C8 올리기 고르기', p1.status === 201 && p2.status === 201 && p3.status === 201 && dr.length === 2 && dr[0].convId === solo.id && dS?.steps.join() === '고친 단계' && dA?.projectId === agentId && dS?.projectId === null && dA.plan.nodes.length >= 1 && Array.isArray(dA.plan.edges) && dA.steps.join() === '하나' && dy.length === 0,
@@ -298,6 +301,47 @@ try {
   // C21 Community 도우미 = 한 목록 (가짜 답): skill도 고름
   const h21 = await api('POST', '/api/wf-helper', { as: '@나', text: '사람 글처럼 고치는 것' });
   log('C21 도우미 skill', h21.status === 200 && h21.body.message.picks.includes('skill.humanizer'), `${h21.body.message?.picks}`);
+
+  // ---- v16 3단계: 상한 없음 · 동시에 묻기
+  // C22 상한 없음: skill 1,050 + workflow 103 → 전부 한 목록 · 겹침 없음 · 좋아요 → 최신 · 쪽 읽기(id 순, 둘째 쪽 = 앞 쪽 마지막 id 뒤) skill 2쪽·workflow 2쪽
+  const n0 = (await list()).items.length, pad = (i, n) => String(i).padStart(n, '0'), day = (i) => new Date(Date.UTC(2026, 0, 1) + i * 60000).toISOString();
+  for (let i = 0; i < 1050; i++) FK.addSkill(sk({ id: `skill.bulk-${pad(i, 4)}`, repo: `bulk/s${pad(i, 4)}`, title: `묶음 ${i}`, likes: i % 4, created_at: day(i) }));
+  for (let i = 0; i < 103; i++) FK.seed(row(`bulk.w-${pad(i, 3)}`, { title: `묶음 일 ${i}`, likes: i % 3, created_at: day(i) }));
+  const from22 = FK.log.length, l22 = await list(), ids22 = l22.items.map((x) => x.id), at22 = (x) => (FK.skills.get(x.id) || FK.workflows.get(x.id)).created_at;
+  const pages = (tb) => FK.log.slice(from22).filter((x) => x.method === 'GET' && x.path === `/rest/v1/${tb}` && x.query.includes('order=id.asc')).map((x) => new URLSearchParams(x.query));
+  const pg = { skills: pages('skills'), workflows: pages('workflows') }, bulk22 = l22.items.filter((x) => /^(skill[.]bulk-|bulk[.]w-)/.test(x.id));
+  const sorted22 = l22.items.every((x, i) => i === 0 || l22.items[i - 1].likes > x.likes || (l22.items[i - 1].likes === x.likes && at22(l22.items[i - 1]) >= at22(x)));
+  const paged22 = (p, n) => p.length === 2 && p[0].get('limit') === String(n) && !p[0].has('id') && /^gt[.]/.test(p[1].get('id') || '') && p.every((q) => q.get('status') === 'eq.approved');
+  log('C22 상한 없음', !l22.error && l22.items.length === n0 + 1153 && bulk22.length === 1153 && bulk22.filter((x) => x.kind === 'skill').length === 1050 && new Set(ids22).size === ids22.length && sorted22 && paged22(pg.skills, 1000) && paged22(pg.workflows, 100),
+    `${l22.items.length}/${n0 + 1153} 묶음 ${bulk22.length} 겹침 ${ids22.length - new Set(ids22).size} 순서 ${sorted22} 쪽 skill ${pg.skills.length}·workflow ${pg.workflows.length} ${l22.error || ''}`);
+
+  // C23 동시에: 좋아요·내 글·닉네임 요청이 목록 요청의 답이 끝나기 전에 시작됨 (가짜 기록의 순번, 시간 기준 아님. 답을 늦춰 차례로 묻는 코드와 갈림)
+  FK.ctl.delay = 100; const from23 = FK.log.length; await list(); FK.ctl.delay = 0;
+  const lg23 = FK.log.slice(from23).filter((x) => x.method === 'GET'), has = (x, w) => x.query.includes(w);
+  const listEnd = Math.min(...lg23.filter((x) => /[/](workflows|skills)$/.test(x.path) && has(x, 'order=id.asc')).map((x) => x.end));
+  const side = { likes: lg23.filter((x) => /[/](likes|skill_likes)$/.test(x.path)), mine: lg23.filter((x) => x.path === '/rest/v1/workflows' && has(x, 'author_id=eq.')), nick: lg23.filter((x) => x.path === '/rest/v1/profiles' && has(x, 'id=eq.')) };
+  log('C23 동시에', listEnd > 0 && side.likes.length === 2 && side.mine.length === 1 && side.nick.length === 1 && Object.values(side).flat().every((x) => x.start < listEnd),
+    `목록 끝 ${listEnd} · 시작 좋아요 ${side.likes.map((x) => x.start)} 내 글 ${side.mine.map((x) => x.start)} 닉네임 ${side.nick.map((x) => x.start)}`);
+
+  // ---- v17 앱 언어대로 보이기 (shared/wftr.mjs pick): 목록·패널·Plugins 목록 = 앱 언어 · 번역 없는 칸 = 원문 · 바로 써보기 = 원문 · tr 칸은 밖으로 안 냄
+  FK.seed(row('kim.tr', { title: '주간 정리', summary: '매주 정리', tr: { src: 'x', en: { title: 'Weekly wrap', summary: 'Weekly summary' } }, tr_readme: { en: '## Purpose\ntest' } }, { title: '주간 정리', summary: '매주 정리' }));
+  FK.addSkill(sk({ id: 'skill.trsk', repo: 'tr/seo', plugin: 'trseo', title: 'SEO audit', summary: '사이트 점검', readme: '## 이럴 때', tr: { src: 'y', ko: { title: 'SEO 점검' }, en: { summary: 'Site check' } }, tr_readme: { en: '## When' } }));
+  const setLang = (lang) => api('PUT', '/api/settings/lang', { as: '@나', lang }, HUMAN);
+  const look = async () => {
+    const l = await list(), w = l.items.find((x) => x.id === 'kim.tr'), s = l.items.find((x) => x.id === 'skill.trsk');
+    const p = (await api('GET', '/api/wf-community/pack?as=%40나&id=kim.tr')).body.pack, k = (await api('GET', '/api/wf-community/skill?as=%40나&id=skill.trsk')).body.skill;
+    const b = ((await api('GET', '/api/plugins/browse?kind=skill&q=trseo&limit=50')).body.items || []).find((x) => x.key === 'cat:community:skill.trsk');
+    return { w, s, p, k, b, leak: l.items.some((x) => 'tr' in x) };
+  };
+  const L0 = await setLang('en'), en24 = await look();
+  const t24 = (await ws(solo, 'kim.tr', { trust: true })).body.message;
+  const L1 = await setLang('ko'), ko24 = await look();
+  log('C24 앱 언어대로', L0.status === 200 && L1.status === 200 && !en24.leak && !ko24.leak
+    && en24.w?.title === 'Weekly wrap' && en24.w.summary === 'Weekly summary' && en24.s?.title === 'SEO audit' && en24.s.summary === 'Site check'
+    && en24.p?.title === 'Weekly wrap' && en24.p.readme === '## Purpose\ntest' && en24.k?.readme === '## When' && en24.b?.description === 'Site check'
+    && t24?.wfStart?.title === '주간 정리' && t24.wfStart.readme !== '## Purpose\ntest'
+    && ko24.w?.title === '주간 정리' && ko24.s?.title === 'SEO 점검' && ko24.s.summary === '사이트 점검' && ko24.p?.readme === '## 활용 목적\n시험' && ko24.k?.readme === '## 이럴 때' && ko24.b?.description === '사이트 점검',
+    JSON.stringify({ L: [L0.status, L1.status], en: [en24.w?.title, en24.s?.summary, en24.p?.readme, en24.k?.readme, en24.b?.description], start: t24?.wfStart?.title, ko: [ko24.w?.title, ko24.s?.title, ko24.b?.description] }));
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {

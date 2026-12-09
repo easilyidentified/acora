@@ -19,7 +19,22 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = +(process.env.TEST_PORT || 4315), CDP = +(process.env.TEST_CDP || 9338), BASE = `http://localhost:${PORT}`;
 if (PORT === 4200 || !(PORT >= 4300 && PORT < 4400)) throw new Error('시험 포트는 4300번대만');
-const ENGINE = ['store_engine', 'caps_engine', 'engine_contract', 'engine_claude', 'engine_codex', 'desktop_engines', 'desktop_platform', 'app_kit', 'genui_engine', 'terms_check', 'parts_engine', 'plan_engine', 'plan_ops_engine']; // engine_contract = 엔진 연결층 공통 약속 (가짜 엔진으로 workspace 끝까지, P3) // engine_claude = Claude 번역기 골든 인자·이벤트 번역·세션·models (가짜 claude, P3) // engine_codex = Codex 번역기 골든 칸·모드 표·규칙 번역·이벤트·승인·보호 거절·세션·http MCP·workspace 끝까지 (가짜 codex, C1) // caps_engine = 플러그인·지침·도구 원본 capabilities (P2, 서버 없음) // terms_check = 용어 원본·AI가 보는 이름 (11-28 S1, 서버 없음) // genui_engine = 생성형 UI 읽기·지시문·사진 경로 (서버 없음) // app_kit = 앱 개발자 키트 검사기 (서버 없음) // desktop_platform = 운영체제 차이 원본 (Mac·Linux 분기를 Windows에서: 데이터 폴더·엔진 후보·설치 명령·셸 PATH·단축키 글자, M)
+// 임시 뿌리 = 이 실행 하나의 임시 파일 전부: TEMP·TMP·TMPDIR를 여기로 → 시험·서버·Edge가 os.tmpdir()에 만드는 것이 모두 이 안
+//   지우는 곳 = 종료 처리 한 곳 (정상 끝·메모리 중단·오류 모두 'exit'를 지남): 남은 프로세스 끄기 → 지우기. 못 지우면 경고 한 줄, 결과와 섞지 않음
+//   Windows는 끈 프로세스(Edge 등)의 손잡이가 조금 늦게 풀려 EPERM → 10초까지 0.5초마다 다시 (rmSync maxRetries는 이 경우를 다시 시도하지 않음, 12-08 확인)
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-run-'));
+for (const k of ['TEMP', 'TMP', 'TMPDIR']) process.env[k] = TMP_ROOT;
+process.on('exit', () => {
+  killAll();
+  for (const end = Date.now() + 10000; ;) {
+    try { fs.rmSync(TMP_ROOT, { recursive: true, force: true }); break; } catch (e) {
+      if (Date.now() > end) { console.error(`임시 폴더 못 지움 ${TMP_ROOT} (${e.code})`); break; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); // 'exit' 안은 동기만 → 잠깐 멈춤
+    }
+  }
+});
+console.log('임시 폴더', TMP_ROOT);
+const ENGINE = ['telemetry_unit', 'store_engine', 'caps_engine', 'engine_contract', 'engine_claude', 'engine_codex', 'desktop_engines', 'desktop_platform', 'app_kit', 'genui_engine', 'terms_check', 'parts_engine', 'plan_engine', 'plan_ops_engine', 'i18n_engine', 'wftr_engine']; // engine_contract = 엔진 연결층 공통 약속 (가짜 엔진으로 workspace 끝까지, P3) // engine_claude = Claude 번역기 골든 인자·이벤트 번역·세션·models (가짜 claude, P3) // engine_codex = Codex 번역기 골든 칸·모드 표·규칙 번역·이벤트·승인·보호 거절·세션·http MCP·workspace 끝까지 (가짜 codex, C1) // caps_engine = 플러그인·지침·도구 원본 capabilities (P2, 서버 없음) // terms_check = 용어 원본·AI가 보는 이름 (11-28 S1, 서버 없음) // genui_engine = 생성형 UI 읽기·지시문·사진 경로 (서버 없음) // app_kit = 앱 개발자 키트 검사기 (서버 없음) // desktop_platform = 운영체제 차이 원본 (Mac·Linux 분기를 Windows에서: 데이터 폴더·엔진 후보·설치 명령·셸 PATH·단축키 글자, M)
 const API = ['project_flow', 'agent_avatar_api', 'wf_catalog_api', 'wf_drafts_api']; // 각자 4315에 서버를 띄우고 끔 (보드·블록·옛 Automation·Pinned 시험은 11-28 archive/tests/)
 API.push('artifact_lib_api'); // 아티팩트 재료 (/lib/·artifact_guide·저장 단계 기본 화면)
 API.push('artifact_watch_api'); // 아티팩트 파일 직접 고치기·감시 (v9 S6)
@@ -28,8 +43,10 @@ API.push('artifact_check_api'); // artifact_check 서버 쪽 (가짜 IPC, 서버
 API.push('perm_api'); // 권한 모드 + Workflow AI 단계 승인 (가짜 claude tests/fake-claude.mjs)
 API.push('question_api'); // 만들기 전 질문 카드 (앱 도구 ask_user, P3부터 내장 AskUserQuestion 꺼짐) — 가짜 claude
 API.push('artifact_data_api'); // 아티팩트 데이터 칸 Acora.data ([라])
+API.push('artifact_mcp_api'); // 아티팩트가 그 agent의 커넥터 부르기 (v15 3단계): 선언·허용·부르기·오류 코드·Codex = null·페이지 도우미 (가짜 claude mcp_call)
 API.push('panel_conv_api'); // 패널 대화 = agent 대화 · 패널 맥락 (가짜 claude, [가])
 API.push('queue_api'); // 대화 대기열·멈춤·진행 한 줄 (가짜 claude, [마])
+API.push('telemetry_api'); // 익명 사용 통계: main이 넘기는 CFG로 띄운 서버 → 이벤트 5종·화면 오류 라우트·누출 없음 (가짜 받는 서버, 12-09)
 API.push('automation_api'); // Automation = 시작점에 '언제'가 걸린 workflow: 제안·적용·예약(가짜 시각)·지금 실행·끄기·지우기 (가짜 claude, 11-28 C3)
 API.push('conv_surface_api'); // 대화 화면(conv.surface) 한 규칙 (12-01 C): 목록 = 같은 화면 것만 · Automation 전용 대화 숨김 · 옛 데이터 옮김 · 보낸 화면 (가짜 claude)
 API.push('plan_api'); // 계획 저장·단계 차례 실행·중단·대기열 (가짜 claude, 프롬프팅 시각화 C1)
@@ -193,6 +210,9 @@ if (ui.length) {
     if (results.some((r) => r.code) && srvLog) console.log('[srv]', srvLog.slice(-1500));
   }
 }
+
+// 영어 화면 (v15 4-5): 자기 서버·Edge를 띄움 (시험 데이터가 영어) → 화면 시험 서버를 끈 뒤에
+if (pick('ui', 'i18n_ui')) { needMem(); results.push(await run('i18n_ui', { TEST_PORT: String(PORT), TEST_CDP: String(CDP) })); }
 
 console.log('\n=== 결과');
 for (const r of results) console.log(`${r.code ? 'FAIL' : 'PASS'} ${r.file} ${r.pass}/${r.total}`);

@@ -3,6 +3,7 @@ import { BaseEdge, EdgeLabelRenderer, useNodes, useReactFlow } from '@xyflow/rea
 import { edgeRoute } from './edgePath.js';
 import { PlanCtx } from './planShared.jsx';
 import { IconPlus } from './icons.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * workflow 편집기 화살표 (Plan.jsx, edge type 'plan')
@@ -61,10 +62,10 @@ export default function PlanEdge({ id, sourceX, sourceY, targetX, targetY, marke
       <path ref={path} d={r.d} className="react-flow__edge-interaction pl-ehit" fill="none" stroke="transparent" strokeWidth={26} onMouseMove={follow} onMouseLeave={hideSoon} />
       {(selected || on) && (
         <EdgeLabelRenderer>
-          {selected && <div className="pl-bend nodrag nopan" data-plan-bend={id} {...(bend ? { 'data-bent': '' } : {})} title="끌어서 길 바꾸기 · 두 번 누르면 처음대로"
+          {selected && <div className="pl-bend nodrag nopan" data-plan-bend={id} {...(bend ? { 'data-bent': '' } : {})} title={t('planEdge.bend.title')}
             style={{ transform: `translate(-50%, -50%) translate(${r.x}px, ${r.y}px)` }}
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={(e) => { e.stopPropagation(); ed.dragStart(); setBend(undefined); ed.dragEnd(); }} />}
-          {on && <button type="button" className="pl-eplus nodrag nopan" data-plan-eplus={id} title="사이에 넣기" aria-label="사이에 넣기"
+          {on && <button type="button" className="pl-eplus nodrag nopan" data-plan-eplus={id} title={t('planEdge.insertBetween')} aria-label={t('planEdge.insertBetween')}
             style={{ transform: `translate(${hov.x}px, ${hov.y}px) scale(${1 / hov.z}) translate(-50%, -50%)`, transformOrigin: '0 0' }}
             onMouseEnter={() => clearTimeout(hideT.current)} onMouseLeave={hideSoon} onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); setHov(null); ed.openInsert(id, e.clientX, e.clientY); }}><IconPlus size={13} /></button>}

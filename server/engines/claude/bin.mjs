@@ -25,7 +25,9 @@ export const ISOLATE_SETTINGS = JSON.stringify({ claudeMdExcludes: [USER_MD] });
 // CLAUDE_BIN이 node(.exe)일 때만 읽음 (진짜 claude 경로에는 영향 없음)
 export const TEST_ARGS = /^node(\.exe)?$/i.test(path.basename(CLAUDE_BIN)) ? (() => { try { const a = JSON.parse(process.env.ACORA_TEST_CLAUDE_ARGS || '[]'); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } })() : [];
 
-export const spawnClaude = (args, opts = {}) => spawn(CLAUDE_BIN, [...TEST_ARGS, ...args], { windowsHide: true, ...opts, env: { ...claudeEnv(), ...(opts.env || {}) } });
+// Claude Code 자체 메모리(auto memory)는 끔. 켜는 곳은 agent 대화 세션 하나 (memory: true + --settings autoMemoryDirectory = 그 agent 메모리 폴더, args.mjs). 기본 비서·제목 요약·커넥터 부르기·정보 조회 = 꺼짐 (v18)
+export const spawnClaude = (args, { memory = false, ...opts } = {}) => spawn(CLAUDE_BIN, [...TEST_ARGS, ...args], { windowsHide: true, ...opts,
+  env: { ...claudeEnv(), ...(memory ? {} : { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }), ...(opts.env || {}) } });
 
 // stream-json 줄 읽기: 한 줄 = JSON 하나 (깨진 줄은 건너뜀)
 export function onLines(stream, fn) {

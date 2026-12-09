@@ -1,4 +1,5 @@
 // Acora Agent 독립 앱 서버: 대화·프로젝트(=agent)·대시보드(아티팩트)·workflow. 협업툴 server.mjs에서 채팅·문서·장부·총괄 AI·채널 agent를 뺀 정리판
+import { reportError } from './server/telemetry.mjs'; // 익명 사용 통계 (main이 넘긴 ACORA_TELEMETRY_CFG만, 읽고 지움)
 import './server/uisecret.mjs'; // 맨 먼저: 화면 비밀값(ACORA_UI_SECRET)을 읽고 process.env에서 지움 (자식 프로세스가 상속하지 못하게)
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -234,7 +235,7 @@ export function createAppServer() {
   setupEngines({ dataDir: DATA_DIR, port: () => PORT, caps, engineOpts: async (id) => (await loadDomainStore()).engineOpts?.[id] || {} }); // 엔진 연결층 (server/engines/): 번역기에 훅 끝점 주소·출입증·모델 목록 캐시 위치 · 켜기 칸 값(12-02 R9, 세션 밖 엔진 프로세스도 같은 인자)
   usageSse ||= onUsage((engine, usage) => broadcastSse({ type: 'ENGINE_USAGE', engine, usage })); // 엔진별 '마지막 사용량'이 바뀜 → 입력칸 사용량 창이 그 자리 갱신 (12-02 R2)
   setDefaultAiSource(async () => (await loadDomainStore()).ai); // 공통 AI = 앱 기본 엔진을 따름 (state.json ai, PUT /api/settings/ai)
-  settings ||= createSettings({ dataDir: DATA_DIR, caps, loadDomainStore, broadcastSse, onChange: (m) => workspace?.permChanged(m), onUiChange: () => workspace?.uiChanged() }); // 권한 모드·생성형 UI 설정을 바꾸면 쉬는 대화 세션을 끝냄 (다음 말부터 새 모드·지시)
+  settings ||= createSettings({ dataDir: DATA_DIR, caps, loadDomainStore, broadcastSse, onChange: (m) => workspace?.permChanged(m), onUiChange: () => workspace?.uiChanged(), onLangChange: (lang) => { try { process.send?.({ type: 'acora:lang', lang }); } catch {} } }); // 언어를 바꾸면 바탕화면 앱(desktop/main.cjs)이 메뉴를 다시 만듦 // 권한 모드·생성형 UI 설정을 바꾸면 쉬는 대화 세션을 끝냄 (다음 말부터 새 모드·지시)
   media ||= createMedia({ dataDir: DATA_DIR });
   backup ||= createBackup({ dataDir: DATA_DIR, home: HOME, dir: backupDir() });
   workspace ||= createWorkspace({ loadDomainStore, mutateDomain, broadcastSse, sendSseTo, dataDir: DATA_DIR, store: repo, registry, caps, permMode: () => settings.permissionMode(), uiPrefs: () => settings.ui(), media, onDropConvs: (ids) => media.dropConvs(ids) });
@@ -293,6 +294,7 @@ export function createAppServer() {
 
       if (await enginesRoute(req, res, url, { readJsonBody, sendJson })) return; // 엔진 연결층: GET /api/engines · 번역기 전용 (Claude http 훅 /hook/claude = hooks.json 판정·출입증 머리, /api 밖 · 입력칸 정보 /api/engines/<id>/info)
       if (await appUpdate.route(req, res, url, { sendJson })) return; // 새 버전 알림 (11-27, 자동 설치 없음)
+      if (req.method === 'POST' && url.pathname === '/api/telemetry/error') { const b = await readJsonBody(req, 2048); reportError('renderer', { name: b?.name, code: b?.code, fn: b?.fn ?? '' }); sendJson(res, 200, { ok: true }); return; } // 화면 오류 (통계: name·code·fn만, 같은 검사)
       if (req.method === 'GET' && url.pathname === '/api/app/info') { sendJson(res, 200, { ok: true, dataDir: DATA_DIR, home: HOME, version: appUpdate.current }); return; } // 설정 화면: 데이터 폴더·버전 표시 (home = 사용자 자산 폴더)
 
       if (await apps.route(req, res, url, { readJsonBody: (r, max) => readJsonBody(r, max || 1024 * 1024), sendJson })) return; // 앱 목록·파일·통로 (저장 1회 1MB, 전체 5MB) · 앱 설치 zip만 30MB

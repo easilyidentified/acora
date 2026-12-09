@@ -7,24 +7,24 @@ import { artifactCsp } from '../../shared/blockcsp.mjs';
 import { withData } from '../../shared/artifactData.mjs';
 import { writeAtomic } from '../store/repo.mjs';
 import { termName } from '../../shared/terms.mjs';
+import { humanOnly } from '../uisecret.mjs';
 
-const MEM_MAX = 50 * 1024, HTML_MAX = 2 * 1024 * 1024, INSTR_MAX = 8000, DATA_MAX = 5 * 1024 * 1024;
+const HTML_MAX = 2 * 1024 * 1024, INSTR_MAX = 8000, DATA_MAX = 5 * 1024 * 1024;
+const MCP_STATUS = { server_not_connected: 409, tool_error: 502, timeout: 504, not_granted: 403 }; // 커넥터 부르기 오류 → HTTP 상태
 const VIEW_GAP = 10 * 60 * 1000;
+// 아티팩트 판 (12-07): 지금 파일 내용의 해시 앞 12자. 덮어쓰기는 이 판(base)을 받아 저장 순간 파일과 비교 (Claude publish_version의 base_version과 같은 방식)
+//   기록의 x.hash는 쓰지 않음: 파일 감시(fileChanged)가 늦게 갱신할 수 있음 → 원본 = 파일 그 자체
+export const artRev = (html) => crypto.createHash('sha1').update(String(html)).digest('hex').slice(0, 12);
 
 // 내 PC·사내망·특수 주소 판정은 server/netguard.mjs 한 곳 (IPv4 대응 IPv6·CGNAT·fec0 등 포함). 기존 import 경로 유지용 재수출
 import { privateHost } from '../netguard.mjs';
 import { surfaceOf } from './workspace.mjs'; // 대화 목록 규칙 하나 (서로 읽음: 함수 선언만, 요청 때 씀)
 export { privateHost };
-// 메모리는 agent.folder와 무관하게 항상 agent 폴더 안 (store.agentPaths: memory\MEMORY.md, server/store/repo.mjs). 작업 폴더는 세션 cwd (workfolder.mjs workRoot)
-// 실행 프롬프트에 붙일 메모리 앞 2000자
-export const projNote = (store, id) => {
-  const { mem } = store.agentPaths(id);
-  let m = ''; try { m = fs.readFileSync(mem, 'utf8').trim().slice(0, 2000); } catch {}
-  return m ? `\nagent 메모리(앞 2000자, 전체는 memory_read):\n${m}` : '';
-};
+// 메모리는 agent.folder와 무관하게 항상 agent 폴더 안 (store.agentPaths: memory\, server/store/repo.mjs). 작업 폴더는 세션 cwd (workfolder.mjs workRoot)
+// v18: 메모리를 맥락에 넣고 쓰는 일 = 엔진 (Claude Code auto memory, 폴더 = autoMemoryDirectory). Acora는 폴더 위치만 넘기고 화면에서 파일을 보여 줌
 // 아티팩트(대화 속 artifact 블록·저장)·자동화(Workflow만) 규칙은 apptools.mjs APP_TOOLS_PERSONA에 (기본 비서와 같이 씀)
-export const PROJECT_PERSONA = `이 agent는 지침·메모리·${termName('workfolder')}·아티팩트를 갖고, Automation(자동화)도 이 agent에 속한다.
-대화에서 부탁받은 표·차트·화면은 대화 답 안에 artifact 블록으로 보여 준다. 아티팩트 저장은 주인이 저장해 달라고 분명히 말할 때만 한다. 기존 아티팩트를 고칠 때는 같은 id로 덮어써 저장한다. 자기 지침·메모리는 이 agent 안에서만 고친다.`;
+export const PROJECT_PERSONA = `이 agent는 지침·${termName('workfolder')}·아티팩트를 갖고, Automation(자동화)도 이 agent에 속한다.
+대화에서 부탁받은 표·차트·화면은 대화 답 안에 artifact 블록으로 보여 준다. 아티팩트 저장은 주인이 저장해 달라고 분명히 말할 때만 한다. 기존 아티팩트를 고칠 때는 같은 id로 덮어써 저장한다. 자기 지침은 이 agent 안에서만 고친다.`;
 
 // 아티팩트 보기 화면 '메모': /raw?pick=1 일 때 문서 끝에 넣는 고르기 스크립트 (격리 iframe 안에서 돎. 부모 창과는 postMessage로만)
 //   부모 → {acoraPick: true|false} 고르기 켜기·끄기, {acoraPickClear: true} 고른 표시 지우기 (부모 창(parent)이 보낸 것만 받음)
@@ -110,15 +110,22 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
   const projSum = (d, a, as) => ({ id: a.id, name: a.name, role: role(d, a, as), owner: a.owner, avatarV: a.avatarV || null, shared: a.shared || null, dashboardCount: dashesOf(d, a.id).length, updatedAt: projUpdated(d, a) });
 
   // ---------- 메모리 ----------
-  const memRead = (id) => {
-    const { mem } = projPaths(id);
-    try { return { text: fs.readFileSync(mem, 'utf8'), updatedAt: fs.statSync(mem).mtime.toISOString() }; } catch { return { text: '', updatedAt: null }; }
+  // v18: 메모리 폴더 = 목차 MEMORY.md + 주제 파일 (Claude Code 방식, 엔진이 씀). 화면 = 목록·한 파일 보기·고치기. 크기 상한 없음 (Claude와 같음)
+  //   파일 이름 = 폴더 바로 안 .md만 (하위 폴더·다른 확장자·'.'으로 시작 거절)
+  const memName = (n) => { const s = String(n || ''); if (!/^[^\\/:*?"<>|\0]+\.md$/i.test(s) || s.startsWith('.')) throw err(400, 'INVALID_NAME'); return s; };
+  const memList = (id) => {
+    const { memDir } = projPaths(id); let files = [];
+    try { files = fs.readdirSync(memDir, { withFileTypes: true }).filter((e) => e.isFile() && /\.md$/i.test(e.name)).map((e) => { const s = fs.statSync(path.join(memDir, e.name)); return { name: e.name, size: s.size, updatedAt: s.mtime.toISOString() }; }); } catch { /* 폴더 없음 = 빈 목록 */ }
+    files.sort((x, y) => (y.name === 'MEMORY.md') - (x.name === 'MEMORY.md') || x.name.localeCompare(y.name));
+    return { dir: memDir, files };
   };
-  const memWrite = (id, text, mode = 'replace') => {
-    const t = mode === 'append' ? (memRead(id).text.replace(/\n*$/, '\n') + String(text)).replace(/^\n/, '') : String(text ?? '');
-    if (Buffer.byteLength(t) > MEM_MAX) throw err(400, 'MEMORY_TOO_LARGE');
-    const { memDir, mem } = projPaths(id); fs.mkdirSync(memDir, { recursive: true }); fs.writeFileSync(mem, t);
-    return memRead(id);
+  const memRead = (id, name) => {
+    const f = path.join(projPaths(id).memDir, memName(name));
+    try { return { name, text: fs.readFileSync(f, 'utf8'), updatedAt: fs.statSync(f).mtime.toISOString() }; } catch { throw err(404, 'NOT_FOUND'); }
+  };
+  const memWrite = async (id, name, text) => {
+    const n = memName(name), { memDir } = projPaths(id); fs.mkdirSync(memDir, { recursive: true });
+    await writeAtomic(path.join(memDir, n), String(text ?? '')); return memRead(id, n);
   };
   const dec = (s) => { try { return decodeURIComponent(s); } catch { throw err(400, 'INVALID_NAME'); } };
 
@@ -137,21 +144,33 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
   };
   // html 저장: dashId 없으면 새 아티팩트, 있으면 그 아티팩트를 덮어씀
   // convId = 만든 대화 (12-01 E, AI 도구 artifact_save·artifact_add_url가 자기 세션의 대화를 넘김. 새로 만들 때 한 번만 적음, 덮어써도 그대로) → 채팅 옆 패널 '이 대화' 목록. 옛 아티팩트·사람이 저장한 것 = 없음
-  async function saveHtml(projectId, { title, html, dashId, note, by, convId }) {
+  // 덮어쓰기 = base(읽은 판) 필수, 저장 순간 파일의 판과 다르면 409 ARTIFACT_CHANGED (reason = 지금 판). 사람·AI 같은 규칙 (12-07)
+  async function saveHtml(projectId, { title, html, dashId, note, by, convId, base }) {
     html = String(html || ''); if (!html.trim()) throw err(400, 'INVALID_HTML');
     if (Buffer.byteLength(html) > HTML_MAX) throw err(400, 'HTML_TOO_LARGE');
-    const { domain, result } = await mutateDomain((d) => {
-      getProject(d, projectId);
-      let x;
-      if (dashId) { x = (d.dashboards || []).find((y) => y.id === dashId && y.projectId === projectId); if (!x) throw err(404, 'DASHBOARD_NOT_FOUND'); if (x.kind !== 'html') throw err(400, 'NOT_HTML'); }
-      else { x = { id: makeId('DB'), projectId, title: cleanTitle(title), kind: 'html', ...(convId ? { convId } : {}), versions: [], views: 0, lastViewedAt: null, createdAt: now(), updatedAt: now() }; (d.dashboards ||= []).push(x); }
-      stamp(x, sha(html), ['agent', 'workflow'].includes(by) ? by : 'human', note);
-      if (dashId && title) x.title = cleanTitle(title);
-      return x;
+    if (dashId) return dataLock(dashId, async () => { // 판 비교와 쓰기를 한 줄로 (그사이 다른 저장이 끼지 않게)
+      const x0 = ((await loadDomainStore()).dashboards || []).find((y) => y.id === dashId && y.projectId === projectId);
+      if (!x0) throw err(404, 'DASHBOARD_NOT_FOUND'); if (x0.kind !== 'html') throw err(400, 'NOT_HTML');
+      if (typeof base !== 'string' || !base) throw err(400, 'BASE_REQUIRED');
+      let cur = ''; try { cur = fs.readFileSync(htmlFile(dashId), 'utf8'); } catch { /* 파일 없음 = 빈 판 */ }
+      const rev = artRev(cur); if (base !== rev) throw Object.assign(err(409, 'ARTIFACT_CHANGED'), { reason: rev });
+      return write(() => writeAtomic(htmlFile(dashId), html));
     });
-    await dataLock(result.id, () => writeAtomic(htmlFile(result.id), html)); // 폴더는 저장소가 기록을 쓸 때 만듦 (새 아티팩트는 그 뒤에야 자리가 정해짐). 지우기·데이터 쓰기와 같은 줄
-    after(domain, result, true);
-    return result;
+    return write((id) => dataLock(id, () => writeAtomic(htmlFile(id), html))); // 새 아티팩트: 폴더는 저장소가 기록을 쓸 때 만듦 (그 뒤에야 자리가 정해짐). 지우기·데이터 쓰기와 같은 줄
+    async function write(put) {
+      const { domain, result } = await mutateDomain((d) => {
+        getProject(d, projectId);
+        let x;
+        if (dashId) { x = (d.dashboards || []).find((y) => y.id === dashId && y.projectId === projectId); if (!x) throw err(404, 'DASHBOARD_NOT_FOUND'); if (x.kind !== 'html') throw err(400, 'NOT_HTML'); }
+        else { x = { id: makeId('DB'), projectId, title: cleanTitle(title), kind: 'html', ...(convId ? { convId } : {}), versions: [], views: 0, lastViewedAt: null, createdAt: now(), updatedAt: now() }; (d.dashboards ||= []).push(x); }
+        stamp(x, sha(html), ['agent', 'workflow'].includes(by) ? by : 'human', note);
+        if (dashId && title) x.title = cleanTitle(title);
+        return x;
+      });
+      await put(result.id);
+      after(domain, result, true);
+      return result;
+    }
   }
   // 같은 주소(정규화한 href) = 같은 항목 (v8 X1): 새로 만들지 않고 그 항목을 돌려줌 (updatedAt만). 제목은 덮어쓰지 않음 = Acora 이름은 사람이 바꾼 것이 주인
   async function addUrl(projectId, { title, url }, host, convId = null) {
@@ -180,6 +199,27 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
     broadcastSse({ type: 'DOMAIN_MUTATED', version: d.version, originId: 'projects', mutation: 'DASHBOARDS_UPDATED', entity: { id: x.id } });
     const a = (d.agents || []).find((y) => y.id === x.projectId); if (a) notify(d, a, x, saved);
   };
+  // ---------- 커넥터 부르기 (v15 3단계, Claude 아티팩트 mcp와 같은 모양) ----------
+  // 선언 원본 = 저장본 x.mcp {servers:[{server(커넥터 표시 이름), tools:[이름…]}]} 한 곳 (html 판과 따로, Claude capabilities.mcp와 같음). 이름은 대조하지 않음: 없는 서버·도구는 부를 때 엔진 오류 그대로
+  // 허용 원본 = x.mcpGrant {sig, at} · sig = 선언의 해시 → 선언이 바뀌면 달라져 다시 물음
+  const cleanMcp = (m) => {
+    const sv = m?.servers;
+    if (!Array.isArray(sv) || !sv.every((s) => s && typeof s.server === 'string' && s.server.trim() && Array.isArray(s.tools) && s.tools.every((t) => typeof t === 'string' && t))) throw err(400, 'INVALID_MCP');
+    return { servers: sv.map((s) => ({ server: s.server.trim(), tools: [...new Set(s.tools)] })) };
+  };
+  const mcpSig = (m) => sha(JSON.stringify(m));
+  const mcpGranted = (x) => !!x.mcp && x.mcpGrant?.sig === mcpSig(x.mcp);
+  // 선언 쓰기 (AI 도구 artifact_declare). mcp = 선언 전체 (서버가 없으면 선언을 지움)
+  async function declare(projectId, dashId, mcp) {
+    const m = cleanMcp(mcp);
+    const { domain, result } = await mutateDomain((d) => {
+      const x = (d.dashboards || []).find((y) => y.id === dashId && y.projectId === projectId); if (!x) throw err(404, 'DASHBOARD_NOT_FOUND'); if (x.kind !== 'html') throw err(400, 'NOT_HTML');
+      if (m.servers.length) x.mcp = m; else delete x.mcp;
+      x.updatedAt = now(); return x;
+    });
+    after(domain, result, false);
+    return result;
+  }
   const seen = new Map(); // `${dashId}:${as}` → 마지막 조회 시각 (10분 안 반복은 1회)
   async function view(id, as) {
     const k = `${id}:${as}`, t = Date.now();
@@ -280,7 +320,7 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
         const convs = (d.convs || []).filter((c) => c.projectId === id && c.owner === as && !c.workflowId && surfaceOf(c) === 'agent') /* 같은 화면 것만: Bots 대화(11-27)·Automation 전용 대화(12-01)는 agent 페이지에 안 보임 */.sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
           .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, working: !!workspace?.convWorking?.(c.id) }));
         return ok({ project: { id, name: a.name, avatarV: a.avatarV || null, ...cov(a), role: a.role || '', instructions: a.instructions || '', schedule: a.schedule || null, shared: a.shared || null, folder: a.folder || '', permMode: a.permMode || null, ai: a.ai || null },
-          convs, memory: memRead(id), dashboards, role: r });
+          convs, memory: memList(id), dashboards, role: r });
       }
       if (sub === 'dashboards' && !pm[3] && M === 'GET') { need(r, ['owner', 'member']); sendJson(res, 200, dashesOf(d, id).map(dashSum)); return true; }
       need(r, ['owner']);
@@ -290,8 +330,9 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
         broadcastSse({ type: 'DOMAIN_MUTATED', version: domain.version, originId: 'projects', mutation: 'AGENTS_UPDATED', entity: { id } });
         return ok({ instructions: result.instructions });
       }
-      if (sub === 'memory' && M === 'GET') return ok(memRead(id));
-      if (sub === 'memory' && M === 'PUT') return ok(memWrite(id, body.text));
+      if (sub === 'memory' && !pm[3] && M === 'GET') return ok(memList(id));
+      if (sub === 'memory' && pm[3] && M === 'GET') return ok(memRead(id, dec(pm[3])));
+      if (sub === 'memory' && pm[3] && M === 'PUT') return ok(await memWrite(id, dec(pm[3]), body.text));
       if (sub === 'share' && M === 'PUT') {
         const ms = [...new Set(Array.isArray(body.members) ? body.members : [])];
         if (ms.some((h) => typeof h !== 'string' || h === a.owner || !(d.people || []).some((x) => x.handle === h))) throw err(400, 'INVALID_MEMBER');
@@ -301,20 +342,21 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
       }
       if (sub === 'dashboards' && !pm[3] && M === 'POST') {
         // html + id = 그 아티팩트를 덮어써 저장 (같은 agent 것만, saveHtml이 확인)
-        const x = body.kind === 'url' ? await addUrl(id, body, req.headers?.host) : body.kind === 'html' ? await saveHtml(id, { title: body.title, html: body.html, dashId: typeof body.id === 'string' && body.id ? body.id : undefined, by: 'human' }) : null;
+        const x = body.kind === 'url' ? await addUrl(id, body, req.headers?.host) : body.kind === 'html' ? await saveHtml(id, { title: body.title, html: body.html, dashId: typeof body.id === 'string' && body.id ? body.id : undefined, base: body.base, by: 'human' }) : null;
         if (!x) throw err(400, 'INVALID_KIND');
         return ok({ dashboard: dashSum(x) }, 201);
       }
       return false;
     }
 
-    const dm = p.match(/^\/api\/dashboards\/([^/]+)(\/raw|\/data)?$/);
+    const dm = p.match(/^\/api\/dashboards\/([^/]+)(\/raw|\/data|\/mcp)?$/);
     if (dm) {
       const { x, a } = getDash(d, dec(dm[1])), r = role(d, a, as);
       if (M === 'GET' && dm[2] === '/raw') {
         need(r, ['owner', 'member']);
         // 데이터 칸 도우미 Acora.data: 아티팩트 보기 화면(data=live, 주인)은 부모 창이 중계, 그 밖(기본 앱에서 보기·보드 칸)은 읽기 전용 사본. 데이터는 주인만
-        const data = r !== 'owner' ? { rows: [] } : url.searchParams.get('data') === 'live' ? { live: true } : { rows: readDataRows(x.id) };
+        // 커넥터 도우미 claude.use('mcp'): 보기 화면이고 그 agent의 엔진이 callTool을 가질 때만 mcp:true (없으면 use()가 null. 없는 엔진의 직접 요청은 아래 ENGINE_NO_MCP)
+        const data = r !== 'owner' ? { rows: [] } : url.searchParams.get('data') === 'live' ? { live: true, ...(workspace?.toolEngine?.(d, a.id) ? { mcp: true } : {}) } : { rows: readDataRows(x.id) };
         await view(x.id, as);
         return sendRaw(req, res, url, readHtml(x), data);
       }
@@ -326,14 +368,30 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
         if (M === 'POST') return ok(await dataWrite(x.id, { op: body.op, row: body.row, rows: body.rows, id: body.id, key: body.key }));
         return false;
       }
+      // 커넥터 부르기 (v15 3단계): 보기 화면이 페이지 대신 부름 (주인·사람만). 주인 · html · 선언 안 · 허용됨 → 엔진 callTool → {payload}
+      //   오류 = not_declared · not_granted · server_not_connected · tool_error · timeout (reason = 엔진 오류 글) · ENGINE_NO_MCP (그 agent의 엔진에 callTool 없음)
+      //   not_granted 둘 (12-07): 아직 허용 안 함 = 답에 needsGrant:true (화면이 이 값으로 허용 띠를 띄움) · 사용자의 금지 규칙·훅에 걸림 = needsGrant 없음 (workspace callTool denied)
+      if (dm[2] === '/mcp') {
+        if (M !== 'POST') return false;
+        need(r, ['owner']); humanOnly(req);
+        if (x.kind !== 'html') throw err(400, 'NOT_HTML');
+        if (!workspace?.toolEngine?.(d, a.id)) throw err(400, 'ENGINE_NO_MCP');
+        if (!(x.mcp?.servers || []).some((s) => s.server === body.server && s.tools.includes(body.tool))) throw err(403, 'not_declared');
+        if (!mcpGranted(x)) { sendJson(res, 403, { ok: false, error: 'not_granted', needsGrant: true }); return true; }
+        const out = await workspace.callTool(d, a, { server: body.server, tool: body.tool, input: body.input });
+        if (out.isError) throw Object.assign(err(MCP_STATUS[out.code] || 502, out.code), { reason: out.payload });
+        return ok({ payload: out.payload });
+      }
       if (dm[2]) return false;
       if (M === 'GET') {
         need(r, ['owner', 'member']);
-        return ok({ dashboard: { ...x, ...dashSum(x) }, ...(x.kind === 'html' && url.searchParams.get('meta') !== '1' ? { html: readHtml(x) } : {}) });
+        return ok({ dashboard: { ...x, ...dashSum(x), ...(x.mcp ? { mcpGranted: mcpGranted(x), mcpSig: mcpSig(x.mcp) } : {}) }, ...(x.kind === 'html' && url.searchParams.get('meta') !== '1' ? { html: readHtml(x) } : {}) });
       }
       need(r, ['owner']);
       if (M === 'PATCH') {
-        const { domain, result } = await mutateDomain((dd) => { const y = getDash(dd, x.id).x; if (typeof body.title === 'string') y.title = cleanTitle(body.title); y.updatedAt = now(); return y; });
+        // grantMcp:<띠가 본 선언의 판 mcpSig> = 그 선언을 허용 (사람만: AI가 스스로 허용하지 못하게). 그사이 선언이 바뀌었으면 409 MCP_CHANGED → 띠가 새 선언으로 다시 물음 (12-07)
+        if (body.grantMcp !== undefined) { humanOnly(req); if (!x.mcp) throw err(403, 'not_declared'); }
+        const { domain, result } = await mutateDomain((dd) => { const y = getDash(dd, x.id).x; if (typeof body.title === 'string') y.title = cleanTitle(body.title); if (body.grantMcp !== undefined) { if (!y.mcp || mcpSig(y.mcp) !== body.grantMcp) throw err(409, 'MCP_CHANGED'); y.mcpGrant = { sig: body.grantMcp, at: now() }; } y.updatedAt = now(); return y; });
         after(domain, result, false); // 제목만: 화면은 iframe을 다시 읽지 않음
         return ok({ dashboard: dashSum(result) });
       }
@@ -356,20 +414,20 @@ export function createProjects({ loadDomainStore, mutateDomain, broadcastSse, se
 
   // agent 도구용 (apptools.mjs): 자기 agent id로만 부름
   const tools = {
-    memRead: (id) => memRead(id).text,
-    memWrite: (id, text, mode) => memWrite(id, text, mode),
     dashList: async (id) => dashesOf(await loadDomainStore(), id).map(dashSum),
-    dashSave: (id, a, { convId = null } = {}) => saveHtml(id, { title: a.title, html: a.html, dashId: a.id, note: a.note, by: a.by === 'workflow' ? 'workflow' : 'agent', convId }), // by 'workflow' = Workflow 노드가 저장
+    dashSave: (id, a, { convId = null } = {}) => saveHtml(id, { title: a.title, html: a.html, dashId: a.id, base: a.base, note: a.note, by: a.by === 'workflow' ? 'workflow' : 'agent', convId }), // by 'workflow' = Workflow 노드가 저장
     dashAddUrl: (id, a, { convId = null } = {}) => addUrl(id, a, undefined, convId),
     // 지금 아티팩트 읽기 (이 agent 것만): 앱 안 다른 기능(Workflow AI 단계 등)이 같은 원본을 이어 쓰게 — 복사본 파일을 따로 두지 않음
     dashRead: async (id, dashId) => {
       const x = (dashesOf(await loadDomainStore(), id)).find((y) => y.id === dashId);
       if (!x) throw new Error('이 agent의 아티팩트가 아님: ' + dashId);
-      return { id: x.id, title: x.title, html: readHtml(x), file: htmlFile(x.id) };
+      const html = readHtml(x);
+      return { id: x.id, title: x.title, html, rev: artRev(html), file: htmlFile(x.id) };
     },
     // 데이터 칸 (이 agent 아티팩트만): AI 도구 artifact_data_* · Workflow 저장 단계 data-add
     dataRead: async (id, dashId) => { await mineDash(id, dashId); return dataRead(dashId); },
     dataWrite: async (id, dashId, a) => { await mineDash(id, dashId); return dataWrite(dashId, a); },
+    dashDeclare: (id, dashId, mcp) => declare(id, dashId, mcp), // 커넥터 선언 (AI 도구 artifact_declare, 이 agent 아티팩트만)
   };
   async function mineDash(id, dashId) {
     const x = dashesOf(await loadDomainStore(), id).find((y) => y.id === dashId);

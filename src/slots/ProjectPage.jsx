@@ -8,7 +8,9 @@ import { useArtView, ArtViewToggle, ArtCard } from './ChatSidePanel.jsx';
 import StartComposer from './StartComposer.jsx';
 import { useItemMenu, artItem, autoItem, agentItem, ItemMore } from './ItemMenu.jsx';
 import { StatusMark, tipOf } from '../status.jsx';
+import { whenText } from '../../shared/plan.mjs';
 import './agentPage.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 const IconUser = ({ size = 14 }) => (
   <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></svg>
@@ -48,7 +50,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
   const [artView, setArtView] = useArtView(ART_VIEW_KEY);
   const menuOf = useItemMenu();
   const load = useCallback(() => api('GET', `/api/projects/${id}?${q(ME)}`).then(setD)
-    .catch((e) => { if (e.status === 403 || e.status === 404) onGone(); else flash(`agent를 열지 못했어요 (${e.message})`); }), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
+    .catch((e) => { if (e.status === 403 || e.status === 404) onGone(); else flash(t('projectPage.openFail', { message: e.message })); }), [id, ME]); // eslint-disable-line react-hooks/exhaustive-deps
   // 서버가 ?agent=를 무시해도 agentId로 한 번 더 거름. API가 없으면(404) 빈 목록
   const loadAutos = useCallback(() => api('GET', `/api/automations?${q(ME)}&agent=${encodeURIComponent(id)}`)
     .then((x) => setAutos((x.automations || []).filter((a) => a.agentId === id))).catch(() => setAutos([])), [id, ME]);
@@ -60,14 +62,14 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
     if (m.type === 'AUTOMATIONS_UPDATED' || (m.type === 'DOMAIN_MUTATED' && m.mutation === 'AUTOMATIONS_UPDATED')) loadAutos();
   }), [id, load, loadAutos]);
 
-  if (!d) return <div className="aw-empty">불러오는 중…</div>;
+  if (!d) return <div className="aw-empty">{t('common.loadingDots')}</div>;
   const { project: p, role } = d;
   const owner = role === 'owner';
   const artBox = (
     <section className="ag-box ag-dashsec" data-box="artifact">
-      <div className="ag-cap"><IconChart size={14} />아티팩트
+      <div className="ag-cap"><IconChart size={14} />{t('projectPage.artifacts')}
         <ArtViewToggle view={artView} setView={setArtView} />
-        {owner && <button className="ib ag-act ag-adddash" title="주소로 추가" aria-label="주소로 추가" onClick={() => setUrlForm(urlForm ? null : { url: '', title: '' })}><IconPlus size={14} /></button>}</div>
+        {owner && <button className="ib ag-act ag-adddash" title={t('projectPage.addByUrl')} aria-label={t('projectPage.addByUrl')} onClick={() => setUrlForm(urlForm ? null : { url: '', title: '' })}><IconPlus size={14} /></button>}</div>
       <Artifacts list={d.dashboards} view={artView} id={id} ME={ME} flash={flash} onOpen={onOpenDash} reload={load} form={owner ? urlForm : null} setForm={setUrlForm} owner={owner} menuOf={menuOf} />
     </section>
   );
@@ -79,7 +81,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
           <Cover a={p} />
           <div className={`ag-head ${hasCover(p) ? 'on-cover' : ''}`}>
             <Avatar a={p} />
-            <div className="ag-id"><h2 className="ag-name">{p.name}</h2><div className="ag-desc" title="주인">{p.owner}</div></div>
+            <div className="ag-id"><h2 className="ag-name">{p.name}</h2><div className="ag-desc" title={t('projectPage.owner')}>{p.owner}</div></div>
           </div>
           {artBox}
         </div>
@@ -87,16 +89,16 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
     );
 
   const toggleAuto = (a) => api('PUT', `/api/automations/${encodeURIComponent(a.id)}`, { as: ME, enabled: !a.enabled }).then(loadAutos)
-    .catch((e) => flash(`바꾸지 못했어요 (${e.message})`));
-  const runAuto = (a) => api('POST', `/api/automations/${encodeURIComponent(a.id)}/run`, { as: ME }).then(() => { flash('실행했어요'); loadAutos(); })
-    .catch((e) => flash(`실행하지 못했어요 (${e.message})`));
+    .catch((e) => flash(t('projectPage.changeFail', { message: e.message })));
+  const runAuto = (a) => api('POST', `/api/automations/${encodeURIComponent(a.id)}/run`, { as: ME }).then(() => { flash(t('projectPage.ran')); loadAutos(); })
+    .catch((e) => flash(t('projectPage.runFail', { message: e.message })));
   const patch = (b) => api('PATCH', `/api/agents/${id}`, { as: ME, ...b }).then(load);
   const upload = (f) => {
     if (!f) return;
-    if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { flash('png · jpg · gif · webp만 돼요'); return; }
-    if (f.size > 5 * 1024 * 1024) { flash('5MB까지만 돼요'); return; }
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { flash(t('projectPage.imageTypes')); return; }
+    if (f.size > 5 * 1024 * 1024) { flash(t('projectPage.imageSize')); return; }
     const fr = new FileReader();
-    fr.onload = () => api('POST', `/api/agents/${id}/avatar`, { as: ME, dataUrl: String(fr.result) }).then(load).catch((e) => flash(`사진을 올리지 못했어요 (${e.message})`));
+    fr.onload = () => api('POST', `/api/agents/${id}/avatar`, { as: ME, dataUrl: String(fr.result) }).then(load).catch((e) => flash(t('projectPage.photoFail', { message: e.message })));
     fr.readAsDataURL(f);
   };
   return (
@@ -106,8 +108,8 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
         <div className={`ag-head ${hasCover(p) ? 'on-cover' : ''}`}>
           <Avatar a={p} onPick={upload} />
           <div className="ag-id">
-            <Inline value={p.name} cls="ag-name" tip="이름 바꾸기" max={20} onSave={(name) => patch({ name })} />
-            <Inline value={p.role || ''} cls="ag-desc" tip="설명 바꾸기" ph="설명 추가" max={200} onSave={(role) => patch({ role })} />
+            <Inline value={p.name} cls="ag-name" tip={t('common.rename')} max={20} onSave={(name) => patch({ name })} />
+            <Inline value={p.role || ''} cls="ag-desc" tip={t('projectPage.desc.editTip')} ph={t('projectPage.desc.placeholder')} max={200} onSave={(role) => patch({ role })} />
             <button className="aw-btn ag-prof" onClick={() => setProf(true)}><IconUser size={13} />agent profile</button>
           </div>
           <div className="ag-more"><ItemMore item={agentItem(p, ME)} /></div>
@@ -115,7 +117,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
         <div className="pp-new"><StartComposer ME={ME} agent={p} dkey={`start:${id}`} flash={flash} onStart={onStart} /></div>
         <BigGrid className="ag-grid">
           <section className="ag-box ag-convs" data-box="conv">
-            <div className="ag-cap"><IconChat size={14} />대화</div>
+            <div className="ag-cap"><IconChat size={14} />{t('projectPage.chats')}</div>
             <div className="ag-list pp-convs">
               {d.convs.map((c) => (
                 <button key={c.id} className="pp-conv" data-pp-conv={c.id} onClick={() => onOpenConv(c.id)}>
@@ -125,7 +127,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
             </div>
           </section>
           <section className="ag-box ag-autos" data-box="auto">
-            <div className="ag-cap" title="정해진 때 자동으로 도는 workflow"><IconFlow size={14} />Automation</div>
+            <div className="ag-cap" title={t('projectPage.automationTip')}><IconFlow size={14} />Automation</div>
             <div className="ag-list">
               {autos.map((a) => <AutoRow key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggleAuto(a)} onRun={() => runAuto(a)}
                 menu={menuOf(autoItem(a, ME, onOpenAuto))} />)}
@@ -141,7 +143,7 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
 }
 
 // 제자리 고치기: 눌러서 입력 → Enter·포커스 이동 = 저장, Esc = 취소. 서버가 거절하면 이유를 빨간 한 줄로
-const NAME_ERR = { INVALID_NAME: '이름을 써 주세요', INVALID_AGENT_NAME: '쓸 수 없는 이름이에요', AGENT_NAME_TAKEN: '이미 있는 이름이에요' };
+const NAME_ERR = { INVALID_NAME: t('projectPage.err.invalidName'), INVALID_AGENT_NAME: t('projectPage.err.unusableName'), AGENT_NAME_TAKEN: t('projectPage.err.nameTaken') };
 export function Inline({ value, cls, tip, ph, max, onSave }) {
   const [v, setV] = useState(null);
   const [er, setEr] = useState('');
@@ -149,10 +151,10 @@ export function Inline({ value, cls, tip, ph, max, onSave }) {
   const stop = () => { setV(null); setEr(''); };
   const save = async () => {
     if (busy.current || v == null) return;
-    const t = v.trim();
-    if (t === value) { stop(); return; }
+    const t_ = v.trim();
+    if (t_ === value) { stop(); return; }
     busy.current = true;
-    try { await onSave(t); stop(); } catch (e) { setEr(e.reason || NAME_ERR[e.message] || `저장하지 못했어요 (${e.message})`); } finally { busy.current = false; }
+    try { await onSave(t_); stop(); } catch (e) { setEr(e.reason || NAME_ERR[e.message] || t('projectPage.saveFail', { message: e.message })); } finally { busy.current = false; }
   };
   if (v == null)
     return (
@@ -185,14 +187,14 @@ function Cover({ a, owner, patch, flash }) {
     return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); };
   }, [pick]);
   const src = coverUrl(a), bg = !src && COVERS[a.cover], keys = Object.keys(COVERS);
-  const err = (e) => flash(`커버를 바꾸지 못했어요 (${e.message})`);
+  const err = (e) => flash(t('projectPage.cover.changeFail', { message: e.message }));
   const dropImg = () => (a.coverV ? api('DELETE', `/api/agents/${a.id}/cover?${q(owner)}`) : Promise.resolve());
   const setColor = (k) => dropImg().then(() => patch({ cover: k })).catch(err);
   const remove = () => dropImg().then(() => patch({ cover: '' })).then(() => setPick(false)).catch(err);
   const upload = (f) => {
     if (!f) return;
-    if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { flash('png · jpg · gif · webp만 돼요'); return; }
-    if (f.size > 5 * 1024 * 1024) { flash('5MB까지만 돼요'); return; }
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { flash(t('projectPage.imageTypes')); return; }
+    if (f.size > 5 * 1024 * 1024) { flash(t('projectPage.imageSize')); return; }
     const fr = new FileReader();
     fr.onload = () => api('POST', `/api/agents/${a.id}/cover`, { as: owner, dataUrl: String(fr.result) }).then(() => patch({ coverY: 50 })).then(() => setPick(false)).catch(err);
     fr.readAsDataURL(f);
@@ -201,7 +203,7 @@ function Cover({ a, owner, patch, flash }) {
     if (!owner) return null;
     return (
       <div className="ag-cover-none">
-        <button className="ag-cover-btn" data-cover-add title="커버 추가" onClick={() => setColor(keys[Math.floor(Math.random() * keys.length)])}><IconImage size={14} />커버 추가</button>
+        <button className="ag-cover-btn" data-cover-add title={t('projectPage.cover.add')} onClick={() => setColor(keys[Math.floor(Math.random() * keys.length)])}><IconImage size={14} />{t('projectPage.cover.add')}</button>
       </div>
     );
   }
@@ -215,23 +217,23 @@ function Cover({ a, owner, patch, flash }) {
       {src && <img src={src} alt="" draggable={false} style={{ objectPosition: `center ${y}%` }} />}
       {owner && (pos != null ? (
         <div className="ag-cover-act on">
-          <button className="ag-cover-btn" data-cover-pos-save onClick={() => patch({ coverY: pos }).then(() => setPos(null)).catch(err)}>저장</button>
-          <button className="ag-cover-btn" onClick={() => setPos(null)}>취소</button>
+          <button className="ag-cover-btn" data-cover-pos-save onClick={() => patch({ coverY: pos }).then(() => setPos(null)).catch(err)}>{t('common.save')}</button>
+          <button className="ag-cover-btn" onClick={() => setPos(null)}>{t('common.cancel')}</button>
         </div>
       ) : (
         <div className="ag-cover-act">
-          <button className="ag-cover-btn" data-cover-change title="커버 변경" onClick={() => setPick((v) => !v)}>커버 변경</button>
-          {src && <button className="ag-cover-btn" data-cover-pos title="위아래로 끌어서 맞추기" onClick={() => { setPick(false); setPos(a.coverY ?? 50); }}>위치 변경</button>}
+          <button className="ag-cover-btn" data-cover-change title={t('projectPage.cover.change')} onClick={() => setPick((v) => !v)}>{t('projectPage.cover.change')}</button>
+          {src && <button className="ag-cover-btn" data-cover-pos title={t('projectPage.cover.positionTip')} onClick={() => { setPick(false); setPos(a.coverY ?? 50); }}>{t('projectPage.cover.position')}</button>}
         </div>
       ))}
       {pick && (
-        <div className="ag-cover-pick" role="dialog" aria-label="커버 변경">
+        <div className="ag-cover-pick" role="dialog" aria-label={t('projectPage.cover.change')}>
           <div className="ag-cover-sw">
-            {keys.map((k) => <button key={k} data-cover-key={k} className={a.cover === k && !src ? 'on' : ''} style={{ background: COVERS[k] }} title="이 색으로" aria-label={`색 ${k}`} onClick={() => setColor(k)} />)}
+            {keys.map((k) => <button key={k} data-cover-key={k} className={a.cover === k && !src ? 'on' : ''} style={{ background: COVERS[k] }} title={t('projectPage.cover.useColor')} aria-label={t('projectPage.cover.colorLabel', { k })} onClick={() => setColor(k)} />)}
           </div>
           <div className="ag-cover-row">
-            <button className="aw-btn" data-cover-upload onClick={() => inp.current.click()}><IconImage size={13} />사진 올리기</button>
-            <button className="aw-btn ag-cover-del" data-cover-remove onClick={remove}>지우기</button>
+            <button className="aw-btn" data-cover-upload onClick={() => inp.current.click()}><IconImage size={13} />{t('projectPage.cover.upload')}</button>
+            <button className="aw-btn ag-cover-del" data-cover-remove onClick={remove}>{t('common.delete')}</button>
           </div>
           <input ref={inp} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { upload(e.target.files[0]); e.target.value = ''; }} />
         </div>
@@ -247,7 +249,7 @@ function Avatar({ a, onPick }) {
   const face = src ? <img src={src} alt="" /> : <span>{(a.name || '?').slice(0, 1).toUpperCase()}</span>;
   if (!onPick) return <div className="ag-av">{face}</div>;
   return (
-    <button className="ag-av" title="사진 바꾸기" onClick={() => inp.current.click()}>
+    <button className="ag-av" title={t('projectPage.avatar.changeTip')} onClick={() => inp.current.click()}>
       {face}
       <input ref={inp} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden
         onClick={(e) => e.stopPropagation()} onChange={(e) => { onPick(e.target.files[0]); e.target.value = ''; }} />
@@ -255,27 +257,18 @@ function Avatar({ a, onPick }) {
   );
 }
 
-// '언제' → 짧은 글: null = 수동 · {every:'day',at} = 매일 08:00 · {every:'week',days:[1..7],at} = 매주 월·수 09:00 · {every:'hours',n} = 3시간마다
-const DAY = ['', '월', '화', '수', '목', '금', '토', '일'];
-export const whenText = (w) => {
-  if (!w || typeof w !== 'object') return '수동';
-  if (w.every === 'day') return `매일 ${w.at || ''}`.trim();
-  if (w.every === 'week') return `매주 ${(Array.isArray(w.days) ? w.days : []).map((x) => DAY[x] || '').filter(Boolean).join('·')} ${w.at || ''}`.replace(/\s+/g, ' ').trim();
-  if (w.every === 'hours') return `${+w.n || 1}시간마다`;
-  return '수동';
-};
 // Automation 한 줄: 이름 · 상태(src/status.jsx, 마지막 실행) · 언제 · 켜기 스위치 · 지금 실행. 줄 = 그 Automation 화면 열기
 function AutoRow({ a, st, onOpen, onToggle, onRun, menu }) {
   const stop = (e) => e.stopPropagation();
   return (
-    <div className="ag-wfrow" data-auto={a.id} role="button" tabIndex={0} title={a.nextAt ? `다음 실행 ${when(a.nextAt)}` : undefined} {...menu}
+    <div className="ag-wfrow" data-auto={a.id} role="button" tabIndex={0} title={a.nextAt ? t('projectPage.auto.nextRun', { when: when(a.nextAt) }) : undefined} {...menu}
       onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }}>
       <span className="aw-ellipsis">{a.title}</span>
-      <StatusMark st={st} tip={st?.s && a.lastRun?.at ? `${tipOf(st)} · ${when(a.lastRun.at)}` : undefined} />
-      <small data-auto-when title="언제">{whenText(a.when)}</small>
-      <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? '켜짐' : '꺼짐'} data-auto-sw
+      <StatusMark st={st} tip={st?.s && a.runs?.[0]?.at ? `${tipOf(st)} · ${when(a.runs[0].at)}` : undefined} />
+      <small data-auto-when title={t('projectPage.auto.when')}>{whenText(a.when)}</small>
+      <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? t('common.on') : t('common.off')} data-auto-sw
         onClick={(e) => { stop(e); onToggle(); }} />
-      <button className="ib ag-act ag-autorun" title="지금 실행" aria-label="지금 실행" data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
+      <button className="ib ag-act ag-autorun" title={t('common.runNow')} aria-label={t('common.runNow')} data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
     </div>
   );
 }
@@ -288,7 +281,7 @@ function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, o
     e.preventDefault();
     api('POST', `/api/projects/${id}/dashboards`, { as: ME, kind: 'url', title: form.title.trim() || form.url, url: form.url.trim() })
       .then((x) => { setForm(null); reload(); x.dashboard && onOpen({ ...x.dashboard, projectId: id }); })
-      .catch((err) => flash(err.message === 'INVALID_URL' ? '열 수 없는 주소예요 (https 외부 주소만)' : `추가하지 못했어요 (${err.message})`));
+      .catch((err) => flash(err.message === 'INVALID_URL' ? t('projectPage.urlInvalid') : t('projectPage.addFail', { message: err.message })));
   };
   const win = (b) => window.open(b.kind === 'url' ? b.url : `/api/dashboards/${b.id}/raw?${q(ME)}&v=${b.latest || 1}`, '_blank', 'noopener');
   const openRow = (b) => onOpen({ ...b, projectId: id });
@@ -298,8 +291,8 @@ function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, o
       {form && (
         <form className="pp-form" onSubmit={add}>
           <input autoFocus value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://…" />
-          <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="이름 (선택)" />
-          <div className="aw-acts"><button className="aw-btn pri" disabled={!/^https?:\/\/\S+$/.test(form.url.trim())}>추가</button><button type="button" className="aw-btn" onClick={() => setForm(null)}>취소</button></div>
+          <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('projectPage.urlNamePlaceholder')} />
+          <div className="aw-acts"><button className="aw-btn pri" disabled={!/^https?:\/\/\S+$/.test(form.url.trim())}>{t('common.add')}</button><button type="button" className="aw-btn" onClick={() => setForm(null)}>{t('common.cancel')}</button></div>
         </form>
       )}
       {view === 'gallery' ? (
@@ -309,8 +302,8 @@ function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, o
           <span className="csp-ic">{b.kind === 'url' ? <IconGlobe size={14} /> : <IconChart size={14} />}</span>
           <span className="pp-dashrow-t"><span className="aw-ellipsis">{b.title}</span></span>
           {b.kind === 'url' && <span className="aw-muted" data-dash-host>{hostOf(b.url)}</span>}
-          <span className="aw-muted" title="마지막 갱신">{when(b.updatedAt)}</span>
-          <button className="ib ag-act pp-dashwin" title="새 창" aria-label="새 창" onClick={(e) => { e.stopPropagation(); win(b); }}><IconOpen size={13} /></button>
+          <span className="aw-muted" title={t('projectPage.lastUpdated')}>{when(b.updatedAt)}</span>
+          <button className="ib ag-act pp-dashwin" title={t('projectPage.newWindow')} aria-label={t('projectPage.newWindow')} onClick={(e) => { e.stopPropagation(); win(b); }}><IconOpen size={13} /></button>
         </div>
       ))}
     </div>

@@ -4,6 +4,7 @@ import { api } from './awUtil.js';
 import { IconPlus, IconChevron } from './icons.jsx';
 import { openConv } from '../status.jsx';
 import './convPicker.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 'agent → 대화' 고르기 (A2): 기본 비서 + 내 agent 줄 → 누르면 그 아래 [새 대화] + 최근 대화. 고르면 onPick({agentId|null, convId|null}) (convId null = 새 대화)
@@ -36,9 +37,9 @@ export default function ConvPicker({ ME, anchor, exclude = null, onPick, onClose
     document.addEventListener('mousedown', down); document.addEventListener('keydown', key);
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
   }, [anchor, onClose]);
-  const rows = [{ id: null, name: '기본 비서' }, ...agents];
+  const rows = [{ id: null, name: t('convPicker.defaultAssistant') }, ...agents];
   return createPortal(
-    <div className="cvp" ref={box} role="dialog" aria-label="대화 고르기" data-conv-picker style={pos ? { ...pos } : { visibility: 'hidden' }}>
+    <div className="cvp" ref={box} role="dialog" aria-label={t('convPicker.label')} data-conv-picker style={pos ? { ...pos } : { visibility: 'hidden' }}>
       {rows.map((a) => {
         const k = a.id || 'default', on = open === k, list = on ? convs.filter((c) => (c.projectId || null) === a.id && c.id !== exclude).slice(0, RECENT) : [];
         return (
@@ -47,7 +48,7 @@ export default function ConvPicker({ ME, anchor, exclude = null, onPick, onClose
               <span className={`cvp-chev ${on ? 'open' : ''}`}><IconChevron size={13} /></span><span className="aw-ellipsis">{a.name}</span>
             </button>
             {on && <>
-              <button className="cvp-c cvp-new" data-pick-new onClick={() => onPick({ agentId: a.id, convId: null })}><IconPlus size={14} /><span>새 대화</span></button>
+              <button className="cvp-c cvp-new" data-pick-new onClick={() => onPick({ agentId: a.id, convId: null })}><IconPlus size={14} /><span>{t('common.newChat')}</span></button>
               {list.map((c) => <button key={c.id} className="cvp-c" data-pick-conv={c.id} title={c.title} onClick={() => onPick({ agentId: a.id, convId: c.id })}><span className="aw-ellipsis">{c.title}</span></button>)}
             </>}
           </React.Fragment>

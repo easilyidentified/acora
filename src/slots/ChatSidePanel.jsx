@@ -12,6 +12,7 @@ import { useStickToBottom } from './useStickToBottom.js';
 import JumpBottom from './JumpBottom.jsx';
 import { partsLabel } from '../../shared/parts.mjs';
 import ResizeEdge from './ResizeEdge.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 채팅 옆 패널 (12-01 E, 시안 https://claude.ai/artifact/PUrjrL9nDcWUUS8YBnJLcX '고친 시안'): 대화 오른쪽 ~400px, 대화를 가리지 않음
@@ -44,11 +45,11 @@ export function useConvAgents(convId, ME) {
   return agents;
 }
 
-const ST_WORD = { running: '도는 중', done: '끝남', failed: '실패', stopped: '멈춤' };
+const ST_WORD = { running: t('chatSidePanel.status.running'), done: t('common.done'), failed: t('common.failed'), stopped: t('chatSidePanel.status.stopped') };
 const took = (a) => {
   if (a.status !== 'done' || !a.endedAt) return ST_WORD[a.status] || '';
   const s = Math.max(0, Math.round((Date.parse(a.endedAt) - Date.parse(a.startedAt)) / 1000));
-  return s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${String(s % 60).padStart(2, '0')}초`;
+  return s < 60 ? t('chatSidePanel.duration.seconds', { s }) : t('chatSidePanel.duration.minSec', { v: Math.floor(s / 60), padStart: String(s % 60).padStart(2, '0') });
 };
 const Dot = ({ status }) => <span className={`csp-dot ${status}`} data-agent-dot={status} aria-label={ST_WORD[status] || ''} title={ST_WORD[status] || ''} />;
 
@@ -57,7 +58,7 @@ function AgentsTab({ agents, onOpen, ME, convId, flash }) {
   const cur = agents.find((a) => a.id === sel) || [...agents].reverse().find((a) => a.status === 'running') || agents[agents.length - 1] || null;
   const [scrollBox, toBottom, stuck] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
   useEffect(() => { toBottom(); }, [cur?.id, toBottom]); // 다른 Sub Agent = 맨 아래부터
-  if (!agents.length) return <div className="csp-empty" data-agents-empty>Sub Agent 없음</div>;
+  if (!agents.length) return <div className="csp-empty" data-agents-empty>{t('chatSidePanel.agents.none')}</div>;
   return (
     <>
       <div className="csp-agl" data-agent-list>
@@ -71,12 +72,12 @@ function AgentsTab({ agents, onOpen, ME, convId, flash }) {
       </div>
       {cur && <>
         <div className="csp-agh" data-agent-title>
-          <span className="csp-agh-k">대화</span><b className="aw-ellipsis">{cur.description}</b><span className="csp-gap" />
+          <span className="csp-agh-k">{t('chatSidePanel.agents.chat')}</span><b className="aw-ellipsis">{cur.description}</b><span className="csp-gap" />
           <span className="csp-agh-m">{[cur.type, ST_WORD[cur.status]].filter(Boolean).join(' · ')}</span>
-          {cur.status === 'running' && <button type="button" className="ib csp-ib" data-agent-stop={cur.id} aria-label="멈춤" title="멈춤"
-            onClick={() => stopTask(convId, ME, cur.id).then((d) => { if (!d?.stopped) flash?.('멈추지 못했어요'); }).catch((e) => flash?.(`멈추지 못했어요 (${e.reason || e.message})`))}><span className="cmp-stop" /></button>}
+          {cur.status === 'running' && <button type="button" className="ib csp-ib" data-agent-stop={cur.id} aria-label={t('chatSidePanel.status.stopped')} title={t('chatSidePanel.status.stopped')}
+            onClick={() => stopTask(convId, ME, cur.id).then((d) => { if (!d?.stopped) flash?.(t('chatSidePanel.agents.stopFail')); }).catch((e) => flash?.(t('chatSidePanel.agents.stopFailReason', { v: e.reason || e.message })))}><span className="cmp-stop" /></button>}
         </div>
-        <div className="csp-tr" ref={scrollBox} data-agent-transcript aria-label={`${cur.description} 대화`}>
+        <div className="csp-tr" ref={scrollBox} data-agent-transcript aria-label={t('chatSidePanel.agents.transcriptLabel', { description: cur.description })}>
           {cur.prompt && <div className="csp-me">{cur.prompt}</div>}
           {(cur.messages || []).flatMap((m, i) => m.blocks.map((b, j) => {
             const k = `${i}:${j}`;
@@ -122,8 +123,8 @@ export function useArtView(key) {
 export function ArtViewToggle({ view, setView }) {
   return (
     <span className="csp-vt">
-      <button className={`ib ${view === 'list' ? 'on' : ''}`} data-art-viewmode="list" aria-pressed={view === 'list'} aria-label="목록으로 보기" title="목록" onClick={() => setView('list')}><IconList size={14} /></button>
-      <button className={`ib ${view === 'gallery' ? 'on' : ''}`} data-art-viewmode="gallery" aria-pressed={view === 'gallery'} aria-label="갤러리로 보기" title="갤러리" onClick={() => setView('gallery')}><IconGrid size={14} /></button>
+      <button className={`ib ${view === 'list' ? 'on' : ''}`} data-art-viewmode="list" aria-pressed={view === 'list'} aria-label={t('chatSidePanel.view.listLabel')} title={t('chatSidePanel.view.list')} onClick={() => setView('list')}><IconList size={14} /></button>
+      <button className={`ib ${view === 'gallery' ? 'on' : ''}`} data-art-viewmode="gallery" aria-pressed={view === 'gallery'} aria-label={t('chatSidePanel.view.galleryLabel')} title={t('chatSidePanel.view.gallery')} onClick={() => setView('gallery')}><IconGrid size={14} /></button>
     </span>
   );
 }
@@ -155,8 +156,8 @@ function ArtifactsTab({ convId, ME, agentId, agentName, messages, dashes, onOpen
         <span className="csp-gap" />
         <ArtViewToggle view={view} setView={setView} />
       </div>
-      {!all.length && <div className="csp-empty" data-arts-empty>아티팩트 없음</div>}
-      {group('이 대화', here, 'conv')}
+      {!all.length && <div className="csp-empty" data-arts-empty>{t('chatSidePanel.arts.none')}</div>}
+      {group(t('chatSidePanel.arts.thisChat'), here, 'conv')}
       {agentId && group(`${agentName} agent`, rest, 'agent')}
     </div>
   );
@@ -183,11 +184,11 @@ function useBtw(convId, ME) {
 function BtwTab({ convId, conv, ME, btw, flash, onOpen }) {
   const [mode, setMode] = useState('text'), [text, setText] = useState('');
   const [scrollBox, toBottom, stuck] = useStickToBottom(); // 맨 아래에 붙어 있을 때만 따라감 (v4 R1)
-  if (!btw.side) return <div className="csp-empty" data-btw-none title="Claude Code /btw">이 엔진은 btw 없음</div>;
-  const ask = async (t, parts = []) => {
+  if (!btw.side) return <div className="csp-empty" data-btw-none title="Claude Code /btw">{t('chatSidePanel.btw.unsupported')}</div>;
+  const ask = async (t_, parts = []) => {
     toBottom();
-    try { await api('POST', `/api/convs/${convId}/btw`, { as: ME, text: t, ...(parts.length ? { parts } : {}) }); setText(''); setMode('text'); }
-    catch (e) { flash?.(`보내지 못했어요 (${e.reason || e.message})`); throw e; }
+    try { await api('POST', `/api/convs/${convId}/btw`, { as: ME, text: t_, ...(parts.length ? { parts } : {}) }); setText(''); setMode('text'); }
+    catch (e) { flash?.(t('chatSidePanel.btw.sendFail', { v: e.reason || e.message })); throw e; }
   };
   return (
     <>
@@ -216,14 +217,14 @@ export default function ChatSidePanel({ convId, conv, ME, agents, agentId, agent
   const dashes = useDashes(agentId, ME), btw = useBtw(convId, ME);
   const nArts = dashes.length + messages.filter((m) => m.authorType === 'agent').reduce((n, m) => n + splitArtifacts(m.text).filter((p) => p.art).length, 0);
   return (
-    <aside className="csp" data-side-panel aria-label="패널">
-      <ResizeEdge name="csp" cssVar="--panel-w" min={400} grow=".aw-chat" label="패널 폭" />
+    <aside className="csp" data-side-panel aria-label={t('chatSidePanel.panelLabel')}>
+      <ResizeEdge name="csp" cssVar="--panel-w" min={400} grow=".aw-chat" label={t('chatSidePanel.panelWidth')} />
       <div className="csp-pt" role="tablist">
-        <button className={`csp-tab ${tab === 'btw' ? 'on' : ''}`} role="tab" aria-selected={tab === 'btw'} data-side-tab="btw" title="곁 질문 (Claude Code /btw): 이 대화를 보고 답함 · 도구 없음 · 메인 대화에 안 남음" onClick={() => setTab('btw')}>btw{btw.side && <span className="csp-n">{btw.list.length}</span>}</button>
-        <button className={`csp-tab ${tab === 'arts' ? 'on' : ''}`} role="tab" aria-selected={tab === 'arts'} data-side-tab="arts" onClick={() => setTab('arts')}>아티팩트 <span className="csp-n">{nArts}</span></button>
+        <button className={`csp-tab ${tab === 'btw' ? 'on' : ''}`} role="tab" aria-selected={tab === 'btw'} data-side-tab="btw" title={t('chatSidePanel.btw.tip')} onClick={() => setTab('btw')}>btw{btw.side && <span className="csp-n">{btw.list.length}</span>}</button>
+        <button className={`csp-tab ${tab === 'arts' ? 'on' : ''}`} role="tab" aria-selected={tab === 'arts'} data-side-tab="arts" onClick={() => setTab('arts')}>{t('chatSidePanel.tab.artifacts')}<span className="csp-n">{nArts}</span></button>
         <button className={`csp-tab ${tab === 'agents' ? 'on' : ''}`} role="tab" aria-selected={tab === 'agents'} data-side-tab="agents" onClick={() => setTab('agents')}>Sub Agent <span className="csp-n">{agents.length}</span></button>
         <span className="csp-gap" />
-        <button className="ib csp-ib" data-side-close aria-label="닫기" title="닫기" onClick={onClose}><IconX size={14} /></button>
+        <button className="ib csp-ib" data-side-close aria-label={t('common.close')} title={t('common.close')} onClick={onClose}><IconX size={14} /></button>
       </div>
       {tab === 'agents' ? <AgentsTab agents={agents} onOpen={onOpen} ME={ME} convId={convId} flash={flash} />
         : tab === 'btw' ? <BtwTab convId={convId} conv={conv} ME={ME} btw={btw} flash={flash} onOpen={onOpen} />

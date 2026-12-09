@@ -1,11 +1,12 @@
 // Agent 화면 공용: API 호출 · 시각 표시
 //   쓰기 요청(GET·HEAD 아님)에는 화면 비밀값 머리(uiHeaders)를 여기서 붙임 = 사람 전용 API(server/uisecret.mjs humanOnly)가 호출 자리마다 빠지지 않게. 같은 출처에만 (다른 서버로 비밀값이 나가지 않게)
+import { t, fmtDate } from '../../shared/i18n/index.mjs';
 const sameOrigin = (url) => { try { return new URL(url, location.href).origin === location.origin; } catch { return false; } };
 export const api = async (method, url, body, headers = {}) => {
   const ui = !/^(GET|HEAD)$/i.test(method) && sameOrigin(url) ? await uiHeaders() : {};
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...ui, ...headers }, body: body && JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(d.error || `HTTP ${r.status}`); e.status = r.status; if (d.reason) e.reason = d.reason; throw e; }
+  if (!r.ok) { const e = new Error(d.error || `HTTP ${r.status}`); e.status = r.status; if (d.reason) e.reason = d.reason; e.data = d; throw e; }
   return d;
 };
 export const when = (ts) => {
@@ -17,13 +18,13 @@ export const when = (ts) => {
 export const ago = (ts, now = Date.now()) => {
   const d = new Date(ts); if (!ts || Number.isNaN(d.getTime())) return '';
   const m = Math.floor((now - d.getTime()) / 60000), today = new Date(now), y = new Date(now - 86400000);
-  if (m < 1) return '방금';
-  if (m < 60) return `${m}분 전`;
-  if (d.toDateString() === today.toDateString()) return `${Math.floor(m / 60)}시간 전`;
-  if (d.toDateString() === y.toDateString()) return '어제';
-  return d.getFullYear() === today.getFullYear() ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
+  if (m < 1) return t('awUtil.ago.justNow');
+  if (m < 60) return t('awUtil.ago.minutes', { m });
+  if (d.toDateString() === today.toDateString()) return t('awUtil.ago.hours', { v: Math.floor(m / 60) });
+  if (d.toDateString() === y.toDateString()) return t('awUtil.ago.yesterday');
+  return d.getFullYear() === today.getFullYear() ? fmtDate(d, { month: 'long', day: 'numeric' }) : `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
 };
-export const fullTime = (ts) => { const d = new Date(ts); return !ts || Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
+export const fullTime = (ts) => { const d = new Date(ts); return !ts || Number.isNaN(d.getTime()) ? '' : fmtDate(d, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
 export const q = (ME) => `as=${encodeURIComponent(ME)}`;
 // 뒤 작업 하나 멈춤 (v14): 대화 멈춤 길에 {task}. 결과 {stopped: 0|1}, 목록은 서버 알림(bg)으로 바뀜
 export const stopTask = (convId, ME, task) => api('POST', `/api/convs/${convId}/stop`, { as: ME, task });

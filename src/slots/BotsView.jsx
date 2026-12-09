@@ -6,6 +6,7 @@ import { ConvPane } from './AgentWorkspace.jsx';
 import { IconPlus, IconX, IconFlow, IconChart, IconSearch } from './icons.jsx';
 import { ACCENTS, accentId } from '../themePrefs.js';
 import './bots.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * Bots 화면 (11-25, 그록봇 화면 구조를 Acora 방식으로): 왼쪽 봇 목록 · 가운데 한 줄 대화 · 오른쪽 봇 상세 (이름을 누르면)
@@ -18,7 +19,7 @@ import './bots.css';
  * 선택자: [data-bots] [data-bot-item=id][data-state] [data-bot-new] [data-bot-dialog] [data-bot-head] [data-bot-details] [data-bot-routine=id] [data-bot-lib=id]
  */
 const KEY = 'acora.bots';
-const SHAPES = [['circle', '동그라미'], ['square', '네모'], ['hex', '육각']];
+const SHAPES = [['circle', t('botsView.shape.circle')], ['square', t('botsView.shape.square')], ['hex', t('botsView.shape.hex')]];
 const COLORS = ACCENTS.filter((a) => a[2]).map((a) => [a[0], a[1], a[2]]);
 const readLocal = () => { try { return { look: {}, pins: [], seen: {}, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { look: {}, pins: [], seen: {} }; } };
 const writeLocal = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* 저장소 못 씀 */ } };
@@ -27,7 +28,7 @@ const when = (t) => { if (!t) return ''; const d = new Date(t), now = new Date()
 export function BotFace({ look, state = 'idle', size = 32, name = '' }) {
   const color = COLORS.find((c) => c[0] === accentId(look?.color))?.[2] || '#6b7280'; // 옛 색 이름(blue 등)은 별칭 표로
   return (
-    <span className={`bf bf-${look?.shape || 'circle'} bf-${state}`} style={{ '--bf': color, width: size, height: size }} aria-label={name} title={state === 'working' ? '일하는 중' : state === 'attention' ? '확인 필요' : name}>
+    <span className={`bf bf-${look?.shape || 'circle'} bf-${state}`} style={{ '--bf': color, width: size, height: size }} aria-label={name} title={state === 'working' ? t('botsView.state.working') : state === 'attention' ? t('botsView.state.needsReview') : name}>
       <span className="bf-eyes"><i /><i /></span>
     </span>
   );
@@ -70,7 +71,7 @@ export default function BotsView({ ME = '@나' }) {
   const open = useCallback(async (id) => {
     setSel(id); saveLocal((v) => ({ ...v, seen: { ...v.seen, [id]: new Date().toISOString() } }));
     let c = mainConv.get(id);
-    if (!c) { try { c = (await api('POST', '/api/convs', { as: ME, projectId: id, surface: 'bots' })).conv; load(); } catch (e) { flash(`대화를 열지 못했어요 (${e.message})`); return; } }
+    if (!c) { try { c = (await api('POST', '/api/convs', { as: ME, projectId: id, surface: 'bots' })).conv; load(); } catch (e) { flash(t('botsView.openChatFail', { message: e.message })); return; } }
     setConvId(c.id);
   }, [mainConv, ME, load, flash]);
   useEffect(() => { if (!sel && rows.length) open(rows[0].a.id); }, [rows, sel, open]);
@@ -81,7 +82,7 @@ export default function BotsView({ ME = '@나' }) {
       const a = (await api('POST', '/api/agents', { as: ME, name, role: '', visibility: 'private' })).agent;
       saveLocal((v) => ({ ...v, look: { ...v.look, [a.id]: { shape: dlg.shape, color: dlg.color } } }));
       setDlg(null); await load(); open(a.id);
-    } catch (e) { flash(e.message === 'INVALID_NAME' ? '이름은 2~20자, 공백·기호 없이' : `만들지 못했어요 (${e.message})`); }
+    } catch (e) { flash(e.message === 'INVALID_NAME' ? t('botsView.invalidName') : t('botsView.createFail', { message: e.message })); }
   };
 
   // 단축키
@@ -105,42 +106,42 @@ export default function BotsView({ ME = '@나' }) {
       <aside className="bots-side" data-side-menu>
         {/* 맨 위 줄 자리 (App.jsx가 그 위에 그림), 메뉴 접기 = App.jsx Ctrl+B */}<div className="app-head-sp" />
         <div className="bots-top">
-          <label className="bots-search"><IconSearch size={14} /><input placeholder="봇 찾기" value={q} onChange={(e) => setQ(e.target.value)} aria-label="봇 찾기" /></label>
-          <button className="ib bots-new" data-bot-new title={`새 봇 (${kbd('Ctrl+N')})`} aria-label="새 봇" onClick={() => setDlg({ name: '', shape: 'circle', color: COLORS[0][0] })}><IconPlus size={16} /></button>
+          <label className="bots-search"><IconSearch size={14} /><input placeholder={t('botsView.search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('botsView.search')} /></label>
+          <button className="ib bots-new" data-bot-new title={t('botsView.newBotTip', { kbd: kbd('Ctrl+N') })} aria-label={t('botsView.newBot')} onClick={() => setDlg({ name: '', shape: 'circle', color: COLORS[0][0] })}><IconPlus size={16} /></button>
         </div>
         <div className="bots-list" role="list">
           {rows.map((r, i) => (
             <div key={r.a.id} role="listitem" className={`bots-item ${r.a.id === sel ? 'on' : ''}`} data-bot-item={r.a.id} data-state={stateOf(r)} title={kbd(`Ctrl+${i + 1}`)} onClick={() => open(r.a.id)}
-              onContextMenu={(e) => { e.preventDefault(); saveLocal((v) => ({ ...v, pins: v.pins.includes(r.a.id) ? v.pins.filter((x) => x !== r.a.id) : [...v.pins, r.a.id] })); flash(local.pins.includes(r.a.id) ? '고정 풀었어요' : '위에 고정했어요'); }}>
+              onContextMenu={(e) => { e.preventDefault(); saveLocal((v) => ({ ...v, pins: v.pins.includes(r.a.id) ? v.pins.filter((x) => x !== r.a.id) : [...v.pins, r.a.id] })); flash(local.pins.includes(r.a.id) ? t('botsView.unpinned') : t('botsView.pinned')); }}>
               <BotFace look={look(r.a.id)} state={stateOf(r)} name={r.a.name} />
               <span className="bots-item-b">
                 <span className="bots-item-h"><b className="aw-ellipsis">{r.a.name}</b><span className="bots-time">{when(r.at)}</span></span>
-                <span className="bots-item-p aw-ellipsis">{stateOf(r) === 'attention' ? '확인 필요' : r.c?.working ? '일하는 중' : r.c?.title && r.c.title !== r.a.name ? r.c.title : '새 봇'}</span>
+                <span className="bots-item-p aw-ellipsis">{stateOf(r) === 'attention' ? t('botsView.state.needsReview') : r.c?.working ? t('botsView.state.working') : r.c?.title && r.c.title !== r.a.name ? r.c.title : t('botsView.newBot')}</span>
               </span>
               {unread(r) && <i className="bots-dot" data-bot-unread />}
             </div>
           ))}
-          {!rows.length && <div className="bots-empty">봇 없음</div>}
+          {!rows.length && <div className="bots-empty">{t('botsView.empty')}</div>}
         </div>
       </aside>
       <main className="bots-main">
         {cur ? <>
           <div className="bots-head" data-bot-head>
-            <button className="bots-name" title={`봇 상세 (${kbd('Ctrl+Shift+I')})`} onClick={() => setDetails((x) => !x)}><BotFace look={look(cur.id)} state={curRow ? stateOf(curRow) : 'idle'} size={22} name={cur.name} /><b>{cur.name}</b></button>
+            <button className="bots-name" title={t('botsView.detailsTip', { kbd: kbd('Ctrl+Shift+I') })} onClick={() => setDetails((x) => !x)}><BotFace look={look(cur.id)} state={curRow ? stateOf(curRow) : 'idle'} size={22} name={cur.name} /><b>{cur.name}</b></button>
           </div>
-          {convId && <ConvPane key={convId} bare via="bots" convId={convId} ME={ME} agents={agents} flash={flash} placeholder={`${cur.name}에게 메시지`}
+          {convId && <ConvPane key={convId} bare via="bots" convId={convId} ME={ME} agents={agents} flash={flash} placeholder={t('botsView.messagePlaceholder', { name: cur.name })}
             onOpenProject={() => {}} onPromoted={() => {}} onAssigned={() => {}} />}
-        </> : <div className="bots-empty-main"><button className="aw-btn pri" onClick={() => setDlg({ name: '', shape: 'circle', color: COLORS[0][0] })}><IconPlus size={14} /> 새 봇</button></div>}
+        </> : <div className="bots-empty-main"><button className="aw-btn pri" onClick={() => setDlg({ name: '', shape: 'circle', color: COLORS[0][0] })}><IconPlus size={14} />{t('botsView.emptyNewBotButton')}</button></div>}
       </main>
       {details && cur && <BotDetails ME={ME} agent={cur} look={look(cur.id)} onClose={() => setDetails(false)} />}
       {dlg && (
         <div className="bots-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setDlg(null); }}>
-          <div className="bots-dlg" role="dialog" aria-label="새 봇" data-bot-dialog onKeyDown={(e) => { if (e.key === 'Escape') setDlg(null); if (e.key === 'Enter' && !e.nativeEvent.isComposing) create(); }}>
+          <div className="bots-dlg" role="dialog" aria-label={t('botsView.newBot')} data-bot-dialog onKeyDown={(e) => { if (e.key === 'Escape') setDlg(null); if (e.key === 'Enter' && !e.nativeEvent.isComposing) create(); }}>
             <div className="bots-dlg-face"><BotFace look={dlg} size={64} /></div>
-            <input autoFocus className="bots-dlg-name" placeholder="이름" maxLength={20} value={dlg.name} onChange={(e) => setDlg({ ...dlg, name: e.target.value })} data-bot-name />
-            <div className="bots-dlg-row" role="radiogroup" aria-label="모양">{SHAPES.map(([k, l]) => <button key={k} role="radio" aria-checked={dlg.shape === k} className={dlg.shape === k ? 'on' : ''} title={l} data-bot-shape={k} onClick={() => setDlg({ ...dlg, shape: k })}><BotFace look={{ shape: k, color: dlg.color }} size={28} /></button>)}</div>
-            <div className="bots-dlg-row" role="radiogroup" aria-label="색">{COLORS.map(([k, l, c]) => <button key={k} role="radio" aria-checked={dlg.color === k} className={`bots-sw ${dlg.color === k ? 'on' : ''}`} title={l} data-bot-color={k} style={{ '--sw': c }} onClick={() => setDlg({ ...dlg, color: k })} />)}</div>
-            <div className="bots-dlg-b"><button className="aw-btn" onClick={() => setDlg(null)}>취소</button><button className="aw-btn pri" data-bot-create disabled={!dlg.name.trim()} onClick={create}>만들기</button></div>
+            <input autoFocus className="bots-dlg-name" placeholder={t('common.name')} maxLength={20} value={dlg.name} onChange={(e) => setDlg({ ...dlg, name: e.target.value })} data-bot-name />
+            <div className="bots-dlg-row" role="radiogroup" aria-label={t('botsView.dialog.shapeLabel')}>{SHAPES.map(([k, l]) => <button key={k} role="radio" aria-checked={dlg.shape === k} className={dlg.shape === k ? 'on' : ''} title={l} data-bot-shape={k} onClick={() => setDlg({ ...dlg, shape: k })}><BotFace look={{ shape: k, color: dlg.color }} size={28} /></button>)}</div>
+            <div className="bots-dlg-row" role="radiogroup" aria-label={t('botsView.dialog.colorLabel')}>{COLORS.map(([k, l, c]) => <button key={k} role="radio" aria-checked={dlg.color === k} className={`bots-sw ${dlg.color === k ? 'on' : ''}`} title={l} data-bot-color={k} style={{ '--sw': c }} onClick={() => setDlg({ ...dlg, color: k })} />)}</div>
+            <div className="bots-dlg-b"><button className="aw-btn" onClick={() => setDlg(null)}>{t('common.cancel')}</button><button className="aw-btn pri" data-bot-create disabled={!dlg.name.trim()} onClick={create}>{t('botsView.dialog.create')}</button></div>
           </div>
         </div>
       )}
@@ -160,17 +161,17 @@ function BotDetails({ ME, agent, look, onClose }) {
   const toggle = (w) => api('PUT', `/api/automations/${encodeURIComponent(w.id)}`, { as: ME, enabled: !w.enabled }).then(load).catch(() => {});
   return (
     <aside className="bots-details" data-bot-details>
-      <div className="bots-det-h"><span>봇 상세</span><button className="ib bots-x" aria-label="닫기" title="닫기" onClick={onClose}><IconX size={14} /></button></div>
+      <div className="bots-det-h"><span>{t('botsView.details.title')}</span><button className="ib bots-x" aria-label={t('common.close')} title={t('common.close')} onClick={onClose}><IconX size={14} /></button></div>
       <div className="bots-det-id"><BotFace look={look} size={56} name={agent.name} /><b>{agent.name}</b>{agent.role ? <span className="bots-det-role">{agent.role}</span> : null}</div>
-      <div className="bots-det-sec">루틴</div>
+      <div className="bots-det-sec">{t('botsView.details.routines')}</div>
       {wfs.length ? wfs.map((w) => (
         <div key={w.id} className="bots-det-row" data-bot-routine={w.id}><IconFlow size={14} /><span className="aw-ellipsis" title={w.title}>{w.title}</span>
-          <button className={`bots-tg ${w.enabled ? 'on' : ''}`} role="switch" aria-checked={!!w.enabled} title={w.enabled ? '켜짐' : '멈춤'} onClick={() => toggle(w)}><i /></button></div>
-      )) : <div className="bots-det-empty" title="대화로 &quot;매일 9시에 …&quot;처럼 맡기면 루틴이 생겨요">없음</div>}
-      <div className="bots-det-sec">라이브러리</div>
+          <button className={`bots-tg ${w.enabled ? 'on' : ''}`} role="switch" aria-checked={!!w.enabled} title={w.enabled ? t('common.on') : t('botsView.details.paused')} onClick={() => toggle(w)}><i /></button></div>
+      )) : <div className="bots-det-empty" title={t('botsView.details.emptyTip')}>{t('common.none')}</div>}
+      <div className="bots-det-sec">{t('botsView.details.library')}</div>
       {libs.length ? libs.slice(0, 20).map((x) => (
         <div key={x.id} className="bots-det-row" data-bot-lib={x.id}><IconChart size={14} /><span className="aw-ellipsis" title={x.title}>{x.title}</span></div>
-      )) : <div className="bots-det-empty">없음</div>}
+      )) : <div className="bots-det-empty">{t('common.none')}</div>}
     </aside>
   );
 }

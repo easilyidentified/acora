@@ -4,6 +4,7 @@ import { when } from './awUtil.js';
 import { kbd } from './keys.js';
 import { AiText } from './ChatMessage.jsx';
 import { IconFile, IconFolder, IconImage, IconTable, IconCode, IconPlay, IconMusic, IconOpen, IconReveal, IconClip, IconCopy, IconX, IconChevronL, IconChevron } from './icons.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 파일 보기 창 (12-02 F9, docs/specs/workfolder-build-v1.md) — 작업 폴더 칸 · 보충 내용 · 대화 첨부(v10 D, PartCard)가 같이 씀
@@ -21,11 +22,11 @@ const EXT = {
   video: 'mp4 webm mov', audio: 'mp3 wav ogg m4a',
 };
 const KIND_OF = Object.fromEntries(Object.entries(EXT).flatMap(([k, s]) => s.split(' ').map((e) => [e, k])));
-const LABEL = { img: '이미지', pdf: 'PDF 문서', sheet: '표', md: 'Markdown 글', text: '텍스트', video: '영상', audio: '소리' };
+const LABEL = { img: t('fileViewer.kind.image'), pdf: t('fileViewer.kind.pdf'), sheet: t('fileViewer.kind.sheet'), md: t('fileViewer.kind.markdown'), text: t('fileViewer.kind.text'), video: t('fileViewer.kind.video'), audio: t('fileViewer.kind.audio') };
 const ICON = { img: IconImage, pdf: IconFile, sheet: IconTable, md: IconFile, text: IconCode, video: IconPlay, audio: IconMusic, other: IconFile };
 export const extOf = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
 export const kindOf = (name) => KIND_OF[extOf(name)] || 'other';
-export const kindLabel = (it) => (it.dir ? '폴더' : LABEL[kindOf(it.name)] || (extOf(it.name) ? `${extOf(it.name).toUpperCase()} 파일` : '파일'));
+export const kindLabel = (it) => (it.dir ? t('common.folder') : LABEL[kindOf(it.name)] || (extOf(it.name) ? t('fileViewer.kind.extFile', { toUpperCase: extOf(it.name).toUpperCase() }) : t('fileViewer.kind.file')));
 export const fmtSize = (n) => (n < 1024 ? `${n}B` : n < 1024 * 1024 ? `${Math.ceil(n / 1024)}KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${(n / 1024 ** 3).toFixed(1)}GB`);
 export const ItemIcon = ({ it, size = 15 }) => { const I = it.dir ? IconFolder : ICON[kindOf(it.name)]; return <span className={`wf-ic ${it.dir ? 'dir' : ''}`}><I size={size} /></span>; };
 export const fileUrl = (agentId, ME, rel) => `/api/agents/${encodeURIComponent(agentId)}/work/file?as=${encodeURIComponent(ME)}&path=${encodeURIComponent(rel)}`;
@@ -79,8 +80,8 @@ function Stage({ url, file, kind, foot }) {
     return () => { off = true; };
   }, [url, file.name, file.size, reads]);
   const n = data?.sheets?.[tab]?.data.length || 0;
-  useEffect(() => { foot(data?.sheets ? `${data.sheets.length > 1 ? `시트 ${data.sheets.length}개 · ` : ''}${n > ROWS_MAX + 1 ? `${ROWS_MAX} / ${n - 1}줄` : `${Math.max(0, n - 1)}줄`}` : ''); }, [data, n]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (data?.err) return <div className="fv-err">읽지 못했어요 ({data.err})</div>;
+  useEffect(() => { foot(data?.sheets ? `${data.sheets.length > 1 ? t('fileViewer.foot.sheets', { n: data.sheets.length }) : ''}${n > ROWS_MAX + 1 ? t('fileViewer.foot.rowsOfTotal', { ROWS_MAX, v: n - 1 }) : t('fileViewer.foot.rows', { v: Math.max(0, n - 1) })}` : ''); }, [data, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (data?.err) return <div className="fv-err">{t('fileViewer.readFail', { err: data.err })}</div>;
   if (kind === 'img') return <img className="fv-img" src={url} alt={file.name} />;
   if (kind === 'pdf') return <iframe className="fv-pdf" src={url} title={file.name} />;
   if (kind === 'video') return <video className="fv-media" src={url} controls />;
@@ -122,12 +123,12 @@ export default function FileViewer({ url, file, where, pos, leaving, desk = {}, 
       <div className="fv-head">
         <span className="fv-ic"><ItemIcon it={file} size={18} /></span>
         <div className="fv-t"><b className="aw-ellipsis" title={file.name}>{file.name}</b><span className="aw-ellipsis">{[kindLabel(file), fmtSize(file.size), when(file.mtime), where].filter(Boolean).join(' · ')}</span></div>
-        {desk.openWork && <button className="ib ag-act" data-viewer-open title="기본 앱에서 열기" aria-label="기본 앱에서 열기" onClick={onOpen}><IconOpen size={16} /></button>}
-        {desk.revealWork && <button className="ib ag-act" data-viewer-reveal title="폴더에서 보기" aria-label="폴더에서 보기" onClick={onReveal}><IconReveal size={16} /></button>}
-        {onAttach && <button className="ib ag-act" data-viewer-attach title="대화에 첨부" aria-label="대화에 첨부" onClick={onAttach}><IconClip size={16} /></button>}
-        {onCopy && <button className="ib ag-act" data-viewer-copy title={`복사 (${kbd('Ctrl+C')})`} aria-label="복사" onClick={onCopy}><IconCopy size={16} /></button>}
+        {desk.openWork && <button className="ib ag-act" data-viewer-open title={t('fileViewer.openDefaultApp')} aria-label={t('fileViewer.openDefaultApp')} onClick={onOpen}><IconOpen size={16} /></button>}
+        {desk.revealWork && <button className="ib ag-act" data-viewer-reveal title={t('fileViewer.showInFolder')} aria-label={t('fileViewer.showInFolder')} onClick={onReveal}><IconReveal size={16} /></button>}
+        {onAttach && <button className="ib ag-act" data-viewer-attach title={t('fileViewer.attachToChat')} aria-label={t('fileViewer.attachToChat')} onClick={onAttach}><IconClip size={16} /></button>}
+        {onCopy && <button className="ib ag-act" data-viewer-copy title={t('fileViewer.copy', { kbd: kbd('Ctrl+C') })} aria-label={t('common.copy')} onClick={onCopy}><IconCopy size={16} /></button>}
         <span className="wf-vsep" />
-        <button className="ib ag-act" data-viewer-close title="닫기 (Esc)" aria-label="닫기" onClick={onClose}><IconX size={16} /></button>
+        <button className="ib ag-act" data-viewer-close title={t('common.closeEsc')} aria-label={t('common.close')} onClick={onClose}><IconX size={16} /></button>
       </div>
       <div className="fv-body">
         <div className={`fv-stage ${kind === 'img' || card ? 'center' : ''} ${kind === 'pdf' ? 'fill' : ''}`} data-viewer-stage>
@@ -136,13 +137,13 @@ export default function FileViewer({ url, file, where, pos, leaving, desk = {}, 
               <ItemIcon it={file} size={40} />
               <b>{file.name}</b>
               <span className="aw-muted">{fmtSize(file.size)}</span>
-              {desk.openWork && <button className="aw-btn pri" onClick={onOpen}><IconOpen size={14} />기본 앱에서 열기</button>}
+              {desk.openWork && <button className="aw-btn pri" onClick={onOpen}><IconOpen size={14} />{t('fileViewer.openDefaultApp')}</button>}
             </div>
           ) : <Stage key={url} url={url} file={file} kind={kind} foot={setFoot} />}
         </div>
         {onStep && pos && <>
-        <button className="fv-nav l" data-viewer-prev disabled={pos.i <= 0} title="이전 파일 (←)" aria-label="이전 파일" onClick={() => onStep(-1)}><IconChevronL size={18} /></button>
-        <button className="fv-nav r" data-viewer-next disabled={pos.i >= pos.n - 1} title="다음 파일 (→)" aria-label="다음 파일" onClick={() => onStep(1)}><IconChevron size={18} /></button>
+        <button className="fv-nav l" data-viewer-prev disabled={pos.i <= 0} title={t('fileViewer.prevFileTitle')} aria-label={t('fileViewer.prevFileLabel')} onClick={() => onStep(-1)}><IconChevronL size={18} /></button>
+        <button className="fv-nav r" data-viewer-next disabled={pos.i >= pos.n - 1} title={t('fileViewer.nextFileTitle')} aria-label={t('fileViewer.nextFileLabel')} onClick={() => onStep(1)}><IconChevron size={18} /></button>
         </>}
       </div>
       {footer}

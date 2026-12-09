@@ -84,6 +84,11 @@ span.pl-ans.set:hover { background: var(--sel); }
 .pl-when-in { height: 26px; padding: 0 6px; border: 1px solid var(--border-2); border-radius: var(--r-ctl); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; color-scheme: dark; outline: 0; }
 .pl-when-n { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .pl-when-n .pl-when-in { width: 56px; }
+/* 언제 규칙 줄 (12-07): 종류 + 지우기 한 줄, 값은 아래로 흐름 · 시작점 버튼 글은 길면 말줄임 (전체는 툴팁) */
+.pl-when-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 264px; padding-top: 6px; border-top: 1px solid var(--border-2); }
+.pl-when-del, .pl-when-add { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; }
+.pl-when-del { margin-left: auto; }
+.pl-when > span { max-width: 100px; overflow: hidden; text-overflow: ellipsis; }
 /* Track D 화살표: 굵은 선 · 잇는 점 바깥쪽 누름 자리 넓게 (노드 안 입력칸은 안 가림) · 꺾는 점 손잡이 (PlanEdge.jsx) */
 .pl-grid { --xy-edge-stroke-width: 3; --xy-connectionline-stroke-width: 3; }
 .pl-grid .react-flow__edge.selected .react-flow__edge-path, .pl-grid .react-flow__edge:hover .react-flow__edge-path { stroke-width: 3.5; }

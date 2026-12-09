@@ -13,6 +13,15 @@
 .aw-artfix { flex: none; padding: 8px 12px 12px; border-left: 1px solid var(--border); border-top: 1px solid var(--border); background: var(--bg); }
 .aw-artfix .aw-composer { max-width: none; }
 
+/* 커넥터 허용 띠 (v15 3단계 · 12-07 선언 전체): 서버마다 한 줄(아이콘 · 서버 · 도구들) · [허용] [거절] */
+.av-grant { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text); }
+.av-grant > ul { flex: 1; min-width: 0; max-height: 132px; overflow-y: auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.av-grant li { display: flex; align-items: flex-start; gap: 8px; }
+.av-grant li > svg { flex: none; margin-top: 2px; color: var(--muted); }
+.av-grant li > b { flex: none; font-weight: 600; }
+.av-grant li > span { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.av-grant .aw-btn { flex: none; height: 28px; }
+
 .av-body { flex: 1; min-height: 0; display: flex; overflow-x: clip; }
 .av-left { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 .av-left.picking { box-shadow: inset 0 0 0 2px #3b82f6; }
@@ -37,6 +46,11 @@
 
 /* Automation 화면 (AutomationTab, A3): 같은 배치 — 왼쪽 = workflow 편집기 전체, 오른쪽 = 전용 대화 */
 .au-when { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border-2); border-radius: var(--r-md); font-size: 12px; color: var(--muted); }
+/* 실행 기록 접힘 목록 (12-07): 띠 아래, 줄 = 상태 점 + 시각 */
+.au-runs { flex: none; max-height: 168px; overflow-y: auto; display: flex; flex-direction: column; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.au-runs button { flex: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.au-runs button:disabled { cursor: default; }
+.au-runs button:not(:disabled):hover { background: var(--hover); color: var(--text); }
 .au-canvas .pl-grid { flex: 1; height: auto; min-height: 0; border: 0; border-radius: 0; }
 .au-acts { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 7; display: flex; gap: 8px; }
 

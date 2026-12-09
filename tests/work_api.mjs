@@ -145,11 +145,11 @@ try {
   const U = ((await api('GET', `/api/automations?${Q}`)).body.automations || []).find((x) => x.title === '없는 폴더 아침');
   const run8 = U ? await api('POST', `/api/automations/${U.id}/run`, { as: ME }, H) : { status: 0 };
   const mU = U && await failedMsg(U.convId);
-  const U2 = await poll(async () => ((await api('GET', `/api/automations?${Q}`)).body.automations || []).find((x) => x.id === U?.id && x.lastRun?.status === 'stopped'));
+  const U2 = await poll(async () => ((await api('GET', `/api/automations?${Q}`)).body.automations || []).find((x) => x.id === U?.id && x.runs?.[0]?.status === 'stopped'));
   const isMiss = (m) => m?.text === '작업 폴더를 찾을 수 없어요' && m.failed === true;
   log('W8 폴더 없음: missing·409 · Agent·Bots·Automation 같은 한 줄 오류 · 예전 시스템 폴더 값도', r8.status === 200 && r8.body.root.missing === true && r8.body.items.length === 0 && r8.body.root.custom === true && r8s.body.root?.missing === true
     && f8.status === 409 && f8.body.error === 'WORK_FOLDER_MISSING' && o8.status === 409 && isMiss(mA) && isMiss(mB) && isMiss(mS) && run8.status === 200 && isMiss(mU) && !!U2 && !fs.existsSync(path.join(OUT, '사라진 폴더')),
-    JSON.stringify({ r8: r8.body, r8s: r8s.body.root, f8: f8.status, o8: o8.status, mA, mB, mS, run8: run8.status, mU, U2: U2?.lastRun }));
+    JSON.stringify({ r8: r8.body, r8s: r8s.body.root, f8: f8.status, o8: o8.status, mA, mB, mS, run8: run8.status, mU, U2: U2?.runs?.[0] }));
 
   // W9 일하는 중 = 409
   const cW = (await api('POST', '/api/convs', { as: ME, projectId: AW })).body.conv;

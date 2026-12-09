@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { IconCopy, IconTrash } from './icons.jsx';
 import './plan.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 캔버스 조작 공통 (Workflow 편집기 FlowEditor · 계획 그리드 Plan)
@@ -67,7 +68,7 @@ export function CanvasMenu({ at, items, onClose }) {
 }
 
 // 메뉴 줄: 복제(dup 있을 때) · 삭제
-export const menuItems = (t, { dup, remove }) => [
-  dup && t.nodes.length ? { key: 'dup', label: '복제', icon: <IconCopy size={13} />, run: () => dup(t.nodes) } : null,
-  t.nodes.length || t.edges.length ? { key: 'del', label: '삭제', icon: <IconTrash size={13} />, run: () => remove(t) } : null,
+export const menuItems = (t_, { dup, remove }) => [
+  dup && t_.nodes.length ? { key: 'dup', label: t('canvasControls.menu.duplicate'), icon: <IconCopy size={13} />, run: () => dup(t_.nodes) } : null,
+  t_.nodes.length || t_.edges.length ? { key: 'del', label: t('canvasControls.menu.delete'), icon: <IconTrash size={13} />, run: () => remove(t_) } : null,
 ].filter(Boolean);

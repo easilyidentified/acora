@@ -3,6 +3,7 @@
 // 검사만 (화면 없음). 실패 = { error: 한 줄 } → 화면은 코드 그대로 + 한 줄 오류
 export const WIDGET_TYPES = ['chart', 'table', 'image', 'ui']; // ui = 생성형 UI ```ui 블록 그대로 (H1, docs/specs/generative-ui-v0.md)
 import { PART_BYTES_MAX } from '../../shared/parts.mjs';
+import { t } from '../../shared/i18n/index.mjs';
 const UI_WIDGET_MAX = PART_BYTES_MAX + 8 * 1024; // 대화 속 ```ui (workflow 묶음 포함, 11-28 S3)
 export const WIDGET_MAX = 48 * 1024; // JSON 바이트 상한
 const CHART_KINDS = ['line', 'bar', 'pie'];
@@ -12,26 +13,26 @@ const cell = (v) => v === null || ['string', 'number', 'boolean'].includes(typeo
 
 const CHECK = {
   chart: (d) => {
-    if (!CHART_KINDS.includes(d.kind)) return 'chart.kind는 line·bar·pie 중 하나';
-    if (!isArr(d.labels) || !d.labels.every(cell)) return 'chart.labels는 배열';
-    if (!isArr(d.series) || !d.series.length) return 'chart.series가 비었어요';
-    if (!d.series.every((s) => isObj(s) && isArr(s.values) && s.values.every((v) => v === null || Number.isFinite(v)))) return 'chart.series[].values는 숫자 배열';
+    if (!CHART_KINDS.includes(d.kind)) return t('parse.check.chartKind');
+    if (!isArr(d.labels) || !d.labels.every(cell)) return t('parse.check.chartLabels');
+    if (!isArr(d.series) || !d.series.length) return t('parse.check.chartSeriesEmpty');
+    if (!d.series.every((s) => isObj(s) && isArr(s.values) && s.values.every((v) => v === null || Number.isFinite(v)))) return t('parse.check.chartSeriesValues');
     return null;
   },
   table: (d) => {
-    if (!isArr(d.columns) || !d.columns.every(cell)) return 'table.columns는 배열';
-    if (!isArr(d.rows) || !d.rows.every((r) => isArr(r) && r.every(cell))) return 'table.rows는 배열의 배열';
+    if (!isArr(d.columns) || !d.columns.every(cell)) return t('parse.check.tableColumns');
+    if (!isArr(d.rows) || !d.rows.every((r) => isArr(r) && r.every(cell))) return t('parse.check.tableRows');
     return null;
   },
-  image: (d) => (typeof d.src === 'string' && d.src.trim() ? null : 'image.src가 없어요'),
-  ui: (d) => (typeof d.raw === 'string' && d.raw.trim() && d.raw.length <= UI_WIDGET_MAX ? null : 'ui.raw가 없거나 너무 커요'), // 묶음별 상한은 genui/expand.js parseUi
+  image: (d) => (typeof d.src === 'string' && d.src.trim() ? null : t('parse.check.imageSrc')),
+  ui: (d) => (typeof d.raw === 'string' && d.raw.trim() && d.raw.length <= UI_WIDGET_MAX ? null : t('parse.check.uiRaw')), // 묶음별 상한은 genui/expand.js parseUi
 };
 
 // 이미 객체인 위젯 검사 → { widget } | { error }
 export function checkWidget(w) {
-  if (!isObj(w)) return { error: '위젯 JSON은 객체여야 해요' };
-  if (!WIDGET_TYPES.includes(w.type)) return { error: `모르는 위젯 종류: ${String(w.type ?? '없음').slice(0, 30)}` };
-  if (!isObj(w.data)) return { error: 'data가 없어요' };
+  if (!isObj(w)) return { error: t('parse.widgetNotObject') };
+  if (!WIDGET_TYPES.includes(w.type)) return { error: t('parse.unknownType', { v: String(w.type ?? t('common.none')).slice(0, 30) }) };
+  if (!isObj(w.data)) return { error: t('parse.noData') };
   const bad = CHECK[w.type](w.data);
   if (bad) return { error: bad };
   return { widget: { type: w.type, title: typeof w.title === 'string' ? w.title.slice(0, 120) : '', data: w.data } };
@@ -41,10 +42,10 @@ export function checkWidget(w) {
 export function parseWidget(raw) {
   const s = String(raw || '');
   const bytes = new TextEncoder().encode(s).length;
-  if (bytes > UI_WIDGET_MAX) return { error: '위젯이 너무 커요' };
+  if (bytes > UI_WIDGET_MAX) return { error: t('parse.tooLarge') };
   let w;
-  try { w = JSON.parse(s); } catch { return { error: 'JSON 형식 오류' }; }
-  if (bytes > WIDGET_MAX && w?.type !== 'ui') return { error: '위젯이 너무 커요' }; // 대화 속 화면 요소(ui)는 workflow 묶음 상한까지 (S3)
+  try { w = JSON.parse(s); } catch { return { error: t('parse.jsonError') }; }
+  if (bytes > WIDGET_MAX && w?.type !== 'ui') return { error: t('parse.tooLarge') }; // 대화 속 화면 요소(ui)는 workflow 묶음 상한까지 (S3)
   return checkWidget(w);
 }
 

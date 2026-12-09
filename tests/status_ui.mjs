@@ -160,10 +160,11 @@ r.workflow칩_같은상태 = chips1 === 'done,working*,' && chips2 === 'done,nee
 if (!r.workflow칩_같은상태) console.log({ chips1, chips2, chips3 });
 
 // 9. agent 페이지: 대화 목록 · Automation 줄(마지막 실행) = 같은 상태 (가짜 /api/automations, CDP Fetch)
-const aconv = await mk('아침 요약', ag.id);
+const aconv = await mk('아침 요약', ag.id), mconv = await mk('저녁 요약', ag.id);
 const fake = [
-  { id: 'AU-run', title: '도는 중', agentId: ag.id, convId: cN.id, when: { every: 'day', at: '08:00' }, enabled: true, lastRun: { at: iso(), status: 'running' }, nextAt: null },
-  { id: 'AU-err', title: '시작 실패', agentId: ag.id, convId: aconv.id, when: { every: 'hours', n: 3 }, enabled: true, lastRun: { at: iso(5000), status: 'error' }, nextAt: null },
+  { id: 'AU-run', title: '도는 중', agentId: ag.id, convId: cN.id, when: { rules: [{ every: 'day', at: '08:00' }] }, enabled: true, runs: [{ at: iso(), status: 'running' }], nextAt: null },
+  { id: 'AU-err', title: '시작 실패', agentId: ag.id, convId: aconv.id, when: { rules: [{ every: 'hours', n: 3, m: 0 }] }, enabled: true, runs: [{ at: iso(5000), status: 'error' }], nextAt: null },
+  { id: 'AU-miss', title: '놓침', agentId: ag.id, convId: mconv.id, when: { rules: [{ every: 'day', at: '08:00' }, { every: 'day', at: '19:00' }] }, enabled: true, runs: [{ at: iso(5000), status: 'missed' }], nextAt: null }, // 12-07: 놓침도 실패 점 + 알림
 ];
 onEvent.set('Fetch.requestPaused', (p) => {
   const body = p.request.method === 'GET' ? { ok: true, automations: fake } : { ok: true };
@@ -175,10 +176,11 @@ await focus(false);
 await fire('mmp:sse', { type: 'AUTOMATIONS_UPDATED' });
 await fire('mmp:open-project', { id: ag.id });
 const pp = `[data-pane="project:${ag.id}"]`;
-const auto = await until(`(() => { const g = (id) => document.querySelector('${pp} [data-auto="' + id + '"] [data-status]')?.dataset.status || ''; const a = g('AU-run'), b = g('AU-err'); return a && b && { a, b, conv: document.querySelector('${pp} [data-pp-conv="${cN.id}"] [data-status]')?.dataset.status || '' }; })()`, 10000);
+const auto = await until(`(() => { const g = (id) => document.querySelector('${pp} [data-auto="' + id + '"] [data-status]')?.dataset.status || ''; const a = g('AU-run'), b = g('AU-err'), m = g('AU-miss'); return a && b && m && { a, b, m, mt: document.querySelector('${pp} [data-auto="AU-miss"] [data-status]').title, mw: document.querySelector('${pp} [data-auto="AU-miss"] [data-auto-when]').textContent, conv: document.querySelector('${pp} [data-pp-conv="${cN.id}"] [data-status]')?.dataset.status || '' }; })()`, 10000);
 await shot('status_5_agent_page.png');
 const n9 = await notes();
-r.agent페이지_Automation_같은상태_대화불빛없음 = auto?.a === 'needs' && auto.b === 'failed' && auto.conv === '' && n9.includes(`${aconv.id}:실패했어요`); // G1: agent 화면 대화 목록에는 불빛 없음 (최근 대화 줄에만)
+r.agent페이지_Automation_같은상태_대화불빛없음 = auto?.a === 'needs' && auto.b === 'failed' && auto.conv === '' && n9.includes(`${aconv.id}:실패 · 시작하지 못함`)
+  && auto.m === 'failed' && auto.mt.startsWith('놓침 · 예약 시각에 돌지 못함') && auto.mw === '매일 08:00 · 매일 19:00' && n9.includes(`${mconv.id}:놓침 · 예약 시각에 돌지 못함`); // 놓침 = 실패 점 + 알림, 알림 본문 = 툴팁 글 (FAILED_TIP, 12-07) · // G1: agent 화면 대화 목록에는 불빛 없음 (최근 대화 줄에만)
 if (!r.agent페이지_Automation_같은상태_대화불빛없음) console.log({ auto, n9 });
 await call('Fetch.disable');
 

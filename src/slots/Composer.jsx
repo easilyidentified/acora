@@ -8,6 +8,7 @@ import { useComposerDraft } from './useComposerDraft.js';
 import { useEngines, loadInfo, engineLabel } from './engines.js';
 import './composer.css';
 import { useExit } from '../motion.js';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 입력칸 (11-27 C단계, Claude Code 앱처럼 최소화). Agent 대화 · Bots · 아티팩트 패널 대화 공용
@@ -32,7 +33,7 @@ import { useExit } from '../motion.js';
  * - 대화가 아직 없을 때(onPick, 시작 입력칸): Mode·엔진·모델·생각 깊이를 고르면 onPick({permMode|engine|model|effort})로만 알림 (대화를 만들 때 함께 보냄). 파일은 칩으로 들고 있다가 보낼 때 올림 (조각에 file)
  * 선택자: [data-composer] [data-mode-toggle] [data-cmp-plus] [data-cmp-file] [data-cmp-mic] [data-cmp-mode] [data-cmp-model] [data-cmp-effort] [data-cmp-usage] [data-cmp-menu=plus|mode|model|effort|usage|slash] [data-cmp-attach]
  */
-export const MODE_ITEMS = [['auto', 'Auto', 'AI가 권한 판단을 맡음'], ['manual', 'Manual', '바꾸기 전에 항상 묻기'], ['acceptEdits', 'Accept edits', '파일 수정은 모두 자동 허용'], ['plan', 'Plan', '바꾸기 전에 계획부터']];
+export const MODE_ITEMS = [['auto', 'Auto', t('composer.mode.auto.desc')], ['manual', 'Manual', t('composer.mode.manual.desc')], ['acceptEdits', 'Accept edits', t('composer.mode.acceptEdits.desc')], ['plan', 'Plan', t('composer.mode.plan.desc')]];
 const MODE_NAME = Object.fromEntries(MODE_ITEMS.map(([k, n]) => [k, n]));
 const EFFORT_NAME = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 
@@ -52,7 +53,7 @@ export const uploadPart = async (convId, ME, f) => { const r = await api('POST',
 const attachWait = new Map(), attachLive = new Map();
 if (typeof window !== 'undefined') window.addEventListener('acora:attach', (e) => { const d = e.detail || {}; if (d.convId && !attachLive.get(d.convId)) attachWait.set(d.convId, [...(attachWait.get(d.convId) || []), d]); });
 const toB64 = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); });
-const resetIn = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return ''; const h = Math.floor(ms / 3600000); return h >= 24 ? `${Math.floor(h / 24)}일 뒤 초기화` : h ? `${h}시간 뒤 초기화` : `${Math.ceil(ms / 60000)}분 뒤 초기화`; };
+const resetIn = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return ''; const h = Math.floor(ms / 3600000); return h >= 24 ? t('composer.reset.days', { v: Math.floor(h / 24) }) : h ? t('composer.reset.hours', { h }) : t('composer.reset.minutes', { v: Math.ceil(ms / 60000) }); };
 
 export default function Composer({ convId, conv, agent, started = false, ME, mode, setMode, text, setText, onSend, onStop, working, placeholder, planEditor, flash, inputId, inputProps = {}, sendProps = {}, onChanged, fold = false, onPick, lite = false, attachKey = null }) {
   const eng = conv?.engine || 'claude' /* 엔진이 안 적힌 옛 대화 = claude */, E = useEngines(eng), info = E.info[eng] || null, appMode = useAppMode();
@@ -96,7 +97,7 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   const curMode = conv?.permMode || baseMode;
   const override = !!conv?.permMode;
   const putJson = (url, body) => api('PUT', url, { as: ME, ...body });
-  const pickMode = (m) => { setMenu(null); const v = m && m !== baseMode ? m : null; if (!convId) { onPick?.({ permMode: v }); return; } putJson(`/api/convs/${convId}/mode`, { mode: v }).then(() => onChanged?.()).catch((e) => flash?.(`Mode를 바꾸지 못했어요 (${e.reason || e.message})`)); };
+  const pickMode = (m) => { setMenu(null); const v = m && m !== baseMode ? m : null; if (!convId) { onPick?.({ permMode: v }); return; } putJson(`/api/convs/${convId}/mode`, { mode: v }).then(() => onChanged?.()).catch((e) => flash?.(t('composer.modeChangeFail', { v: e.reason || e.message }))); };
   useEffect(() => { // Mode 메뉴가 열려 있을 때 숫자 1~4
     if (menu !== 'mode') return undefined;
     const k = (e) => { const i = '1234'.indexOf(e.key); if (i >= 0) { e.preventDefault(); pickMode(MODE_ITEMS[i][0]); } if (e.key === 'Escape') setMenu(null); };
@@ -110,9 +111,9 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   const efforts = curModel?.efforts || [];
   const curEffort = conv?.effort || baseEffort;
   const engs = (E.engines || []).filter((e) => e.installed), canEngine = !started && engs.length > 1;
-  const putOpts = (body) => { setMenu(null); if (!convId) { onPick?.(body); return; } putJson(`/api/convs/${convId}/opts`, body).then(() => onChanged?.()).catch((e) => flash?.(`바꾸지 못했어요 (${e.reason || e.message})`)); };
+  const putOpts = (body) => { setMenu(null); if (!convId) { onPick?.(body); return; } putJson(`/api/convs/${convId}/opts`, body).then(() => onChanged?.()).catch((e) => flash?.(t('composer.optsChangeFail', { v: e.reason || e.message }))); };
   // 사용량 (이번 주 기준 원) = 서버의 '마지막 사용량' 하나 (12-02 R2): 누르면 가진 값을 바로 그리고 뒤에서 새로 물음 → SSE ENGINE_USAGE로 그 자리 갱신. 언제 값인지 = 툴팁
-  const weekly = info?.usage?.weekly?.percent, session = info?.usage?.session?.percent, usageAt = info?.usage?.at ? `${when(info.usage.at)} 기준` : '';
+  const weekly = info?.usage?.weekly?.percent, session = info?.usage?.session?.percent, usageAt = info?.usage?.at ? t('composer.usageAsOf', { when: when(info.usage.at) }) : '';
   // 명령·스킬: 입력이 '/이름'(띄어쓰기 전)일 때
   const slashQ = !lite && mode === 'text' && /^\/[^\s]*$/.test(text) ? text.slice(1).toLowerCase() : null;
   const cmds = slashQ === null ? [] : (info?.commands || []).filter((c) => c.name.toLowerCase().includes(slashQ)).slice(0, 8);
@@ -121,14 +122,14 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
   const upload = async (list) => {
     if (!canUpload) return;
     for (const f of [...list].slice(0, 10)) {
-      if (f.size > 10 * 1024 * 1024) { flash?.(`${f.name}: 10MB까지 올릴 수 있어요`); continue; }
+      if (f.size > 10 * 1024 * 1024) { flash?.(t('composer.fileTooBig', { name: f.name })); continue; }
       const key = `${Date.now()}-${f.name}`;
       if (!convId) { setFiles((l) => [...l, { key, type: 'file', name: f.name, file: f }]); continue; } // 대화 전: 보낼 때 올림
       setFiles((l) => [...l, { key, type: 'file', name: f.name, busy: true }]);
       try {
         const part = await uploadPart(convId, ME, f);
         setFiles((l) => l.map((x) => (x.key === key ? { key, ...part } : x)));
-      } catch (e) { setFiles((l) => l.filter((x) => x.key !== key)); flash?.(`${f.name}을(를) 올리지 못했어요 (${e.reason || e.message})`); }
+      } catch (e) { setFiles((l) => l.filter((x) => x.key !== key)); flash?.(t('composer.uploadFail', { name: f.name, v: e.reason || e.message })); }
     }
   };
   const ready = files.filter((f) => !f.busy); // 올리는 중인 것만 뺌 (조각은 종류마다 칸이 다름)
@@ -153,8 +154,8 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
     const part = clipToPart(s); if (part) { e.preventDefault(); addPart(part); return; }
     if (s.length >= PASTE_ATTACH) { // 긴 글 = 인용 조각 (칩 미리보기·AI에게 펼치기 = 있는 quote 그대로)
       e.preventDefault();
-      if (new TextEncoder().encode(s).length > PART_BYTES_MAX) { flash?.(`붙여넣은 글이 너무 길어요 (${PART_BYTES_MAX / 1024}KB까지)`); return; }
-      addPart(KINDS.quote({ text: s, source: '붙여넣은 글' }));
+      if (new TextEncoder().encode(s).length > PART_BYTES_MAX) { flash?.(t('composer.pasteTooLong', { v: PART_BYTES_MAX / 1024 })); return; }
+      addPart(KINDS.quote({ text: s, source: t('composer.pastedSource') }));
     }
   };
   const onDrop = (e) => { const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) { e.preventDefault(); upload(fs); } };
@@ -178,13 +179,13 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
         <div className="cmp-field">
           {plan ? planEditor : <>
             {files.length > 0 && <div className="cmp-files" data-cmp-attach><PartList parts={files} srcOf={(p) => (convId && p.path && !p.busy ? draftFileUrl(convId, p.path, ME) : null)} onRemove={(p) => setFiles((l) => l.filter((x) => x.key !== p.key))} /></div>}
-            <textarea ref={ta} id={inputId} rows={1} value={text} onChange={(e) => { setText(e.target.value); setSlashI(0); }} placeholder={placeholder} title="Enter 보내기 · Shift+Enter 줄바꿈 · / 명령"
+            <textarea ref={ta} id={inputId} rows={1} value={text} onChange={(e) => { setText(e.target.value); setSlashI(0); }} placeholder={placeholder} title={t('composer.inputTip')}
               onKeyDown={onKey} onPaste={onPaste} {...inputProps} />
           </>}
         </div>
-        {!plan && (working ? <button className="aw-stopnow" data-stop aria-label="멈춤" title="멈춤" onClick={onStop}><span className="cmp-stop" /></button>
-          : <button className="aw-send" aria-label="보내기" title="보내기" disabled={!canSend || inputProps.disabled} onClick={send} {...sendProps}><IconSend size={14} /></button>)}
-        {plan && working && <button className="aw-stopnow" data-stop aria-label="멈춤" title="멈춤" onClick={onStop}><span className="cmp-stop" /></button>}
+        {!plan && (working ? <button className="aw-stopnow" data-stop aria-label={t('composer.stop')} title={t('composer.stop')} onClick={onStop}><span className="cmp-stop" /></button>
+          : <button className="aw-send" aria-label={t('common.send')} title={t('common.send')} disabled={!canSend || inputProps.disabled} onClick={send} {...sendProps}><IconSend size={14} /></button>)}
+        {plan && working && <button className="aw-stopnow" data-stop aria-label={t('composer.stop')} title={t('composer.stop')} onClick={onStop}><span className="cmp-stop" /></button>}
         {cmds.length > 0 && (
           <div className="cmp-menu cmp-slash" role="listbox" data-cmp-menu="slash">
             {cmds.map((c, i) => <button key={c.name} role="option" aria-selected={i === slashI} className={i === slashI ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); pickCmd(c); }}><b>/{c.name}</b><span className="aw-ellipsis">{c.desc}</span></button>)}
@@ -192,24 +193,24 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
         )}
       </div>
       <div className="aw-composer-b cmp-bar">
-        <button className="ib cmp-ib" data-cmp-plus aria-label="파일·명령 추가" title="파일·명령 추가" aria-haspopup="menu" aria-expanded={menu === 'plus'} onClick={() => toggleMenu('plus')}><IconPlus size={17} /></button>
+        <button className="ib cmp-ib" data-cmp-plus aria-label={t('composer.addMenu')} title={t('composer.addMenu')} aria-haspopup="menu" aria-expanded={menu === 'plus'} onClick={() => toggleMenu('plus')}><IconPlus size={17} /></button>
         <button className={`ib cmp-ib cmp-wf ${plan ? 'on' : ''}`} data-mode-toggle data-mode={plan ? 'text' : 'plan'} aria-pressed={plan}
-          title={plan ? '글로 쓰기' : 'workflow로 쓰기'} aria-label={plan ? '글로 쓰기' : 'workflow로 쓰기'} onClick={() => setMode(plan ? 'text' : 'plan')}>
+          title={plan ? t('composer.writeAsText') : t('composer.writeAsWorkflow')} aria-label={plan ? t('composer.writeAsText') : t('composer.writeAsWorkflow')} onClick={() => setMode(plan ? 'text' : 'plan')}>
           {plan ? <IconKeyboard size={17} /> : <IconFlow size={17} />}
         </button>
-        {desk && <button className="ib cmp-ib" data-cmp-mic aria-label="음성 입력" title="음성 입력 (Windows 음성 입력)" onClick={voice}><IconMic size={16} /></button>}
+        {desk && <button className="ib cmp-ib" data-cmp-mic aria-label={t('composer.voiceInput')} title={t('composer.voiceInputTip')} onClick={voice}><IconMic size={16} /></button>}
         <span className="cmp-sp" />
-        {pickable && <button className={`cmp-ib cmp-txt cmp-mode m-${curMode || 'none'}`} data-cmp-mode aria-haspopup="menu" aria-expanded={menu === 'mode'} title="Mode (이 대화)" onClick={() => toggleMenu('mode')}>
-          {MODE_NAME[curMode] || 'Mode'}{override && <span className="cmp-dot" title="이 대화만 다른 Mode" />}<IconDown size={12} /></button>}
-        {pickable && curModel && <button className="cmp-ib cmp-txt" data-cmp-model aria-haspopup="menu" aria-expanded={menu === 'model'} title={curModel.desc || '모델'} onClick={() => toggleMenu('model')}>{curModel.value === 'default' ? (curModel.desc.split('·')[0].trim() || curModel.name) : curModel.name}</button>}
-        {pickable && efforts.length > 0 && <button className="cmp-ib cmp-txt" data-cmp-effort aria-haspopup="menu" aria-expanded={menu === 'effort'} title="생각 깊이" onClick={() => toggleMenu('effort')}>{EFFORT_NAME[curEffort] || '생각 깊이'}</button>}
-        {!lite && typeof weekly === 'number' && <button className="ib cmp-ib" data-cmp-usage aria-label={`사용량 이번 주 ${weekly}%`} title={[`이번 주 ${weekly}%`, typeof session === 'number' && `5시간 ${session}%`, usageAt].filter(Boolean).join(' · ')} onClick={() => toggleMenu('usage')}>
+        {pickable && <button className={`cmp-ib cmp-txt cmp-mode m-${curMode || 'none'}`} data-cmp-mode aria-haspopup="menu" aria-expanded={menu === 'mode'} title={t('composer.modeThisChat')} onClick={() => toggleMenu('mode')}>
+          {MODE_NAME[curMode] || 'Mode'}{override && <span className="cmp-dot" title={t('composer.modeOverrideDot')} />}<IconDown size={12} /></button>}
+        {pickable && curModel && <button className="cmp-ib cmp-txt" data-cmp-model aria-haspopup="menu" aria-expanded={menu === 'model'} title={curModel.desc || t('common.model')} onClick={() => toggleMenu('model')}>{curModel.value === 'default' ? (curModel.desc.split('·')[0].trim() || curModel.name) : curModel.name}</button>}
+        {pickable && efforts.length > 0 && <button className="cmp-ib cmp-txt" data-cmp-effort aria-haspopup="menu" aria-expanded={menu === 'effort'} title={t('composer.thinkingDepth')} onClick={() => toggleMenu('effort')}>{EFFORT_NAME[curEffort] || t('composer.thinkingDepth')}</button>}
+        {!lite && typeof weekly === 'number' && <button className="ib cmp-ib" data-cmp-usage aria-label={t('composer.usageWeekAria', { weekly })} title={[t('composer.usageWeekTip', { weekly }), typeof session === 'number' && t('composer.usage5hTip', { session }), usageAt].filter(Boolean).join(' · ')} onClick={() => toggleMenu('usage')}>
           <span className="cmp-ring" style={{ '--p': `${Math.min(100, Math.max(0, weekly))}%` }} aria-hidden="true" /></button>}
 
         {shownMenu === 'plus' && (
           <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="plus" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ left: 0 }}>
-            <button role="menuitem" data-cmp-file onClick={() => { setMenu(null); fileIn.current?.click(); }}><IconClip size={15} /><span>파일·사진 올리기</span><kbd>{kbd('Ctrl+U')}</kbd></button>
-            {!lite && <button role="menuitem" data-cmp-cmd disabled={plan} onClick={() => { setMenu(null); setText('/'); setTimeout(() => ta.current?.focus(), 0); }}><IconSlash size={15} /><span>명령·스킬</span><kbd>/</kbd></button>}
+            <button role="menuitem" data-cmp-file onClick={() => { setMenu(null); fileIn.current?.click(); }}><IconClip size={15} /><span>{t('composer.menu.uploadFile')}</span><kbd>{kbd('Ctrl+U')}</kbd></button>
+            {!lite && <button role="menuitem" data-cmp-cmd disabled={plan} onClick={() => { setMenu(null); setText('/'); setTimeout(() => ta.current?.focus(), 0); }}><IconSlash size={15} /><span>{t('composer.menu.commandsSkills')}</span><kbd>/</kbd></button>}
           </div>
         )}
         {shownMenu === 'mode' && (
@@ -220,43 +221,43 @@ export default function Composer({ convId, conv, agent, started = false, ME, mod
                 <b>{n}</b>{curMode === k && <span className="cmp-ck"><IconCheck size={15} /></span>}<kbd>{i + 1}</kbd><small>{d}</small>
               </button>
             ))}
-            <div className="cmp-mf"><span>{agentMode ? `agent 기본: ${MODE_NAME[agentMode]}` : appMode !== 'claude' ? `앱 기본: ${MODE_NAME[appMode] || appMode}` : `${engineLabel(E.engines, eng)} 설정을 따름`}</span>
-              {override && <button data-mode-reset onClick={() => pickMode(null)}>기본 따르기</button>}</div>
+            <div className="cmp-mf"><span>{agentMode ? t('composer.modeFoot.agent', { v: MODE_NAME[agentMode] }) : appMode !== 'claude' ? t('composer.modeFoot.app', { v: MODE_NAME[appMode] || appMode }) : t('composer.modeFoot.engine', { engineLabel: engineLabel(E.engines, eng) })}</span>
+              {override && <button data-mode-reset onClick={() => pickMode(null)}>{t('composer.modeFoot.reset')}</button>}</div>
           </div>
         )}
         {shownMenu === 'model' && (
           <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="model" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 60, width: 300 }}>
             {canEngine && <>
-              <div className="cmp-mh">엔진 · 이 대화</div>
+              <div className="cmp-mh">{t('composer.engineThisChat')}</div>
               {engs.map((e) => (
                 <button key={e.id} role="menuitemradio" aria-checked={eng === e.id} className="cmp-mi" data-cmp-engine={e.id} onClick={() => eng !== e.id && putOpts({ engine: e.id })}>
                   <b>{e.label}</b>{eng === e.id && <span className="cmp-ck"><IconCheck size={15} /></span>}
                 </button>
               ))}
             </>}
-            <div className="cmp-mh" data-cmp-engine-name>{engineLabel(E.engines, eng)} · 모델</div>
+            <div className="cmp-mh" data-cmp-engine-name>{t('composer.engineModel', { engineLabel: engineLabel(E.engines, eng) })}</div>
             {models.map((m) => (
               <button key={m.value} role="menuitemradio" aria-checked={curModelV === m.value} className="cmp-mi" onClick={() => putOpts({ model: m.value === baseModel ? null : m.value })}>
                 <b>{m.name}</b>{curModelV === m.value && <span className="cmp-ck"><IconCheck size={15} /></span>}<small>{m.desc}</small>
               </button>
             ))}
-            {conv?.model && <div className="cmp-mf"><span /><button data-cmp-model-reset onClick={() => putOpts({ model: null })}>기본 따르기</button></div>}
+            {conv?.model && <div className="cmp-mf"><span /><button data-cmp-model-reset onClick={() => putOpts({ model: null })}>{t('composer.modeFoot.reset')}</button></div>}
           </div>
         )}
         {shownMenu === 'effort' && (
           <div className="cmp-menu cmp-up" role="menu" data-cmp-menu="effort" ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 30, width: 220 }}>
-            <div className="cmp-mh">생각 깊이 · 이 대화</div>
+            <div className="cmp-mh">{t('composer.depthThisChat')}</div>
             {efforts.map((e) => (
               <button key={e} role="menuitemradio" aria-checked={curEffort === e} className="cmp-mi" onClick={() => putOpts({ effort: e === baseEffort ? null : e })}>
                 <b>{EFFORT_NAME[e] || e}</b>{curEffort === e && <span className="cmp-ck"><IconCheck size={15} /></span>}
               </button>
             ))}
-            {conv?.effort && <div className="cmp-mf"><span /><button onClick={() => putOpts({ effort: null })}>기본 따르기</button></div>}
+            {conv?.effort && <div className="cmp-mf"><span /><button onClick={() => putOpts({ effort: null })}>{t('composer.modeFoot.reset')}</button></div>}
           </div>
         )}
         {shownMenu === 'usage' && (
           <div className="cmp-menu cmp-up cmp-usage" data-cmp-menu="usage" title={usageAt} ref={menuBox} data-leaving={menuLeaving || undefined} style={{ right: 0, width: 260 }}>
-            {[['5시간', info?.usage?.session], ['이번 주', info?.usage?.weekly]].filter(([, u]) => u).map(([l, u]) => (
+            {[[t('composer.usage.5h'), info?.usage?.session], [t('composer.usage.week'), info?.usage?.weekly]].filter(([, u]) => u).map(([l, u]) => (
               <div key={l} className="cmp-ub"><div className="cmp-ul"><span>{l}</span><b>{u.percent}%</b></div><div className="cmp-ubar"><i style={{ width: `${Math.min(100, u.percent)}%` }} /></div><small>{resetIn(u.resetsAt)}</small></div>
             ))}
           </div>

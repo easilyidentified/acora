@@ -4,6 +4,7 @@ import { IconOpen, IconTrash, IconDotsV, IconAgent, IconChevron, IconClock, Icon
 import { useEngines, LIMIT_OPTS } from './engines.js';
 import './itemMenu.css';
 import { useExit } from '../motion.js';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 항목 메뉴 + 삭제 확인 창 (12-01 G3, 시안 9~11·13). 화면에 하나 (AgentWorkspace가 ItemMenuHost로 감쌈)
@@ -21,35 +22,35 @@ import { useExit } from '../motion.js';
  */
 // 서버가 지우는 것 그대로 (server/agents/projects.mjs removeDash · server/automations.mjs remove · workspace deleteConv · server.mjs agent 지우기) · 작업 폴더 항목 = OS 휴지통 (바탕화면 다리 trashWork, 되살리기 가능)
 export const KINDS = {
-  artifact: { label: '아티팩트', gone: '화면과 데이터가 지워짐. 패널 대화는 남음',
-    url: { verb: '목록에서 빼기', gone: '원본은 그대로', done: '목록에서 뺌' } }, // 바깥 주소 = Acora 목록의 책갈피만 지움 (v8 X11)
-  auto: { label: 'Automation', gone: 'workflow와 전용 대화가 지워져요' },
-  file: { label: '파일', gone: '휴지통으로 옮겨요' },
-  folder: { label: '폴더', gone: '안의 파일과 함께 휴지통으로 옮겨요' },
-  items: { label: '항목', gone: '휴지통으로 옮겨요' },
-  conv: { label: '대화', gone: '메시지와 첨부가 지워져요. 이 대화에서 만든 아티팩트는 남아요' },
-  agent: { label: 'agent', gone: '함께 지워져요' },
+  artifact: { label: t('itemMenu.artifactLabel'), gone: t('itemMenu.kinds.artifact.gone'),
+    url: { verb: t('itemMenu.kinds.url.verb'), gone: t('itemMenu.kinds.url.gone'), done: t('itemMenu.kinds.url.done') } }, // 바깥 주소 = Acora 목록의 책갈피만 지움 (v8 X11)
+  auto: { label: 'Automation', gone: t('itemMenu.kinds.auto.gone') },
+  file: { label: t('itemMenu.kinds.file.label'), gone: t('itemMenu.kinds.file.gone') },
+  folder: { label: t('common.folder'), gone: t('itemMenu.kinds.folder.gone') },
+  items: { label: t('itemMenu.kinds.items.label'), gone: t('itemMenu.kinds.file.gone') },
+  conv: { label: t('itemMenu.kinds.conv.label'), gone: t('itemMenu.kinds.conv.gone') },
+  agent: { label: 'agent', gone: t('itemMenu.kinds.agent.gone') },
 };
 
 // 항목 만들기 (종류마다 열기·삭제만 다름). onOpen(x, nw) = 화면의 여는 함수 (AgentWorkspace openDash·openAuto). 목록은 서버 알림으로 다시 읽음
 //   아티팩트: 주인만 지움·이름 바꿈 (서버 need owner) · 열기 없이 넘기면(⋮) 메뉴 = 이름 바꾸기·삭제
 //   이름 바꾸기 = Acora 이름만 (PATCH title, html·url 같은 길) · url (v8 X9) = [기본 브라우저에서 열기 · 링크 복사] | [이름 바꾸기 · 목록에서 빼기] | [앱에서 원본 이름 바꾸기 · 앱에서 원본 제거하기] (둘 다 원본 사이트를 기본 브라우저로 엶)
-const SRC_TIP = '원본 사이트를 기본 브라우저로 엽니다';
+const SRC_TIP = t('itemMenu.srcTip');
 export const artItem = (b, ME, onOpen, owner = true) => {
   const at = `/api/dashboards/${encodeURIComponent(b.id)}?${q(ME)}`;
   const base = { kind: 'artifact', sub: b.kind, id: b.id, name: b.title,
     rename: owner ? (title) => api('PATCH', at, { as: ME, title }) : null,
     remove: owner ? () => api('DELETE', at) : null };
-  const rename = owner && { key: 'rename', label: '이름 바꾸기', icon: <IconPencil size={16} />, tip: 'Acora에 보이는 이름만', ask: 'rename' };
+  const rename = owner && { key: 'rename', label: t('common.rename'), icon: <IconPencil size={16} />, tip: t('itemMenu.renameTip'), ask: 'rename' };
   if (b.kind !== 'url') return { ...base, open: onOpen && (() => onOpen(b, true)), acts: rename ? [rename] : [] };
   const ext = () => openExt(b.url);
   return { ...base, acts: [
-    { key: 'ext', label: '기본 브라우저에서 열기', icon: <IconOpen size={16} />, run: ext },
-    { key: 'copy', label: '링크 복사', icon: <IconLink size={16} />, run: () => copyText(b.url).then(() => '링크를 복사했어요') },
-    ...(owner ? [null, rename, { key: 'unlist', label: '목록에서 빼기', icon: <IconX size={16} />, tip: '원본은 그대로', ask: 'remove' }] : []),
+    { key: 'ext', label: t('common.openInBrowser'), icon: <IconOpen size={16} />, run: ext },
+    { key: 'copy', label: t('itemMenu.copyLink'), icon: <IconLink size={16} />, run: () => copyText(b.url).then(() => t('itemMenu.linkCopied')) },
+    ...(owner ? [null, rename, { key: 'unlist', label: t('itemMenu.kinds.url.verb'), icon: <IconX size={16} />, tip: t('itemMenu.kinds.url.gone'), ask: 'remove' }] : []),
     null,
-    { key: 'src-rename', label: '앱에서 원본 이름 바꾸기', icon: <IconPencil size={16} />, tip: SRC_TIP, out: true, run: ext },
-    { key: 'src-remove', label: '앱에서 원본 제거하기', icon: <IconTrash size={16} />, tip: SRC_TIP, out: true, danger: true, run: ext },
+    { key: 'src-rename', label: t('itemMenu.srcRename'), icon: <IconPencil size={16} />, tip: SRC_TIP, out: true, run: ext },
+    { key: 'src-remove', label: t('itemMenu.srcRemove'), icon: <IconTrash size={16} />, tip: SRC_TIP, out: true, danger: true, run: ext },
   ] };
 };
 export const autoItem = (a, ME, onOpen) => ({ kind: 'auto', id: a.id, name: a.title,
@@ -66,8 +67,8 @@ export const agentItem = (a, ME, onOpen) => ({ kind: 'agent', id: a.id, name: a.
   open: onOpen && (() => onOpen(a, true)),
   remove: () => api('DELETE', `/api/agents/${encodeURIComponent(a.id)}?${q(ME)}`, { as: ME }),
   parts: () => api('GET', `/api/agents/${encodeURIComponent(a.id)}/cascade?${q(ME)}`).then((x) => [
-    x.convs && `대화 ${x.convs}개`, x.automations && [`Automation ${x.automations}개`, '(예약 실행 멈춤)'], x.artifacts && `아티팩트 ${x.artifacts}개`,
-    `${x.files ? `파일 ${x.files}개 · ` : ''}지침 · 메모리`].filter(Boolean)) });
+    x.convs && t('itemMenu.agentCount.convs', { convs: x.convs }), x.automations && [t('itemMenu.agentCount.automations', { automations: x.automations }), t('itemMenu.agentCount.pausedNote')], x.artifacts && t('itemMenu.agentCount.artifacts', { artifacts: x.artifacts }),
+    t('itemMenu.agentCount.instructionsMemory', { v: x.files ? t('itemMenu.agentCount.files', { files: x.files }) : '' })].filter(Boolean)) });
 // 작업 폴더 항목(파일·폴더·여러 개)은 WorkFolder.jsx가 만듦 (acts + remove = 휴지통)
 
 const Ctx = createContext(null);
@@ -122,23 +123,23 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
   useEffect(() => {
     if (!ask?.parts) return undefined;
     let off = false;
-    ask.parts().then((l) => { if (!off) setParts(l); }).catch((e) => { if (!off) { setParts([]); setErr(`개수를 읽지 못했어요 (${e.reason || e.message})`); } });
+    ask.parts().then((l) => { if (!off) setParts(l); }).catch((e) => { if (!off) { setParts([]); setErr(t('itemMenu.partsReadFail', { v: e.reason || e.message })); } });
     return () => { off = true; };
   }, [ask]);
 
   const askDel = (item) => { setMenu(null); setErr(''); setParts(null); setTyped(''); setAsk(item); };
   const askName = (item) => { setMenu(null); setErr(''); setName(item.name || ''); setNaming(item); };
   const doRename = async () => {
-    const t = name.trim(); if (!naming || busy || !t || t === naming.name) return;
+    const t_ = name.trim(); if (!naming || busy || !t_ || t_ === naming.name) return;
     setBusy(true); setErr('');
-    try { await naming.rename(t); setNaming(null); flash?.('이름을 바꿨어요'); } catch (e) { setErr(`바꾸지 못했어요 (${e.reason || e.message})`); } finally { setBusy(false); }
+    try { await naming.rename(t_); setNaming(null); flash?.(t('itemMenu.renamed')); } catch (e) { setErr(t('itemMenu.renameFail', { v: e.reason || e.message })); } finally { setBusy(false); }
   };
   // 칸의 일: ask = 이 호스트의 창 · 그 밖 = run (글을 돌려주면 알림)
   const runAct = (it, a) => {
     setMenu(null);
     if (a.ask === 'remove') return askDel(it);
     if (a.ask === 'rename') return askName(it);
-    Promise.resolve(a.run()).then((m) => { if (typeof m === 'string') flash?.(m); }).catch((e) => flash?.(`하지 못했어요 (${e.reason || e.message})`));
+    Promise.resolve(a.run()).then((m) => { if (typeof m === 'string') flash?.(m); }).catch((e) => flash?.(t('itemMenu.actionFail', { v: e.reason || e.message })));
   };
   const cancel = () => { if (!busy) setAsk(null); };
   const ok = async () => {
@@ -147,17 +148,17 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
       await ask.remove();
       const it = ask, kk = kindText(it); setAsk(null);
       onRemoved?.(it);
-      flash?.(`'${it.name}' ${kk.done || '삭제함'}`);
-    } catch (e) { setErr(`삭제하지 못했어요 (${e.reason || e.message})`); } finally { setBusy(false); }
+      flash?.(`'${it.name}' ${kk.done || t('itemMenu.deleted')}`);
+    } catch (e) { setErr(t('itemMenu.deleteFail', { v: e.reason || e.message })); } finally { setBusy(false); }
   };
   const assignTo = async (it, a) => {
     setMenu(null);
-    try { await it.assign.to(a ? a.id : null); flash?.(a ? `"${a.name}"에게 할당했어요` : '할당을 풀었어요'); } catch (e) { flash?.(`할당하지 못했어요 (${ASSIGN_ERR[e.message] || e.reason || e.message})`); }
+    try { await it.assign.to(a ? a.id : null); flash?.(a ? t('itemMenu.assigned', { name: a.name }) : t('itemMenu.unassigned')); } catch (e) { flash?.(t('itemMenu.assignFail', { v: ASSIGN_ERR[e.message] || e.reason || e.message })); }
   };
   const LIM = Object.fromEntries(LIMIT_OPTS), limG = LIM[ai?.limitResume || 'auto'];
   const limitTo = async (it, v) => {
     setMenu(null);
-    try { await it.limit.set(v); flash?.(`이 대화: ${v ? LIM[v] : '전체 설정 따름'}`); } catch (e) { flash?.(`바꾸지 못했어요 (${e.reason || e.message})`); }
+    try { await it.limit.set(v); flash?.(t('itemMenu.limitSet', { v: v ? LIM[v] : t('itemMenu.limitFollowGlobal') })); } catch (e) { flash?.(t('itemMenu.renameFail', { v: e.reason || e.message })); }
   };
   const k = askShown && kindText(askShown);
   const it = menuShown?.item;
@@ -169,54 +170,54 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
       {children}
       {it && (
         <div ref={box} className="aw-dd im-menu" role="menu" data-item-menu={it.kind} data-leaving={menuLeaving || undefined} style={{ left: menuShown.x, top: menuShown.y }} onContextMenu={(e) => e.preventDefault()}>
-          {it.open && <button role="menuitem" data-item-open onClick={() => { setMenu(null); it.open(); }}><IconOpen size={16} /><span>새 창에서 열기</span></button>}
+          {it.open && <button role="menuitem" data-item-open onClick={() => { setMenu(null); it.open(); }}><IconOpen size={16} /><span>{t('itemMenu.openNewWindow')}</span></button>}
           {it.acts?.map((a, i) => (a ? <button key={a.key} role="menuitem" className={a.danger ? 'im-del' : undefined} data-item-act={a.key} disabled={a.off} title={a.tip} onClick={() => runAct(it, a)}>{a.icon || <i className="im-noic" />}<span>{a.label}</span>{a.kbd && <kbd>{a.kbd}</kbd>}{a.out && <IconOpen size={12} />}</button>
             : <div key={`s${i}`} className="aw-dd-sep" role="separator" />))}
           {it.acts?.length > 0 && it.remove && !delInActs && <div className="aw-dd-sep" role="separator" />}
           {asg?.length > 0 && <div className="im-subwrap" onMouseEnter={() => setSub('assign')} onMouseLeave={() => setSub(null)}>
-            <button role="menuitem" className={sub === 'assign' ? 'on' : ''} data-item-assign aria-haspopup="menu" aria-expanded={sub === 'assign'} onClick={() => setSub(sub === 'assign' ? null : 'assign')}><IconAgent size={16} /><span>다른 agent에 할당</span><IconChevron size={14} /></button>
+            <button role="menuitem" className={sub === 'assign' ? 'on' : ''} data-item-assign aria-haspopup="menu" aria-expanded={sub === 'assign'} onClick={() => setSub(sub === 'assign' ? null : 'assign')}><IconAgent size={16} /><span>{t('itemMenu.assignToAgent')}</span><IconChevron size={14} /></button>
             {sub === 'assign' && <div ref={subBox} className="aw-dd im-menu im-sub" role="menu" data-assign-sub>
               {asg.map((a) => (a ? <button key={a.id} role="menuitem" data-assign-pick={a.id} onClick={() => assignTo(it, a)}><span className="aw-ellipsis">{a.name}</span></button>
-                : <button key="" role="menuitem" className="im-none" data-assign-pick="" onClick={() => assignTo(it, null)}><span>할당 없음</span></button>))}
+                : <button key="" role="menuitem" className="im-none" data-assign-pick="" onClick={() => assignTo(it, null)}><span>{t('itemMenu.assignNone')}</span></button>))}
             </div>}
           </div>}
           {it.limit && <div className="im-subwrap" onMouseEnter={() => setSub('limit')} onMouseLeave={() => setSub(null)}>
-            <button role="menuitem" className={sub === 'limit' ? 'on' : ''} data-item-limit aria-haspopup="menu" aria-expanded={sub === 'limit'} onClick={() => setSub(sub === 'limit' ? null : 'limit')}><IconClock size={16} /><span>한도 풀렸을 때</span><i className="im-val">{it.limit.value ? LIM[it.limit.value] : `전체 설정 (${limG})`}</i><IconChevron size={14} /></button>
+            <button role="menuitem" className={sub === 'limit' ? 'on' : ''} data-item-limit aria-haspopup="menu" aria-expanded={sub === 'limit'} onClick={() => setSub(sub === 'limit' ? null : 'limit')}><IconClock size={16} /><span>{t('itemMenu.limitMenu')}</span><i className="im-val">{it.limit.value ? LIM[it.limit.value] : t('itemMenu.limitGlobal', { limG })}</i><IconChevron size={14} /></button>
             {sub === 'limit' && <div ref={subBox} className="aw-dd im-menu im-sub" role="menu" data-limit-sub>
-              {[[null, '전체 설정 따름', limG], ...LIMIT_OPTS.map(([v, l]) => [v, l])].map(([v, l, k]) => (
+              {[[null, t('itemMenu.limitFollowGlobal'), limG], ...LIMIT_OPTS.map(([v, l]) => [v, l])].map(([v, l, k]) => (
                 <button key={v || ''} role="menuitemradio" aria-checked={it.limit.value === v} data-limit-set={v || ''} onClick={() => limitTo(it, v)}>
                   <i className="im-ck">{it.limit.value === v && <IconCheck size={14} />}</i><span>{l}</span>{k && <i className="im-val">{k}</i>}</button>))}
             </div>}
           </div>}
-          {it.remove && !delInActs && <button role="menuitem" className="im-del" data-item-del onClick={() => askDel(it)}><IconTrash size={16} /><span>삭제</span></button>}
+          {it.remove && !delInActs && <button role="menuitem" className="im-del" data-item-del onClick={() => askDel(it)}><IconTrash size={16} /><span>{t('itemMenu.delete')}</span></button>}
         </div>
       )}
       {askShown && (
         <div ref={askBox} className="bi-back" data-leaving={askLeaving || undefined} onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
-          <div className={`im-ask ${askShown.parts ? 'wide' : ''}`} role="dialog" aria-label="삭제 확인" data-del-ask={askShown.kind}>
-            <h4>'{askShown.name}' {k.label} {k.verb || '삭제'}</h4>
+          <div className={`im-ask ${askShown.parts ? 'wide' : ''}`} role="dialog" aria-label={t('itemMenu.deleteConfirm')} data-del-ask={askShown.kind}>
+            <h4>'{askShown.name}' {k.label} {k.verb || t('itemMenu.delete')}</h4>
             <p>{k.gone}</p>
             {parts?.length > 0 && <ul className="im-parts" data-del-parts>{parts.map((l) => (Array.isArray(l) ? <li key={l[0]}>{l[0]} <span>{l[1]}</span></li> : <li key={l}>{l}</li>))}</ul>}
-            {askShown.typeName && <input className="im-name" data-del-name aria-label={`확인: ${k.label} 이름`} placeholder={askShown.name} value={typed} autoFocus disabled={busy}
+            {askShown.typeName && <input className="im-name" data-del-name aria-label={t('itemMenu.deleteNameLabel', { label: k.label })} placeholder={askShown.name} value={typed} autoFocus disabled={busy}
               onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && ask && typed === ask.name && !waitParts) ok(); }} />}
             {err && <div className="im-err" data-del-err>{err}</div>}
             <div className="im-row">
-              <button className="aw-btn" data-del-cancel autoFocus={!askShown.typeName} disabled={busy} onClick={cancel}>취소</button>
-              <button className="aw-btn im-danger" data-del-ok disabled={busy || waitParts || !ask || (ask.typeName && typed !== ask.name)} onClick={ok}>{k.verb || '삭제'}</button>
+              <button className="aw-btn" data-del-cancel autoFocus={!askShown.typeName} disabled={busy} onClick={cancel}>{t('common.cancel')}</button>
+              <button className="aw-btn im-danger" data-del-ok disabled={busy || waitParts || !ask || (ask.typeName && typed !== ask.name)} onClick={ok}>{k.verb || t('itemMenu.delete')}</button>
             </div>
           </div>
         </div>
       )}
       {naming && (
         <div className="bi-back" onMouseDown={(e) => e.target === e.currentTarget && !busy && setNaming(null)}>
-          <div className="im-ask" role="dialog" aria-label="이름 바꾸기" data-rename-ask={naming.kind}>
-            <h4>이름 바꾸기</h4>
-            <input className="im-name" data-rename-input aria-label="새 이름" value={name} autoFocus disabled={busy} maxLength={80} onFocus={(e) => e.target.select()}
+          <div className="im-ask" role="dialog" aria-label={t('common.rename')} data-rename-ask={naming.kind}>
+            <h4>{t('common.rename')}</h4>
+            <input className="im-name" data-rename-input aria-label={t('itemMenu.newName')} value={name} autoFocus disabled={busy} maxLength={80} onFocus={(e) => e.target.select()}
               onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) setNaming(null); if (e.key === 'Enter' && !e.nativeEvent.isComposing) doRename(); }} />
             {err && <div className="im-err">{err}</div>}
             <div className="im-row">
-              <button className="aw-btn" data-rename-cancel disabled={busy} onClick={() => setNaming(null)}>취소</button>
-              <button className="aw-btn pri" data-rename-ok disabled={busy || !name.trim() || name.trim() === naming.name} onClick={doRename}>바꾸기</button>
+              <button className="aw-btn" data-rename-cancel disabled={busy} onClick={() => setNaming(null)}>{t('common.cancel')}</button>
+              <button className="aw-btn pri" data-rename-ok disabled={busy || !name.trim() || name.trim() === naming.name} onClick={doRename}>{t('common.change')}</button>
             </div>
           </div>
         </div>
@@ -226,7 +227,7 @@ export function ItemMenuHost({ flash, onRemoved, showRef, children }) {
 }
 // 확인 창 글: 종류 글 + 그 갈래(sub) 글 (KINDS 한 곳)
 const kindText = (item) => ({ ...KINDS[item.kind], ...(KINDS[item.kind]?.[item.sub] || {}) });
-const ASSIGN_ERR = { CONV_BUSY: 'AI가 일하는 중이에요', CONV_OWNED: 'Automation 전용 대화예요' };
+const ASSIGN_ERR = { CONV_BUSY: t('itemMenu.assignErr.convBusy'), CONV_OWNED: t('itemMenu.assignErr.convOwned') };
 
 // 우클릭 입구: <div {...menuOf(item)}>. show = 함수 또는 그 ref (호스트 밖 = 브라우저 기본 메뉴)
 export const menuProps = (show, item) => ({ onContextMenu: (e) => {
@@ -245,7 +246,7 @@ export function ItemMore({ item }) {
   const show = useContext(Ctx)?.show;
   if (!show) return null;
   return (
-    <button className="ib db-ib" data-item-more title="더 보기" aria-label="더 보기" aria-haspopup="menu"
+    <button className="ib db-ib" data-item-more title={t('common.more')} aria-label={t('common.more')} aria-haspopup="menu"
       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); show(item, r.right - W, r.bottom + 4); }}><IconDotsV size={15} /></button>
   );
 }

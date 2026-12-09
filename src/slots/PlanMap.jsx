@@ -4,6 +4,7 @@ import { edgeRoute, GAP } from './edgePath.js';
 import { mapRows } from './planRows.js';
 import { withStart } from '../../shared/plan.mjs';
 import './planEdit.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 지도 (11-29 Track I): 편집기 오른쪽 아래 작은 그림. 캔버스·목록 보기가 같은 부품을 씀
@@ -54,7 +55,7 @@ export default function PlanMap({ nodes, edges, bright, view, onJump, small = fa
   const on = (id) => !bright || bright.has(id);
   const mark = (b) => ({ 'data-map-node': b.n.id, ...(on(b.n.id) ? { 'data-on': '' } : {}) });
   return (
-    <div className={`pl-map ${card ? 'card' : 'nodrag nopan nowheel'}`} data-plan-map {...(card ? { 'data-card': '', 'aria-hidden': true } : { title: '지도 (누르면 그곳으로)' })} style={{ width: w, height: h }}>
+    <div className={`pl-map ${card ? 'card' : 'nodrag nopan nowheel'}`} data-plan-map {...(card ? { 'data-card': '', 'aria-hidden': true } : { title: t('planMap.map.title') })} style={{ width: w, height: h }}>
       <svg ref={ref} width={w} height={h} {...(card ? {} : { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up })}>
         <g transform={tf}>
           {edges.map((e) => {

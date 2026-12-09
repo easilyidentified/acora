@@ -7,9 +7,10 @@ import FileViewer, { ItemIcon, kindOf, kindLabel, fmtSize, fileUrl } from './Fil
 import { IconFolder, IconPlus, IconReveal, IconOpen, IconClip, IconCopy, IconEye, IconDown, IconChevron, IconChevronL } from './icons.jsx';
 import { useExit } from '../motion.js';
 import './workFolder.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
- * agent 작업 폴더 칸 (12-02 F7·F8·F10, docs/specs/workfolder-build-v1.md · 시안 .mock-tmp/files.html) — agent 화면 2×2 오른쪽 아래
+ * agent 작업 폴더 칸 (12-02 F7·F8·F10, docs/specs/workfolder-build-v1.md · 시안 docs/mockups/files.html) — agent 화면 2×2 오른쪽 아래
  * 작업 폴더 = AI가 일하는 폴더 그대로 (서버 원본 workRoot, server/agents/workfolder.mjs). 칸은 그 폴더를 보고 고칠 뿐 따로 저장하지 않음
  * - 읽기: GET /api/agents/:id/work?path= (지금 폴더 + 펼친 폴더만) · 쓰기: POST …/work/ops 하나 (복사·잘라내기 붙여넣기 · 끌어서 옮기기 · 탐색기에서 넣기 · 새 폴더 · 이름 바꾸기)
  *   내 PC 파일(탐색기에서 복사한 것 = clipboardFiles · 끌어다 놓은 것·[+] = pathOfDropped) = ops copy {local} 하나 (바이트를 올리는 길 없음)
@@ -22,8 +23,8 @@ import './workFolder.css';
  * 선택자: [data-box="work"] [data-wf-row=<경로>] [data-wf-tw] [data-wf-crumb=<경로>] [data-wf-root] [data-wf-dd] [data-wf-pop] [data-wf-pick] [data-wf-default] [data-wf-pop-reveal]
  *         [data-wf-reveal] [data-wf-add] [data-wf-back] [data-wf-fwd] [data-wf-openapp] [data-wf-side=none|file|folder|multi] [data-wf-missing] [data-wf-repick] [data-wf-reset] [data-wf-err] [data-wf-ren]
  */
-const ERR = { BAD_PATH: '그 자리에는 둘 수 없어요', FILE_NOT_FOUND: '파일을 찾을 수 없어요', INVALID_NAME: '쓸 수 없는 이름이에요', NOT_A_FOLDER: '폴더가 아니에요' };
-const errText = (e) => e.reason || ERR[e.message] || `하지 못했어요 (${e.message})`;
+const ERR = { BAD_PATH: t('workFolder.err.badPath'), FILE_NOT_FOUND: t('workFolder.err.fileNotFound'), INVALID_NAME: t('workFolder.err.invalidName'), NOT_A_FOLDER: t('workFolder.err.notAFolder') };
+const errText = (e) => e.reason || ERR[e.message] || t('workFolder.err.generic', { message: e.message });
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 const dirOf = (rel) => { const i = rel.lastIndexOf('/'); return i < 0 ? '' : rel.slice(0, i); };
 const nameOf = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
@@ -131,7 +132,7 @@ export default function WorkFolder({ id, ME, flash }) {
   };
   const target = () => (picked.length === 1 && picked[0].dir ? picked[0].rel : cwd); // 폴더 하나를 골라 두면 그 안, 아니면 지금 폴더
   const put = async (locals, to) => { // 내 PC 파일 → 작업 폴더 (탐색기 복사·끌어다 놓기·[+] 같은 길)
-    if (!locals.length) { setErr('바탕화면 앱에서만 넣을 수 있어요'); return; }
+    if (!locals.length) { setErr(t('workFolder.err.desktopOnlyAdd')); return; }
     const r = await ops({ op: 'copy', from: locals.map((local) => ({ local })), to });
     if (r) selectNew(r.items, to);
   };
@@ -148,7 +149,7 @@ export default function WorkFolder({ id, ME, flash }) {
     selectNew(r.items, to);
   };
   const move = async (paths, to) => { const r = await ops({ op: 'move', from: paths.map((path) => ({ path })), to }); if (r) selectNew(r.items, to); };
-  const mkdir = async () => { const to = target(), r = await ops({ op: 'mkdir', to, name: '새 폴더' }); if (r) { selectNew(r.items, to); setRen({ rel: r.items[0].path, name: r.items[0].name }); } };
+  const mkdir = async () => { const to = target(), r = await ops({ op: 'mkdir', to, name: t('workFolder.menu.newFolder') }); if (r) { selectNew(r.items, to); setRen({ rel: r.items[0].path, name: r.items[0].name }); } };
   const rename = async () => {
     if (!ren || renBusy.current) return;
     const { rel, name } = ren, t = name.trim();
@@ -159,23 +160,23 @@ export default function WorkFolder({ id, ME, flash }) {
     if (r) { setRen(null); setSel(new Set([r.items[0].path])); anchor.current = r.items[0].path; }
   };
   const delItem = (paths) => { const one = paths.length === 1 ? itemOf(paths[0]) : null; return {
-    kind: one ? (one.dir ? 'folder' : 'file') : 'items', id: paths.join('|'), name: one ? one.name : `${paths.length}개`,
-    remove: async () => { const r = await deskNow().trashWork(id, paths); if (!r?.ok) throw Object.assign(new Error('TRASH_FAILED'), { reason: '휴지통으로 옮기지 못했어요' }); setSel(new Set()); await refresh(); } }; };
+    kind: one ? (one.dir ? 'folder' : 'file') : 'items', id: paths.join('|'), name: one ? one.name : t('workFolder.selection.items', { n: paths.length }),
+    remove: async () => { const r = await deskNow().trashWork(id, paths); if (!r?.ok) throw Object.assign(new Error('TRASH_FAILED'), { reason: t('workFolder.err.trashFailed') }); setSel(new Set()); await refresh(); } }; };
   const askDelete = (paths) => { if (paths.length && deskNow().trashWork && askDel) askDel(delItem(paths)); };
 
   // ---------- 바탕화면 다리 · 첨부 ----------
-  const bridge = async (name, ...a) => { setErr(''); if (!(await Promise.resolve(deskNow()[name]?.(id, ...a)).catch(() => false))) setErr('열지 못했어요'); };
+  const bridge = async (name, ...a) => { setErr(''); if (!(await Promise.resolve(deskNow()[name]?.(id, ...a)).catch(() => false))) setErr(t('workFolder.err.openFailed')); };
   const reveal = (rel) => bridge('revealWork', rel);
   const openApp = (rel) => bridge('openWork', rel);
   const absOf = (rel) => { const a = root.abs.replace(/[\\/]+$/, ''), s = a.includes('\\') ? '\\' : '/'; return a + s + rel.split('/').join(s); };
   const attach = (paths) => { // 이 agent 화면 입력칸(새 대화)에 첨부 칩 = 붙이는 길 하나 (Composer acora:attach, 열쇠 start:<agent id>)
     const files = paths.map(itemOf).filter((x) => x && !x.dir);
     for (const f of files) window.dispatchEvent(new CustomEvent('acora:attach', { detail: { convId: `start:${id}`, part: { type: kindOf(f.name) === 'img' ? 'image' : 'file', path: absOf(f.rel), name: f.name } } }));
-    if (files.length) flash?.(files.length > 1 ? `${files.length}개를 입력칸에 첨부했어요` : `'${files[0].name}'을(를) 입력칸에 첨부했어요`);
+    if (files.length) flash?.(files.length > 1 ? t('workFolder.flash.attachedMany', { n: files.length }) : t('workFolder.flash.attachedOne', { name: files[0].name }));
   };
   const setFolder = async (folder) => {
     setPop(false); setErr('');
-    try { await api('PATCH', `/api/agents/${encodeURIComponent(id)}`, { as: ME, folder }); } catch (e) { setErr(e.reason || ERR[e.message] || `바꾸지 못했어요 (${e.message})`); return; }
+    try { await api('PATCH', `/api/agents/${encodeURIComponent(id)}`, { as: ME, folder }); } catch (e) { setErr(e.reason || ERR[e.message] || t('workFolder.err.changeFailed', { message: e.message })); return; }
     setOpen(new Set()); setSel(new Set()); setHist({ back: [], fwd: [] }); setView(null); setClip(null);
     if (cwd) setCwd(''); else refresh();
   };
@@ -185,21 +186,21 @@ export default function WorkFolder({ id, ME, flash }) {
   const menuFor = (paths) => {
     const desk = deskNow(), items = paths.map(itemOf).filter(Boolean), n = items.length, one = n === 1 ? items[0] : null, file = one && !one.dir, files = items.some((x) => !x.dir);
     return {
-      kind: one ? (one.dir ? 'folder' : 'file') : 'items', id: paths.join('|') || cwd, name: one ? one.name : `${n}개`,
+      kind: one ? (one.dir ? 'folder' : 'file') : 'items', id: paths.join('|') || cwd, name: one ? one.name : t('workFolder.selection.items', { n }),
       acts: tidy([
-        file && { key: 'view', label: '미리 보기', icon: <IconEye size={16} />, kbd: 'Space', run: () => setView(one.rel) },
-        file && desk.openWork && { key: 'open', label: '기본 앱에서 열기', icon: <IconOpen size={16} />, run: () => openApp(one.rel) },
-        one?.dir && { key: 'enter', label: '열기', icon: <IconFolder size={16} />, run: () => go(one.rel) },
-        n > 0 && desk.revealWork && { key: 'reveal', label: '폴더에서 보기', icon: <IconReveal size={16} />, run: () => reveal(items[0].rel) },
-        files && { key: 'attach', label: '대화에 첨부', icon: <IconClip size={16} />, run: () => attach(paths) },
+        file && { key: 'view', label: t('workFolder.menu.preview'), icon: <IconEye size={16} />, kbd: 'Space', run: () => setView(one.rel) },
+        file && desk.openWork && { key: 'open', label: t('workFolder.menu.openDefaultApp'), icon: <IconOpen size={16} />, run: () => openApp(one.rel) },
+        one?.dir && { key: 'enter', label: t('common.open'), icon: <IconFolder size={16} />, run: () => go(one.rel) },
+        n > 0 && desk.revealWork && { key: 'reveal', label: t('workFolder.menu.revealInFolder'), icon: <IconReveal size={16} />, run: () => reveal(items[0].rel) },
+        files && { key: 'attach', label: t('workFolder.menu.attachToChat'), icon: <IconClip size={16} />, run: () => attach(paths) },
         null,
-        n > 0 && { key: 'copy', label: '복사', icon: <IconCopy size={16} />, kbd: kbd('Ctrl+C'), run: () => copy('copy', paths) },
-        n > 0 && { key: 'cut', label: '잘라내기', kbd: kbd('Ctrl+X'), run: () => copy('cut', paths) },
-        { key: 'paste', label: clip ? `붙여넣기 (${clip.paths.length})` : '붙여넣기', kbd: kbd('Ctrl+V'), off: !clip && !desk.clipboardFiles, run: paste },
+        n > 0 && { key: 'copy', label: t('common.copy'), icon: <IconCopy size={16} />, kbd: kbd('Ctrl+C'), run: () => copy('copy', paths) },
+        n > 0 && { key: 'cut', label: t('workFolder.menu.cut'), kbd: kbd('Ctrl+X'), run: () => copy('cut', paths) },
+        { key: 'paste', label: clip ? t('workFolder.menu.pasteCount', { n: clip.paths.length }) : t('workFolder.menu.paste'), kbd: kbd('Ctrl+V'), off: !clip && !desk.clipboardFiles, run: paste },
         null,
-        one && { key: 'rename', label: '이름 바꾸기', kbd: 'F2', run: () => setRen({ rel: one.rel, name: one.name }) },
-        { key: 'mkdir', label: '새 폴더', icon: <IconPlus size={16} />, run: mkdir },
-        n === 0 && { key: 'all', label: '모두 고르기', kbd: kbd('Ctrl+A'), run: selectAll },
+        one && { key: 'rename', label: t('common.rename'), kbd: 'F2', run: () => setRen({ rel: one.rel, name: one.name }) },
+        { key: 'mkdir', label: t('workFolder.menu.newFolder'), icon: <IconPlus size={16} />, run: mkdir },
+        n === 0 && { key: 'all', label: t('workFolder.menu.selectAll'), kbd: kbd('Ctrl+A'), run: selectAll },
       ]),
       remove: n > 0 && desk.trashWork ? delItem(paths).remove : null,
     };
@@ -257,26 +258,26 @@ export default function WorkFolder({ id, ME, flash }) {
   const head = (
     <div className="ag-cap wf-head">
       {big.on ? <>
-        <button className="ib ag-act" data-wf-back disabled={!hist.back.length} title="뒤로" aria-label="뒤로" onClick={back}><IconChevronL size={16} /></button>
-        <button className="ib ag-act" data-wf-fwd disabled={!hist.fwd.length} title="앞으로" aria-label="앞으로" onClick={fwd}><IconChevron size={16} /></button>
-      </> : <><IconFolder size={14} />작업 폴더</>}
+        <button className="ib ag-act" data-wf-back disabled={!hist.back.length} title={t('workFolder.nav.back')} aria-label={t('workFolder.nav.back')} onClick={back}><IconChevronL size={16} /></button>
+        <button className="ib ag-act" data-wf-fwd disabled={!hist.fwd.length} title={t('workFolder.nav.forward')} aria-label={t('workFolder.nav.forward')} onClick={fwd}><IconChevron size={16} /></button>
+      </> : <><IconFolder size={14} />{t('workFolder.title.workingFolder')}</>}
       <div className="wf-crumb">
         <button className="wf-root" data-wf-crumb="" data-wf-root title={root?.abs || ''} onClick={() => go('')}><IconFolder size={14} /><span className="aw-ellipsis">{root?.name || ''}</span></button>
-        <button className="ib wf-dd" data-wf-dd title="작업 폴더 바꾸기" aria-label="작업 폴더 바꾸기" aria-haspopup="menu" aria-expanded={pop} onClick={() => setPop(!pop)}><IconDown size={12} /></button>
+        <button className="ib wf-dd" data-wf-dd title={t('workFolder.nav.changeFolder')} aria-label={t('workFolder.nav.changeFolder')} aria-haspopup="menu" aria-expanded={pop} onClick={() => setPop(!pop)}><IconDown size={12} /></button>
         {crumbs.map((c) => <React.Fragment key={c.rel}><span className="wf-sl">›</span><button data-wf-crumb={c.rel} onClick={() => go(c.rel)}><span className="aw-ellipsis">{c.name}</span></button></React.Fragment>)}
       </div>
-      {big.on && desk.openWork && <button className="ib ag-act" data-wf-openapp title="기본 앱에서 열기" aria-label="기본 앱에서 열기" disabled={!picked.some((x) => !x.dir)} onClick={() => openApp(picked.find((x) => !x.dir).rel)}><IconOpen size={16} /></button>}
-      {desk.revealWork && !missing && <button className="ib ag-act" data-wf-reveal title="폴더에서 보기" aria-label="폴더에서 보기" onClick={() => reveal(cwd)}><IconReveal size={16} /></button>}
-      {desk.pathOfDropped && !missing && <button className="ib ag-act" data-wf-add title="파일 넣기" aria-label="파일 넣기" onClick={() => addIn.current.click()}><IconPlus size={16} /></button>}
+      {big.on && desk.openWork && <button className="ib ag-act" data-wf-openapp title={t('workFolder.menu.openDefaultApp')} aria-label={t('workFolder.menu.openDefaultApp')} disabled={!picked.some((x) => !x.dir)} onClick={() => openApp(picked.find((x) => !x.dir).rel)}><IconOpen size={16} /></button>}
+      {desk.revealWork && !missing && <button className="ib ag-act" data-wf-reveal title={t('workFolder.menu.revealInFolder')} aria-label={t('workFolder.menu.revealInFolder')} onClick={() => reveal(cwd)}><IconReveal size={16} /></button>}
+      {desk.pathOfDropped && !missing && <button className="ib ag-act" data-wf-add title={t('workFolder.nav.addFiles')} aria-label={t('workFolder.nav.addFiles')} onClick={() => addIn.current.click()}><IconPlus size={16} /></button>}
       <input ref={addIn} type="file" multiple hidden onChange={(e) => { const l = [...e.target.files].map((f) => deskNow().pathOfDropped?.(f) || '').filter(Boolean); e.target.value = ''; put(l, cwd); }} />
       {((desk.revealWork || desk.pathOfDropped) && !missing) && <span className="wf-vsep" />}
       <BigBtn box="work" />
       {popShown && root && (
         <div ref={popRef} className="aw-dd wf-pop" role="menu" data-wf-pop data-leaving={popLeaving || undefined}>
-          <div className="wf-pop-cur"><IconFolder size={22} /><div><b>{root.custom ? root.name : '기본 작업 폴더'}{root.custom && <span className="wf-tag">직접 고름</span>}</b><code>{root.abs}</code></div></div>
-          {desk.pickFolder && <button role="menuitem" data-wf-pick onClick={pickFolder}><span>다른 폴더 고르기…</span></button>}
-          <button role="menuitem" data-wf-default disabled={!root.custom} onClick={() => setFolder('')}><span>기본 폴더로 되돌리기</span></button>
-          {desk.revealWork && !root.missing && <><div className="aw-dd-sep" /><button role="menuitem" data-wf-pop-reveal onClick={() => { setPop(false); reveal(''); }}><span>폴더에서 보기</span></button></>}
+          <div className="wf-pop-cur"><IconFolder size={22} /><div><b>{root.custom ? root.name : t('workFolder.popover.defaultFolder')}{root.custom && <span className="wf-tag">{t('workFolder.popover.custom')}</span>}</b><code>{root.abs}</code></div></div>
+          {desk.pickFolder && <button role="menuitem" data-wf-pick onClick={pickFolder}><span>{t('workFolder.popover.pickOther')}</span></button>}
+          <button role="menuitem" data-wf-default disabled={!root.custom} onClick={() => setFolder('')}><span>{t('workFolder.popover.resetDefault')}</span></button>
+          {desk.revealWork && !root.missing && <><div className="aw-dd-sep" /><button role="menuitem" data-wf-pop-reveal onClick={() => { setPop(false); reveal(''); }}><span>{t('workFolder.menu.revealInFolder')}</span></button></>}
         </div>
       )}
     </div>
@@ -284,27 +285,27 @@ export default function WorkFolder({ id, ME, flash }) {
   const one = picked.length === 1 ? picked[0] : null;
   const side = !big.on || missing ? null : (
     <aside className="wf-side" data-wf-side={!picked.length ? 'none' : one ? (one.dir ? 'folder' : 'file') : 'multi'}>
-      {!picked.length ? <div className="wf-side-empty">고른 항목 없음</div>
+      {!picked.length ? <div className="wf-side-empty">{t('workFolder.side.nothingSelected')}</div>
         : !one ? <>
           <div className="wf-stack">{picked.slice(0, 3).map((x, i) => <span key={x.rel} style={{ rotate: `${(i - 1) * 6}deg`, translate: `${(i - 1) * 8}px ${-i * 2}px` }}><ItemIcon it={x} size={40} /></span>)}</div>
-          <h3>{picked.length}개 항목</h3>
+          <h3>{t('workFolder.side.itemsHeading', { n: picked.length })}</h3>
           <div className="aw-muted">{fmtSize(picked.reduce((a, x) => a + (x.dir ? 0 : x.size), 0))}</div>
-          <div className="wf-acts"><button className="aw-btn" onClick={() => copy('copy')}>복사</button>{desk.revealWork && <button className="aw-btn" onClick={() => reveal(picked[0].rel)}>폴더에서 보기</button>}</div>
-          {picked.some((x) => !x.dir) && <div className="wf-acts"><button className="aw-btn" onClick={() => attach([...sel])}>대화에 첨부</button></div>}
+          <div className="wf-acts"><button className="aw-btn" onClick={() => copy('copy')}>{t('common.copy')}</button>{desk.revealWork && <button className="aw-btn" onClick={() => reveal(picked[0].rel)}>{t('workFolder.menu.revealInFolder')}</button>}</div>
+          {picked.some((x) => !x.dir) && <div className="wf-acts"><button className="aw-btn" onClick={() => attach([...sel])}>{t('workFolder.menu.attachToChat')}</button></div>}
         </> : one.dir ? <>
           <div className="wf-big"><IconFolder size={72} /></div>
           <h3>{one.name}</h3>
-          <div className="aw-muted">폴더{kids[one.rel] ? ` · ${kids[one.rel].length}개` : ''}</div>
+          <div className="aw-muted">{t('workFolder.side.folderKind', { v: kids[one.rel] ? t('workFolder.side.folderCount', { n: kids[one.rel].length }) : '' })}</div>
           {kids[one.rel]?.length > 0 && <div className="wf-mini">{kids[one.rel].slice(0, 6).map((k) => <span key={k.name} title={k.name}><ItemIcon it={k} size={14} /></span>)}</div>}
-          <dl className="wf-meta"><dt>수정한 날</dt><dd>{when(one.mtime)}</dd><dt>위치</dt><dd>{whereOf(one.rel)}</dd></dl>
-          <div className="wf-acts"><button className="aw-btn pri" onClick={() => go(one.rel)}>열기</button>{desk.revealWork && <button className="aw-btn" onClick={() => reveal(one.rel)}>폴더에서 보기</button>}</div>
+          <dl className="wf-meta"><dt>{t('workFolder.meta.modified')}</dt><dd>{when(one.mtime)}</dd><dt>{t('workFolder.meta.location')}</dt><dd>{whereOf(one.rel)}</dd></dl>
+          <div className="wf-acts"><button className="aw-btn pri" onClick={() => go(one.rel)}>{t('common.open')}</button>{desk.revealWork && <button className="aw-btn" onClick={() => reveal(one.rel)}>{t('workFolder.menu.revealInFolder')}</button>}</div>
         </> : <>
           <div className="wf-big shot">{kindOf(one.name) === 'img' ? <img src={fileUrl(id, ME, one.rel)} alt="" /> : <ItemIcon it={one} size={56} />}</div>
           <h3>{one.name}</h3>
           <div className="aw-muted">{kindLabel(one)} · {fmtSize(one.size)}</div>
-          <dl className="wf-meta"><dt>수정한 날</dt><dd>{when(one.mtime)}</dd><dt>위치</dt><dd>{whereOf(one.rel)}</dd></dl>
-          {desk.openWork && <div className="wf-acts"><button className="aw-btn pri" onClick={() => openApp(one.rel)}><IconOpen size={14} />기본 앱에서 열기</button></div>}
-          <div className="wf-acts">{desk.revealWork && <button className="aw-btn" onClick={() => reveal(one.rel)}>폴더에서 보기</button>}<button className="aw-btn" onClick={() => attach([one.rel])}>대화에 첨부</button></div>
+          <dl className="wf-meta"><dt>{t('workFolder.meta.modified')}</dt><dd>{when(one.mtime)}</dd><dt>{t('workFolder.meta.location')}</dt><dd>{whereOf(one.rel)}</dd></dl>
+          {desk.openWork && <div className="wf-acts"><button className="aw-btn pri" onClick={() => openApp(one.rel)}><IconOpen size={14} />{t('workFolder.menu.openDefaultApp')}</button></div>}
+          <div className="wf-acts">{desk.revealWork && <button className="aw-btn" onClick={() => reveal(one.rel)}>{t('workFolder.menu.revealInFolder')}</button>}<button className="aw-btn" onClick={() => attach([one.rel])}>{t('workFolder.menu.attachToChat')}</button></div>
         </>}
     </aside>
   );
@@ -318,15 +319,15 @@ export default function WorkFolder({ id, ME, flash }) {
       {missing ? (
         <div className="wf-miss" data-wf-missing>
           <IconFolder size={40} />
-          <b>작업 폴더를 찾을 수 없어요</b>
+          <b>{t('workFolder.missing.title')}</b>
           <code>{root.abs}</code>
-          <div className="wf-acts">{desk.pickFolder && <button className="aw-btn pri" data-wf-repick onClick={pickFolder}>다시 고르기</button>}<button className="aw-btn" data-wf-reset onClick={() => setFolder('')}>기본 폴더로</button></div>
+          <div className="wf-acts">{desk.pickFolder && <button className="aw-btn pri" data-wf-repick onClick={pickFolder}>{t('workFolder.missing.pickAgain')}</button>}<button className="aw-btn" data-wf-reset onClick={() => setFolder('')}>{t('workFolder.missing.useDefault')}</button></div>
         </div>
       ) : (
         <div className="wf-body">
           <div ref={listRef} className="wf-list" tabIndex={0} role="tree" aria-multiselectable="true" onKeyDown={onKey} onContextMenu={bgMenu}
             onMouseDown={(e) => { if (e.target === e.currentTarget) setSel(new Set()); }}>
-            {big.on && <div className="wf-lh"><span>이름</span><span>수정한 날</span><span>크기</span><span>종류</span></div>}
+            {big.on && <div className="wf-lh"><span>{t('common.name')}</span><span>{t('workFolder.meta.modified')}</span><span>{t('workFolder.list.size')}</span><span>{t('workFolder.list.kind')}</span></div>}
             {rows.map((r, i) => {
               const s = sel.has(r.rel), ps = i > 0 && sel.has(rows[i - 1].rel), ns = i < rows.length - 1 && sel.has(rows[i + 1].rel);
               return (
@@ -337,7 +338,7 @@ export default function WorkFolder({ id, ME, flash }) {
                   onDragStart={(e) => { const paths = sel.has(r.rel) ? [...sel] : [r.rel]; if (!sel.has(r.rel)) { setSel(new Set(paths)); anchor.current = r.rel; } drag.current = paths; e.dataTransfer.setData('application/x-acora-work', JSON.stringify(paths)); e.dataTransfer.effectAllowed = 'move'; }}
                   onDragEnd={() => { drag.current = null; setDropAt(null); }} {...rowDrag(r)}>
                   <span className="wf-c1" style={{ paddingLeft: r.depth * 18 }}>
-                    {r.dir ? <button className={`ib wf-tw ${open.has(r.rel) ? 'open' : ''}`} data-wf-tw tabIndex={-1} aria-label={open.has(r.rel) ? '접기' : '펼치기'} onClick={() => toggle(r.rel)}><IconChevron size={12} /></button> : <span className="wf-tw" />}
+                    {r.dir ? <button className={`ib wf-tw ${open.has(r.rel) ? 'open' : ''}`} data-wf-tw tabIndex={-1} aria-label={open.has(r.rel) ? t('common.collapse') : t('workFolder.list.expand')} onClick={() => toggle(r.rel)}><IconChevron size={12} /></button> : <span className="wf-tw" />}
                     <ItemIcon it={r} />
                     {ren?.rel === r.rel
                       ? <input className="wf-ren" data-wf-ren autoFocus value={ren.name} onChange={(e) => setRen({ ...ren, name: e.target.value })} onFocus={(e) => { const v = e.target.value, d = r.dir ? -1 : v.lastIndexOf('.'); e.target.setSelectionRange(0, d > 0 ? d : v.length); }}
@@ -354,7 +355,7 @@ export default function WorkFolder({ id, ME, flash }) {
           {side}
         </div>
       )}
-      {big.on && !missing && <div className="wf-foot"><span>{picked.length ? `${picked.length}개 선택` : `${(kids[cwd] || []).length}개 항목`}</span>{clip && <span>{clip.mode === 'cut' ? '잘라 둠' : '복사해 둠'} {clip.paths.length}개 · {kbd('Ctrl+V')}</span>}</div>}
+      {big.on && !missing && <div className="wf-foot"><span>{picked.length ? t('workFolder.foot.selectedCount', { n: picked.length }) : t('workFolder.side.itemsHeading', { n: (kids[cwd] || []).length })}</span>{clip && <span>{t('workFolder.foot.clipboard', { v: clip.mode === 'cut' ? t('workFolder.foot.cut') : t('workFolder.foot.copied'), n: clip.paths.length, kbd: kbd('Ctrl+V') })}</span>}</div>}
       {vShown && <FileViewer url={fileUrl(id, ME, vShown.rel)} file={vShown} where={whereOf(vShown.rel)} leaving={vLeaving} desk={desk}
         pos={{ i: Math.max(0, sibs.indexOf(vShown.rel)), n: Math.max(1, sibs.length) }} onStep={step} onClose={closeView}
         onCopy={() => copy('copy', [vShown.rel])} onAttach={() => attach([vShown.rel])} onOpen={() => openApp(vShown.rel)} onReveal={() => reveal(vShown.rel)} />}

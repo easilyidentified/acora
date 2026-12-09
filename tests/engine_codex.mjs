@@ -94,13 +94,13 @@ try {
     tr.fsDeny.includes(dataDir) && tr.fsDeny.includes(SECRET) && J('Bash', { command: 'curl http://127.0.0.1:4310/api/settings/permission -X PUT' }) === 'deny' && J('PowerShell', { command: 'iwr http://LOCALHOST:4310/api/x' }) === 'deny'
     && J('Write', { paths: [path.join(dataDir, 'capabilities', 'rules.json')] }) === 'deny' && J('Edit', { paths: [path.join(work, 'a.txt'), path.join(home, 'agents', 'x', 'agent.json')] }) === 'deny' && J('Edit', { paths: [path.join(work, 'a.txt')] }) === null
     && J('Bash', { command: 'npm test -- a' }) === 'allow' && J('Bash', { command: 'npm test && rm -rf x' }) === null && J('Bash', { command: 'npm testx' }) === null && J('Bash', { command: 'git push origin' }) === 'ask' && J('Bash', { command: 'ls' }) === null
-    && J('mcp__notes__read') === 'allow' && J('mcp__notes__drop') === 'deny' && J('mcp__gone__any') === 'deny' && J('mcp__acora__todo_set') === 'allow' && J('mcp__acora__memory_write') === null
-    && cfgB['mcp_servers.acora.tools'].todo_set.approval_mode === 'approve' && !cfgB['mcp_servers.acora.tools'].memory_write && cfgB['mcp_servers.acora.default_tools_approval_mode'] === 'prompt'
+    && J('mcp__notes__read') === 'allow' && J('mcp__notes__drop') === 'deny' && J('mcp__gone__any') === 'deny' && J('mcp__acora__todo_set') === 'allow' && J('mcp__acora__image_fetch') === null
+    && cfgB['mcp_servers.acora.tools'].todo_set.approval_mode === 'approve' && !cfgB['mcp_servers.acora.tools'].image_fetch && cfgB['mcp_servers.acora.default_tools_approval_mode'] === 'prompt'
     && cfgB['mcp_servers.notes.url'] === 'https://mcp.example.com/n' && same(cfgB['mcp_servers.notes.http_headers'], { A: 'b' }) && same(cfgB['mcp_servers.notes.disabled_tools'], ['drop']) && cfgB['mcp_servers.notes.tools'].read.approval_mode === 'approve'
     && cfgB['mcp_servers.local.command'] === 'node' && same(cfgB['mcp_servers.local.env'], { K: 'v' }) && !Object.keys(cfgB).some((k) => /mcp_servers\.(gone|off)\./.test(k)) && tr.soft.some((x) => x.startsWith('Bash(')) && !tr.soft.some((x) => x.includes('{DATA}/**')),
     JSON.stringify({ fs: tr.fsDeny, soft: tr.soft.slice(0, 3), keys: Object.keys(cfgB) }));
   const roTools = got.D.start.config['mcp_servers.acora.tools'] || {};
-  log('X3b 읽기 전용 대화(Automation 전용): 허용 = 읽기 앱 도구만', !!roTools.memory_read && !roTools.todo_set && !roTools.artifact_save && !got.D.start.config['mcp_servers.notes.url'], Object.keys(roTools).join());
+  log('X3b 읽기 전용 대화(Automation 전용): 허용 = 읽기 앱 도구만', !!roTools.artifact_list && !roTools.todo_set && !roTools.artifact_save && !got.D.start.config['mcp_servers.notes.url'], Object.keys(roTools).join());
 
   // ---------- X4 이벤트 번역 (14절 대본) ----------
   const evs = [], st = { threadId: 'th-1', cur: 'turn-1', turnId: null, said: false, items: new Map(), reqs: new Map(), seq: 0, lastError: '' };

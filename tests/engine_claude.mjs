@@ -4,6 +4,8 @@
 //    바뀐 기대 (P3 진짜 시험 1·1b 뒤): 이행기 --allowedTools·--disallowedTools 뺌 → 골든에서 그 둘을 빼고 비교 (같은 규칙은 --settings 안에 그대로)
 //    바뀐 기대 (P3 진짜 시험 5 뒤): 앱 도구가 있는 세션은 --settings deny 끝에 내장 AskUserQuestion·TodoWrite (REPLACED_BUILTINS)
 //    바뀐 기대 (12-01 E, 일부러): --include-partial-messages 뒤 --forward-subagent-text (하위 agent 글도 stream으로). 골든 네 경우에 같은 자리로 넣음
+//    바뀐 기대 (v18, 일부러): 앱 도구 memory_read 없앰 (agent 메모리 = Claude Code 자체 메모리) → 골든 allow에서 뺌
+// C1m 메모리 (v18): memoryDir가 있으면 --settings autoMemoryDirectory (/ 구분), 없으면 칸 없음
 // C2c MCP 상태 (12-01 A): 턴 끝(result)마다 mcp_status 묻기 → 그 요청 id의 control_response만 mcp_status {servers:[{name, status, tools}]} · 다른 id·실패 = 조용히 · 세션(가짜 claude)도 냄
 // C2 이벤트 번역: stream-json 줄 → 공통 이벤트 (init·replay 내 것/남의 것·부분 답·하위 agent 거름·글·TodoWrite·도구·질문·승인·mcp·취소·사용량·결과)
 //    + 도구 결과(tool_result, tool_use id와 짝) · 다시 묻지 않음 제안 {label, opaque} → 공통 답 remember → Claude updatedPermissions (그대로 돌아옴)
@@ -16,6 +18,7 @@
 // C7 켜기 칸 (12-02 R9): engineOpts.chrome → --chrome (켜면만, 끄면 없음 = 골든 그대로) · MCP 상태 조회도 같은 인자 만들기(optionArgs) · inventory 조회 = 설정 값 · 검사(모르는 엔진·칸·값 거절)
 // C8 마지막 사용량 (12-02 R2): 엔진마다 하나 {session, weekly, at} · 한도 알림 한 칸·조회 결과 둘 다 같은 값에 · info = 바로 그 값 (fresh = 뒤에서 새로, 기다리지 않음) → 오면 onUsage
 // C6 MCP 상태 조회 (12-02 C3): control-only 세션(훅 끔·세션 id 없음) → mcp_status = 상태+도구 · pending은 기다렸다가(상한 지나면 그대로) · inventory = '마지막 결과 파일'에 도구까지 · 대화 세션 mcp_status도 같은 파일 (Acora가 넣은 서버 뺌)
+// C9 커넥터 도구 바로 부르기 (v15 3단계): 모델 없는 세션 재사용(프로세스 1개) · 요청 id로 답 맞춤 · 오류 코드 · 60초 timeout·5분 쉬면 닫힘(가짜 시계) · 설정이 바뀌면 새 세션 · 서버 이름 → 도구 이름 머리 · 인자(--settings 하나)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,7 +50,7 @@ const norm = (v) => JSON.parse(JSON.stringify(v).split(rulePath(tmp)).join('//<T
 const sepOf = (argv) => argv.map((x) => (x.startsWith('{') ? x : x.replaceAll('\\', '/')));
 const TF = ['--allowedTools', '--disallowedTools'];
 const noTF = (argv) => { const out = []; for (let i = 0; i < argv.length; i++) { if (argv[i] === '--disallowedTools') break; if (argv[i] === '--allowedTools') { i++; continue; } out.push(argv[i]); }
-  const si = out.indexOf('--settings'), st = JSON.parse(out[si + 1]); st.permissions.deny.push(...REPLACED_BUILTINS); out[si + 1] = JSON.stringify(st); return out; }; // 골든은 모두 앱 도구 있는 세션
+  const si = out.indexOf('--settings'), st = JSON.parse(out[si + 1]); st.permissions.deny.push(...REPLACED_BUILTINS); st.permissions.allow = st.permissions.allow.filter((x) => x !== 'mcp__acora__memory_read'); out[si + 1] = JSON.stringify(st); return out; }; // 골든은 모두 앱 도구 있는 세션
 const flags = (argv) => { const out = {}; let k = null; for (const x of argv) { if (/^--?[a-zA-Z]/.test(x) && !x.includes(' ')) { k = x; (out[k] ||= []); } else out[k].push(x); } return out; };
 const caps = createCapabilities({ dataDir, home });
 const APPTOOLS = () => ({});
@@ -65,6 +68,11 @@ const diffs = Object.entries(res1).filter(([k, x]) => !same(flags(sepOf(norm(x.a
 const skillsOk = fs.existsSync(path.join(res1.B.skillsRoot, '.claude', 'skills', 's1', 'SKILL.md'));
 const tfGone = Object.values(res1).every((x) => !x.argv.some((a) => TF.includes(a))) && Object.values(gold).every((g) => g.argv.includes('--allowedTools') && g.argv.includes('--disallowedTools'));
 log('C1 골든: 같은 입력 = P3 전 인자 (플래그·값·훅 출입증 env, 이행기 플래그만 빠짐) · 스킬 묶음 .claude/skills · 대시보드·agent 없는 대화는 순서까지 같음', !diffs.length && tfGone && skillsOk && same(sepOf(norm(res1.A.argv)), sepOf(noTF(gold.A.argv))) && same(sepOf(norm(res1.C.argv)), sepOf(noTF(gold.C.argv))), diffs.join(' | '));
+
+// C1m 메모리 폴더 → autoMemoryDirectory (v18)
+{ const md = path.join(tmp, 'home', 'agents', '가', 'memory'), st = (o) => JSON.parse(o.argv[o.argv.indexOf('--settings') + 1]);
+  const withM = buildArgv({ system: 's', appTools: APPTOOLS, caps: caps.forSession({ convId: 'm1' }), memoryDir: md }, { sid: 'm1', resumed: false, port: 4399 }), noM = buildArgv({ system: 's', appTools: APPTOOLS, caps: caps.forSession({ convId: 'm2' }) }, { sid: 'm2', resumed: false, port: 4399 });
+  log('C1m 메모리 폴더 = --settings autoMemoryDirectory · 없으면 칸 없음', st(withM).autoMemoryDirectory === md.split(path.sep).join('/') && !('autoMemoryDirectory' in st(noM)), JSON.stringify(st(withM).autoMemoryDirectory)); }
 
 // Z2b: 외부 도구의 정체 = 번역기가 줌 (claude.ai 커넥터·플러그인 머리 뺌). MCP 도구가 아니면 없음
 log('C1b 외부 도구 정체: claude_ai_·plugin_<이름>_ 머리 뺌 · 앱 도구 · 내장 도구는 없음', same(claudeMcp('mcp__claude_ai_Google_Sheets__get_values').mcp, { server: 'Google_Sheets', tool: 'get_values' }) && same(claudeMcp('mcp__plugin_canva_canva__make').mcp, { server: 'canva', tool: 'make' })
@@ -335,6 +343,46 @@ log('C4 models() = initialize models[] (id·label·desc·efforts) + 캐시 · �
     before?.session?.percent === 13 && before.weekly.percent === 57 && !!before.at && mid.session.percent === 81 && mid.weekly.percent === 57 && mid.session.resetsAt === '2026-12-02T10:00:00.000Z'
     && got.usage.session.percent === 81 && dt < 500 && after.session.percent === 13 && seen.length === 2 && seen[0][1].session.percent === 81 && seen[1][1].session.percent === 13 && !lastUsage('nope'),
     JSON.stringify({ before, mid, got: got.usage, dt, after, seen: seen.length }));
+}
+
+// ---------- C9 커넥터 도구 바로 부르기 (v15 3단계, 답 모양 = tests/fixtures/claude-cli/mcp-call.json) ----------
+{
+  const { createToolHosts, toolArgv, mcpToolName } = await import('../server/engines/claude/session.mjs');
+  const { splitMcp } = await import('../server/engines/claude/inventory.mjs');
+  const LOG = process.env.FAKE_CLAUDE_LOG, lines = (f) => { try { return fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+  const spawns = () => lines(LOG + '.cli').filter((x) => x.includes('stream-json')).length, calls = () => lines(LOG + '.call');
+  const timers = [], setTimer = (fn, ms) => { const t = { fn, ms, on: true }; timers.push(t); return t; }, clearTimer = (t) => { if (t) t.on = false; }; // 가짜 시계: 스스로 안 울림
+  const fire = (ms) => { const l = timers.filter((t) => t.on && t.ms === ms); for (const t of l) { t.on = false; t.fn(); } return l.length; };
+  // 표시 이름 → 서버 이름 = inventory와 같은 표 (+ 이 시험만: 'probe' = 내 MCP 'probe local', echo 답으로 요청 id 맞춤을 봄)
+  const hosts = createToolHosts({ serverOf: (sv, n) => (n === 'probe' ? 'probe local' : splitMcp(sv).connectors.find((c) => c.name === n)?.server), setTimer, clearTimer });
+  const o = { agentId: 'AG1', cwd: tmp, engineOpts: {}, caps: caps.forSession({ convId: 'mcp-AG1' }) };
+  const call = (x, oo = o) => hosts.call({ key: oo.agentId, argv: toolArgv(oo), cwd: oo.cwd, ...x });
+  const argv = toolArgv(o), n0 = spawns();
+  const a = await call({ server: 'Gmail', tool: 'list_labels', input: {} });
+  const order = [], [slow, fast] = await Promise.all([call({ server: 'probe', tool: 'echo', input: { text: 'A', FAKE_MS: 500 } }).then((v) => { order.push('A'); return v; }), call({ server: 'probe', tool: 'echo', input: { text: 'B' } }).then((v) => { order.push('B'); return v; })]);
+  const n1 = spawns() - n0, c0 = calls().length;
+  const none = await call({ server: '없는 커넥터', tool: 'x' }), c1 = calls().length;
+  const noTool = await call({ server: 'Gmail', tool: 'nope' }), noAuth = await call({ server: 'Notion', tool: 'search' });
+  const hang = call({ server: 'probe', tool: 'echo', input: { text: 'C', FAKE_MS: 1500 } }); await sleep(300);
+  const fired = fire(60_000), late = await hang;
+  log('C9 커넥터 부르기: 세션 하나 재사용 · 요청 id로 답 맞춤 (늦은 답·빠른 답) · payload = structuredContent 또는 content · 표에 없는 이름 = server_not_connected (엔진에 안 물음) · 없는 도구 = tool_error · 연결 안 됨 · 60초 = timeout',
+    n1 === 1 && hosts.size() === 1 && a.payload?.calendars?.length === 2 && !a.isError && same(slow.payload, [{ type: 'text', text: 'echo:A' }]) && same(fast.payload, [{ type: 'text', text: 'echo:B' }]) && same(order, ['B', 'A'])
+    && same(calls()[0], { tool: 'mcp__claude_ai_Gmail__list_labels', arguments: {} }) && none.isError && none.code === 'server_not_connected' && c1 === c0
+    && noTool.code === 'tool_error' && noTool.payload === 'Tools Call name is not found in the list of tools' && noAuth.code === 'server_not_connected' && fired === 1 && late.code === 'timeout',
+    JSON.stringify({ n1, size: hosts.size(), a, slow, fast, order, none, noTool, noAuth, fired, late }).slice(0, 900));
+  // 5분 쉬면 닫힘 (가짜 시계) → 다음 호출 = 새 세션 · 설정(켜기 칸)이 바뀌면 새 세션, 옛 것은 닫음 (agent마다 하나) · closeAll
+  const idle = fire(5 * 60_000), sz0 = hosts.size();
+  const again = await call({ server: 'Gmail', tool: 'list_labels', input: {} }), n2 = spawns() - n0;
+  const other = await call({ server: 'Gmail', tool: 'list_labels', input: {} }, { ...o, engineOpts: { chrome: true } }), n3 = spawns() - n0, sz1 = hosts.size();
+  hosts.closeAll(); const szEnd = hosts.size(); await sleep(1000); // 닫힌 프로세스가 임시 폴더(cwd)를 놓을 틈
+  const pair = (v) => (v.includes('--mcp-config') ? v.slice(v.indexOf('--mcp-config'), v.indexOf('--mcp-config') + 2) : []); // 대화 세션과 같은 MCP 인자
+  const set = argv.filter((x) => x === '--settings').length, gold1 = buildArgv({ system: 's', mode: 'manual', caps: caps.forSession({ convId: 'X' }) }, { sid: 'S', resumed: false, port: 4399 }).argv;
+  log('C9 커넥터 부르기: 5분 쉬면 닫힘 → 새 세션 · 켜기 칸이 바뀌면 새 세션 (agent마다 하나) · closeAll · 이름 머리 규칙 · 인자 = 조회 인자 + MCP (--settings는 훅 끄기 하나, 세션 id·권한 인자 없음)',
+    idle === 1 && sz0 === 0 && !again.isError && n2 === 2 && !other.isError && n3 === 3 && sz1 === 1 && szEnd === 0
+    && mcpToolName('claude.ai Higgsfield (2)', 't') === 'mcp__claude_ai_Higgsfield_2__t' && mcpToolName('claude.ai Google Sheets', 'get_values') === 'mcp__claude_ai_Google_Sheets__get_values' && mcpToolName('probe local', 'echo') === 'mcp__probe_local__echo' && mcpToolName('plugin:a:b c', 't') === 'mcp__plugin_a_b_c__t'
+    && set === 1 && JSON.parse(argv[argv.indexOf('--settings') + 1]).disableAllHooks === true && !argv.includes('--session-id') && !argv.includes('--permission-prompt-tool')
+    && same(pair(argv), pair(gold1)) && typeof claude.callTool === 'function' && typeof claude.quit === 'function',
+    JSON.stringify({ idle, sz0, n2, n3, sz1, set, argv }).slice(0, 900));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

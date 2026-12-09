@@ -15,7 +15,17 @@ MCP_ARGS.ask_user = { questions: TOOLS.AskUserQuestion.questions };
 MCP_ARGS.ask_form = { form: { title: '조사 조건', fields: [{ key: 'topic', label: '주제', type: 'text' }, { key: 'hyp', label: '가설', type: 'long', value: '| 가설 | 근거 |\n|---|---|' }, { key: 'k', label: '분야', type: 'multi', options: ['AI', '로봇'] }], submit: '보내기' } };
 MCP_ARGS.ask_form7 = { form: { fields: Array.from({ length: 7 }, (_, i) => ({ key: 'f' + i, label: '칸' + i })) } };
 MCP_ARGS.ask_wait = { questions: TOOLS.AskUserQuestion.questions.slice(0, 1), wait: 1 };
-Object.assign(MCP_TOOL, { ask_form: 'ask_user', ask_form7: 'ask_user', ask_wait: 'ask_user' });
+// 12-06: 긴 제목(80자 넘음)은 자르지 않음 · 질문 5개(형식 오류)
+MCP_ARGS.ask_formlong = { form: { title: '경매 물건 찾기: 처음 한 번만 조건 입력 (1) 내 조건으로 경매 물건을 찾고 (2) 법원 서류로 권리를 확인해 (3) 내 돈으로 가능한 입찰가까지 냅니다. 직접 할 일은 등기부 열람(700원)뿐입니다.', fields: [{ key: 'region', label: '지역' }] } };
+MCP_ARGS.ask_q5 = { questions: Array.from({ length: 5 }, (_, i) => ({ ...TOOLS.AskUserQuestion.questions[0], question: `질문 ${i + 1}` })) };
+Object.assign(MCP_TOOL, { ask_form: 'ask_user', ask_form7: 'ask_user', ask_wait: 'ask_user', ask_formlong: 'ask_user', ask_q5: 'ask_user' });
 export const todoArgs = (st) => ({ todos: [{ content: '자료 찾기', status: st[0], activeForm: '자료 찾는 중' }, { content: '표 만들기', status: st[1] }, { content: '정리하기', status: st[2] }] });
 // 12-01 E: 대화에서 아티팩트 저장 → 만든 대화(convId)가 적힘
 MCP_ARGS.artifact_save = { title: '대화 아티팩트', html: '<!DOCTYPE html><html><body><h1>대화에서 만든 표</h1></body></html>' };
+// v15 3단계: 커넥터 선언 (id는 MCPID:로). 커넥터 이름 = tests/fixtures/claude-cli/mcp-status.json · 도구 = mcp-call.json
+MCP_ARGS.artifact_declare = { mcp: { servers: [{ server: 'Gmail', tools: ['list_labels'] }] } };
+MCP_ARGS.artifact_declare_more = { mcp: { servers: [{ server: 'Gmail', tools: ['list_labels', 'nope'] }, { server: '없는 커넥터', tools: ['x'] }] } }; // 없는 도구·없는 서버 이름도 그대로 선언됨
+MCP_ARGS.artifact_declare_bad = { mcp: { servers: [{ server: 'Gmail' }] } };
+MCP_ARGS.artifact_declare_none = { mcp: { servers: [] } };
+MCP_ARGS.artifact_declare_host = { mcp: { servers: [{ server: 'Gmail', tools: ['list_labels', 'search_threads'] }, { server: 'host:probe_local', tools: ['echo'] }, { server: 'host:없는것', tools: ['x'] }] } }; // 12-07: host:<이름> = 이 기기의 MCP 서버
+Object.assign(MCP_TOOL, { artifact_declare_more: 'artifact_declare', artifact_declare_bad: 'artifact_declare', artifact_declare_none: 'artifact_declare', artifact_declare_host: 'artifact_declare' });

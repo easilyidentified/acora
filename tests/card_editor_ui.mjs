@@ -109,7 +109,7 @@ await type(`${PE} [data-plan-node="b"] [data-plan-text]`, '다섯 줄 요약');
 await type(`${PC} [data-prop-name]`, '아침 뉴스 요약');
 await click(`${PE} [data-plan-when]`);
 await until(`!!document.querySelector('${PE} [data-plan-when-pop]')`, 3000);
-await click(`${PE} [data-plan-when-kind="hours"]`);
+await click(`${PE} [data-plan-when-rule="0"] [data-plan-when-kind="hours"]`); // 규칙 줄 (12-07)
 const k7w = await until(`document.querySelector('${PC} [data-prop-when]')?.textContent === '3시간마다'`, 3000);
 await shot('card_proposal.png');
 await click(`${PC} [data-prop-apply]`);
@@ -118,7 +118,7 @@ for (let i = 0; i < 40 && !au; i++) { au = ((await api('GET', `/api/automations?
 const k7ro = await until(`(() => { const c = document.querySelector('${PC}'); return c?.dataset.status === 'applied' && !!c.querySelector('[data-plan-card-ed].ro') && c.querySelector('[data-plan-text]')?.readOnly === true
   && !c.querySelector('[data-plan-item-add]') && !c.querySelector('[data-prop-apply]') && c.querySelector('[data-prop-name]')?.readOnly === true; })()`);
 const stored = (await api('GET', `/api/convs/${conv.id}/messages?${Q}`)).messages?.find((m) => m.proposal?.id === pr.id)?.proposal;
-r.K7_고쳐서_적용_보기만 = !!k7w && au?.when?.every === 'hours' && au.when.n === 3 && au.plan.nodes.find((x) => x.id === 'b')?.items[0].text === '다섯 줄 요약' && !!k7ro
+r.K7_고쳐서_적용_보기만 = !!k7w && au?.when?.rules.length === 1 && au.when.rules[0].every === 'hours' && au.when.rules[0].n === 3 && au.plan.nodes.find((x) => x.id === 'b')?.items[0].text === '다섯 줄 요약' && !!k7ro
   && stored?.plan?.nodes.find((x) => x.id === 'b')?.items[0].text === '다섯 줄 요약';
 if (!r.K7_고쳐서_적용_보기만) console.log({ k7w, au: au && { title: au.title, when: au.when }, k7ro, stored: stored && stored.status });
 await shot('card_proposal_applied.png');

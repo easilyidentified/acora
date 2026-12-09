@@ -1,6 +1,6 @@
 // 설정 제안 시험 (11-27 보안 규칙 1·2, docs/security-audit-2026-11-27.md B·C). 진짜 claude 없음: 가짜 claude(tests/fake-claude.mjs)의 'MCP:<도구>'로 앱 도구를 부름
 // R1 agent가 지침 바꾸기 → 바로 안 바뀌고 대화에 제안 글(msg.proposal) · R2 적용은 사람만(비밀값 없음 403, 남 403) · R3 [적용] → 바뀜 · 두 번 적용 409
-// R4 Automation 만들기 제안 → [거절] → 안 만들어짐 · R5 세션 인자: 앱 도구 자동 허용 목록에 image_fetch·memory_write·artifact_add_url 없음, 'mcp__acora' 통째 허용 없음
+// R4 Automation 만들기 제안 → [거절] → 안 만들어짐 · R5 세션 인자: 앱 도구 자동 허용 목록에 image_fetch·artifact_add_url 없음, 'mcp__acora' 통째 허용 없음
 // R6 API 출입증 (ACORA_API_TOKEN 켬): 없음·틀림 401, 쿠키 통과, 앱 정적 파일 예외
 // R7 (11-29 G) 앱 도구 경계: 문자열 plan·when도 제안됨 · 틀린 when = 오류 글에 WHEN_GUIDE · 스키마에 없는 칸 = '모르는 칸 / 받는 칸' 오류 · 세션 인자에 alwaysLoad
 // 사용: node tests/proposal_api.mjs   (PORT=4315 기본)
@@ -70,8 +70,8 @@ try {
 
   // R5 세션이 받은 앱 도구 자동 허용 목록 (Claude = --settings allow · Codex = mcp_servers.acora.tools approval_mode approve, 나머지 도구는 물음)
   const s5 = V.sessions().find((s) => s.appTools), ok5 = (t) => s5.allows(t);
-  log('R5 자동 허용 목록 (규칙 1)', !!s5 && ok5('mcp__acora__memory_read') && ok5('mcp__acora__agent_update') && !ok5('mcp__acora')
-    && !['mcp__acora__image_fetch', 'mcp__acora__memory_write', 'mcp__acora__artifact_add_url', 'WebFetch', 'WebSearch'].some(ok5), JSON.stringify(s5?.rules).slice(0, 300));
+  log('R5 자동 허용 목록 (규칙 1)', !!s5 && ok5('mcp__acora__artifact_list') && ok5('mcp__acora__agent_update') && !ok5('mcp__acora')
+    && !['mcp__acora__image_fetch', 'mcp__acora__artifact_add_url', 'WebFetch', 'WebSearch'].some(ok5), JSON.stringify(s5?.rules).slice(0, 300));
   // R6 API 출입증 (공개 전 점검 G): 이 시험 서버는 바탕화면 앱처럼 출입증을 켬 → R1~R4의 서버 안 도구(apptools)도 출입증으로 통과한 것
   const st = async (p, h = {}) => (await fetch(BASE + p, { headers: h })).status;
   const r6 = [await st('/api/app/info'), await st('/api/app/info', { 'x-acora-token': 'wrong' }), await st('/api/app/info', { cookie: 'acora_t=' + TOK }), await st('/api/apps/acora.none/1.0.0/index.html'), await st('/api/apps/_/activity')];

@@ -6,6 +6,7 @@
 // 시험 고리 (진짜 엔진 없이): 'acora:test-engines' (engines 목록) · 'acora:test-engine-info' ({engine?, ...info})
 import { useEffect, useState } from 'react';
 import { api, testMode } from './awUtil.js';
+import { t } from '../../shared/i18n/index.mjs';
 
 const st = { engines: null, def: null, info: {}, ai: null };
 const subs = new Set();
@@ -38,7 +39,7 @@ if (typeof window !== 'undefined') {
 }
 
 // 한도 풀렸을 때 (v5 S3) 값 = [값, 글, 툴팁]: 설정 'AI 엔진' 전체 기본 · 대화 ⋮ 대화 값이 같이 씀
-export const LIMIT_OPTS = [['auto', '자동 시작', '풀리는 시각에 멈춘 일을 이어감'], ['stop', '멈춤', '이어가기 버튼을 누를 때까지 기다림']];
+export const LIMIT_OPTS = [['auto', t('engines.limit.auto'), t('engines.limit.autoDesc')], ['stop', t('engines.limit.stop'), t('engines.limit.stopDesc')]];
 // engine = 입력칸 정보가 필요한 엔진 id (없으면 목록만)
 export function useEngines(engine = null) {
   const [v, setV] = useState(() => ({ ...st }));

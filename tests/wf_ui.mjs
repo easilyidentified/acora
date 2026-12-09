@@ -8,7 +8,7 @@
 // V8 크게 보기 [바로 써보기] → 신뢰 창 → 고르기(크게 보기 아래 줄) → 독립 대화 이어서 = 같은 대화
 // V9 도우미: 말 → 카드 → 열기 · 바로 써보기(같은 신뢰 문) · V10 카드 우클릭 'workflow 바로 복사' → 신뢰 창 [신뢰하고 복사] → 클립보드 → 입력칸 칩 · 신뢰한 것은 창 없이
 // V11 대화 렌더(한 렌더러): 그림 2장 문단 = 넘겨 보기 · ```workflow = 코드 블록 그대로 · V12 올리기 아이콘 = 올리기 창
-// v13 Community: V13 종류 거르기(전체·Workflows·Skills) · skill 카드 · V14 skill 패널 ↔ 쓰는 workflow · V15 [설치] = 신뢰 창 → Plugins에 들어감 → [설치됨] · 도우미 skill 카드
+// v13 Community: V13 종류 거르기(전체·Workflows·Skills) · skill 카드 · V14 skill 패널 ↔ 쓰는 workflow · V15 [설치] = 신뢰 창 → Plugins에 들어감 → [설치됨] · 도우미 skill 카드 · V17 더보기 (v16): 60개씩 그림
 import fs from 'node:fs';
 import { reduceMotionOn } from './reduce-motion.mjs';
 import { clipToPart } from '../shared/parts.mjs';
@@ -302,6 +302,24 @@ if (!r.V15_skill설치) console.log('V15', { t15, done15, pl15, tries15, h15, er
 // 뒷정리: 넣은 플러그인을 뺌 (뒤 시험의 Plugins 목록이 그대로이게)
 await fetch(BASE + '/api/plugins/action', { method: 'POST', headers: { 'Content-Type': 'application/json', origin: BASE, 'x-acora-ui': process.env.UI_SECRET || '' }, body: JSON.stringify({ action: 'plugin-remove', name: 'humanizer' }) });
 
+// V17 더보기 (v16 4단계): 1,050개 (창 안 fetch 가짜 = 진짜 목록 + skill 줄 덧붙임) → 카드 60 · 개수 1,050 · [더 보기] → 120 · 탭 바꿈 → 60 · 돌아와도 60 · 61번째 뒤 항목도 Saved에 보임
+const cards = () => ev(`document.querySelectorAll('${P} [data-wf-card]').length`), cardsAre = (n) => until(`document.querySelectorAll('${P} [data-wf-card]').length === ${n}`);
+await ev(`(() => { const real = window.fetch; window.__wfFetch = real; window.fetch = async (u, o) => { const res = await real(u, o); if (!String(u).includes('/api/wf-community?')) return res; const j = await res.json();
+  for (let i = 0; j.items.length < 1050; i++) j.items.push({ kind: 'skill', id: 'skill.bulk-' + String(i).padStart(4, '0'), title: '묶음 ' + i, summary: '', types: ['dev'], repo: 'bulk/s' + i, ref: 'a'.repeat(40), plugin: 'p' + i, author: 'bulk', stars: 0, likes: 0, tries: 0, liked: false, installed: false, update: false });
+  return new Response(JSON.stringify(j), { headers: { 'content-type': 'application/json' } }); }; return true; })()`);
+await click(`${P} [data-wf-tab="rec"]`); await fire('mmp:sse', { type: 'SSE_OPEN' });
+const cnt17 = await until(`document.querySelector('${P} [data-wf-kind="all"] .wfp-cnt')?.textContent === '1050'`), c60 = await cardsAre(60) && await cards();
+const more17 = await ev(`document.querySelector('${P} [data-wf-more]')?.textContent`);
+await click(`${P} [data-wf-more]`); const c120 = await cardsAre(120) && await cards();
+await click(`${P} [data-wf-tab="dev"]`); await until(`document.querySelector('${P} [data-wf-tab="dev"]')?.getAttribute('aria-selected') === 'true'`); const cTab = await cardsAre(60) && await cards();
+await click(`${P} [data-wf-tab="rec"]`); await until(`document.querySelector('${P} [data-wf-tab="rec"]')?.getAttribute('aria-selected') === 'true'`); await sleep(300); const cBack = await cards();
+const far = 'skill.bulk-0900', save17 = (saved) => ev(`window.__wfFetch('/api/wf-saved', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ as: ${JSON.stringify(ME)}, id: '${far}', saved: ${saved} }) }).then((x) => x.status)`);
+const hidden17 = await ev(`!document.querySelector('${P} [data-wf-card="${far}"]')`), put17 = await save17(true);
+await click(`${P} [data-wf-tab="saved"]`); const inSaved = await until(`!!document.querySelector('${P} [data-wf-card="${far}"]')`);
+r.V17_더보기 = !!cnt17 && c60 === 60 && more17 === '더 보기' && c120 === 120 && cTab === 60 && cBack === 60 && hidden17 && put17 === 200 && !!inSaved;
+if (!r.V17_더보기) console.log('V17', { cnt17, c60, more17, c120, cTab, cBack, hidden17, put17, inSaved });
+// 뒷정리: 고정 풀기 · 진짜 fetch · 목록 다시
+await save17(false); await ev(`window.fetch = window.__wfFetch, true`); await fire('mmp:sse', { type: 'SSE_OPEN' }); await click(`${P} [data-wf-tab="rec"]`); await cardsAre(3);
 ws.close();
 console.log(r);
 const ok = Object.values(r).every(Boolean);

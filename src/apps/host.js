@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, onSse, q } from '../slots/awUtil.js';
 import { methodAllowed, HOST_METHODS, APP_METHODS, needsPrompt } from '../../shared/appRules.mjs';
+import { t } from '../../shared/i18n/index.mjs';
 
 // 윈도우 알림: 호스트 화면의 Web Notification (Electron이 윈도우 알림으로 보임). 권한이 없으면 한 번 묻고, 거절·없음이면 조용히 건너뜀
 const osNotify = (appName, title, body, last) => {
@@ -50,7 +51,7 @@ export function useAppHost({ app, ME, frameRef, onToast, onPrompt, active = true
       const perm = APP_METHODS[method];
       const decision = promptRef.current ? await promptRef.current(perm) : 'deny';
       const r = await appConsent(app.id, perm, decision);
-      if (decision === 'deny') throw Object.assign(new Error('PERMISSION_DENIED'), { reason: '사용자가 거절했어요' });
+      if (decision === 'deny') throw Object.assign(new Error('PERMISSION_DENIED'), { reason: t('host.denied') });
       if (decision === 'always') always.current.add(perm);
       return r.ticket || null;
     };
@@ -90,8 +91,8 @@ export function useAppHost({ app, ME, frameRef, onToast, onPrompt, active = true
       const d = ev.data; if (!d || d.acora !== 2 || typeof d.id !== 'string' || typeof d.method !== 'string') return;
       const reply = (ok, val) => { try { ev.source.postMessage(ok ? { acora: 2, id: d.id, ok: true, result: val } : { acora: 2, id: d.id, ok: false, error: val }, '*'); } catch { /* 창이 없어짐 */ } };
       const now = Date.now(); if (now - t0 > 1000) { t0 = now; n = 0; }
-      if (++n > RATE) return reply(false, { code: 'RATE_LIMITED', message: '부탁이 너무 많아요' });
-      if (!methodAllowed(d.method, app.permissions)) return reply(false, { code: 'PERMISSION_DENIED', message: '허락되지 않은 기능이에요' });
+      if (++n > RATE) return reply(false, { code: 'RATE_LIMITED', message: t('host.rateLimited') });
+      if (!methodAllowed(d.method, app.permissions)) return reply(false, { code: 'PERMISSION_DENIED', message: t('host.methodNotAllowed') });
       const params = d.params && typeof d.params === 'object' && !Array.isArray(d.params) ? d.params : {};
       try {
         let result;
@@ -109,7 +110,7 @@ export function useAppHost({ app, ME, frameRef, onToast, onPrompt, active = true
           if (d.method === 'agent.list') for (const a of result?.agents || []) a.avatar = a.avatar && a.avatar.startsWith('/api/agents/') ? await toDataUrl(a.avatar).catch(() => null) : null;
         }
         reply(true, result);
-      } catch (e) { reply(false, { code: e.message || 'ERROR', message: e.reason || e.message || '실패' }); }
+      } catch (e) { reply(false, { code: e.message || 'ERROR', message: e.reason || e.message || t('common.failed') }); }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);

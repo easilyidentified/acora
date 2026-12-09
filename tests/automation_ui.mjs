@@ -3,6 +3,8 @@
 // U1 agent 페이지 Automation 줄 → Automation 탭: 위 띠(이름·언제·스위치·지금 실행, '← agent' 버튼 없음 12-01 C) + 캔버스에 workflow 전체 · U2 오른쪽 = 그 Automation 전용 대화 (고정)
 // U3 사람이 고침 → [저장] → 서버에 저장 · U4 [되돌리기] = 저장된 것으로 · U5 스위치 · U6 제안 카드는 캔버스를 안 바꿈 → [적용] 뒤 캔버스 = 저장된 workflow
 // U7 저장 안 한 초안은 다시 열어도 남음 · 탭 복원 · U8 맨 위 ← = agent 페이지 · U9 지금 실행
+// U10 실행 기록 목록 · 누르면 대화 · U11 언제 규칙 줄 더하기·몇 분·지우기 (12-07)
+// U12 실행 기록 줄 누름 → 그 실행의 첫 단계 카드로 스크롤 + 깜빡임(pl-hit) · 실행이 없는 줄(겹침 = planId 없음) = 누름 없음 · 목록 높이 상한 + 스크롤 (12-07 F1·F2)
 import fs from 'node:fs';
 import { reduceMotionOn } from './reduce-motion.mjs';
 
@@ -76,7 +78,7 @@ const before3 = textOf(await getAu(), 'b'); // 저장 전에는 서버 그대로
 await click(SAVE);
 let a3 = null; for (let i = 0; i < 40; i++) { a3 = await getAu(); if (textOf(a3, 'b') === '옷차림 두 줄') break; await sleep(200); }
 const u3c = await until(`document.querySelector('${SAVE}')?.disabled === true && ${nodeText('b')} === '옷차림 두 줄'`, 5000);
-r.U3_고쳐서_저장 = !!u3d && before3 === '옷차림 한 줄' && textOf(a3, 'b') === '옷차림 두 줄' && a3.when?.at === '07:00' && !!u3c;
+r.U3_고쳐서_저장 = !!u3d && before3 === '옷차림 한 줄' && textOf(a3, 'b') === '옷차림 두 줄' && a3.when?.rules[0].at === '07:00' && !!u3c;
 if (!r.U3_고쳐서_저장) console.log({ u3d, before3, a3: textOf(a3, 'b'), u3c });
 
 // U4 되돌리기 = 저장된 것으로
@@ -131,10 +133,67 @@ await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'auto:${au.id
 
 // U9 지금 실행 (저장된 workflow를 전용 대화로)
 await click(`${pane} [data-auto-run]`);
-let a9 = null; for (let i = 0; i < 40; i++) { a9 = await getAu(); if (a9.lastRun?.at) break; await sleep(200); }
+let a9 = null; for (let i = 0; i < 40; i++) { a9 = await getAu(); if (a9.runs?.[0]?.at) break; await sleep(200); }
 const cv9 = (await api('GET', `/api/convs/${au.convId}/messages?${Q}`)).conv;
-r.U9_지금_실행 = !!a9?.lastRun?.at && !!cv9?.plans?.at(-1)?.nodes.some((x) => x.id === 'c');
-if (!r.U9_지금_실행) console.log({ lastRun: a9?.lastRun, plans: cv9?.plans?.length });
+r.U9_지금_실행 = !!a9?.runs?.[0]?.at && !!cv9?.plans?.at(-1)?.nodes.some((x) => x.id === 'c');
+if (!r.U9_지금_실행) console.log({ runs: a9?.runs, plans: cv9?.plans?.length });
+
+// U10 (12-07) 실행 기록: 띠의 목록 아이콘 → 접힘 목록 (줄 = 상태 점 + 시각) · 누르면 그 실행 대화 (이 Automation 화면의 전용 대화)
+await until(`document.querySelector('${pane} [data-auto-runs-btn]')?.disabled === false`, 6000);
+const u10closed = await ev(`!document.querySelector('${pane} [data-auto-runs]')`);
+await click(`${pane} [data-auto-runs-btn]`);
+const u10 = await until(`(() => { const l = [...document.querySelectorAll('${pane} [data-auto-runs] [data-auto-runs-row]')]; return l.length >= 1 && { n: l.length, dot: !!l[0].querySelector('[data-status]'), text: l[0].textContent.trim(), exp: document.querySelector('${pane} [data-auto-runs-btn]').getAttribute('aria-expanded') }; })()`, 5000);
+await click(`${pane} [data-auto-runs] [data-auto-runs-row="0"]`);
+const u10c = await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'auto:${au.id}' && document.querySelector('${pane} [data-av-panel] [data-pc]')?.dataset.conv === '${au.convId}'`, 4000);
+await shot('automation_runs.png');
+await click(`${pane} [data-auto-runs-btn]`);
+r.U10_실행_기록 = u10closed && !!u10 && u10.n === (await getAu()).runs.length && u10.dot && !!u10.text && u10.exp === 'true' && !!u10c && !!(await until(`!document.querySelector('${pane} [data-auto-runs]')`, 3000));
+if (!r.U10_실행_기록) console.log({ u10closed, u10, u10c });
+
+// U11 (12-07) 언제 = 규칙 줄: 더하기 · N시간마다 + 몇 분 · 저장 → 규칙 2개 · 지우기
+const WB = `${ED} [data-plan-start] [data-plan-when]`, rule = (i) => `${ED} [data-plan-when-rule="${i}"]`;
+await click(WB);
+const u11a = await until(`document.querySelectorAll('${ED} [data-plan-when-pop] [data-plan-when-rule]').length === 1`, 3000);
+await click(`${ED} [data-plan-when-add]`);
+await until(`!!document.querySelector('${rule(1)}')`, 3000);
+await click(`${rule(1)} [data-plan-when-kind="hours"]`);
+await until(`!!document.querySelector('${rule(1)} [data-plan-when-m]')`, 3000);
+await type(`${rule(1)} [data-plan-when-m]`, '15');
+const u11b = await until(`document.querySelector('${WB}')?.textContent === '매일 07:00 · 3시간마다 :15' && document.querySelector('${WB}').title === '언제: 매일 07:00 · 3시간마다 :15' && document.querySelector('${SAVE}')?.disabled === false`, 4000);
+await shot('automation_when_rules.png');
+await click(SAVE);
+let a11 = null; for (let i = 0; i < 40; i++) { a11 = await getAu(); if (a11.when?.rules.length === 2) break; await sleep(200); }
+const u11c = await until(`document.querySelector('${pane} [data-auto-when]')?.textContent === '매일 07:00 · 3시간마다 :15'`, 4000);
+if (!(await ev(`!!document.querySelector('${ED} [data-plan-when-pop]')`))) await click(WB);
+await until(`!!document.querySelector('${rule(0)} [data-plan-when-del]')`, 3000);
+await click(`${rule(0)} [data-plan-when-del]`);
+const u11d = await until(`document.querySelectorAll('${ED} [data-plan-when-pop] [data-plan-when-rule]').length === 1 && document.querySelector('${WB}')?.textContent === '3시간마다 :15'`, 4000);
+r.U11_규칙_줄 = !!u11a && !!u11b && a11?.when?.rules.length === 2 && a11.when.rules[1].every === 'hours' && a11.when.rules[1].n === 3 && a11.when.rules[1].m === 15 && !!u11c && !!u11d;
+if (!r.U11_규칙_줄) console.log({ u11a, u11b, when: a11?.when, u11c, u11d, text: await ev(`document.querySelector('${WB}')?.textContent`) });
+
+// U12 (12-07) 줄 누름 = 그 실행 위치로: 실행 여러 번(이 시험 서버는 엔진이 없어 바로 멈춤) + 겹친 실행 1번(busy, planId 없음) → 가장 옛 실행 줄을 누르면 전용 대화가 그 계획의 첫 단계 카드로 가고 깜빡임
+const runDone = async () => { for (let i = 0; i < 80; i++) { const c = (await api('GET', `/api/convs/${au.convId}/messages?${Q}`)); if (['done', 'stopped'].includes(c.conv?.run?.status) && !c.working) return true; await sleep(250); } return false; };
+await runDone();
+await Promise.all([api('POST', `/api/automations/${au.id}/run`, { as: ME }), api('POST', `/api/automations/${au.id}/run`, { as: ME })]); // 같이 보냄 = 하나는 앞 실행이 도는 중 → busy 줄
+await runDone();
+const tall12 = () => ev(`(() => { const sc = document.querySelector('${pane} [data-av-panel] .aw-msgs-scroll'), t = sc?.querySelector('[data-plan-step][data-plan-id]'); if (!t) return false; sc.scrollTop = sc.scrollHeight; return t.getBoundingClientRect().bottom < sc.getBoundingClientRect().top - 100; })()`); // 맨 아래로 굴리면 첫 실행의 카드가 화면 밖
+for (let i = 0; i < 14 && !(await tall12()); i++) { await api('POST', `/api/automations/${au.id}/run`, { as: ME }); await runDone(); await sleep(300); } // 대화가 화면보다 길어질 때까지
+const runs12 = (await getAu()).runs, iBusy = runs12.findIndex((x) => !x.planId), iOld = runs12.findLastIndex((x) => x.planId), pid12 = runs12[iOld]?.planId;
+await until(`!!document.querySelector('${pane} [data-av-panel] [data-plan-step][data-plan-id="${runs12[0].planId || runs12[1].planId}"]')`, 6000);
+if (!(await ev(`!!document.querySelector('${pane} [data-auto-runs]')`))) await click(`${pane} [data-auto-runs-btn]`);
+await until(`document.querySelectorAll('${pane} [data-auto-runs] [data-auto-runs-row]').length === ${runs12.length}`, 5000);
+const list12 = await ev(`(() => { const l = document.querySelector('${pane} [data-auto-runs]'), s = getComputedStyle(l); return { max: s.maxHeight, over: s.overflowY, busyOff: document.querySelector('${pane} [data-auto-runs-row="${iBusy}"]')?.disabled, oldOff: document.querySelector('${pane} [data-auto-runs-row="${iOld}"]')?.disabled }; })()`);
+await click(`${pane} [data-auto-runs-row="${iBusy}"]`); await sleep(400);
+const noHit12 = await ev(`!document.querySelector('${pane} .pl-hit')`);
+const T12 = `document.querySelector('${pane} [data-av-panel] [data-plan-step][data-plan-id="${pid12}"]')`;
+const before12 = await ev(`(() => { const t = ${T12}, sc = t?.closest('.aw-msgs-scroll'); if (!sc) return null; sc.scrollTop = sc.scrollHeight; const a = t.getBoundingClientRect(), b = sc.getBoundingClientRect(); return { out: a.bottom < b.top || a.top > b.bottom }; })()`);
+await click(`${pane} [data-auto-runs-row="${iOld}"]`);
+const hit12 = await until(`${T12}?.classList.contains('pl-hit')`, 1500);
+const in12 = await until(`(() => { const t = ${T12}, sc = t?.closest('.aw-msgs-scroll'); if (!sc) return false; const a = t.getBoundingClientRect(), b = sc.getBoundingClientRect(); return a.top >= b.top - 2 && a.top < b.bottom; })()`, 3000);
+await shot('automation_run_jump.png');
+r.U12_줄_누름_그_실행으로 = iBusy >= 0 && runs12[iBusy].status === 'busy' && runs12.filter((x) => x.planId).length >= 3 && list12?.max === '168px' && list12.over === 'auto' && list12.busyOff === true && list12.oldOff === false
+  && noHit12 && before12?.out === true && !!hit12 && !!in12;
+if (!r.U12_줄_누름_그_실행으로) console.log({ runs12, iBusy, iOld, list12, noHit12, before12, hit12, in12 });
 
 ws.close();
 const keys = Object.keys(r), ok = keys.filter((k) => r[k]);

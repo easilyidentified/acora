@@ -4,7 +4,7 @@
 // 사용자 자산 HOME (보이는 폴더)                         앱 내부 상태 DATA (숨은 폴더)
 //   agents\<agent 이름>\agent.json  {schema,id,name,…}    state.json        {schema, home(정해진 HOME), people, wfSaved, wfTrust, …그 밖 작은 칸}
 //                       지침.md     (agent.instructions)   convs\<agent id | _assistant>\index.json  {schema, convs:[대화 기록]}
-//                       memory\MEMORY.md                                              <대화 id>.jsonl  한 줄 = 글 기록 (고침도 덧붙임, 같은 id는 마지막 것)
+//                       memory\MEMORY.md(목차)+주제                                              <대화 id>.jsonl  한 줄 = 글 기록 (고침도 덧붙임, 같은 id는 마지막 것)
 //                       workflows\<이름>.json {schema,id,title,plan}  (Automation의 workflow)   automations.json  {schema, items:[켜짐·다음·마지막 실행, workflow 경로]}
 //                       artifacts\<이름>\meta.json · index.html · data.json            approvals.jsonl · proposals.jsonl (같은 방식)
 //                       files\      (agent 작업 폴더 = Claude cwd)                     engines\claude\sessions.json (workspace.mjs)
@@ -191,6 +191,19 @@ export function createRepo({ dataDir, home, recordHome = home, migrations = MIGR
     jl('proposals', d.proposals, 'proposal', 'proposals.jsonl');
     return out;
   }
+  // v18 (agent schema 2): 옛 메모리 한 파일 → 주제 파일 old-memory.md + 새 목차 MEMORY.md (폴더의 .md마다 한 줄). 내용은 판단하지 않음, 나누기·정리는 그 뒤 agent(엔진)가
+  //   차례 = 주제 파일 먼저 → 목차: 그 사이 꺼지면 옛 글이 두 곳에 남음 (잃지 않음). 비었거나 없으면 아무것도 안 함
+  async function memIndex(dir) {
+    const idx = path.join(dir, 'MEMORY.md'); let old;
+    try { old = await fsp.readFile(idx, 'utf8'); } catch { return; }
+    if (!old.trim()) return;
+    const names = new Set(await fsp.readdir(dir)); let n = 'old-memory.md';
+    for (let i = 2; names.has(n); i++) n = `old-memory-${i}.md`;
+    await writeAtomic(path.join(dir, n), `---\nname: old-memory\ndescription: v18 전 메모리 한 파일 전체 (주제별 파일로 나눠 옮길 것)\nmetadata:\n  type: project\n---\n\n${old}`); op('write', path.join(dir, n));
+    const files = [...names, n].filter((f) => /\.md$/i.test(f) && f !== 'MEMORY.md').sort();
+    const line = (f) => (f === n ? `- [이전 메모리](${f}) — v18 전 메모리 한 파일 전체. 주제별 파일로 나눠 옮기고 이 줄을 고칠 것` : `- [${f.replace(/\.md$/i, '')}](${f})`);
+    await writeAtomic(idx, files.map(line).join('\n') + '\n'); op('write', idx);
+  }
   const unlink = async (f) => { try { await retry(() => fsp.unlink(f)); op('unlink', f); } catch (e) { if (e.code !== 'ENOENT') throw e; } };
   async function trash(from, label) {
     const bin = path.join(home, '.deleted'), to = path.join(bin, uniqueName(`${label} ${localStamp()}`, (n) => fs.existsSync(path.join(bin, n))));
@@ -267,7 +280,7 @@ export function createRepo({ dataDir, home, recordHome = home, migrations = MIGR
       if (c && c.file !== w.file) await unlink(c.file);
     }
     // 5. 치우기: 읽을 때 찾은 중복 · 이제 없는 파일 · 빈 대화 묶음 폴더
-    for (const x of st.cleanup) { try { if (x.op === 'trash') await trash(x.file, x.label); else await unlink(x.file); } catch (e) { console.error('[store] 치우기 실패:', x.file, e.code || e.message); } }
+    for (const x of st.cleanup) { try { if (x.op === 'trash') await trash(x.file, x.label); else if (x.op === 'memIndex') await memIndex(x.file); else await unlink(x.file); } catch (e) { console.error('[store] 치우기 실패:', x.file, e.code || e.message); } }
     st.cleanup = [];
     const empty = new Set();
     for (const [k, c] of [...st.cache]) if (!want.has(k)) { await unlink(c.file); st.cache.delete(k); if (k.startsWith('convs:') || k.startsWith('msgs:')) empty.add(path.dirname(c.file)); }
@@ -306,6 +319,7 @@ export function createRepo({ dataDir, home, recordHome = home, migrations = MIGR
     };
     for (const [, { name, aj }] of agentPick) {
       const dir = path.join(agentsRoot, name);
+      if (!(aj.schema >= 2)) st.cleanup.push({ op: 'memIndex', file: path.join(dir, 'memory') }); // v18: 옛 메모리 한 파일 → 목차 + 주제 파일 (한 번)
       const a = mig('agent', aj, mark('agent:' + aj.id, path.join(dir, 'agent.json')));
       const instr = readText(path.join(dir, '지침.md')); if (instr) a.instructions = instr;
       d.agents.push(a); st.agents.set(a.id, { parent: null, name, base: baseOf(name) });

@@ -4,6 +4,7 @@ import WorkflowMini from './WorkflowMini.jsx';
 import FileViewer from './FileViewer.jsx';
 import { IconX, IconFlow, IconChat } from './icons.jsx';
 import './parts.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 대화 조각 미리보기 하나 (11-28 S3, shared/parts.mjs '미리보기' 칸): 입력칸 첨부 · 보낸 말풍선이 같이 씀
@@ -15,24 +16,24 @@ import './parts.css';
  */
 const ext = (name) => (String(name || '').match(/\.([a-z0-9]{1,6})$/i)?.[1] || '').toUpperCase();
 export default function PartCard({ part, onRemove, busy = false, src = null }) {
-  const t = part.type, title = t === 'workflow' ? part.title : part.name;
+  const t_ = part.type, title = t_ === 'workflow' ? part.title : part.name;
   const [view, setView] = useState(false);
   const [file, setFile] = useState(null); // 보기 창에 연 파일 {name, size}
   const [err, setErr] = useState('');
-  const canOpen = !!src && (t === 'file' || t === 'image');
+  const canOpen = !!src && (t_ === 'file' || t_ === 'image');
   const openFile = () => fetch(src, { method: 'HEAD' }).then((r) => { if (!r.ok) throw new Error(); setErr(''); setFile({ name: part.name, size: Number(r.headers.get('content-length')) || 0 }); })
-    .catch(() => setErr('파일을 찾지 못했어요'));
+    .catch(() => setErr(t('partCard.fileNotFound')));
   useEffect(() => { if (!view) return undefined; const k = (e) => { if (e.key === 'Escape') setView(false); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [view]);
   return (
-    <div className={`part ${t} ${busy ? 'busy' : ''}`} data-part={t} onClick={t === 'quote' || canOpen ? (e) => { if (e.target.closest('[data-part-remove], [data-part-view], .fv-back')) return; if (t === 'quote') setView(true); else openFile(); } : undefined} {...(canOpen ? { 'data-part-open': '' } : {})} title={t === 'workflow' ? `workflow: ${part.title}` : t === 'quote' ? part.text.slice(0, 300) : part.path || part.name}>
-      {t === 'image' && part.media ? <img className="part-img" src={`/api/media/${part.media}`} alt={part.name} draggable={false} />
-        : t === 'workflow' ? <><div className="part-wf"><WorkflowMini plan={part.plan} /></div><div className="part-cap"><IconFlow size={12} /><span className="aw-ellipsis">{title}</span></div></>
-        : t === 'quote' ? <><div className="part-qt">{part.text.slice(0, 200)}</div><div className="part-cap"><IconChat size={12} /><span className="aw-ellipsis">{part.source || '인용'}</span></div></>
+    <div className={`part ${t_} ${busy ? 'busy' : ''}`} data-part={t_} onClick={t_ === 'quote' || canOpen ? (e) => { if (e.target.closest('[data-part-remove], [data-part-view], .fv-back')) return; if (t_ === 'quote') setView(true); else openFile(); } : undefined} {...(canOpen ? { 'data-part-open': '' } : {})} title={t_ === 'workflow' ? `workflow: ${part.title}` : t_ === 'quote' ? part.text.slice(0, 300) : part.path || part.name}>
+      {t_ === 'image' && part.media ? <img className="part-img" src={`/api/media/${part.media}`} alt={part.name} draggable={false} />
+        : t_ === 'workflow' ? <><div className="part-wf"><WorkflowMini plan={part.plan} /></div><div className="part-cap"><IconFlow size={12} /><span className="aw-ellipsis">{title}</span></div></>
+        : t_ === 'quote' ? <><div className="part-qt">{part.text.slice(0, 200)}</div><div className="part-cap"><IconChat size={12} /><span className="aw-ellipsis">{part.source || t('partCard.quote')}</span></div></>
         : <div className="part-file"><span className="part-name">{title}</span>{ext(part.name) && <span className="part-ext">{ext(part.name)}</span>}</div>}
-      {view && createPortal(<div className="part-view" data-part-view role="dialog" aria-label={part.source || '인용'} onClick={(e) => { if (e.target === e.currentTarget) setView(false); }}><div className="part-view-b">{part.text}</div></div>, document.body)} {/* 화면 단위 창 = body (v14 2절: 대화 글 크기 zoom 밖) */}
+      {view && createPortal(<div className="part-view" data-part-view role="dialog" aria-label={part.source || t('partCard.quote')} onClick={(e) => { if (e.target === e.currentTarget) setView(false); }}><div className="part-view-b">{part.text}</div></div>, document.body)} {/* 화면 단위 창 = body (v14 2절: 대화 글 크기 zoom 밖) */}
       {err && <div className="part-err" data-part-err>{err}</div>}
       {file && <FileViewer url={src} file={file} onClose={() => setFile(null)} />}
-      {onRemove && <button className="part-x" data-part-remove aria-label="빼기" title="빼기" onClick={onRemove}><IconX size={11} /></button>}
+      {onRemove && <button className="part-x" data-part-remove aria-label={t('partCard.remove')} title={t('partCard.remove')} onClick={onRemove}><IconX size={11} /></button>}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconChevron, IconAgent, IconChat } from '../slots/icons.jsx';
 import { useExit } from '../motion.js';
+import { t } from '../../shared/i18n/index.mjs';
 
 // 왼쪽 위 화면 전환: "A Acora v" → 드롭다운 (Agent · Bots). 12-01: 설치한 앱 목록·App 관리는 뺌 (archive/app-manage/)
 // active: 'agent' | botsId
@@ -19,7 +20,7 @@ export default function AppSwitcher({ active, botsId, onSelect }) {
   const pick = (id) => () => { setOpen(false); onSelect(id); };
   return (
     <div className="as-wrap" ref={wrap}>
-      <button className={`as-btn ${open ? 'on' : ''}`} data-app-switch title="앱 바꾸기" aria-label="앱 바꾸기" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className={`as-btn ${open ? 'on' : ''}`} data-app-switch title={t('appSwitcher.switchApp')} aria-label={t('appSwitcher.switchApp')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="aw-mark">A</span>Acora<span className="as-chev"><IconChevron size={14} /></span>
       </button>
       {shown && (
@@ -27,7 +28,7 @@ export default function AppSwitcher({ active, botsId, onSelect }) {
           <button role="menuitemradio" aria-checked={active === 'agent'} data-app-item="agent" onClick={pick('agent')}>
             <IconAgent size={16} /><span>Agent</span>{active === 'agent' && <span className="as-ck"><IconCheck size={14} /></span>}
           </button>
-          <button role="menuitemradio" aria-checked={active === botsId} data-app-item="bots" title="봇과 대화" onClick={pick(botsId)}>
+          <button role="menuitemradio" aria-checked={active === botsId} data-app-item="bots" title={t('appSwitcher.chatWithBot')} onClick={pick(botsId)}>
             <IconChat size={16} /><span>Bots</span>{active === botsId && <span className="as-ck"><IconCheck size={14} /></span>}
           </button>
         </div>

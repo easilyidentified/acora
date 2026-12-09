@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 패널 폭 끌기 (v10 B) — 좌우 패널이 모두 쓰는 부품 하나: 왼쪽 메뉴 · 채팅 옆 패널 · 아티팩트 패널 · 아티팩트/Automation 탭 AI 패널
@@ -11,7 +12,7 @@ const KEY = 'acora.panelW', GROW_MIN = 480, STEP = 16;
 const readAll = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 const writeOne = (name, v) => { try { const a = readAll(); if (v == null) delete a[name]; else a[name] = Math.round(v); localStorage.setItem(KEY, JSON.stringify(a)); } catch { /* 저장 못 하면 이번 화면만 */ } };
 
-export default function ResizeEdge({ name, cssVar, min, edge = 'left', grow, host, label = '폭 조절' }) {
+export default function ResizeEdge({ name, cssVar, min, edge = 'left', grow, host, label = t('resizeEdge.label') }) {
   const ref = useRef(null), base = useRef(min);
   const parts = () => {
     const panel = ref.current?.parentElement;
@@ -57,6 +58,6 @@ export default function ResizeEdge({ name, cssVar, min, edge = 'left', grow, hos
     const p = parts(), grow1 = (e.key === 'ArrowLeft') === (edge === 'left') ? STEP : -STEP, w = clamp(widthOf(p.panel) + grow1, p);
     set(w); writeOne(name, w <= base.current + 0.5 ? null : w);
   };
-  return <div ref={ref} className={`rz ${edge}`} data-resize={name} role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0} title={`${label} (두 번 누르면 기본)`}
+  return <div ref={ref} className={`rz ${edge}`} data-resize={name} role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0} title={t('resizeEdge.title', { label })}
     onPointerDown={down} onDoubleClick={reset} onKeyDown={key} />;
 }

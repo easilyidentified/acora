@@ -3,6 +3,7 @@ import { IconCompass, IconClock, IconPlay, IconFlow } from './icons.jsx';
 import { packBlanks, timeText } from '../../shared/wfpack.mjs';
 import { itemOptional } from '../../shared/plan.mjs';
 import './wfStart.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 바로 써보기 (11-27 G): agent가 먼저 말 거는 글 (msg.wfStart, 서버 POST /api/convs/:id/wf-start). 진짜 AI 호출 없음
@@ -24,23 +25,23 @@ export default function WfStart({ msg, conv, onStart, onEdit }) {
   const go = async () => { setBusy(true); try { const r = await onStart(fill(w.plan, vals), msg.id); if (r?.card) setBusy(false); } catch { setBusy(false); /* 오류 알림은 onStart가 띄움 */ } };
   return (
     <div className="wfs" data-wf-start={w.id || ''}>
-      <div className="wfs-h"><IconCompass size={15} /><b>{w.title}</b>{w.id && <span className="wfs-time" title="작성자 예상"><IconClock size={12} />{timeText(w.time)}</span>}</div>
+      <div className="wfs-h"><IconCompass size={15} /><b>{w.title}</b>{w.id && <span className="wfs-time" title={t('wfStart.authorEstimate')}><IconClock size={12} />{timeText(w.time)}</span>}</div>
       {w.summary && <div className="wfs-sum">{w.summary}</div>}
-      <ol className="wfs-steps">{steps.map((n, i) => <li key={n.id}><span className="wfs-num">{i + 1}</span>{n.name || '단계'}{n.pause && <span className="wfs-chk" title="이 단계 뒤 멈추고 확인">확인</span>}</li>)}</ol>
+      <ol className="wfs-steps">{steps.map((n, i) => <li key={n.id}><span className="wfs-num">{i + 1}</span>{n.name || t('wfStart.step')}{n.pause && <span className="wfs-chk" title={t('wfStart.reviewTip')}>{t('wfStart.review')}</span>}</li>)}</ol>
       {blanks.length > 0 && (
         <div className="wfs-form">{blanks.map((b) => {
           const k = `${b.node}.${b.i}`;
           return (
-            <label key={k} className="wfs-field"><span>{b.label}{!b.opt && <span className="wfs-req" data-wf-req title="필수">*</span>}</span>
-              <textarea data-wf-blank={k} rows={1} value={vals[k]} disabled={started} placeholder={b.opt ? '비워도 됨' : '파일 경로 또는 내용'}
+            <label key={k} className="wfs-field"><span>{b.label}{!b.opt && <span className="wfs-req" data-wf-req title={t('wfStart.required')}>*</span>}</span>
+              <textarea data-wf-blank={k} rows={1} value={vals[k]} disabled={started} placeholder={b.opt ? t('wfStart.optionalPlaceholder') : t('wfStart.requiredPlaceholder')}
                 onChange={(e) => setVals((v) => ({ ...v, [k]: e.target.value }))} /></label>
           );
         })}</div>
       )}
-      {started ? <div className="wfs-done" data-wf-started>시작함</div> : (
+      {started ? <div className="wfs-done" data-wf-started>{t('wfStart.started')}</div> : (
         <div className="wfs-acts">
-          <button className="aw-btn" data-wf-edit title="입력칸의 workflow 편집으로 가져가서 단계를 고침" onClick={() => onEdit(fill(w.plan, vals))}><IconFlow size={13} />단계 고치기</button>
-          <button className="aw-btn pri" data-wf-go disabled={busy || missing} title={missing ? '빈칸을 채워 주세요' : '이대로 시작'} onClick={go}><IconPlay size={13} />이대로 시작</button>
+          <button className="aw-btn" data-wf-edit title={t('wfStart.editStepsTip')} onClick={() => onEdit(fill(w.plan, vals))}><IconFlow size={13} />{t('wfStart.editSteps')}</button>
+          <button className="aw-btn pri" data-wf-go disabled={busy || missing} title={missing ? t('wfStart.fillBlanks') : t('wfStart.startAsIs')} onClick={go}><IconPlay size={13} />{t('wfStart.startAsIs')}</button>
         </div>
       )}
     </div>

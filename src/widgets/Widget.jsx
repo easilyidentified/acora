@@ -4,6 +4,7 @@ import './widgets.css';
 import { appImageSrc, fileName } from './parse.js';
 import { useAppTheme } from './theme.js';
 import { IconChart, IconFile, IconTable } from '../slots/icons.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 위젯 본문 (채팅). widget = { type, title, data } (parse.js checkWidget 통과본)
@@ -11,7 +12,7 @@ import { IconChart, IconFile, IconTable } from '../slots/icons.jsx';
  * - 옛 workflow(연결도 Automation 미니 그림)는 2026-11-28 제거
  * - fill: 부모 높이를 채움 (채팅은 고정 높이)
  */
-export const WIDGET_META = { chart: ['차트', IconChart], table: ['표', IconTable], image: ['이미지', IconFile], ui: ['화면 요소', IconTable] };
+export const WIDGET_META = { chart: [t('widget.meta.chart'), IconChart], table: [t('widget.meta.table'), IconTable], image: [t('widget.meta.image'), IconFile], ui: [t('widget.meta.ui'), IconTable] };
 
 function ChartView({ data }) {
   const ref = useRef();
@@ -36,7 +37,7 @@ function ChartView({ data }) {
           scales: pie ? {} : { x: { ticks: { color: muted }, grid: { color: grid } }, y: { ticks: { color: muted }, grid: { color: grid }, beginAtZero: data.kind === 'bar' } } },
       });
       ref.current.dataset.drawn = '1';
-    }).catch(() => { if (!dead) setErr('차트를 그리지 못했어요'); });
+    }).catch(() => { if (!dead) setErr(t('widget.chartFail')); });
     return () => { dead = true; chart?.destroy(); };
   }, [data, theme]);
   return err ? <div className="wg-note wg-err">{err}</div> : <div className="wg-chart"><canvas ref={ref} /></div>;
@@ -58,8 +59,8 @@ function TableView({ data }) {
 function ImageView({ src, as }) {
   const url = appImageSrc(src, as);
   const [bad, setBad] = useState(false);
-  if (!url) return <div className="wg-file" data-widget-blocked title="앱 안 파일만 그려요"><IconFile size={14} /><span>{fileName(src)}</span></div>;
-  if (bad) return <div className="wg-file wg-err" data-widget-missing title={fileName(src)}><IconFile size={14} /><span>이미지를 불러오지 못했어요</span></div>;
+  if (!url) return <div className="wg-file" data-widget-blocked title={t('widget.blockedTip')}><IconFile size={14} /><span>{fileName(src)}</span></div>;
+  if (bad) return <div className="wg-file wg-err" data-widget-missing title={fileName(src)}><IconFile size={14} /><span>{t('widget.imageFail')}</span></div>;
   return <div className="wg-image"><img src={url} alt={fileName(src)} referrerPolicy="same-origin" onError={() => setBad(true)} /></div>;
 }
 

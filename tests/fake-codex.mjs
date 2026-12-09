@@ -181,7 +181,7 @@ async function runTurn(text) {
   if (text.includes('ATODO:')) { await mcpCall('todo_set', todoArgs(['in_progress', 'pending', 'pending'])); await new Promise((r) => setTimeout(r, 300)); await mcpCall('todo_set', todoArgs(['completed', 'in_progress', 'pending'])); return done('가짜 답: 할 일 진행'); }
   if (text.includes('HOOK:')) return done('훅 없음');
   const mc = text.match(/MCP:(\w+)/);
-  if (mc) { const mid = text.match(/MCPID:([\w-]+)/)?.[1], r = await mcpCall(MCP_TOOL[mc[1]] || mc[1], mid ? { id: mid } : MCP_ARGS[mc[1]] || {}); return done(r.denied ? r.text : '앱 도구 결과: ' + r.text.slice(0, 600)); }
+  if (mc) { const mid = text.match(/MCPID:([\w-]+)/)?.[1], r = await mcpCall(MCP_TOOL[mc[1]] || mc[1], mid ? { ...MCP_ARGS[mc[1]], id: mid } : MCP_ARGS[mc[1]] || {}); return done(r.denied ? r.text : '앱 도구 결과: ' + r.text.slice(0, 600)); }
   const t = text.match(/TOOL:(\w+)/);
   if (!t) return done('가짜 답: ' + text.slice(-60));
   const name = t[1], input = TOOLS[name] || {}, id = `it-${++seq}`, auto = th.reviewer === 'auto_review' || th.policy === 'never';

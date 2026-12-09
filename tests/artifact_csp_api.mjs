@@ -23,7 +23,7 @@ const miss = hosts.filter((h) => !load.includes(h));
 ok(load.length > 100 && !miss.length, 'C5 허용 호스트 ⊂ 지침 원문', miss.join(','));
 
 const heads = GUIDE_TOPICS.map((t) => artifactGuide(t));
-ok(GUIDE_TOPICS.join() === 'pages,design,editorial,diagrams' && heads.every((h) => h.startsWith('# ') && !h.includes('가져온 날')) && artifactGuide().startsWith('Topics:') && artifactGuide('x').includes("'x' is not a topic"), 'C6 지침 주제 4개 · 날짜 줄 뺌 · 목록', heads.map((h) => h.slice(0, 12)).join('|'));
+ok(GUIDE_TOPICS.join() === 'pages,design,editorial,diagrams,mcp' && artifactGuide('mcp').includes('watchTool(server, tool, input, handler, opts?)') && artifactGuide('mcp').includes('artifact_declare') && artifactGuide().includes('mcp (') && heads.every((h) => h.startsWith('# ') && !h.includes('가져온 날')) && artifactGuide().startsWith('Topics:') && artifactGuide('x').includes("'x' is not a topic"), 'C6 지침 주제 5개 (mcp = Claude describe_capabilities 원문 + Acora 줄, v15) · 날짜 줄 뺌 · 목록', heads.map((h) => h.slice(0, 12)).join('|'));
 
 console.log(`\n${pass}/${total} 통과`);
 process.exit(pass === total ? 0 : 1);

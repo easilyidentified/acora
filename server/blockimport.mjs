@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { t } from '../shared/i18n/index.mjs';
 
 const fail = (code, msg, extra = {}) => Object.assign(new Error(msg), { statusCode: code, ...extra });
 export const PKG_MAX = 20 * 1024 * 1024, FILES_MAX = 2000, FILE_MAX = 20 * 1024 * 1024, RATIO_MAX = 1000;
@@ -96,9 +97,9 @@ export function externalOrigins(html) {
 }
 export function htmlWarnings(html) {
   const w = [], s = String(html || '');
-  if (/<script[^>]+src=["'][^"']*\.(tsx?|jsx|vue|svelte)["']/i.test(s)) w.push('빌드가 필요한 앱으로 보여요 (ts·jsx·vue 파일을 직접 불러옴). 이번 단계는 빌드 없이 도는 정적 파일만 지원해요 — 빌드된 dist 폴더를 가져오세요');
-  if (/<(?:script|link|img)\b[^>]*\b(?:src|href)=["']\/(?!\/)/i.test(s)) w.push('"/"로 시작하는 주소가 있어요. 블록 안에서는 상대 주소(./)만 찾을 수 있어 일부 파일이 안 보일 수 있어요');
-  if (/<script[^>]+src=["']http:\/\//i.test(s)) w.push('http(암호화 안 됨) 주소 파일은 허용할 수 없어요 (https만)');
+  if (/<script[^>]+src=["'][^"']*\.(tsx?|jsx|vue|svelte)["']/i.test(s)) w.push(t('blockimport.warn.needsBuild'));
+  if (/<(?:script|link|img)\b[^>]*\b(?:src|href)=["']\/(?!\/)/i.test(s)) w.push(t('blockimport.warn.absolutePath'));
+  if (/<script[^>]+src=["']http:\/\//i.test(s)) w.push(t('blockimport.warn.httpScript'));
   return w;
 }
 

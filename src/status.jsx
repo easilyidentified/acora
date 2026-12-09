@@ -1,5 +1,6 @@
 import React from 'react';
 import './status.css';
+import { t } from '../shared/i18n/index.mjs';
 
 // 상태 4종 (P6, docs/specs/storage-engine-v0.md 4-4) — 원본 한 곳. 대화 목록·agent 페이지·Automation·workflow 칩이 모두 이것만 씀
 //   working  작업 중 (돌기, 색 없음)
@@ -8,8 +9,10 @@ import './status.css';
 //   failed   실패 (빨강): 마지막으로 본 뒤 실패한 답 · Automation 시작 실패 — 열면 사라짐
 //   ''       아무 표시 없음
 // 색 원칙: 내 눈이 필요할 때만 색. 글 대신 아이콘, 설명은 툴팁
-export const TIP = { working: '작업 중', needs: '나를 기다림', done: '끝남 · 아직 안 봄', failed: '실패' };
-const NEEDS_TIP = { pending: '승인·질문이 기다림', paused: 'workflow 확인 기다림', halt: 'workflow가 오류로 멈춤' };
+export const TIP = { working: t('status.tip.working'), needs: t('status.tip.needs'), done: t('status.tip.done'), failed: t('common.failed') };
+const NEEDS_TIP = { pending: t('status.needsTip.pending'), paused: t('status.needsTip.paused'), halt: t('status.needsTip.halt') };
+// 실패 이유별 글 (12-07): 툴팁(tipOf)과 OS 알림 본문(notifyChanges)이 같이 읽음. 표에 없는 이유 = TIP·NOTIFY_BODY
+export const FAILED_TIP = { busy: t('status.failedTip.busy'), error: t('status.failedTip.error'), missed: t('status.failedTip.missed') };
 
 // 대화 c = /api/convs 한 줄 {working, pending, pendingAt, run:{status,error,at,endedAt}, last:{at, failed}}. seenAt = 이 PC에서 마지막으로 본 시각
 // at = 그 상태가 생긴 시각 (알림 중복 막기 열쇠: 대화 id + 상태 + at)
@@ -23,15 +26,18 @@ export function convState(c, seenAt = '') {
   if (lastAt > seen) return { s: c.last.failed ? 'failed' : 'done', at: lastAt };
   return { s: '' };
 }
-// Automation a = /api/automations 한 줄 + 그 전용 대화 conv. 대화 상태가 먼저, 시작 자체가 실패(error·busy)면 실패
+// Automation a = /api/automations 한 줄 + 그 전용 대화 conv. 대화 상태가 먼저, 마지막 실행(runs[0])이 시작 실패(error·busy)·놓침(missed)이면 실패
 export function autoState(a, conv, seenAt = '') {
   const cs = convState(conv, seenAt);
   if (cs.s === 'working' || cs.s === 'needs') return cs;
-  const lr = a?.lastRun;
-  if (lr && (lr.status === 'error' || lr.status === 'busy') && lr.at > (seenAt || '') && !(conv?.last?.at > lr.at)) return { s: 'failed', why: lr.status, at: lr.at };
+  const lr = a?.runs?.[0];
+  if (lr && (lr.status === 'error' || lr.status === 'busy' || lr.status === 'missed') && lr.at > (seenAt || '') && !(conv?.last?.at > lr.at)) return { s: 'failed', why: lr.status, at: lr.at };
   return cs;
 }
-export const tipOf = (st) => (st.s === 'needs' ? NEEDS_TIP[st.why] || TIP.needs : st.why === 'busy' ? '실패 · 앞 실행이 아직 도는 중' : TIP[st.s] || '');
+export const tipOf = (st) => (st.s === 'needs' ? NEEDS_TIP[st.why] || TIP.needs : FAILED_TIP[st.why] || TIP[st.s] || '');
+// Automation 실행 기록 한 줄 (runs[] {status}) → 같은 4종 (12-07). started = 끝 결과를 모름 → 표시 없음
+const RUN_S = { started: '', running: 'working', paused: 'needs', done: 'done' };
+export const runState = (r) => ({ s: RUN_S[r.status] ?? 'failed', why: r.status });
 // workflow 칩 상태(Plan.jsx chipStates) → 같은 4종 (색이 같게)
 export const CHIP_STATE = { cur: 'working', pause: 'needs', halt: 'failed', done: 'done' };
 
@@ -88,7 +94,8 @@ export const notifyOn = () => { try { return localStorage.getItem(NOTIFY_KEY) !=
 export const setNotifyOn = (on) => { try { localStorage.setItem(NOTIFY_KEY, on ? '1' : '0'); } catch {} };
 const testMode = () => { try { return localStorage.getItem('acora.test') === '1'; } catch { return false; } };
 // '이 대화 열기' 길 하나 (알림 누름·배지): 먼저 Agent 화면으로 (App.jsx 'acora:show-agent' → 다른 앱·Bots를 보고 있어도), 그다음 그 대화
-export const openConv = (id) => { if (!id) return; window.dispatchEvent(new CustomEvent('acora:show-agent')); window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id } })); };
+//   planId (12-07 실행 기록 줄): 대화가 열린 뒤 그 계획의 첫 단계 카드로 (같은 이벤트에 실음, Plan.jsx PlanBar가 받음)
+export const openConv = (id, { planId } = {}) => { if (!id) return; window.dispatchEvent(new CustomEvent('acora:show-agent')); window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id, ...(planId ? { planId } : {}) } })); };
 // 바탕화면 앱: 알림 누르면 창이 앞으로 오고 그 대화를 엶
 window.acoraDesktop?.onNotifyClick?.((id) => typeof id === 'string' && openConv(id));
 // 시험 고리: 'acora:test-notify-click' {convId} = 알림 누름과 같은 길
@@ -105,7 +112,7 @@ export function notify({ title, body, convId }) {
 // 브라우저: 설정에서 'OS 알림'을 켤 때만 권한을 물음 (바탕화면 앱은 필요 없음)
 export const askNotifyPermission = () => { if (!window.acoraDesktop?.notify && typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); };
 // 상태판이 바뀔 때: 새로 '나를 기다림'·'실패'가 된 것만, 창을 안 보고 있거나 그 대화가 안 보일 때 알림
-export const NOTIFY_BODY = { needs: '확인이 필요해요', failed: '실패했어요' };
+export const NOTIFY_BODY = { needs: t('status.notifyBody.needs'), failed: t('status.notifyBody.failed') };
 // 같은 일(대화 id + 상태 + 생긴 시각)은 한 번만 (늦게 온 옛 응답·다시 읽기로 상태가 오락가락해도)
 const notified = new Set();
 const noteKey = (id, st) => `${id}|${st.s}|${st.why || ''}|${st.at || ''}`;
@@ -117,7 +124,7 @@ export function notifyChanges(prev, next, titleOf) {
     const k = noteKey(id, st); if (notified.has(k)) continue;
     notified.add(k);
     if (vis.has(id)) continue;
-    if (notify({ title: titleOf(id), body: NOTIFY_BODY[st.s], convId: id })) out.push(id);
+    if (notify({ title: titleOf(id), body: FAILED_TIP[st.why] || NOTIFY_BODY[st.s], convId: id })) out.push(id);
   }
   return out;
 }

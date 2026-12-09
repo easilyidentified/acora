@@ -5,16 +5,17 @@ import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import osx from '../../../shared/os.cjs';
 import { spawnClaude, onLines } from './bin.mjs';
-import { buildArgv, alwaysLoad, claudeMcp, optionArgs } from './args.mjs';
+import { buildArgv, alwaysLoad, claudeMcp, optionArgs, mcpArgs } from './args.mjs';
 import { resolveMode } from '../engine.mjs';
 import { AGENT_TEXT_MAX, agentText, agentTool, agentResult } from '../tools.mjs';
 import { mcpTarget } from '../invutil.mjs';
+import { t } from '../../../shared/i18n/index.mjs';
 
 // 최상위(하위 agent 아님) assistant 글
 const topText = (m) => m.message.content.filter((b) => b.type === 'text' && b.text.trim()).map((b) => b.text).join('\n');
 
 // Claude permission_suggestions → 화면 한 줄 (예 'Bash(npm test:*)', 'Mode acceptEdits', '폴더 C:/x'). 모르는 꼴은 '이런 요청'
-export const suggLabel = (sg) => [...new Set(sg.flatMap((u) => u?.type === 'addRules' || u?.type === 'replaceRules' ? (u.rules || []).map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName || ''))) : u?.type === 'setMode' ? [`Mode ${u.mode}`] : u?.type === 'addDirectories' ? (u.directories || []).map((x) => `폴더 ${x}`) : []))].filter(Boolean).join(', ').slice(0, 200) || '이런 요청';
+export const suggLabel = (sg) => [...new Set(sg.flatMap((u) => u?.type === 'addRules' || u?.type === 'replaceRules' ? (u.rules || []).map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName || ''))) : u?.type === 'setMode' ? [`Mode ${u.mode}`] : u?.type === 'addDirectories' ? (u.directories || []).map((x) => t('claudeSession.suggFolder', { x })) : []))].filter(Boolean).join(', ').slice(0, 200) || t('claudeSession.suggRequest');
 // 공통 답 → Claude control_response (can_use_tool). input = 그 요청의 원래 입력. remember = 받은 suggestion.opaque (Claude permission_suggestions 그대로 updatedPermissions)
 export const claudeDecision = (d, input) => (d?.behavior === 'allow'
   ? { behavior: 'allow', updatedInput: d.answers ? { ...input, answers: d.answers } : input, ...(d.remember ? { updatedPermissions: d.remember } : {}) }
@@ -149,7 +150,7 @@ export function startSession(o, ctx) {
   if (!o.caps) throw new Error('Claude 세션에는 caps(규칙 묶음)가 꼭 있어야 함'); // 닫힌 쪽: 규칙 없이(앱 자체 금지 없이) 띄우지 않음
   const resumed = !!o.resume?.started, state = resumed ? { ...o.resume } : { sid: crypto.randomUUID(), started: false };
   const { argv, env, skillsRoot, mcpNames } = buildArgv(o, { sid: state.sid, resumed, port: ctx.port() });
-  const child = spawnClaude(argv, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawnClaude(argv, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], memory: !!o.memoryDir });
   const ev = new EventEmitter();
   const st = { cur: null, echo: false, mine: false, started: false, inputs: new Map(), sides: new Set(), stops: new Set() };
   const sideWait = new Map(); // btw 요청 id → 답을 받을 곳 (끝나면 '세션 끝남')
@@ -223,4 +224,61 @@ export function probeMcpStatus({ waitPending = 20_000, every = 1000, timeoutMs =
     });
     ask();
   });
+}
+
+// 커넥터 도구 바로 부르기 (v15 3단계, 공통 약속 callTool): agent마다 모델 없는 세션 하나(toolHost)를 다시 씀 → control_request mcp_call
+//   3-0 진짜 확인 (2.1.337, 12-07 · tests/fixtures/claude-cli/mcp-call.json): 성공 = response {content, structuredContent?} · 실패 = subtype 'error' {error 글} (도구의 isError 결과도 같은 답)
+//     권한 요청(can_use_tool)은 오지 않고 --settings 규칙도 안 걸림 → 인자에 규칙을 싣지 않음 (--settings는 훅 끄기 하나: 둘을 주면 뒤 것이 이겨 사용자 훅이 돎). 부르기 전 확인(선언·허용)이 문 (server/agents/projects.mjs) · 사용자의 금지 규칙·훅은 denied(도구 이름)로 받아 부르기 직전에 봄
+//   인자 = 조회 세션과 같은 것(probeArgv) + 그 agent의 MCP (args.mjs mcpArgs, 대화 세션과 같은 만들기)
+//   payload = structuredContent가 있으면 그것, 없으면 content (글 블록 배열)
+export const toolArgv = (o) => [...probeArgv(o.engineOpts), ...mcpArgs(o.caps, { appTools: false }).args];
+// 서버 이름 → 도구 이름 머리 (3-0 확인): 영문·숫자·_·- 밖 글자는 _ · 계정 커넥터('claude.ai …')는 이어진 _ 를 하나로, 앞뒤 _ 를 뗌 ('claude.ai Higgsfield (2)' → claude_ai_Higgsfield_2)
+export const mcpToolName = (server, tool) => { const n = server.replace(/[^A-Za-z0-9_-]/g, '_'); return `mcp__${server.startsWith('claude.ai ') ? n.replace(/_+/g, '_').replace(/^_|_$/g, '') : n}__${tool}`; };
+const toolFail = (code, msg) => ({ isError: true, code, payload: String(msg || code).slice(0, 2000) });
+// serverOf(mcp_status 서버들, 표시 이름) → 엔진 서버 이름 (inventory.mjs splitMcp의 connectors 표, index.mjs가 넘김) · 시계(setTimer·clearTimer)는 시험이 가짜로 바꿈
+//   열쇠 = agent id + (인자·폴더) 해시: 설정이 바뀌면 새 세션, 옛 것은 닫음 · idleMs 쉬면 닫음 · closeAll = 앱 끌 때 · 요청마다 request_id로 답 맞춤, timeoutMs 넘으면 timeout
+export function createToolHosts({ serverOf, idleMs = 5 * 60_000, timeoutMs = 60_000, waitPending = 20_000, every = 1000, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  const hosts = new Map(); // agent id → host
+  function open(sig, argv, cwd) {
+    const child = spawnClaude(argv, { cwd, stdio: ['pipe', 'pipe', 'pipe'] }), wait = new Map();
+    const h = { sig, alive: true, idle: null, servers: null };
+    const end = () => { if (!h.alive) return; h.alive = false; clearTimer(h.idle); for (const w of wait.values()) w({ subtype: 'error', error: 'claude가 끝남' }); wait.clear(); };
+    h.close = () => { end(); try { child.stdin.end(); } catch {} osx.killTree(child); };
+    h.ask = (request, ms = timeoutMs) => new Promise((res) => {
+      if (!h.alive) { res({ subtype: 'error', error: 'claude가 끝남' }); return; }
+      const id = 'tool_' + crypto.randomUUID(), t = setTimer(() => { wait.delete(id); res({ timeout: true }); }, ms);
+      wait.set(id, (r) => { clearTimer(t); res(r); });
+      if (child.stdin.writable) child.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request }) + '\n');
+    });
+    // 서버 목록 (mcp_status): 연결 중(pending)이 있으면 every마다 다시 묻고 waitPending이 지나면 그대로 (probeMcpStatus와 같은 기다림)
+    h.status = async () => {
+      for (const t0 = Date.now(); ;) {
+        const r = await h.ask({ subtype: 'mcp_status' }), list = r.subtype === 'success' ? mcpServersOf(r.response?.mcpServers) : null;
+        if (!list) return [];
+        if (!list.some((x) => x.status === 'pending') || Date.now() - t0 >= waitPending) return list;
+        await new Promise((ok) => setTimeout(ok, every));
+      }
+    };
+    h.touch = () => { clearTimer(h.idle); h.idle = setTimer(() => { if (hosts.get(h.key) === h) hosts.delete(h.key); h.close(); }, idleMs); };
+    child.stdin.on('error', () => {});
+    child.on('error', end); child.on('exit', end);
+    onLines(child.stdout, (m) => { const r = m?.type === 'control_response' ? m.response : null, w = r && wait.get(r.request_id); if (w) { wait.delete(r.request_id); w(r); } });
+    return h;
+  }
+  async function call({ key, argv, cwd, server, tool, input, denied }) {
+    const sig = crypto.createHash('sha1').update(JSON.stringify([argv, cwd])).digest('hex');
+    let h = hosts.get(key);
+    if (!h?.alive || h.sig !== sig) { h?.close(); h = open(sig, argv, cwd); h.key = key; hosts.set(key, h); h.servers = h.status(); }
+    h.touch();
+    let name = serverOf(await h.servers, server);
+    if (!name && h.alive) { h.servers = h.status(); name = serverOf(await h.servers, server); } // 표에 없음 = 그사이 연결했을 수 있음 → 한 번 다시 물음
+    if (!name) return toolFail('server_not_connected', `MCP server not connected: ${server}`);
+    const full = mcpToolName(name, String(tool));
+    if (denied?.(full)) return toolFail('not_granted', `denied by rule: ${full}`); // 사용자의 금지 규칙·훅 (12-07: mcp_call은 엔진이 규칙을 안 보는 길 → 부르는 쪽이 준 판정을 여기서, 엔진 도구 이름으로)
+    const r = await h.ask({ subtype: 'mcp_call', tool: full, arguments: input ?? {} });
+    if (r.timeout) return toolFail('timeout');
+    if (r.subtype !== 'success') return toolFail(/^MCP server not connected/.test(r.error || '') ? 'server_not_connected' : 'tool_error', r.error);
+    return { payload: r.response?.structuredContent ?? r.response?.content ?? null };
+  }
+  return { call, closeAll: () => { for (const h of hosts.values()) h.close(); hosts.clear(); }, size: () => [...hosts.values()].filter((h) => h.alive).length };
 }

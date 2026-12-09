@@ -16,6 +16,8 @@
 // control_request mcp_status (12-02 C3) = tests/fixtures/claude-cli/mcp-status.json + --mcp-config로 받은 서버(연결됨, 진짜처럼). FAKE_CLAUDE_MCP_MS 만큼 늦게 답함
 //   fixture의 pendingMs = 프로세스 시작 뒤 그 시간 동안 pending·도구 없음 (FAKE_CLAUDE_PENDING_MS가 있으면 그 값)
 //   MCP 상태 조회 세션(--settings disableAllHooks, 세션 id 없음)의 인자는 FAKE_CLAUDE_LOG.cli 에 (대화 인자 기록과 섞이지 않게)
+// control_request mcp_call (v15 3단계) = tests/fixtures/claude-cli/mcp-call.json (진짜 2.1.337 모양): 같은 도구·인자의 답 → 같은 도구의 성공 답 → 그 서버의 '없는 도구' 오류 → '연결 안 됨' 오류
+//   echo 도구는 받은 글로 답함 (echo:<arguments.text>) · arguments.FAKE_MS 만큼 늦게 답함 (요청 id 맞춤·시간 초과 시험) · 받은 요청은 FAKE_CLAUDE_LOG.call 에
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -42,6 +44,8 @@ const SCHEMA = argv.indexOf('--json-schema') >= 0 ? argv[argv.indexOf('--json-sc
 const argOf = (f) => { const i = argv.indexOf(f); if (i < 0) return null; const v = argv[i + 1]; try { return JSON.parse(v.trim().startsWith('{') ? v : fs.readFileSync(v, 'utf8')); } catch { return null; } }; // 글 JSON 또는 파일 경로
 const PROBE = !argv.includes('--session-id') && !argv.includes('--resume') && argOf('--settings')?.disableAllHooks === true; // MCP 상태 조회 (server/engines/claude/session.mjs probeMcpStatus)
 if (process.env.FAKE_CLAUDE_LOG && !SCHEMA) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + (PROBE ? '.cli' : ''), JSON.stringify(argv) + '\n');
+// v18: Claude Code 자체 메모리 끄기 환경 변수 (세션 줄과 같은 차례, '' = 켜짐 = agent 대화)
+if (process.env.FAKE_CLAUDE_LOG && !SCHEMA && !PROBE) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.mem', (process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY || '') + '\n');
 const T0 = Date.now();
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const REPLAY = argv.includes('--replay-user-messages'); // 처리 시작한 사람 글을 uuid째 되보냄 (진짜 claude와 같음)
@@ -140,7 +144,7 @@ function handle(m) {
       return;
     }
     const mc = text.match(/MCP:(\w+)/);
-    if (mc) { const id = text.match(/MCPID:([\w-]+)/)?.[1]; mcpCall(MCP_TOOL[mc[1]] || mc[1], id ? { id } : MCP_ARGS[mc[1]] || {}); return; } // MCPID:<id> = 인자 {id} (workflow_start, v5 S1)
+    if (mc) { const id = text.match(/MCPID:([\w-]+)/)?.[1]; mcpCall(MCP_TOOL[mc[1]] || mc[1], id ? { ...MCP_ARGS[mc[1]], id } : MCP_ARGS[mc[1]] || {}); return; } // MCPID:<id> = 본보기 인자에 id를 더함 (workflow_start v5 S1 · artifact_declare v15)
     const t = text.match(/TOOL:(\w+)/);
     if (!t) { reply('가짜 답: ' + text.slice(-60)); return; }
     const name = t[1], input = TOOLS[name] || {};
@@ -160,6 +164,15 @@ function handle(m) {
     const mine = Object.keys(argOf('--mcp-config')?.mcpServers || {}).map((name) => ({ name, status: 'connected', scope: 'dynamic', tools: [{ name: 'acora_tool' }] }));
     const servers = [...fix.map(({ pendingMs, ...x }) => (pendingMs && Date.now() - T0 < pendMs(pendingMs) ? { ...x, status: 'pending', tools: [] } : x)), ...mine];
     setTimeout(() => out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { mcpServers: servers } } }), +(process.env.FAKE_CLAUDE_MCP_MS || 0));
+  } else if (m.type === 'control_request' && m.request?.subtype === 'mcp_call') { // v15 3단계: tests/fixtures/claude-cli/mcp-call.json (진짜 2.1.337 모양)
+    const fix = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'claude-cli', 'mcp-call.json'), 'utf8'));
+    const tool = String(m.request.tool || ''), { FAKE_MS = 0, ...args } = m.request.arguments || {}, mm = tool.match(/^mcp__(.+?)__(.+)$/);
+    if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.call', JSON.stringify({ tool, arguments: args }) + '\n');
+    const server = mm && (fix.alias[mm[1]] || mm[1]), name = mm && `mcp__${server}__${fix.alias[mm[2]] || mm[2]}`, same = (x) => JSON.stringify(x.arguments) === JSON.stringify(args);
+    const hit = fix.calls.find((x) => x.tool === name && same(x)) || fix.calls.find((x) => x.tool === name && x.response.subtype === 'success');
+    const r = !mm ? { subtype: 'error', error: fix.notMcp.replace('{tool}', tool) } : hit ? JSON.parse(JSON.stringify(hit.response).replaceAll('echo:hi', 'echo:' + String(args.text ?? '')))
+      : { subtype: 'error', error: fix.unknownTool[server] || fix.notConnected.replace('{server}', mm[1]) };
+    setTimeout(() => out({ type: 'control_response', response: { ...r, request_id: m.request_id } }), +FAKE_MS || 0);
   } else if (m.type === 'control_request' && m.request?.subtype === 'get_settings') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: { effortLevel: 'high' }, applied: { model: 'claude-opus-5-5', effort: 'high' } } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'get_usage') {

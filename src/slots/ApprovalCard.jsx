@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { api } from './awUtil.js';
 import { IconShield, IconAlert } from './icons.jsx';
 import './approval.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 승인 메시지 (대화 · 아티팩트 패널 · Workflow 화면 띠 공용, docs/specs/batch-perm.md)
@@ -11,11 +12,11 @@ import './approval.css';
  * 다시 묻지 않음 = Claude Code가 준 제안(a.always, 예 'Bash(npm test:*)')을 그대로 허용 규칙으로 (allow {always:true}). 11-26: 앱 전체를 자동 모드로 바꾸던 [항상 허용] 제거
  * selector: .apv[data-approval] · [data-apv-what] · [data-apv-warn] · [data-apv-detail] · [data-apv-allow] · [data-apv-deny] · [data-apv-always]
  */
-const TOOL_WORD = { Bash: '명령 실행', PowerShell: '명령 실행', Write: '파일 만들기', Edit: '파일 고치기', MultiEdit: '파일 고치기', NotebookEdit: '노트북 고치기',
-  Read: '파일 읽기', Glob: '파일 찾기', Grep: '파일 내용 찾기', WebFetch: '웹 페이지 읽기', WebSearch: '웹 검색', Task: '하위 작업', Agent: '하위 작업' };
+const TOOL_WORD = { Bash: t('approvalCard.tool.runCommand'), PowerShell: t('approvalCard.tool.runCommand'), Write: t('approvalCard.tool.createFile'), Edit: t('approvalCard.tool.editFile'), MultiEdit: t('approvalCard.tool.editFile'), NotebookEdit: t('approvalCard.tool.editNotebook'),
+  Read: t('approvalCard.tool.readFile'), Glob: t('approvalCard.tool.findFiles'), Grep: t('approvalCard.tool.searchContents'), WebFetch: t('approvalCard.tool.readWebPage'), WebSearch: t('approvalCard.tool.webSearch'), Task: t('approvalCard.tool.subtask'), Agent: t('approvalCard.tool.subtask') };
 // 외부 도구: 서비스 'Google Sheets' · 동작 'get values' = 기록의 mcp {server, tool} (엔진 번역기가 줌: 엔진마다 다른 이름 머리는 번역기가 뺌, Z2b). mcp가 없는 옛 기록·단계 글은 공통 이름 mcp__<서버>__<도구>에서
 const mcpParts = (t, mcp) => { const [, srv = '', fn = ''] = String(t).split('__'); return [String(mcp?.server ?? srv).replace(/_/g, ' ').trim(), String(mcp?.tool ?? fn).replace(/[_-]/g, ' ').trim()]; };
-export const toolWord = (t = '', mcp = null) => TOOL_WORD[t] || (String(t).startsWith('mcp__') ? `외부 도구 · ${mcpParts(t, mcp)[0]}`.trim() : String(t || '도구'));
+export const toolWord = (t_ = '', mcp = null) => TOOL_WORD[t_] || (String(t_).startsWith('mcp__') ? t('approvalCard.tool.external', { v: mcpParts(t_, mcp)[0] }).trim() : String(t_ || t('approvalCard.tool.fallback')));
 // 카드 본문 (11-25): 쉬운 말 한 줄 + 실제 명령(있으면). 명령 도구 = AI가 쓴 설명(note) + 실제 명령 첫 줄(what) 둘 다 보임 (설명이 명령과 다를 수 있어 명령도 늘 보임)
 //   외부 도구의 what이 입력 JSON이면 동작 이름으로 (원래 입력은 '자세히')
 const isCmd = (t) => t === 'Bash' || t === 'PowerShell';
@@ -31,21 +32,21 @@ export default function ApprovalCard({ a, as, onDone, flash }) {
   const [busy, setBusy] = useState(false);
   const run = async (fn) => {
     if (busy) return; setBusy(true);
-    try { await fn(); onDone?.(); } catch (e) { flash?.(e.status === 409 ? '이미 끝난 요청이에요' : `처리하지 못했어요 (${e.reason || e.message})`); onDone?.(); } finally { setBusy(false); }
+    try { await fn(); onDone?.(); } catch (e) { flash?.(e.status === 409 ? t('approvalCard.alreadyDone') : t('approvalCard.processFail', { v: e.reason || e.message })); onDone?.(); } finally { setBusy(false); }
   };
   const decide = (verb, extra) => run(() => decideApproval(a.id, verb, as, extra));
-  const t = apvText(a);
+  const t_ = apvText(a);
   return (
-    <div className={`apv ${a.warn ? 'has-warn' : ''}`} data-approval={a.id} role="group" aria-label="승인 필요">
+    <div className={`apv ${a.warn ? 'has-warn' : ''}`} data-approval={a.id} role="group" aria-label={t('approvalCard.groupLabel')}>
       <div className="apv-h"><span className="apv-ic"><IconShield size={14} /></span><span className="apv-tool">{toolWord(a.tool, a.mcp)}</span></div>
-      <div className="apv-what" data-apv-what title={t.main}>{t.main}</div>
-      {t.code && <code className="apv-cmd" data-apv-cmd title={t.code}>{t.code}</code>}
+      <div className="apv-what" data-apv-what title={t_.main}>{t_.main}</div>
+      {t_.code && <code className="apv-cmd" data-apv-cmd title={t_.code}>{t_.code}</code>}
       {a.warn && <div className="apv-warn" data-apv-warn><IconAlert size={13} /><span className="aw-ellipsis">{a.warn}</span></div>}
-      {a.detail && <details className="apv-more"><summary>자세히</summary><pre data-apv-detail>{`${a.tool}\n${a.detail}`}</pre></details>}
+      {a.detail && <details className="apv-more"><summary>{t('approvalCard.details')}</summary><pre data-apv-detail>{`${a.tool}\n${a.detail}`}</pre></details>}
       <div className="apv-acts">
-        <button className="aw-btn pri" data-apv-allow disabled={busy} onClick={() => decide('allow')}>허용</button>
-        {a.always && <button className="aw-btn apv-always" data-apv-always disabled={busy} title={`다시 묻지 않음: ${a.always}`} onClick={() => decide('allow', { always: true })}>허용, 다시 묻지 않음</button>}
-        <button className="aw-btn" data-apv-deny disabled={busy} onClick={() => decide('deny')}>거절</button>
+        <button className="aw-btn pri" data-apv-allow disabled={busy} onClick={() => decide('allow')}>{t('approvalCard.allow')}</button>
+        {a.always && <button className="aw-btn apv-always" data-apv-always disabled={busy} title={t('approvalCard.alwaysTip', { always: a.always })} onClick={() => decide('allow', { always: true })}>{t('approvalCard.allowAlways')}</button>}
+        <button className="aw-btn" data-apv-deny disabled={busy} onClick={() => decide('deny')}>{t('common.deny')}</button>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { motionMs } from '../motion.js';
 import { IconExpand, IconShrink } from './icons.jsx';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 2×2 틀 공용 '크게 보기' (12-02 F7, docs/specs/workfolder-build-v1.md): 어느 칸이든 같은 방식 하나
@@ -28,6 +29,6 @@ export const useBig = (box) => { const c = useContext(Ctx); return { on: !!c && 
 
 export function BigBtn({ box }) {
   const { on, toggle } = useBig(box);
-  const tip = on ? '2×2로 돌아가기' : '크게 보기';
+  const tip = on ? t('bigBox.backTo2x2') : t('common.expand');
   return <button className="ib ag-act" data-big-btn={box} aria-expanded={on} title={tip} aria-label={tip} onClick={toggle}>{on ? <IconShrink size={15} /> : <IconExpand size={15} />}</button>;
 }

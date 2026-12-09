@@ -6,6 +6,7 @@ import { whenText } from '../../shared/plan.mjs';
 import { useItemMenu, autoItem } from '../slots/ItemMenu.jsx';
 import '../slots/agentPage.css';
 import './automations.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * Automation 화면 (12-01 C, docs/specs/sidebar-automation-build-v1.md 6번). 페이지 'automations' (Workflows·Plugins와 같은 page 탭)
@@ -22,16 +23,16 @@ export default function AutomationsPage({ ME, flash, stOf = () => ({ s: '' }), n
   useEffect(() => { load(); }, [load]);
   useEffect(() => onSse((m) => { if (m.type === 'AUTOMATIONS_UPDATED' || (m.type === 'DOMAIN_MUTATED' && m.mutation === 'AUTOMATIONS_UPDATED')) load(); }), [load]);
   const toggle = (a) => api('PUT', `/api/automations/${encodeURIComponent(a.id)}`, { as: ME, enabled: !a.enabled }).then(load)
-    .catch((e) => flash(`바꾸지 못했어요 (${e.message})`));
-  const run = (a) => api('POST', `/api/automations/${encodeURIComponent(a.id)}/run`, { as: ME }).then(() => { flash('실행했어요'); load(); })
-    .catch((e) => flash(`실행하지 못했어요 (${e.message})`));
+    .catch((e) => flash(t('automationsPage.changeFail', { message: e.message })));
+  const run = (a) => api('POST', `/api/automations/${encodeURIComponent(a.id)}/run`, { as: ME }).then(() => { flash(t('automationsPage.ran')); load(); })
+    .catch((e) => flash(t('automationsPage.runFail', { message: e.message })));
 
   // agent별 묶음 (이름 순) · 소속 없음은 맨 끝
   const groups = [];
   for (const a of list || []) {
     const k = a.agentId || '';
     let g = groups.find((x) => x.k === k);
-    if (!g) groups.push((g = { k, name: k ? nameOf(k) : '소속 없음', items: [] }));
+    if (!g) groups.push((g = { k, name: k ? nameOf(k) : t('automationsPage.noGroup'), items: [] }));
     g.items.push(a);
   }
   groups.sort((x, y) => (!x.k - !y.k) || x.name.localeCompare(y.name));
@@ -46,7 +47,7 @@ export default function AutomationsPage({ ME, flash, stOf = () => ({ s: '' }), n
             {g.items.map((a) => <Row key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggle(a)} onRun={() => run(a)} menu={menuOf(autoItem(a, ME, onOpenAuto))} />)}
           </section>
         ))}
-        {list && !list.length && <div className="aw-muted" data-autos-empty>Automation 없음</div>}
+        {list && !list.length && <div className="aw-muted" data-autos-empty>{t('automationsPage.empty')}</div>}
       </div>
     </div>
   );
@@ -55,20 +56,20 @@ export default function AutomationsPage({ ME, flash, stOf = () => ({ s: '' }), n
 // 한 줄. 점 = 상태판과 같은 autoState (agent 페이지 줄과 같음) · 상태 글 = 꺼짐 · 실행 중 · 마지막 실행 시각
 function Row({ a, st, onOpen, onToggle, onRun, menu }) {
   const stop = (e) => e.stopPropagation();
-  const k = !a.enabled ? 'off' : st?.s === 'working' ? 'running' : a.lastRun?.at ? 'last' : '';
-  const text = { off: '꺼짐', running: '실행 중', last: a.lastRun?.at && `마지막 ${when(a.lastRun.at)}` }[k];
+  const k = !a.enabled ? 'off' : st?.s === 'working' ? 'running' : a.runs?.[0]?.at ? 'last' : '';
+  const text = { off: t('common.off'), running: t('automationsPage.row.running'), last: a.runs?.[0]?.at && t('automationsPage.row.last', { when: when(a.runs[0].at) }) }[k];
   return (
     <div className={`aup-row ${a.enabled ? '' : 'off'}`} data-autos-row={a.id} role="button" tabIndex={0} {...menu}
       onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }}>
       <span className="aup-ic"><IconClock size={15} /></span>
       <span className="aup-main">
         <span className="aup-name">{a.title}</span>
-        <span className="aup-meta" data-auto-when>{whenText(a.when)}{a.nextAt && <span title="다음 실행"> · 다음 {when(a.nextAt)}</span>}</span>
+        <span className="aup-meta" data-auto-when>{whenText(a.when)}{a.nextAt && <span title={t('automationsPage.row.nextRunTip')}>{t('automationsPage.row.nextPrefix', { when: when(a.nextAt) })}</span>}</span>
       </span>
       <StatusMark st={st} tip={st?.s ? tipOf(st) : undefined} />
       {k && <span className={`aup-st ${k}`} data-autos-st={k}>{text}</span>}
-      <button className="ib ag-act" title="지금 실행" aria-label="지금 실행" data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
-      <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? '켜짐' : '꺼짐'} data-auto-sw
+      <button className="ib ag-act" title={t('common.runNow')} aria-label={t('common.runNow')} data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
+      <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? t('common.on') : t('common.off')} data-auto-sw
         onClick={(e) => { stop(e); onToggle(); }} />
     </div>
   );

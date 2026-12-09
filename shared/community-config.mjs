@@ -4,3 +4,6 @@
 export const COMMUNITY = { url: 'https://ckqvkzeugpkrpqqxfnyw.supabase.co', anonKey: 'sb_publishable_N2T5crqI7BDqFumSQ-URZg_kRT17_dn' }; // anonKey = 공개 키 (sb_publishable_… 또는 옛 anon JWT)
 // 새 버전 알림 (server/update.mjs): GitHub Releases 저장소 '주인/저장소'. 비우면 확인 안 함. 환경변수 ACORA_RELEASES_REPO가 우선
 export const RELEASES = { repo: 'easilyidentified/acora' };
+// 익명 사용 통계 (PostHog, docs/specs/telemetry-v0.md). key = 공개 프로젝트 키(phc_…, 쓰기 전용). 비우면 보내지 않음. 켜짐 판단 = desktop/main.cjs 한 곳 (shared/telemetry.cjs decide)
+//   시험: 환경변수 ACORA_TELEMETRY_HOST · ACORA_TELEMETRY_KEY가 우선 (설치본은 지움)
+export const TELEMETRY = { host: 'https://us.i.posthog.com', key: 'phc_xG5UjC84c3JpNEhSiFKsHCDdEVDaGuhjGAEDdAXhJjGo' }; // PostHog 프로젝트 토큰 (보내기 전용·공개 앱용, 마케팅 사이트와 같은 프로젝트)

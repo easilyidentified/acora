@@ -37,23 +37,28 @@ export function claudeHooks(items, url) {
   return out;
 }
 // 대화 하나에 넣을 Claude 설정 (--settings)
-export function claudeSettings({ rules, hooks = [], hookUrl = '', dataDir, home }) {
+//   memoryDir = 그 agent 메모리 폴더 → autoMemoryDirectory (v18: 넣는 양·쓰기·정리는 Claude Code. 없으면 bin.mjs spawnClaude가 메모리를 끔)
+export function claudeSettings({ rules, hooks = [], hookUrl = '', dataDir, home, memoryDir }) {
   const x = (r) => expandRule(r, { dataDir, home });
-  return { permissions: { allow: rules.allow.map(x), ask: rules.ask.map(x), deny: rules.deny.map(x) }, ...(hooks.length && hookUrl ? { hooks: claudeHooks(hooks, hookUrl) } : {}) };
+  return { permissions: { allow: rules.allow.map(x), ask: rules.ask.map(x), deny: rules.deny.map(x) }, ...(hooks.length && hookUrl ? { hooks: claudeHooks(hooks, hookUrl) } : {}),
+    ...(memoryDir ? { autoMemoryDirectory: memoryDir.split(path.sep).join('/') } : {}) };
 }
 // 훅 답 (Claude http 훅 응답 모양). h = hookDecision 결과 (없으면 {} = 의견 없음)
 export const hookAnswer = (h) => (h ? { hookSpecificOutput: { hookEventName: h.event, permissionDecision: h.decision, permissionDecisionReason: h.reason || `Acora 훅 규칙 (${h.decision})` } } : {});
 
-// caps.forSession() 묶음 → { args, env, skillsRoot, mcpNames(Acora가 넣은 MCP 서버 이름) }. appTools = 앱 도구가 있음 (acora sdk 서버를 넣음)
-export function capsArgs(c, { appTools, port }) {
-  const rules = appTools ? { ...c.rules, deny: [...c.rules.deny, ...REPLACED_BUILTINS] } : c.rules;
-  const s = claudeSettings({ rules, hooks: c.hooks, hookUrl: `http://127.0.0.1:${port}${HOOK_PATH}`, dataDir: c.dataDir, home: c.home });
+// caps 묶음의 MCP 서버 → { args(--mcp-config), mcpNames }. 대화 세션(capsArgs)과 커넥터 부르기 세션(session.mjs toolArgv)이 이것 하나로 만듦 (같은 MCP를 봄)
+export function mcpArgs(c, { appTools }) {
   const servers = { ...(appTools ? { [ACORA_MCP]: ACORA_SDK } : {}), ...c.mcp };
-  const args = [];
-  if (Object.keys(servers).length) args.push('--mcp-config', c.argFile('mcp', JSON.stringify({ mcpServers: servers })));
+  return { args: Object.keys(servers).length ? ['--mcp-config', c.argFile('mcp', JSON.stringify({ mcpServers: servers }))] : [], mcpNames: Object.keys(servers) };
+}
+// caps.forSession() 묶음 → { args, env, skillsRoot, mcpNames(Acora가 넣은 MCP 서버 이름) }. appTools = 앱 도구가 있음 (acora sdk 서버를 넣음)
+export function capsArgs(c, { appTools, port, memoryDir }) {
+  const rules = appTools ? { ...c.rules, deny: [...c.rules.deny, ...REPLACED_BUILTINS] } : c.rules;
+  const s = claudeSettings({ rules, hooks: c.hooks, hookUrl: `http://127.0.0.1:${port}${HOOK_PATH}`, dataDir: c.dataDir, home: c.home, memoryDir });
+  const m = mcpArgs(c, { appTools }), args = [...m.args];
   args.push('--settings', c.argFile('settings', JSON.stringify(s)));
   const sk = c.skills ? c.skills(SKILLS_SUB) : null; if (sk) args.push('--add-dir', sk);
-  return { args, env: s.hooks ? { [HOOK_ENV]: c.hookToken } : {}, skillsRoot: sk, mcpNames: Object.keys(servers) };
+  return { args, env: s.hooks ? { [HOOK_ENV]: c.hookToken } : {}, skillsRoot: sk, mcpNames: m.mcpNames };
 }
 
 // ---------- 켜기 칸 (12-02 R9, 번역기 options) ----------
@@ -71,7 +76,7 @@ export const sessionArgv = (args = [], mode) => ['-p', '--output-format', 'strea
 
 // 공통 약속 start(opts) → { argv, env, skillsRoot, mcpNames }. sid = 새 세션 id 또는 이어 갈 id
 export function buildArgv(o, { sid, resumed, port }) {
-  const c = capsArgs(o.caps, { appTools: !!o.appTools, port }); // caps 없으면 오류 (닫힌 쪽, session.mjs도 먼저 막음)
+  const c = capsArgs(o.caps, { appTools: !!o.appTools, port, memoryDir: o.memoryDir }); // caps 없으면 오류 (닫힌 쪽, session.mjs도 먼저 막음)
   const args = ['--append-system-prompt', o.system || '', '--include-partial-messages', '--forward-subagent-text', ...c.args]; // 부분 답(stream_event) → text {delta}
   // --forward-subagent-text (12-01 E, 2.1.333 확인): 하위 agent의 글·생각도 stream으로 (안 켜면 도구 호출·결과만). 채팅 옆 패널 Sub Agent 대화의 원본 = 이 stream 하나
   for (const d of o.addDirs || []) args.push('--add-dir', d);

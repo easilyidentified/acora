@@ -12,6 +12,7 @@ markRoot(); window.addEventListener('DOMContentLoaded', markRoot);
 let onInstall = null; // 설치 진행 알림을 받을 곳 하나 (화면을 다시 그려도 듣는 곳이 쌓이지 않게)
 ipcRenderer.on('acora:engines:install-state', (_e, id, st) => { if (onInstall) onInstall(String(id), st); });
 const engines = {
+  texts: () => ipcRenderer.invoke('acora:texts'), // 첫 실행 창의 글 (지금 언어)
   status: () => ipcRenderer.invoke('acora:engines:status'),
   recheck: () => ipcRenderer.invoke('acora:engines:recheck'),
   install: (id) => ipcRenderer.invoke('acora:engines:install', String(id)), // 이미 설치 중이면 그 설치의 상태를 돌려줌

@@ -29,6 +29,13 @@
 /* 본문 */
 .ap-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 20px 16px; }
 .ap-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+/* v18 메모리 파일 줄: 목차(MEMORY.md) 맨 앞 → 주제 파일. 넘치면 가로로 넘김 */
+.ap-mfiles { flex: none; display: flex; align-items: center; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.ap-mfile { flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-mfile:hover:not(:disabled) { color: var(--text); background: var(--surface); }
+.ap-mfile.on { color: var(--text); border-color: var(--border-2); background: var(--surface); }
+.ap-mfile:disabled { opacity: .45; cursor: default; }
+.ap-mopen { flex: none; margin-left: auto; height: 26px; width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .ap-ta { flex: 1; min-height: 0; width: 100%; resize: none; padding: 10px 12px; border: 1px solid var(--border-2); background: var(--surface); color: var(--text); border-radius: var(--r-md); font: 13px/1.6 var(--font); outline: none; }
 .ap-ta:focus { border-color: var(--accent-line); }
 .ap-md { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.6; }

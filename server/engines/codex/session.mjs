@@ -9,6 +9,7 @@ import { resolveMode } from '../engine.mjs';
 import { mcpHttpOpen } from '../mcp.mjs';
 import { mcpIdentity, AGENT_TEXT_MAX, agentText, agentTool, agentResult } from '../tools.mjs';
 import { hookDecision } from '../../capabilities.mjs';
+import { t } from '../../../shared/i18n/index.mjs';
 
 // 셸 명령 → 공통 도구 이름 (PowerShell로 시작하면 PowerShell, 그 밖은 Bash)
 const shellName = (cmd) => (/^\s*"?(?:[^"\s]*[\\/])?(?:powershell|pwsh)(?:\.exe)?"?(?:\s|$)/i.test(String(cmd || '')) ? 'PowerShell' : 'Bash');
@@ -140,20 +141,20 @@ export function request(m, st, h) {
     const net = p.networkApprovalContext, command = String(p.command || (net ? `network ${net.protocol || ''} ${net.host || ''}`.trim() : '')), tool = shellName(command);
     const can = !Array.isArray(p.availableDecisions) || p.availableDecisions.some((d) => d === 'acceptForSession'), am = Array.isArray(p.proposedExecpolicyAmendment) && p.proposedExecpolicyAmendment.length ? p.proposedExecpolicyAmendment.map(String) : null;
     askOr('command', tool, { command, ...(p.cwd ? { cwd: p.cwd } : {}), ...(p.reason ? { description: String(p.reason) } : {}) }, { command },
-      am ? { label: `${tool}(${am.join(' ')} …)`, opaque: { acceptWithExecpolicyAmendment: { execpolicy_amendment: am } } } : can ? { label: '이 대화에서 같은 명령', opaque: 'acceptForSession' } : null);
+      am ? { label: `${tool}(${am.join(' ')} …)`, opaque: { acceptWithExecpolicyAmendment: { execpolicy_amendment: am } } } : can ? { label: t('codexSession.allow.sameCommand'), opaque: 'acceptForSession' } : null);
     return;
   }
   if (m.method === 'item/fileChange/requestApproval') { // 요청에 경로·내용이 없음 → 앞서 온 item/started fileChange에서 (itemId)
     const cs = changesOf(st.items.get(p.itemId)), tool = fileTool(cs);
     askOr('file', tool, { file_path: cs[0]?.path || String(p.grantRoot || ''), changes: cs, ...(p.reason ? { description: String(p.reason) } : {}) }, { paths: cs.map((c) => c.path) },
-      { label: p.grantRoot ? `폴더 ${p.grantRoot}` : '이 대화에서 파일 수정', opaque: 'acceptForSession' });
+      { label: p.grantRoot ? t('codexSession.allow.folder', { grantRoot: p.grantRoot }) : t('codexSession.allow.fileEdit'), opaque: 'acceptForSession' });
     return;
   }
   if (m.method === 'mcpServer/elicitation/request') {
     const meta = p._meta || {}, plain = !p.requestedSchema?.properties || !Object.keys(p.requestedSchema.properties).length;
     if (meta.codex_approval_kind !== 'mcp_tool_call' || !plain) { h.reply(m.id, { action: 'decline', content: null, _meta: null }); return; } // 사람이 채울 폼 = 못 보여 줌
     const name = mcpName(p.serverName, meta.tool_name || 'tool'), persist = [meta.persist].flat().includes('session');
-    askOr('mcp', name, meta.tool_params && typeof meta.tool_params === 'object' ? meta.tool_params : {}, null, persist ? { label: '이 대화에서 이 도구', opaque: { persist: 'session' } } : null, { mcp: mcpIdentity(name, { server: p.serverName, tool: meta.tool_name || 'tool' }) });
+    askOr('mcp', name, meta.tool_params && typeof meta.tool_params === 'object' ? meta.tool_params : {}, null, persist ? { label: t('codexSession.allow.tool'), opaque: { persist: 'session' } } : null, { mcp: mcpIdentity(name, { server: p.serverName, tool: meta.tool_name || 'tool' }) });
     return;
   }
   if (m.method === 'item/tool/requestUserInput') { // 내장 질문 (plan 모드에서만 모델에 보임) → 질문 카드
@@ -219,7 +220,7 @@ export function startSession(o, ctx) {
     });
     if (resumed) {
       try { const r = await rpc.request('thread/resume', th.resume(s.state.threadId)); if (r.thread?.id !== s.state.threadId) throw new Error('다른 스레드가 열림'); return r; } catch (e) {
-        if (/already has an active writer/i.test(e.message)) throw stopErr('이 대화가 다른 Codex 창에서 열려 있어요. 그 창을 닫고 다시 보내 주세요.', true);
+        if (/already has an active writer/i.test(e.message)) throw stopErr(t('codexSession.err.writerActive'), true);
         if (!/no rollout found/i.test(e.message)) throw e; // 저장 안 된 스레드(첫 턴 전) = 새 스레드로
       }
     }

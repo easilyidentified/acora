@@ -126,7 +126,7 @@ await until(`document.querySelector('${AR} [data-auto-sw]')?.getAttribute('aria-
 await click(`${AR} [data-auto-sw]`);
 let on7 = null; for (let i = 0; i < 40 && !on7; i++) { if ((await auto7())?.enabled === true) on7 = true; else await sleep(200); }
 await click(`${AR} [data-auto-run]`);
-let ran7 = null; for (let i = 0; i < 40 && !ran7; i++) { const x = await auto7(); if (x?.lastRun?.at) ran7 = x.lastRun; else await sleep(200); }
+let ran7 = null; for (let i = 0; i < 40 && !ran7; i++) { const x = await auto7(); if (x?.runs?.[0]?.at) ran7 = x.runs[0]; else await sleep(200); }
 await collect();
 const bare = writes.filter((w) => !w.ui);
 r.B7_사람전용_쓰기_봇루틴_agent켜기_지금실행 = ap7 === 200 && au7?.enabled === true && !!rtOn && !!off7 && !!rtOff && !!on7 && !!ran7 && writes.length >= 3 && !bare.length;

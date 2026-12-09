@@ -2,8 +2,9 @@
 // 그림 d = { nodes, edges } (React Flow 모양 그대로: node {id, type, position, measured?, selected?, data:{node}} · edge {id, source, sourceHandle, target, ...})
 // 모든 동작 = 순수 함수 (d, ...) → 새 d. 바뀐 게 없으면 같은 d를 돌려줌 (되돌리기 기록 안 함). 새로 만든 노드는 골라 둠 (selected)
 // 되돌리기 기록: 초안(dkey)마다 하나 (두 보기가 같이 씀) · 글자 입력만 같은 노드면 잠깐 동안 한 번으로 묶음 (확인 깃발·항목 종류·줄 지우기는 따로) · 끌기(노드·꺾는 점)는 놓을 때 한 번 · 화살표 키 옮기기는 잠깐 사이 한 번
+import { t } from '../../shared/i18n/index.mjs';
 export const ARROW = { type: 'arrowclosed', width: 36, height: 36, markerUnits: 'userSpaceOnUse' }; // Track D 화살촉 (MarkerType.ArrowClosed)
-export const PORT_LABEL = { yes: '맞음', no: '아님' };
+export const PORT_LABEL = { yes: t('planOps.portLabel.yes'), no: t('planOps.portLabel.no') };
 const GX = 70, GY = 40; // 노드 사이 띄움 (가로·세로)
 
 export const newId = () => `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;

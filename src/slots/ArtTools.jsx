@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { IconChat, IconExpand, IconOpen, IconSend, IconShrink, IconX } from './icons.jsx';
 import './artifactView.css';
+import { t } from '../../shared/i18n/index.mjs';
 
 /**
  * 아티팩트 도구 줄 부품 하나 (12-02 R6): 저장본 탭(DashboardTab) · 대화 옆 아티팩트 창 · 대화 속 블록(ArtifactBlock)이 같이 씀 (따로 그리지 않음)
@@ -16,14 +17,14 @@ const I = ({ size = 14, children }) => (
 export const IconMemo = (p) => <I {...p}><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" /><polyline points="20 15 15 15 15 20" /><line x1="8" y1="9" x2="16" y2="9" /><line x1="8" y1="12.5" x2="12" y2="12.5" /></I>;
 
 // out·close = 누르면 할 일 · big·memo·fix = {on, toggle, tip?} (big = 같은 창을 화면 가운데 크게, v10 C) · outTip = out 툴팁 (바깥 주소 = '기본 브라우저에서 열기')
-export function ArtTools({ big, out, outTip = '기본 앱에서 보기', memo, fix, close }) {
+export function ArtTools({ big, out, outTip = t('artTools.viewDefaultApp'), memo, fix, close }) {
   const b = 'ib db-ib';
   return <>
-    {big && <button className={b} data-art-big aria-pressed={!!big.on} title={big.on ? '원래 크기 (Esc)' : '크게 보기'} aria-label={big.on ? '원래 크기' : '크게 보기'} onClick={big.toggle}>{big.on ? <IconShrink size={15} /> : <IconExpand size={15} />}</button>}
+    {big && <button className={b} data-art-big aria-pressed={!!big.on} title={big.on ? t('artTools.originalSizeTitle') : t('common.expand')} aria-label={big.on ? t('artTools.originalSizeLabel') : t('common.expand')} onClick={big.toggle}>{big.on ? <IconShrink size={15} /> : <IconExpand size={15} />}</button>}
     {out && <button className={`${b} av-out`} data-open-out title={outTip} aria-label={outTip} onClick={out}><IconOpen size={15} /></button>}
-    {memo && <button className={b} data-memo-toggle aria-pressed={!!memo.on} title="메모 · 화면에서 요소를 눌러 고름" aria-label="메모" onClick={memo.toggle}><IconMemo size={15} /></button>}
-    {fix && <button className={b} data-panel-toggle aria-expanded={!!fix.on} title={fix.tip || (fix.on ? 'AI 패널 접기' : 'AI 패널 열기')} aria-label="AI 패널" onClick={fix.toggle}><IconChat size={15} /></button>}
-    {close && <button className={b} data-art-close title="닫기" aria-label="닫기" onClick={close}><IconX size={15} /></button>}
+    {memo && <button className={b} data-memo-toggle aria-pressed={!!memo.on} title={t('artTools.memoTitle')} aria-label={t('artTools.memoLabel')} onClick={memo.toggle}><IconMemo size={15} /></button>}
+    {fix && <button className={b} data-panel-toggle aria-expanded={!!fix.on} title={fix.tip || (fix.on ? t('artTools.collapseAiPanel') : t('artTools.openAiPanel'))} aria-label={t('artTools.aiPanelLabel')} onClick={fix.toggle}><IconChat size={15} /></button>}
+    {close && <button className={b} data-art-close title={t('common.close')} aria-label={t('common.close')} onClick={close}><IconX size={15} /></button>}
   </>;
 }
 
@@ -51,7 +52,7 @@ export function usePick(frame, on, onEsc, again) {
   return { pick, clear };
 }
 
-export const memoText = (pick, note) => `이 부분(${[pick.text && `"${pick.text}"`, pick.path].filter(Boolean).join(' · ') || '고른 요소'}): ${note}`;
+export const memoText = (pick, note) => t('artTools.memoText', { v: [pick.text && `"${pick.text}"`, pick.path].filter(Boolean).join(' · ') || t('artTools.selectedElement'), note });
 
 // 고른 요소 + 메모 입력. onSend(note) → Promise (보낸 뒤 닫는 것은 부르는 쪽) · onCancel = 고른 것 지움 · onEsc = 메모 끄기
 export function MemoBox({ pick, onSend, onCancel, onEsc }) {
@@ -62,16 +63,16 @@ export function MemoBox({ pick, onSend, onCancel, onEsc }) {
     <div className="av-memo" data-memo-box>
       <div className="av-memo-t" data-memo-target title={pick.path}>{pick.text || pick.path}</div>
       <div className="av-memo-row">
-        <input data-memo-input autoFocus value={note} maxLength={2000} placeholder="메모" onChange={(e) => setNote(e.target.value)}
+        <input data-memo-input autoFocus value={note} maxLength={2000} placeholder={t('artTools.memoLabel')} onChange={(e) => setNote(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape') onEsc(); if (e.key === 'Enter' && !e.nativeEvent.isComposing) send(); }} />
-        <button className="aw-send" data-memo-send aria-label="AI에게 보내기" title="AI에게 보내기" disabled={!note.trim()} onClick={send}><IconSend size={14} /></button>
-        <button className="ib db-ib" data-memo-cancel aria-label="취소" title="취소 (Esc)" onClick={onCancel}><IconX size={14} /></button>
+        <button className="aw-send" data-memo-send aria-label={t('artTools.sendToAi')} title={t('artTools.sendToAi')} disabled={!note.trim()} onClick={send}><IconSend size={14} /></button>
+        <button className="ib db-ib" data-memo-cancel aria-label={t('common.cancel')} title={t('artTools.cancelEsc')} onClick={onCancel}><IconX size={14} /></button>
       </div>
     </div>
   );
 }
 
 export function openOut(url, flash) {
-  if (typeof window.acoraDesktop?.openArtifact === 'function') window.acoraDesktop.openArtifact(url).catch((e) => flash?.(`열지 못했어요 (${e.message})`));
+  if (typeof window.acoraDesktop?.openArtifact === 'function') window.acoraDesktop.openArtifact(url).catch((e) => flash?.(t('artTools.openFail', { message: e.message })));
   else window.open(url, '_blank', 'noopener');
 }

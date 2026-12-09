@@ -3,6 +3,7 @@
 // Q1 질문 기록(questions·what) + 사람만 + 답 검증(400) · Q2 답 → ask_user 결과 answers (여러 개 쉼표·직접 입력) → 기록 answered + 다시 읽어도 남음
 // (옛 Q3 연결도 Automation 단계 질문 거절은 11-28 제거) · Q4 질문 카드는 IDLE_MS가 지나도 안 끝남 (v6 U7h)
 // Q5 wait(분) 지남 → expired + '주인이 n분 동안 답하지 않음', 늦은 답 409 · Q6 양식 질문 (기록 form·답 = 칸 key → AI에는 칸 이름) · Q7 양식 형식 오류 → 도구 오류 글 (카드 없음)
+// Q8 (12-06) 긴 양식 제목 그대로 카드에 · 질문 5개 → 도구 오류 (말없이 버리지 않음, 카드 없음)
 // 사용: node tests/question_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -95,6 +96,15 @@ try {
   await api('POST', `/api/convs/${c7.id}/messages`, { as: ME, text: 'MCP:ask_form7 조건 받아' });
   const r7 = await agentReply(c7.id, /앱 도구 결과:/);
   log('Q7 양식 형식 오류 → 도구 오류 · 카드 없음', !!r7 && r7.text.includes('양식 형식 오류: 양식 칸은 6개까지 (지금 7개)') && !(await convMsgs(c7.id)).approvals?.length, r7?.text);
+
+  // Q8 긴 제목 그대로 · 질문 5개 → 도구 오류
+  const c8 = (await api('POST', '/api/convs', { as: ME })).body.conv;
+  await api('POST', `/api/convs/${c8.id}/messages`, { as: ME, text: 'MCP:ask_formlong 조건 받아' });
+  const q8 = await pendingQ(c8.id);
+  const c9 = (await api('POST', '/api/convs', { as: ME })).body.conv;
+  await api('POST', `/api/convs/${c9.id}/messages`, { as: ME, text: 'MCP:ask_q5 물어봐' });
+  const r9 = await agentReply(c9.id, /앱 도구 결과:/);
+  log('Q8 긴 양식 제목 안 자름 · 질문 5개 → 도구 오류', q8?.form?.title.endsWith('등기부 열람(700원)뿐입니다.') && q8.what === q8.form.title && !!r9 && r9.text.includes('질문은 4개까지 (지금 5개)') && !(await convMsgs(c9.id)).approvals?.length, `${q8?.form?.title} | ${r9?.text}`);
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {
