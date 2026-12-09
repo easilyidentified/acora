@@ -10,7 +10,7 @@ if (!process.argv[2]) throw new Error('사용: node build/export-public.mjs <대
 if (fs.existsSync(OUT) && fs.readdirSync(OUT).length) throw new Error('대상 폴더가 비어 있지 않음: ' + OUT);
 const KEEP = [/^\.github\/workflows\//, /^src\//, /^server\//, /^shared\//, /^desktop\//, /^public\//, /^blocks\//, /^apps\//, /^workflows\//, /^supabase\//, /^build\//, /^tests\//, /^docs\/specs\//, /^docs\/apps\//, /^docs\/readme\//,
   /^(server\.mjs|index\.html|vite\.config\.mjs|package\.json|package-lock\.json|\.gitignore|LICENSE|SECURITY\.md|TRADEMARKS\.md|THIRD-PARTY-NOTICES\.md)$/];
-const DROP = [/^docs\/specs\/batch-/, /^docs\/specs\/wf-measure-/, /^docs\/specs\/remote-runner-/, /(^|\/)\.claude\//, /(^|\/)\.impeccable\//, /\.cmd$/];
+const DROP = [/^docs\/specs\/telemetry-/, /^docs\/specs\/batch-/, /^docs\/specs\/wf-measure-/, /^docs\/specs\/remote-runner-/, /(^|\/)\.claude\//, /(^|\/)\.impeccable\//, /\.cmd$/];
 const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean)
   .concat(['LICENSE', 'SECURITY.md', 'TRADEMARKS.md', 'THIRD-PARTY-NOTICES.md'].filter((f) => fs.existsSync(path.join(ROOT, f))));
 const picked = [...new Set(files)].filter((f) => KEEP.some((r) => r.test(f)) && !DROP.some((r) => r.test(f)) && fs.existsSync(path.join(ROOT, f)));
