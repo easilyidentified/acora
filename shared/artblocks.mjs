@@ -1,13 +1,13 @@
 // 대화 답 글 → 조각 나누기 원본 하나 (12-02 R6): 화면(src/slots/ChatMessage.jsx 그림·패널 key `${글 id}:${i}`)과 서버(메시지 속 아티팩트 raw 길 …/art/:i/raw)가 같은 i를 씀
 // 글 → [{ md }, { art: { title, html, display?, id? } }, { wg: JSON 글 }, { ui: 글 }] · id = 블록 정체 (v10 C5, Claude 아티팩트 identifier와 같은 방식: 같은 id = 같은 아티팩트의 새 판) (다른 코드 펜스 안의 ```artifact·```widget 은 건드리지 않음)
 export function splitArtifacts(text) {
-  const out = [], lines = String(text || '').split('\n');
+  const out = [], lines = String(text || '').split(/\r?\n/); // CRLF 글도 같은 줄로 (v19 A8-1: 여는 줄·닫는 줄 끝의 \r 때문에 블록이 안 열리거나 안 닫히던 것)
   let md = [], fence = null, art = null;
   const flush = () => { if (md.length) { out.push({ md: md.join('\n') }); md = []; } };
   const close = (a) => (a.ui ? { ui: a.body.join('\n') } : a.widget ? { wg: a.body.join('\n') } : { art: { title: a.title, html: a.body.join('\n'), ...(a.display ? { display: a.display } : {}), ...(a.id ? { id: a.id } : {}) } });
   for (const line of lines) {
     if (art) {
-      if (new RegExp(`^ {0,3}${art.mark[0] === '`' ? '`' : '~'}{${art.mark.length},}\s*$`).test(line)) { out.push(close(art)); art = null; }
+      if (new RegExp(`^ {0,3}${art.mark[0] === '`' ? '`' : '~'}{${art.mark.length},}\\s*$`).test(line)) { out.push(close(art)); art = null; }
       else art.body.push(line);
       continue;
     }

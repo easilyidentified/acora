@@ -116,7 +116,7 @@ function openLogin(bin) {
 function setup() {
   let bin = null; // 마지막으로 찾은 위치 (status가 정함)
   return {
-    id: 'codex', label: 'Codex (GPT)', mark: 'G', docsUrl: DOCS_URL,
+    id: 'codex', label: 'Codex (GPT)', mark: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>', docsUrl: DOCS_URL, // mark = 줄 아이콘 (시안 v3 EngineRow: 육각형)
     find: findCodex,
     async status() {
       bin = await findCodex();

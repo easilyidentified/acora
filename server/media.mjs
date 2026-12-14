@@ -7,10 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { safeGet } from './netguard.mjs';
+import { WF_FILES } from '../shared/wfpack.mjs';
 
 export const MEDIA_MAX = 5 * 1024 * 1024; // 한 장 5MB
 export const MEDIA_RATE = { n: 24, ms: 10 * 60 * 1000 }; // 한 대화 세션에서 10분에 24장 (규격 "한 답 24장"의 근사: 도구는 차례 경계를 모름)
-const TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+const TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif' };
 const ID_RE = /^m[0-9a-z]{6,20}$/;
 // 파일 앞 바이트로 그림 형식 판정 (확장자·서버가 보낸 형식은 믿지 않음). SVG는 스크립트를 품을 수 있어 받지 않음
 export function sniffImage(b) {
@@ -19,12 +20,13 @@ export function sniffImage(b) {
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
   if (b.toString('ascii', 0, 4) === 'GIF8') return 'gif';
   if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  if (b.toString('ascii', 4, 8) === 'ftyp' && /^avi[fs]$/.test(b.toString('ascii', 8, 12))) return 'avif'; // AVIF (ISO 묶음, 큰 상표 avif·avis)
   return null;
 }
 // workflow 소개 파일 판정 (v7 W7 ②·W13): 그림 = 앞 바이트(sniffImage) · 첨부 = 허용 형식(shared/wfpack.mjs WF_FILES)만 + 앞 바이트 확인. zip·SVG·그 밖 = null
 //   pdf = %PDF · xlsx·docx·pptx = 오피스 묶음(PK) · csv = 글 (NUL 없음)
 export function sniffFile(b, ext) {
-  const img = sniffImage(b); if (img) return img;
+  const img = sniffImage(b); if (img) return img in WF_FILES ? img : null; // 그림이어도 허용 형식표에 없는 것(avif)은 받지 않음
   if (!b || !b.length) return null;
   if (ext === 'pdf') return b.toString('ascii', 0, 5) === '%PDF-' ? 'pdf' : null;
   if (['xlsx', 'docx', 'pptx'].includes(ext)) return b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04 ? ext : null;

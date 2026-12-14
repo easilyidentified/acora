@@ -1,0 +1,138 @@
+/* ==========================================================================
+   시안 v3 토큰 (12-12 확정, 원본 docs/mockups/app-v3/src/index.css) — 색의 원본은 여기 하나
+   창 바탕(frame) 위에 둥근 상자(box). 선 대신 밝기. 그림자는 입력칸(늘 떠 있는 것)과 떠 있는 메뉴만
+   테마 = 어두움(기본, data-theme 없음) · 크림(data-theme="light") · 회색(data-theme="light" + data-tone="gray")
+     밝기(light|dark)만 읽는 곳(아티팩트 iframe·바탕화면 창 버튼·차트)은 data-theme 그대로 → 그쪽은 안 바뀜
+   Tailwind·shadcn 연결 = src/app.css (12-13 주인 결정으로 전부 적용, docs/specs/build-v3-tailwind-viz-plan.md)
+   강조색 설정(src/themePrefs.js)은 --a-accent* 를 직접 덮어씀 → 옛 화면·새 화면이 같은 값
+   */
+:root {
+  color-scheme: dark;
+  --a-frame: #171719;
+  --a-box: #212124;
+  --a-raise: #2a2a2e;
+  --a-tint: #26262a;
+  --a-bubble: #2e2e33;
+  --a-chip: #29292d;
+  --a-chip-hover: #313136;
+  --a-sel: #2c2c31;
+  --a-hover: #2a2a2f;
+  --a-edge: rgba(255, 255, 255, .07);
+  --a-line: #313136;
+  --a-off: #36363b;
+  --a-claude: #d29a78;
+  --a-gpt: #86b398;
+  --a-text: #ececef;
+  --a-text-2: #c8c8ce;
+  --a-sub: #95959d;
+  --a-faint: #67676e;
+  --a-accent: #ececef;
+  --a-on-accent: #171719;
+  --a-accent-hover: color-mix(in srgb, var(--a-accent) 86%, var(--a-box));
+  --a-accent-soft: var(--a-sel);
+  --a-accent-line: var(--a-off);
+  --a-ok: #5fcf8f;
+  --a-ok-soft: color-mix(in srgb, var(--a-ok) 14%, var(--a-box));
+  --a-warn: #f2b45a;
+  --a-warn-fill: #f2a33a;
+  --a-warn-soft: color-mix(in srgb, var(--a-warn-fill) 11%, var(--a-box));
+  --a-err: #f2786c;
+  --a-err-soft: color-mix(in srgb, var(--a-err) 13%, var(--a-box));
+  --a-run: #7fa9f0;
+  --a-run-soft: color-mix(in srgb, var(--a-run) 15%, var(--a-box));
+  --a-overlay: rgba(0, 0, 0, .55);
+  --a-shadow-input: 0 0 0 1px var(--a-edge), 0 12px 32px -8px rgba(0, 0, 0, .55);
+  --a-shadow-pop: 0 0 0 1px var(--a-edge), 0 14px 36px -8px rgba(0, 0, 0, .6);
+  --a-shadow-soft: 0 0 0 1px var(--a-edge);
+  /* 모서리 3단 (CLAUDE.md): 8~10 버튼·줄 = --r-ctl·--r-md (설정 '모서리'가 조절) / 12 카드·팝업 = --r-card / 18~22 상자·입력칸 = --r-box. 칩 = 알약 */
+  --r-box: 18px;
+  --r-pill: 999px;
+  /* 떠 있는 것(메뉴·창·툴팁) 하나의 겹침 순서. 옛 떠 있는 것(최대 1005)보다 위, 서로는 나중에 연 것이 위 */
+  --z-float: 1010;
+  /* 움직임 하나 (옆 창 열기 곡선 0.25초, CLAUDE.md) */
+  --ease-snap: cubic-bezier(.2, .7, .2, 1);
+  --d-snap: calc(250ms * var(--m, 1));
+  /* 모서리 4단 기본값: 설정 '모서리'가 덮어씀 (src/themePrefs.js, 기준 r → ×0.75 · 1 · 1.25 · 1.5) */
+  --r-ctl: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-card: 12px;
+}
+
+/* 움직임 정도 하나: --m (0 = 끔 · 1 = 기본 · 1.5 = 느긋하게). 설정 슬라이더가 <html style="--m:…">로 넣음 (src/themePrefs.js)
+   OS '움직임 줄이기' = --m 0 (!important → 슬라이더 값보다 앞섬. 화면 시험도 이 길: CDP prefers-reduced-motion)
+   시간은 @property <time> → 계산된 값이 실제 시간 (src/motion.js가 그대로 읽음)
+   --m-loop = 반복 움직임(진행 점·도는 표시) 배수: 느려지기만 하고(최소 .6) --m 0이면 0 (멈춤) */
+@property --d-fast { syntax: '<time>'; inherits: true; initial-value: 0s; }
+@property --d-mid { syntax: '<time>'; inherits: true; initial-value: 0s; }
+@property --d-slow { syntax: '<time>'; inherits: true; initial-value: 0s; }
+@property --m-loop { syntax: '<number>'; inherits: true; initial-value: 0; }
+:root {
+  --m: 1;
+  --d-fast: calc(120ms * var(--m));
+  --d-mid: calc(200ms * var(--m));
+  --d-slow: calc(280ms * var(--m));
+  --m-loop: calc(max(var(--m), .6) * min(var(--m) * 1000, 1));
+  --e-out: cubic-bezier(.2, 0, 0, 1); /* 들어올 때: 빠르게 시작, 부드럽게 멈춤 (motion.js useRise · Plan 크게 보기) */
+}
+@media (prefers-reduced-motion: reduce) { :root { --m: 0 !important; } }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --a-frame: #f2efe9;
+  --a-box: #fffdf9;
+  --a-raise: #ffffff;
+  --a-tint: #f7f4ee;
+  --a-bubble: #efebe3;
+  --a-chip: #f4f1eb;
+  --a-chip-hover: #ebe7df;
+  --a-sel: #e7e2d8;
+  --a-hover: #ebe7df;
+  --a-edge: rgba(70, 55, 30, .08);
+  --a-line: #ebe6dd;
+  --a-off: #e2ddd3;
+  --a-claude: #c98a66;
+  --a-gpt: #79a58b;
+  --a-text: #2a2722;
+  --a-text-2: #4a463f;
+  --a-sub: #8a847a;
+  --a-faint: #b2aca1;
+  --a-accent: #2a2722;
+  --a-on-accent: #fffdf9;
+  --a-ok: #2f9a5f;
+  --a-ok-soft: #e3f1e7;
+  --a-warn: #9a6512;
+  --a-warn-fill: #f2a33a;
+  --a-warn-soft: #fbf0dc;
+  --a-err: #d4483b;
+  --a-err-soft: #f9e3df;
+  --a-run: #3f7be0;
+  --a-run-soft: #e4ecfa;
+  --a-overlay: rgba(40, 30, 15, .22);
+  --a-shadow-input: 0 0 0 1px var(--a-edge), 0 1px 2px rgba(70, 55, 30, .05), 0 10px 30px -8px rgba(70, 55, 30, .16);
+  --a-shadow-pop: 0 0 0 1px var(--a-edge), 0 12px 32px -8px rgba(70, 55, 30, .18), 0 2px 6px rgba(70, 55, 30, .06);
+  --a-shadow-soft: 0 0 0 1px var(--a-edge), 0 1px 2px rgba(70, 55, 30, .05);
+}
+:root[data-theme="light"][data-tone="gray"] {
+  --a-frame: #eef0f3;
+  --a-box: #ffffff;
+  --a-raise: #ffffff;
+  --a-tint: #f6f7f9;
+  --a-bubble: #eceef2;
+  --a-chip: #f2f3f6;
+  --a-chip-hover: #e8eaee;
+  --a-sel: #e1e4e9;
+  --a-hover: #e7e9ed;
+  --a-edge: rgba(20, 30, 50, .08);
+  --a-line: #eaecf0;
+  --a-off: #dfe2e7;
+  --a-text: #1d1f24;
+  --a-text-2: #41444c;
+  --a-sub: #7a7e87;
+  --a-faint: #a9adb5;
+  --a-accent: #1d1f24;
+  --a-on-accent: #ffffff;
+  --a-overlay: rgba(20, 30, 50, .22);
+  --a-shadow-input: 0 0 0 1px var(--a-edge), 0 1px 2px rgba(20, 30, 50, .05), 0 10px 30px -8px rgba(20, 30, 50, .14);
+  --a-shadow-pop: 0 0 0 1px var(--a-edge), 0 12px 32px -8px rgba(20, 30, 50, .16), 0 2px 6px rgba(20, 30, 50, .06);
+  --a-shadow-soft: 0 0 0 1px var(--a-edge), 0 1px 2px rgba(20, 30, 50, .05);
+}

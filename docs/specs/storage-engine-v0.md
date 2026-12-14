@@ -30,12 +30,13 @@
       agent.json          { schema, id, name, role, engine?, model?, effort?, permissionMode?, createdAt }
       지침.md              agent 지침 원본 (Acora가 대화마다 넣어 줌)
       memory\             agent 메모리 (Markdown)
-      workflows\
+      automations\       (v19 B2 전 이름 = workflows. 시작 때 옮김, 버전 agent 3 · state 4)
         <이름>.json        workflow 하나 = 파일 하나. 시작점에 when이 있으면 Automation (켜짐·마지막 실행은 앱 내부 상태)
       artifacts\
         <이름>\           index.html · data.json · meta.json
       files\              agent 작업 폴더 (엔진의 작업 위치 cwd). 만든 보고서·엑셀이 여기 남음
-  workflows\              agent에 속하지 않은 workflow (Workflows 화면·Community에서 받은 것)
+  automations\            agent에 속하지 않은 Automation workflow (v19 B2 전 이름 = workflows)
+  artifacts\              agent에 속하지 않은 아티팩트 = 기본 비서가 저장한 것 (v19 B2, 짜임은 agent 폴더 안과 같음)
 ```
 
 - id는 `agent.json` 안에 고정. 폴더 이름은 표시 이름 (이름을 바꾸면 폴더도 바꿈, 대화는 id로 참조)

@@ -3,12 +3,15 @@
 // W3 같은 내용 다시 씀 = 알림 없음 · W4 이름 바꿔 폴더 옮김 → 새 경로에서 고쳐도 같은 id · W5 /conv 길 없음(404)
 // W6 앱 도구: artifact_read 첫 줄 = 판·파일 경로
 // W7 (12-07) 덮어쓰기 = 판(base) 필수: 없음 400 BASE_REQUIRED · 다름 409 ARTIFACT_CHANGED(지금 판) · 파일을 밖에서 바꾼 직후 옛 판 = 거절 (감시가 늦어도) · 맞으면 저장 · 새로 만들기는 판 없음 · artifact_save convId = 사람이 여는 대화일 때만 (Automation 실행 대화·Bots = 없음)
+// v19 B2 폴더 실시간 반영 (HOME 감시 하나): W8 기본 비서 저장 = agent 없는 아티팩트 (HOME\artifacts) · 전체 목록 · 데이터 칸 · W9 손으로 폴더 복사 → 1초 안에 목록 (새 id) · 지우면 사라짐
+// W10 Automation json을 손으로 넣음 = 꺼진 Automation · 손으로 고침 = 반영 · 지움 = 기록은 남고 workflow 없음 · W11 앱 자신의 쓰기는 ARTIFACTS_UPDATED 없음 · W12 감시가 죽으면 다시 걺 (서버 없이)
 // 사용: node tests/artifact_watch_api.mjs
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
 import { seedStore, artifactDirOf } from './seed.mjs';
 import { createAppTools } from '../server/agents/apptools.mjs';
 import { artRev } from '../server/agents/projects.mjs';
+import { watchHome } from '../server/artwatch.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -88,8 +91,73 @@ try {
     noBase.status === 400 && noBase.body.error === 'BASE_REQUIRED' && wrong.status === 409 && wrong.body.error === 'ARTIFACT_CHANGED' && wrong.body.reason === r0
     && stale.status === 409 && stale.body.reason === r1 && okSave.status === 201 && fs.readFileSync(file(), 'utf8') === '<h1>맞는 판</h1>' && newOne.status === 201,
     JSON.stringify({ noBase: [noBase.status, noBase.body.error], wrong: [wrong.status, wrong.body.reason, r0], stale: [stale.status, stale.body.reason, r1], ok: okSave.status, nw: newOne.status }));
+
+  // ---------- v19 B2 ----------
+  const HOME = path.join(DIR, 'home'), allArts = async () => (await api('GET', `/api/dashboards?${Q}`)).body.dashboards || [], autos = async () => (await api('GET', `/api/automations?${Q}`)).body.automations || [];
+  const typeN = (t) => events.filter((e) => e.type === t).length;
+  const within = async (ms, fn) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return Date.now() - t0; if (Date.now() - t0 > ms) return -1; await sleep(50); } };
+  // W8 기본 비서 저장 (agent 없음) = HOME\artifacts\<제목> · 전체 목록에 agent 것과 함께 · 보기·데이터 칸·덮어쓰기 같은 길
+  const up0 = typeN('ARTIFACTS_UPDATED');
+  const hs = await api('POST', '/api/dashboards', { as: ME, kind: 'html', title: '비서 메모', html: '<h1>비서</h1>' }), hid = hs.body.dashboard?.id;
+  const hdir = path.join(HOME, 'artifacts', '비서 메모'), all8 = await allArts(), one8 = all8.find((x) => x.id === hid);
+  const raw8 = await (await fetch(`${BASE}/api/dashboards/${hid}/raw?${Q}`)).text(), dw8 = await api('POST', `/api/dashboards/${hid}/data`, { as: ME, op: 'add', row: { t: '하나' } }), dr8 = await api('GET', `/api/dashboards/${hid}/data?${Q}`);
+  const ow8 = await api('POST', '/api/dashboards', { as: ME, kind: 'html', id: hid, base: artRev('<h1>비서</h1>'), html: '<h1>비서 둘</h1>' });
+  log('W8 기본 비서 저장 = agent 없는 아티팩트', hs.status === 201 && fs.existsSync(path.join(hdir, 'meta.json')) && fs.readFileSync(path.join(hdir, 'index.html'), 'utf8') === '<h1>비서 둘</h1>' && one8?.projectId === null && all8.some((x) => x.projectId === ag.id)
+    && raw8.includes('비서') && dw8.status === 200 && dr8.body.rows?.length === 1 && ow8.status === 201 && (await meta(hid))?.owner === ME, `${hs.status} ${one8?.projectId} 데이터 ${dw8.status} 덮기 ${ow8.status}`);
+  // W9 손으로 폴더 복사 → 1초 안에 목록 (사본 = 새 id, 제목 = 폴더 이름) · index.html만 있는 폴더도 · 지우면 사라짐
+  await sleep(800);
+  const n9 = (await allArts()).length, cp = path.join(HOME, 'artifacts', '손으로 복사'), src9 = path.join(artifactDirOf(DIR, hd.id));
+  fs.mkdirSync(cp); for (const n of fs.readdirSync(src9)) fs.copyFileSync(path.join(src9, n), path.join(cp, n));
+  const t9 = await within(1000, async () => (await allArts()).some((x) => x.title === '손으로 복사'));
+  const c9 = (await allArts()).find((x) => x.title === '손으로 복사'), bare = path.join(agentDirOf9(), 'artifacts', '맨 폴더');
+  fs.mkdirSync(bare); fs.writeFileSync(path.join(bare, 'index.html'), '<h1>맨</h1>');
+  const t9b = await within(1000, async () => (await allArts()).some((x) => x.title === '맨 폴더' && x.projectId === ag.id && x.latest === 1));
+  const raw9 = c9 ? await (await fetch(`${BASE}/api/dashboards/${c9.id}/raw?${Q}`)).text() : '', up9 = typeN('ARTIFACTS_UPDATED');
+  fs.rmSync(cp, { recursive: true, force: true });
+  const t9c = await within(1000, async () => !(await allArts()).some((x) => x.title === '손으로 복사'));
+  const gone9 = c9 ? (await api('GET', `/api/dashboards/${c9.id}?${Q}&meta=1`)).status : 0;
+  log('W9 손으로 폴더 복사 → 1초 안에 목록 · 지우면 사라짐', t9 >= 0 && !!c9 && c9.id !== hd.id && c9.projectId === null && raw9.includes('맞는 판') && t9b >= 0 && t9c >= 0 && gone9 === 404 && (await allArts()).length === n9 + 1
+    && JSON.parse(fs.readFileSync(path.join(bare, 'meta.json'), 'utf8')).title === '맨 폴더' && up9 > up0 && (await meta(hd.id))?.title === '주간 매출', `복사 ${t9}ms 맨 폴더 ${t9b}ms 지움 ${t9c}ms ${gone9} 알림 ${up9 - up0}`);
+  // W10 Automation 파일: 손으로 넣음 = 꺼진 Automation (전용 대화 생김) · 손으로 고침(제목·언제) = 반영 · 켜짐은 기록 쪽이라 그대로 · 지움 = 기록은 남고 workflow 없음
+  const wdir = path.join(HOME, 'automations'), wf10 = path.join(wdir, '손 자동화.json'); fs.mkdirSync(wdir, { recursive: true });
+  const plan10 = (at) => ({ nodes: [{ id: 'st', kind: 'start', when: { rules: [{ every: 'day', at }] } }, { id: 'a', kind: 'step', items: [{ type: 'query', text: '뉴스' }] }], edges: [{ from: ['st', 'out'], to: ['a', 'in'] }] });
+  const au0 = typeN('AUTOMATIONS_UPDATED');
+  fs.writeFileSync(wf10, JSON.stringify({ id: 'AUTO-hand', title: '손 자동화', plan: plan10('09:00') }));
+  const t10 = await within(1500, async () => (await autos()).some((x) => x.id === 'AUTO-hand' && x.convId));
+  const a10 = (await autos()).find((x) => x.id === 'AUTO-hand');
+  const on10 = await api('PUT', '/api/automations/AUTO-hand', { as: ME, enabled: true });
+  await sleep(600);
+  fs.writeFileSync(wf10, JSON.stringify({ id: 'AUTO-hand', title: '손 자동화 고침', plan: plan10('18:30') }));
+  const t10b = await within(1500, async () => (await autos()).some((x) => x.id === 'AUTO-hand' && x.title === '손 자동화 고침' && x.when?.rules?.[0]?.at === '18:30'));
+  const b10 = (await autos()).find((x) => x.id === 'AUTO-hand'), files10 = fs.readdirSync(wdir).join();
+  await sleep(600);
+  fs.rmSync(path.join(wdir, '손 자동화 고침.json'), { force: true }); fs.rmSync(wf10, { force: true });
+  const t10c = await within(1500, async () => (await autos()).some((x) => x.id === 'AUTO-hand' && x.plan === null));
+  log('W10 Automation 파일 손으로 넣음·고침·지움', t10 >= 0 && a10?.enabled === false && a10.title === '손 자동화' && a10.agentId === null && on10.status === 200 && t10b >= 0 && b10?.enabled === true && !!b10.nextAt
+    && new Date(b10.nextAt).getHours() === 18 && files10 === '손 자동화 고침.json' && t10c >= 0 && typeN('AUTOMATIONS_UPDATED') > au0, `넣음 ${t10}ms 고침 ${t10b}ms (${files10} · 다음 ${b10?.nextAt}) 지움 ${t10c}ms`);
+  // W11 앱 자신의 쓰기(저장·이름 바꾸기·지우기)는 폴더 다시 읽기 알림(ARTIFACTS_UPDATED)을 내지 않음
+  await sleep(800); const up11 = typeN('ARTIFACTS_UPDATED');
+  const s11 = await api('POST', `/api/projects/${ag.id}/dashboards`, { as: ME, kind: 'html', title: '앱이 씀', html: '<h1>앱</h1>' });
+  await api('PATCH', `/api/dashboards/${s11.body.dashboard.id}`, { as: ME, title: '앱이 바꿈' }); await sleep(600);
+  await api('DELETE', `/api/dashboards/${s11.body.dashboard.id}?${Q}`); await api('DELETE', `/api/dashboards/${hid}?${Q}`); await sleep(1200);
+  log('W11 앱 자신의 쓰기 = 폴더 알림 없음', s11.status === 201 && typeN('ARTIFACTS_UPDATED') === up11 && !fs.existsSync(hdir) && !(await allArts()).some((x) => x.id === hid), `${typeN('ARTIFACTS_UPDATED') - up11}`);
 } catch (e) { log('예외', false, e.stack); }
-finally { ctl.abort(); osx.killTree(srv); }
+finally { ctl.abort(); osx.killTree(srv, { wait: true }); }
+function agentDirOf9() { const root = path.join(DIR, 'home', 'agents'); return path.join(root, fs.readdirSync(root)[0]); }
+
+// W12 감시가 죽으면 다시 걺 (서버 없이, 가짜 감시): 오류 → 다시 걸기 → 걸 때마다 전체 다시 읽기(onAttach) · 다시 건 감시의 알림이 그대로 옴 · 모르는 agent 폴더·다른 파일은 무시
+{
+  const made = [], got = { arts: [], autos: [], files: [], attach: 0 }, wdir12 = path.join(DIR, 'w12');
+  const fake = (_root, _o, hit) => { const h = {}; const w = { on: (ev, fn) => { h[ev] = fn; }, close: () => { w.closed = true; }, hit, fail: (e) => h.error(e) }; made.push(w); return w; };
+  const wt = watchHome({ root: wdir12, watch: fake, wait: 30, retry: 40, log: () => {}, groupAt: (n) => (n === null ? { id: null, wf: 'automations' } : n === '가' ? { id: 'AG-1', wf: 'workflows' } : null),
+    onArts: (g) => { got.arts.push(g.join()); }, onFile: (a, n) => { got.files.push(`${a}/${n}`); }, onAutos: (g) => { got.autos.push(g.join()); }, onAttach: () => { got.attach++; } });
+  await sleep(20); made[0].fail(new Error('EPERM'));
+  await sleep(120);
+  const w = made[1]; // 다시 건 감시
+  for (const f of ['agents\\가\\artifacts\\표', 'agents/가/artifacts/표/index.html', 'agents/가/artifacts/표/data.json', 'agents/모름/artifacts/x', 'agents/가/files/a.txt', 'artifacts/홈', 'agents/가/workflows/x.json', 'agents/가/automations/y.json', 'automations/z.json', 'automations/z.json.1.2.tmp']) w?.hit('change', f);
+  await sleep(120); wt.close();
+  log('W12 감시 다시 걸기', made.length === 2 && made[0].closed === true && got.attach === 2 && got.arts.join('|') === 'AG-1,' && got.files.join() === '가/표' && got.autos.join('|') === 'AG-1,', JSON.stringify({ n: made.length, ...got }));
+}
 
 // W6 앱 도구 (서버 없이): 경로 줄 · 만든 대화 = 사람이 여는 대화만
 {

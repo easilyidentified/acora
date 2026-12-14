@@ -57,17 +57,22 @@ const APPTOOLS = () => ({});
 const mk = (c) => buildArgv({ system: c.sys, mode: c.mode, model: c.model, effort: c.effort, addDirs: [c.dash, c.ctx].filter(Boolean).map((p) => p.replace('<TMP>', tmp).split('\\').join(path.sep)), appTools: APPTOOLS, caps: caps.forSession({ readOnly: !!c.readOnly, convId: c.convId }) },
   { sid: c.sid, resumed: !!c.resume, port: 4399 });
 const res1 = {};
-for (const k of ['A', 'C']) res1[k] = mk(gold[k].input);
+// 점검 G3: system·mcp는 run 파일로 감 (명령줄 길이·토큰 노출) → 골든(P3 전 = 명령줄 글)과 견줄 때만 파일 내용을 펼침
+const onCmd = (argv) => argv.includes('--append-system-prompt') || argv.some((x, i) => argv[i - 1] === '--mcp-config' && x.startsWith('{'));
+const inl = (r) => { const out = []; for (let i = 0; i < r.argv.length; i++) { const x = r.argv[i]; if (x === '--append-system-prompt-file') { out.push('--append-system-prompt', fs.readFileSync(r.argv[++i], 'utf8')); continue; } if (r.argv[i - 1] === '--mcp-config') { out.push(fs.readFileSync(x, 'utf8')); continue; } out.push(x); } return { ...r, argv: out, onCmd: onCmd(r.argv) }; };
+const mk1 = (c) => inl(mk(c));
+for (const k of ['A', 'C']) res1[k] = mk1(gold[k].input);
 fs.writeFileSync(path.join(caps.dir, 'rules.json'), JSON.stringify({ schema: 1, mode: 'auto', allow: ['Bash(npm test *)'], ask: ['WebFetch', 'Bash(git push *)'], deny: ['Read(C:\\secret\\**)', 'Bash(a,b)'] }));
 fs.writeFileSync(path.join(caps.dir, 'mcp.json'), JSON.stringify({ schema: 1, servers: { notes: { type: 'http', url: 'https://mcp.example.com/n', headers: { A: 'b' } }, off: { type: 'http', url: 'https://x.example', enabled: false } } }));
 fs.writeFileSync(path.join(caps.dir, 'hooks.json'), JSON.stringify({ schema: 1, items: [{ event: 'PreToolUse', matcher: 'Bash', match: 'git push*', decision: 'deny' }] }));
 fs.mkdirSync(path.join(caps.skillsDir, 's1'), { recursive: true }); fs.writeFileSync(path.join(caps.skillsDir, 's1', 'SKILL.md'), '---\nname: s1\ndescription: d\n---\nx');
-for (const k of ['B', 'D']) res1[k] = mk(gold[k].input);
+for (const k of ['B', 'D']) res1[k] = mk1(gold[k].input);
 const diffs = Object.entries(res1).filter(([k, x]) => !same(flags(sepOf(norm(x.argv))), flags(sepOf(noTF(gold[k].argv)))) || !same(Object.keys(x.env), gold[k].envKeys)).map(([k, x]) => {
   const a = flags(sepOf(norm(x.argv))), b = flags(sepOf(noTF(gold[k].argv))); return `${k}: ${Object.keys({ ...a, ...b }).filter((f) => !same(a[f], b[f])).join(',')} env ${Object.keys(x.env)}`; });
+const fileArgs = Object.values(res1).every((x) => !x.onCmd);
 const skillsOk = fs.existsSync(path.join(res1.B.skillsRoot, '.claude', 'skills', 's1', 'SKILL.md'));
 const tfGone = Object.values(res1).every((x) => !x.argv.some((a) => TF.includes(a))) && Object.values(gold).every((g) => g.argv.includes('--allowedTools') && g.argv.includes('--disallowedTools'));
-log('C1 골든: 같은 입력 = P3 전 인자 (플래그·값·훅 출입증 env, 이행기 플래그만 빠짐) · 스킬 묶음 .claude/skills · 대시보드·agent 없는 대화는 순서까지 같음', !diffs.length && tfGone && skillsOk && same(sepOf(norm(res1.A.argv)), sepOf(noTF(gold.A.argv))) && same(sepOf(norm(res1.C.argv)), sepOf(noTF(gold.C.argv))), diffs.join(' | '));
+log('C1 골든: 같은 입력 = P3 전 인자 (플래그·값·훅 출입증 env, 이행기 플래그만 빠짐) · 스킬 묶음 .claude/skills · 대시보드·agent 없는 대화는 순서까지 같음', !diffs.length && tfGone && skillsOk && fileArgs && same(sepOf(norm(res1.A.argv)), sepOf(noTF(gold.A.argv))) && same(sepOf(norm(res1.C.argv)), sepOf(noTF(gold.C.argv))), diffs.join(' | '));
 
 // C1m 메모리 폴더 → autoMemoryDirectory (v18)
 { const md = path.join(tmp, 'home', 'agents', '가', 'memory'), st = (o) => JSON.parse(o.argv[o.argv.indexOf('--settings') + 1]);
@@ -120,6 +125,17 @@ log('C2 이벤트 번역: init·남의 턴 끝(foreign)·내 턴 시작·부분 
   f({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day' } });
   log('C2l 한도 거절 → limit {resetsAt}', same(e.map(([n]) => n), ['usage', 'limit', 'usage', 'limit']) && e[1][1].resetsAt === new Date(1790000000 * 1000).toISOString() && e[3][1].resetsAt === null
     && !evs.some(([n]) => n === 'limit'), JSON.stringify(e));
+}
+
+// C2m (T5b) MCP 앱 도구 결과 (실제 claude stream 모양, docs/specs/mcp-apps-v0.md 1절): tool_use_result._meta.ui.resourceUri → tool_result.app {uri, content 블록, structuredContent, meta} · 오류 결과·ui:// 아님 = app 없음
+{
+  const e = [], s4 = { cur: null, echo: false, mine: false, started: false, inputs: new Map() }, f = (m) => translate(m, s4, { emit: (n, v) => e.push([n, v]), reply: () => {} });
+  const ui = { _meta: { ui: { resourceUri: 'ui://counter/app.html' } }, structuredContent: { count: 3 } };
+  f({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'm1', content: '{"count":3}' }] }, parent_tool_use_id: null, tool_use_result: { content: '{"count":3}', ...ui }, tool_result_meta: [{ id: 'm1' }] });
+  f({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'm2', is_error: true, content: 'x' }] }, parent_tool_use_id: null, tool_use_result: { content: 'x', ...ui } });
+  f({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'm3', content: 'y' }] }, parent_tool_use_id: null, tool_use_result: { content: 'y', _meta: { ui: { resourceUri: 'https://evil.example/app.html' } } } });
+  const tr = e.filter(([n]) => n === 'tool_result').map(([, v]) => v), a = tr[0]?.app;
+  log('C2m MCP 앱 결과 → tool_result.app', tr.length === 3 && a?.uri === 'ui://counter/app.html' && a.content?.[0]?.type === 'text' && a.content[0].text === '{"count":3}' && a.structuredContent?.count === 3 && !tr[1].app && !tr[2].app, JSON.stringify(tr));
 }
 
 // C2u (v10 F3) 실측 rate_limit_event (12-04 claude 1회): 창별 unifiedWindows 0~1 비율 → 창마다 usage, percent 0~100 (0.07 → 7)
@@ -239,6 +255,23 @@ log('C3 세션: 새 세션 state(sid) → session_start · 내 턴 시작 · 승
   ss?.state?.started === true && /^[0-9a-f-]{36}$/.test(ss.state.sid) && a.got.some(([n, v]) => n === 'turn_start' && v.id === 'T1') && pr?.tool === 'Bash' && te?.ok === true && txt.at(-1) === '도구 허용됨'
   && same(modeLive, [true, false]) && a.got.filter(([n]) => n === 'session_start').length === 1 && !b.got.some(([n]) => n === 'session_start') && ss.state !== stateFirst && ex?.started === true && b.s.resumed === true && b.s.state.sid === stateA.sid && te2?.ok === true && /불림 agent_update/.test(txt2.at(-1) || '') && mst[0]?.servers.find((x) => x.name === 'claude.ai Gmail')?.tools.length === 11 && !mst[0].servers.some((x) => x.name === 'acora'), JSON.stringify({ ss, pr, te, txt, modeLive, ex, te2, txt2, mst }));
 
+// C10 갈래 (C4) · 다음 말 추천 (C5): 턴 끝 ref = 마지막 답 글 uuid · resume.at = --resume 옛 id --resume-session-at 그 uuid → 새 세션 id로 session_start (at 없음)
+//   suggest = --prompt-suggestions true · prompt_suggestion 줄 → suggestion {text} · 없으면 인자 없음
+{
+  const f = run({ resume: { ...stateA, at: te?.ref, msg: 'MSG-x' }, suggest: true }), sg = []; f.s.on('suggestion', (v) => sg.push(v));
+  f.s.send('SUGGEST: 다음', 'TF');
+  const fs1 = await waitFor(f.got, 'session_start'), fe = await waitFor(f.got, 'turn_end');
+  for (let t = 0; t < 3000 && !sg.length; t += 50) await sleep(50);
+  f.s.kill(); await f.s.exited;
+  const argvOf = (o) => buildArgv({ system: 's', caps: caps.forSession({ convId: 'X' }), ...o }, { sid: 'S', at: 'U9', resumed: true, port: 4399 }).argv;
+  const on = argvOf({ suggest: true }), off = buildArgv({ system: 's', caps: caps.forSession({ convId: 'X' }) }, { sid: 'S', resumed: false, port: 4399 }).argv;
+  const tr = []; translate({ type: 'prompt_suggestion', suggestion: '  표로 ' }, { inputs: new Map() }, { emit: (n, v) => tr.push([n, v]) }); translate({ type: 'prompt_suggestion', suggestion: '' }, { inputs: new Map() }, { emit: (n, v) => tr.push([n, v]) });
+  log('C10 갈래·추천: 턴 끝 ref(uuid) · resume.at = 잘라 이어 감 → 새 세션 id · suggest = 인자 + suggestion 이벤트 (빈 글 = 없음)',
+    /^[0-9a-f-]{36}$/.test(te?.ref || '') && f.s.resumed && fs1?.state.sid !== stateA.sid && /^[0-9a-f-]{36}$/.test(fs1?.state.sid || '') && fs1.state.started === true && !('at' in fs1.state) && !('msg' in fs1.state) && f.s.state === fs1.state && !!fe?.ref
+      && sg[0]?.text === '표로 정리해 줘' && on[on.indexOf('--resume') + 1] === 'S' && on[on.indexOf('--resume-session-at') + 1] === 'U9' && on[on.indexOf('--prompt-suggestions') + 1] === 'true' && !off.includes('--prompt-suggestions') && !off.includes('--resume-session-at')
+      && same(tr, [['suggestion', { text: '표로' }]]), JSON.stringify({ te, fs1, fe, sg, on, tr }));
+}
+
 // btw 세션 (12-01 G5): 메인 턴(SLOW)이 도는 중에 곁 질문 → 턴 끝 전에 답, 메인 글 이벤트 없음
 {
   const q = run({});
@@ -339,8 +372,9 @@ log('C4 models() = initialize models[] (id·label·desc·efforts) + 캐시 · �
   const t0 = Date.now(), got = await claude.info(true), dt = Date.now() - t0; // 바로 (뒤에서 새로 물음)
   for (let t = 0; t < 8000 && lastUsage('claude').session.percent !== 13; t += 100) await sleep(100);
   const after = lastUsage('claude'); off();
-  log('C8 마지막 사용량: 조회 결과 = 그 값 (at 포함) · 한도 알림 한 칸 = 같은 값에 그 칸만 · 이상한 값 무시 · info(fresh) = 기다리지 않고 지금 값 → 새 값이 오면 onUsage',
-    before?.session?.percent === 13 && before.weekly.percent === 57 && !!before.at && mid.session.percent === 81 && mid.weekly.percent === 57 && mid.session.resetsAt === '2026-12-02T10:00:00.000Z'
+  log('C8 마지막 사용량: 조회 결과 = 그 값 (at 포함 · 한도 목록 limits 그대로, C2) · 한도 알림 한 칸 = 같은 값에 그 칸만 · 이상한 값 무시 · info(fresh) = 기다리지 않고 지금 값 → 새 값이 오면 onUsage',
+    before?.session?.percent === 13 && before.weekly.percent === 57 && !!before.at && mid.session.percent === 81
+    && same(before.limits.map((x) => [x.kind, x.model, x.percent].join(':')), ['session::13', 'weekly_all::57', 'weekly_scoped:Fable:61']) && mid.limits[0].percent === 81 && mid.limits[1].percent === 57 && mid.limits[2].percent === 61 && mid.weekly.percent === 57 && mid.session.resetsAt === '2026-12-02T10:00:00.000Z'
     && got.usage.session.percent === 81 && dt < 500 && after.session.percent === 13 && seen.length === 2 && seen[0][1].session.percent === 81 && seen[1][1].session.percent === 13 && !lastUsage('nope'),
     JSON.stringify({ before, mid, got: got.usage, dt, after, seen: seen.length }));
 }
@@ -375,7 +409,7 @@ log('C4 models() = initialize models[] (id·label·desc·efforts) + 캐시 · �
   const again = await call({ server: 'Gmail', tool: 'list_labels', input: {} }), n2 = spawns() - n0;
   const other = await call({ server: 'Gmail', tool: 'list_labels', input: {} }, { ...o, engineOpts: { chrome: true } }), n3 = spawns() - n0, sz1 = hosts.size();
   hosts.closeAll(); const szEnd = hosts.size(); await sleep(1000); // 닫힌 프로세스가 임시 폴더(cwd)를 놓을 틈
-  const pair = (v) => (v.includes('--mcp-config') ? v.slice(v.indexOf('--mcp-config'), v.indexOf('--mcp-config') + 2) : []); // 대화 세션과 같은 MCP 인자
+  const pair = (v) => (v.includes('--mcp-config') ? ['--mcp-config', fs.readFileSync(v[v.indexOf('--mcp-config') + 1], 'utf8')] : []); // 대화 세션과 같은 MCP (파일 내용, 점검 G3)
   const set = argv.filter((x) => x === '--settings').length, gold1 = buildArgv({ system: 's', mode: 'manual', caps: caps.forSession({ convId: 'X' }) }, { sid: 'S', resumed: false, port: 4399 }).argv;
   log('C9 커넥터 부르기: 5분 쉬면 닫힘 → 새 세션 · 켜기 칸이 바뀌면 새 세션 (agent마다 하나) · closeAll · 이름 머리 규칙 · 인자 = 조회 인자 + MCP (--settings는 훅 끄기 하나, 세션 id·권한 인자 없음)',
     idle === 1 && sz0 === 0 && !again.isError && n2 === 2 && !other.isError && n3 === 3 && sz1 === 1 && szEnd === 0

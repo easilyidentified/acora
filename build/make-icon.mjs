@@ -1,23 +1,45 @@
-// build/icon.svg 와 같은 모양(어두운 사각형 + 밝은 A)을 직접 그려 build/icon.ico(16~256, PNG 내장)를 만듦. 의존성 없음
-// 실행: npm run icon  (icon.svg를 바꾸면 아래 숫자도 같이 바꿀 것)
+// 앱 아이콘 = 어두운 둥근 사각형 + 밝은 말 (주인 로고의 말 그림 desktop/brand/horse-white.png 투명도) → build/icon.ico(16~256, PNG 내장) · icon.png · icon-1024.png. 의존성 없음
+// 실행: npm run icon  (말 그림을 바꾸면 다시 실행)
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
 const BG = [0x1e, 0x1e, 0x1e], FG = [0xdc, 0xdd, 0xde];
-const RECT = { x: 8, y: 8, w: 240, h: 240, r: 16 }, STROKE = 24;
-const LINES = [[128, 54, 72, 200], [128, 54, 184, 200], [94, 148, 162, 148]];
+const RECT = { x: 8, y: 8, w: 240, h: 240, r: 16 }, GLYPH = { x: 30, y: 30, s: 196 }; // 256 기준 좌표
 
+// PNG 읽기 (8비트 RGBA · 비월 없음만: 말 그림이 그 형식)
+function readPng(file) {
+  const b = fs.readFileSync(file); let p = 8, W = 0, H = 0; const idat = [];
+  while (p < b.length) {
+    const len = b.readUInt32BE(p), type = b.toString('latin1', p + 4, p + 8), d = b.subarray(p + 8, p + 8 + len);
+    if (type === 'IHDR') { W = d.readUInt32BE(0); H = d.readUInt32BE(4); if (d[8] !== 8 || d[9] !== 6 || d[12] !== 0) throw new Error(`${file}: 8비트 RGBA PNG만 읽음`); }
+    if (type === 'IDAT') idat.push(d);
+    p += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat)), row = W * 4, px = Buffer.alloc(row * H);
+  for (let y = 0; y < H; y++) {
+    const f = raw[y * (row + 1)], src = raw.subarray(y * (row + 1) + 1, (y + 1) * (row + 1)), o = y * row;
+    for (let i = 0; i < row; i++) {
+      const a = i >= 4 ? px[o + i - 4] : 0, up = y ? px[o - row + i] : 0, c = y && i >= 4 ? px[o - row + i - 4] : 0;
+      const pa = Math.abs(up - c), pb = Math.abs(a - c), pc = Math.abs(a + up - 2 * c);
+      px[o + i] = (src[i] + [0, a, up, (a + up) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? up : c][f]) & 255;
+    }
+  }
+  return { W, H, px };
+}
+const horse = readPng(path.join(import.meta.dirname, '..', 'desktop', 'brand', 'horse-white.png'));
+const alphaAt = (u, v) => { // 256 좌표 → 말 그림 투명도 0~1
+  const x = Math.floor((u - GLYPH.x) / GLYPH.s * horse.W), y = Math.floor((v - GLYPH.y) / GLYPH.s * horse.H);
+  return x < 0 || y < 0 || x >= horse.W || y >= horse.H ? 0 : horse.px[(y * horse.W + x) * 4 + 3] / 255;
+};
 const inRect = (x, y) => { const { x: rx, y: ry, w, h, r } = RECT; const cx = Math.min(Math.max(x, rx + r), rx + w - r), cy = Math.min(Math.max(y, ry + r), ry + h - r); return (x - cx) ** 2 + (y - cy) ** 2 <= r * r && x >= rx && x <= rx + w && y >= ry && y <= ry + h; };
-const segDist = (x, y, [x1, y1, x2, y2]) => { const dx = x2 - x1, dy = y2 - y1, t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - x1 - t * dx, y - y1 - t * dy); };
-const inGlyph = (x, y) => LINES.some((l) => segDist(x, y, l) <= STROKE / 2);
 
 function render(S) {
-  const N = 4, k = 256 / S, px = Buffer.alloc(S * S * 4);
+  const N = Math.max(3, Math.ceil(768 / S)), k = 256 / S, px = Buffer.alloc(S * S * 4); // 작은 크기일수록 많이 뽑아 평균 (가는 선이 끊기지 않게)
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    let bg = 0, fg = 0;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = (x + (i + 0.5) / N) * k, v = (y + (j + 0.5) / N) * k; if (inRect(u, v)) { if (inGlyph(u, v)) fg++; else bg++; } }
-    const a = (bg + fg) / (N * N), f = bg + fg ? fg / (bg + fg) : 0;
+    let inside = 0, fg = 0;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = (x + (i + 0.5) / N) * k, v = (y + (j + 0.5) / N) * k; if (inRect(u, v)) { inside++; fg += alphaAt(u, v); } }
+    const a = inside / (N * N), f = inside ? fg / inside : 0;
     px.set([...BG.map((c, n) => Math.round(c + (FG[n] - c) * f)), Math.round(a * 255)], (y * S + x) * 4);
   }
   return png(S, px);

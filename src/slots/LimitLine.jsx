@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { api } from './awUtil.js';
 import { useEngines } from './engines.js';
-import { IconClock } from './icons.jsx';
-import './limit.css';
+import { Clock } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Tip } from '@/components/Tip';
 import { t, fmtDate, fmtTime } from '../../shared/i18n/index.mjs';
 
 /**
@@ -26,14 +27,14 @@ export function LimitLine({ conv, ME, flash }) {
   const act = (f) => { setBusy(true); f().catch((e) => flash?.(t('limitLine.err.changeFailed', { v: e.reason || e.message }))).finally(() => setBusy(false)); };
   const id = encodeURIComponent(conv.id);
   return (
-    <div className="aw-msg" data-limit-line={kind}>
-      <div className="lim-line">
-        <IconClock size={14} />
+    <div data-k="aw-msg" className="flex flex-col" data-limit-line={kind}>
+      <div className="inline-flex w-max max-w-full items-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--a-warn)_35%,transparent)] px-2.5 py-1.5 text-[13px] text-warn">
+        <Clock className="size-3.5 shrink-0" />
         <span>{kind === 'auto' ? t('limitLine.autoResume', { at }) : kind === 'stop' ? t('limitLine.liftsAt', { at }) : t('limitLine.label')}</span>
-        {kind === 'stop' && <button className="aw-btn" data-limit-auto disabled={busy} title={t('limitLine.autoTip')}
-          onClick={() => act(() => api('PUT', `/api/convs/${id}/limit`, { as: ME, resume: 'auto' }))}>{t('limitLine.autoBtn')}</button>}
-        {kind === 'now' && <button className="aw-btn" data-limit-now disabled={busy} title={t('limitLine.nowTip')}
-          onClick={() => act(() => api('POST', `/api/convs/${id}/limit/resume`, { as: ME }))}>{t('limitLine.nowBtn')}</button>}
+        {kind === 'stop' && <Tip label={t('limitLine.autoTip')}><Button variant="outline" size="sm" className="text-ink" data-k="aw-btn" data-limit-auto disabled={busy}
+          onClick={() => act(() => api('PUT', `/api/convs/${id}/limit`, { as: ME, resume: 'auto' }))}>{t('limitLine.autoBtn')}</Button></Tip>}
+        {kind === 'now' && <Tip label={t('limitLine.nowTip')}><Button variant="outline" size="sm" className="text-ink" data-k="aw-btn" data-limit-now disabled={busy}
+          onClick={() => act(() => api('POST', `/api/convs/${id}/limit/resume`, { as: ME }))}>{t('limitLine.nowBtn')}</Button></Tip>}
       </div>
     </div>
   );

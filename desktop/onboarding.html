@@ -2,34 +2,36 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'">
 <title>Acora</title>
 <style>
-  /* 앱과 같은 토큰 (src/shell.css, 시안 v2). 기본 어두움, ?theme=light 이면 밝음. 이 화면은 CSP로 글꼴 파일을 못 읽어 시스템 글꼴 */
-  :root { color-scheme: dark; --bg: #1f1f21; --top: #262628; --surface: #2b2b2e; --btn: #323235; --hover: #303033; --border: #38383c; --border-2: #444449; --text: #dcdcdf; --muted: #b0b0b6; --faint: #8e8e96; --accent: #e4e4e7; --accent-hover: #f4f4f5; --on-accent: #18181b; --ok: #47cd89; --err: #f97066; --tint: #323235; }
-  :root[data-theme="light"] { color-scheme: light; --bg: #ffffff; --top: #ffffff; --surface: #fafafa; --btn: #f4f4f5; --hover: #ececee; --border: #e7e7ea; --border-2: #d9d9de; --text: #18181b; --muted: #52525b; --faint: #6b6b74; --accent: #18181b; --accent-hover: #000000; --on-accent: #ffffff; --ok: #17924f; --err: #d92d20; --tint: #f4f4f5; }
+  /* 앱과 같은 토큰 이름 (src/tokens.css --a-*, 값은 시안 v2). 기본 어두움, ?theme=light 이면 밝음. 이 화면은 CSP로 글꼴 파일을 못 읽어 시스템 글꼴 */
+  :root { color-scheme: dark; --a-box: #1f1f21; --a-frame: #262628; --a-tint: #2b2b2e; --a-chip: #323235; --a-hover: #303033; --a-line: #38383c; --a-edge: #444449; --a-text: #dcdcdf; --a-text-2: #b0b0b6; --a-sub: #8e8e96; --a-accent: #e4e4e7; --a-accent-hover: #f4f4f5; --a-on-accent: #18181b; --a-ok: #47cd89; --a-err: #f97066; --tint: #323235; }
+  :root[data-theme="light"] { color-scheme: light; --a-box: #ffffff; --a-frame: #ffffff; --a-tint: #fafafa; --a-chip: #f4f4f5; --a-hover: #ececee; --a-line: #e7e7ea; --a-edge: #d9d9de; --a-text: #18181b; --a-text-2: #52525b; --a-sub: #6b6b74; --a-accent: #18181b; --a-accent-hover: #000000; --a-on-accent: #ffffff; --a-ok: #17924f; --a-err: #d92d20; --tint: #f4f4f5; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 'Pretendard Variable', Pretendard, 'Segoe UI', 'Malgun Gothic', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: var(--a-box); color: var(--a-text); font: 14px/1.6 'Pretendard Variable', Pretendard, 'Segoe UI', 'Malgun Gothic', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
   ::selection { background: #3d3d45; color: #fff; }
-  .top { height: 44px; background: var(--top); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; padding: 0 16px; padding-left: calc(16px + var(--aw-inset-left, 0px)); /* Mac 신호등 자리 (preload) */ font-weight: 600; -webkit-app-region: drag; user-select: none; }
-  .top::before { content: "A"; width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .top { height: 44px; background: var(--a-frame); border-bottom: 1px solid var(--a-line); display: flex; align-items: center; gap: 10px; padding: 0 16px; padding-left: calc(16px + var(--aw-inset-left, 0px)); /* Mac 신호등 자리 (preload) */ font-weight: 600; -webkit-app-region: drag; user-select: none; }
+  .top img { height: 22px; width: auto; }
   main { max-width: 640px; margin: 56px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 22px; }
-  .head { display: flex; align-items: center; gap: 12px; }
-  .logo { width: 48px; height: 48px; flex: none; border-radius: 12px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; }
+  .head { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+  .head .horse { height: 176px; width: auto; margin-bottom: 18px; } /* 시안 0c09306: 환영 화면 말 176px */
+  /* 주인 로고 (시안 644be28): 어두운 테마 = 흰 그림, 밝은 테마 = 검은 그림 */
+  .ink { display: none; } :root[data-theme="light"] .ink { display: inline; } :root[data-theme="light"] .white { display: none; }
   h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; margin: 0; }
-  .sub { color: var(--faint); font-size: 13px; }
+  .sub { color: var(--a-sub); font-size: 13px; }
   .foot { display: flex; justify-content: flex-end; }
-  #b-go { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 8px; height: 36px; padding: 0 18px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-  #b-go:hover:not(:disabled) { background: var(--accent-hover); }
-  #b-go:disabled { background: var(--btn); border-color: var(--border-2); color: var(--faint); cursor: default; }
-  :focus-visible { outline: 2px solid var(--faint); outline-offset: 2px; }
+  #b-go { background: var(--a-accent); color: var(--a-on-accent); border: 1px solid var(--a-accent); border-radius: 8px; height: 36px; padding: 0 18px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  #b-go:hover:not(:disabled) { background: var(--a-accent-hover); }
+  #b-go:disabled { background: var(--a-chip); border-color: var(--a-edge); color: var(--a-sub); cursor: default; }
+  :focus-visible { outline: 2px solid var(--a-sub); outline-offset: 2px; }
 </style>
 <link rel="stylesheet" href="engine-rows.css">
 </head>
 <body>
-<div class="top">Acora</div>
+<div class="top"><img class="white" src="brand/logo-white.png" alt="Acora"><img class="ink" src="brand/logo-ink.png" alt="Acora"></div>
 <main>
-  <div class="head"><span class="logo">A</span><div><h1 id="t-title"></h1><span class="sub" id="t-sub"></span></div></div>
+  <div class="head"><img class="horse white" src="brand/horse-white.png" alt=""><img class="horse ink" src="brand/horse-ink.png" alt=""><h1 id="t-title"></h1><span class="sub" id="t-sub"></span></div>
   <div id="engines"></div>
   <div class="foot"><button id="b-go" disabled></button></div>
 </main>

@@ -67,6 +67,13 @@ try {
   await sleep(300);
   const wf1 = (await api('GET', `/api/automations?${Q}`)).body.automations?.length || 0;
   log('R4 Automation 제안 → 거절', pw?.proposal?.status === 'pending' && rj.status === 200 && rj.body.proposal?.status === 'rejected' && wf1 === wf0, `제안 ${pw?.proposal?.title} 거절 ${rj.status} 개수 ${wf0}→${wf1}`);
+  // R4b (점검 G4) [적용] 두 번 동시에 → 하나만 200, 하나는 409 · Automation 하나만 생김
+  await api('POST', `/api/convs/${c.id}/messages`, { as: ME, text: '자동화 MCP:automation_create' });
+  const pw2 = await poll(async () => (await msgs(c.id)).find((m) => m.proposal?.kind === 'automation_create' && m.proposal.status === 'pending' && m.proposal.id !== pw?.proposal?.id));
+  const two = await Promise.all([1, 2].map(() => api('POST', `/api/proposals/${pw2?.proposal?.id}/apply`, { as: ME }, H)));
+  await sleep(300);
+  const wf2 = (await api('GET', `/api/automations?${Q}`)).body.automations?.length || 0;
+  log('R4b [적용] 두 번 동시 = 한 번만', two.map((x) => x.status).sort().join() === '200,409' && wf2 === wf1 + 1, `${two.map((x) => x.status)} 개수 ${wf1}→${wf2}`);
 
   // R5 세션이 받은 앱 도구 자동 허용 목록 (Claude = --settings allow · Codex = mcp_servers.acora.tools approval_mode approve, 나머지 도구는 물음)
   const s5 = V.sessions().find((s) => s.appTools), ok5 = (t) => s5.allows(t);
@@ -87,8 +94,8 @@ try {
   const r7a = await said('automation_create_str'), p7 = (await msgs(c.id)).find((m) => m.proposal?.title?.includes('문자열 시험'));
   const r7b = await said('automation_create_badwhen'), r7c = await said('automation_create_unknown');
   // 앱 도구가 처음부터 실림: Claude = sdk 서버 alwaysLoad (ToolSearch 뒤로 안 미룸) · Codex = 스레드 설정의 http 서버 + 대화별 출입증 머리
-  const loaded = { claude: () => JSON.parse(s5.raw[s5.raw.indexOf('--mcp-config') + 1]).mcpServers.acora.alwaysLoad === true, codex: () => Object.keys(s5.mcp.acora.headers).length === 1 && !!Object.values(s5.mcp.acora.headers)[0] }[V.engine]();
-  log('R7 도구 경계: 문자열 인자·when 오류 형식·모르는 칸·앱 도구가 처음부터 실림', /제안/.test(r7a?.text || '') && p7?.proposal?.lines[0] === '언제: 매주 월·수 09:00'
+  const loaded = { claude: () => JSON.parse(fs.readFileSync(s5.raw[s5.raw.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.acora.alwaysLoad === true, codex: () => Object.keys(s5.mcp.acora.headers).length === 1 && !!Object.values(s5.mcp.acora.headers)[0] }[V.engine]();
+  log('R7 도구 경계: 문자열 인자·when 오류 형식·모르는 칸·앱 도구가 처음부터 실림', /제안/.test(r7a?.text || '') && p7?.proposal?.lines[0] === '언제: 매주 월·수 9:00'
     && (r7b?.text || '').includes(WHEN_GUIDE) && /모르는 칸: name, flow \/ 받는 칸: title, plan, when, agentId/.test(r7c?.text || '') && loaded,
     [r7a?.text, r7b?.text, r7c?.text].map((t) => (t || '').slice(0, 70)).join(' | '));
 } catch (e) {

@@ -10,9 +10,8 @@ import { seedStore } from './seed.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { types, README_HEADS, checkPack, checkSkill, cleanSkills, planPrompt, promptOf, readme0, packBlanks, packMap, timeText, timeOf, addrOf, README_MAX } from '../shared/wfpack.mjs';
+import { types, README_HEADS, checkPack, checkSkill, cleanSkills, planPrompt, promptOf, readme0, packBlanks, packMap, timeText, timeOf, addrOf, README_MAX, CODE_RE } from '../shared/wfpack.mjs';
 import { startFakeSupabase } from './fake-supabase.mjs';
-import { createUpdate } from '../server/update.mjs';
 import { appHelp, READONLY_TOOLS, appToolsPersona } from '../server/agents/apptools.mjs';
 const APP_TOOLS_PERSONA = appToolsPersona(); // 지시문 속 엔진 낱말 = 기본 글 (엔진별 글은 번역기 phrases)
 
@@ -142,6 +141,11 @@ try {
     && wx.map((x) => x.status).join() === '404,404,422,403' && FK.workflows.get('kim.weekly-report').tries === 2 && FK.workflows.get('kim.any-time').tries === 1 && FK.workflows.get('kim.waiting').tries === 0
     && (await list('@나', false)).items.find((x) => x.id === 'kim.weekly-report').tries === 2,
     `${w0.status} ${w4.status} ${w5.status} 오류 ${wx.map((x) => x.status)} tries ${FK.workflows.get('kim.weekly-report').tries}`);
+  // C4b 복사도 사용 수 +1 (12-14 W7): 공개된 것만 · 잘못된 id 400 · 모르는 사람 400
+  const cp = await api('POST', '/api/wf-community/copied', { as: '@나', id: 'kim.weekly-report' }), cpw = await api('POST', '/api/wf-community/copied', { as: '@나', id: 'kim.waiting' });
+  const cpx = [await api('POST', '/api/wf-community/copied', { as: '@나', id: '../x' }), await api('POST', '/api/wf-community/copied', { as: '@없음', id: 'kim.weekly-report' })];
+  log('C4b 복사 = 사용 +1', cp.status === 200 && cpw.status === 200 && FK.workflows.get('kim.weekly-report').tries === 3 && FK.workflows.get('kim.waiting').tries === 0 && cpx.map((x) => x.status).join() === '400,400'
+    && (await list('@나', false)).items.find((x) => x.id === 'kim.weekly-report').tries === 3, `${cp.status} ${cpw.status} ${cpx.map((x) => x.status)} tries ${FK.workflows.get('kim.weekly-report').tries}`);
 
   // C5 꾸러미 전체 (패널·복사): readme·유형·시간 · 작성자 = 서버 이름 · 규격 위반 422 · 대기 404
   const pk = (await api('GET', '/api/wf-community/pack?as=%40나&id=kim.weekly-report')).body.pack, pb = await api('GET', '/api/wf-community/pack?as=%40나&id=kim.broken'), pw = await api('GET', '/api/wf-community/pack?as=%40나&id=kim.waiting');
@@ -191,20 +195,31 @@ try {
   const body = { as: '@나', convId: conv.id, planId: dA.planId, title: '내 보고서', summary: '한 주 → 보고서', types: ['ops', 'nope'], time: null,
     readme: `## 결과물 미리보기\n![화면](${fImg.body.addr})\n[설명서](${fPdf.body.addr})\n다시 ![같은 화면](${fImg.body.addr}).` };
   const up0 = await api('POST', '/api/wf-community/upload', body);
+  // C10c 인증번호 (v19 A1): 자릿수 기준 = shared CODE_RE (6~10) · 8자리 그대로 Supabase로 · 429 = RATE_LIMITED 한 줄 (코드 틀림 아님) · 그 밖 4xx = 코드 틀림
+  {
+    const V = (email, code) => api('POST', '/api/wf-community/verify', { as: '@동료', email, code });
+    const v5 = await V('me@example.com', '12345'), v11 = await V('me@example.com', '12345678901'), vBad = await V('me@example.com', '654321'), vRate = await V('rate@example.com', '123456');
+    const lRate = await api('POST', '/api/wf-community/login', { as: '@동료', email: 'ratesend@example.com' });
+    const v8cut = await V('code8@example.com', '123456'), v8 = await V('code8@example.com', '12345678');
+    await api('POST', '/api/wf-community/logout', { as: '@동료' });
+    log('C10c 인증번호 자릿수·429', CODE_RE.test('123456') && CODE_RE.test('1234567890') && !CODE_RE.test('12345') && !CODE_RE.test('12345678901') && v5.status === 400 && v5.body.error === 'INVALID_CODE' && v11.status === 400
+      && vBad.status === 400 && vBad.body.error === 'INVALID_CODE' && vRate.status === 429 && vRate.body.error === 'RATE_LIMITED' && vRate.body.reason === '잠시 뒤 다시 해 주세요.' && lRate.status === 429 && lRate.body.error === 'RATE_LIMITED'
+      && v8cut.status === 400 && v8.status === 200 && v8.body.me?.email === 'code8@example.com', JSON.stringify([v5.status, v11.status, vBad.body, vRate.body, lRate.body, v8cut.status, v8.status]));
+  }
   await api('POST', '/api/wf-community/login', { as: '@나', email: 'me@example.com' }); const vf = await api('POST', '/api/wf-community/verify', { as: '@나', email: 'me@example.com', code: '123456' });
-  // 닉네임 (v9 B1·B3): 없으면 올리기 409 · 짧음 · 금지 이름 · 이미 쓰는 이름(대소문자 무시) · 정함 → me.nickname
+  // 닉네임 (v9 B1·B3): 없으면 올리기 409 · 짧음 · 띄어쓰기 · 금지어 없음(Claudia·비공식 통과, 'AI'만 거절) · 이미 쓰는 이름(대소문자 무시) · 정함 → me.nickname
   const upNick = await api('POST', '/api/wf-community/upload', body), lNo = await list();
-  const nk = [await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: '나' }), await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: 'Acora팬' }), await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: '김' })];
-  FK.profiles.set('99999999-2222-3333-4444-555555555555', 'Bee'); const nkT = await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: 'bee' }), nkOk = await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: '나나' });
+  const nk = [await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: '나' }), await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: '마케팅 봇' }), await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: '김' })];
+  FK.profiles.set('99999999-2222-3333-4444-555555555555', 'Bee'); const nkT = await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: 'bee' }), nkFree = [await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: 'Claudia' }), await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: '비공식' }), await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: 'AI' })], nkOk = await api('POST', '/api/wf-community/nickname', { as: '@나', nickname: '나나' }); // v19 A3: 금지어 없음 · 이름 규칙 = agent와 같음
   const nkOff = await api('POST', '/api/wf-community/nickname', { as: '@동료', nickname: '동료동료' });
   log('C10a 닉네임', upNick.status === 409 && upNick.body.error === 'NICKNAME_REQUIRED' && lNo.me?.nickname === '' && vf.body.me?.nickname === ''
-    && nk.map((x) => x.body.error).join() === 'INVALID_NICK,NICK_RESERVED,INVALID_NICK' && nkT.status === 409 && nkT.body.error === 'NICK_TAKEN' && nkOk.status === 200 && nkOk.body.me.nickname === '나나' && nkOff.status === 401,
+    && nk.map((x) => x.body.error).join() === 'INVALID_NICK,INVALID_NICK,INVALID_NICK' && nkFree.map((x) => x.status).join() === '200,200,400' && nkT.status === 409 && nkT.body.error === 'NICK_TAKEN' && nkOk.status === 200 && nkOk.body.me.nickname === '나나' && nkOff.status === 401,
     `${upNick.status} ${nk.map((x) => x.status)} ${nkT.status} ${nkOk.status} ${nkOff.status}`);
-  const upMiss = await api('POST', '/api/wf-community/upload', { ...body, readme: `![x](draft:${dA.planId}/zzzz99.png)` }), upBad = await api('POST', '/api/wf-community/upload', { ...body, time: { min: 5, max: 3 } });
+  const upMiss = await api('POST', '/api/wf-community/upload', { ...body, readme: `![x](draft:${dA.planId}/zzzz99.png)` }), upBad = await api('POST', '/api/wf-community/upload', { ...body, time: { min: 5, max: 3 } }), upMedia = await api('POST', '/api/wf-community/upload', { ...body, readme: '![x](media:mabcdef12)' }); // 내 PC 사진 = 400 (점검 G6)
   const up1 = await api('POST', '/api/wf-community/upload', body), r1 = FK.workflows.get(up1.body.id), uid = [...FK.users.values()].find((x) => x.email === 'me@example.com')?.id;
   const keys = [...FK.files.keys()].sort(), rd = r1?.pack?.readme || '';
   const l10 = await list();
-  log('C10 올리기', up0.status === 401 && vf.status === 200 && upMiss.status === 400 && upMiss.body.error === 'DRAFT_FILE_NOT_FOUND' && upBad.status === 400 && up1.status === 200 && up1.body.status === 'pending'
+  log('C10 올리기', up0.status === 401 && vf.status === 200 && upMiss.status === 400 && upMiss.body.error === 'DRAFT_FILE_NOT_FOUND' && upMedia.body.error === 'MEDIA_IN_README' && upBad.status === 400 && up1.status === 200 && up1.body.status === 'pending'
     && keys.join() === `${uid}/${up1.body.id}/1.png,${uid}/${up1.body.id}/2.pdf` && FK.files.get(keys[0]).type === 'image/png' && FK.files.get(keys[1]).type === 'application/pdf'
     && !rd.includes('draft:') && rd.split(`community:${uid}/${up1.body.id}/1.png`).length === 3 && rd.includes(`community:${uid}/${up1.body.id}/2.pdf`)
     && r1.types.join() === 'ops' && r1.time_min === null && r1.time_max === null && r1.pack.time === null && r1.pack.types.join() === 'ops' && r1.step_names.length === 0 && !r1.author_name && !('author' in r1.pack)
@@ -225,13 +240,9 @@ try {
   // C12 app_help: 주제 목록 · 주제 절 · 본문 낱말 · 읽기 전용 도구 · 지시문 한 줄 · Community 도움말(workflow + skill, 업종 없음)
   const hl = appHelp(''), hi = appHelp('입력칸'), hf = appHelp('깃발'), hw = appHelp('Community');
   log('C12 app_help', /주제: .*입력칸.*권한 Mode/.test(hl) && hi.startsWith('용어') && hi.includes('\n## 입력칸') && /여기서 확인/.test(hf) && READONLY_TOOLS.includes('app_help') && APP_TOOLS_PERSONA.includes('app_help')
-    && hw.includes('\n## Community 화면') && hw.includes('작업 유형 7개') && hw.includes('[설치]') && !/업종/.test(hw), `${hl.length}/${hi.length}/${hf.length}/${hw.length}`);
+    && hw.includes('\n## 커뮤니티(Community) 화면') && hw.includes('작업 유형 7개') && hw.includes('[설치]') && !/업종/.test(hw), `${hl.length}/${hi.length}/${hf.length}/${hw.length}`);
 
-  // C13 새 버전 알림 (자동 설치 없음): 더 새 태그면 latest·Releases 주소 · 같거나 옛것이면 null · 저장소 없으면 확인 안 함 · 실패해도 null
-  const upOf = async (repo, tag, fail) => { let out; await createUpdate({ repo, get: async () => { if (fail) throw new Error('x'); return { status: 200, body: Buffer.from(JSON.stringify({ tag_name: tag })) }; } })
-    .route({ method: 'GET' }, null, new URL('http://x/api/app/update'), { sendJson: (_r, _c, j) => { out = j; } }); return out; };
-  const u1 = await upOf('me/acora', 'v99.0.0'), u2 = await upOf('me/acora', 'v0.0.1'), u3 = await upOf('', 'v99.0.0'), u4 = await upOf('me/acora', 'v99.0.0', true);
-  log('C13 새 버전 알림', u1.latest === '99.0.0' && u1.url === 'https://github.com/me/acora/releases/latest' && u2.latest === null && u3.latest === null && u4.latest === null && !!u1.current, `${u1.latest} ${u2.latest} ${u3.latest} ${u4.latest}`);
+  // (C13 새 버전 알림은 v19 B3에서 없앰: 확인 길 = 바탕화면 앱 하나, tests/desktop_update.mjs)
 
   // C14 쓰기 규칙: 다른 출처 403 · JSON 아님 415
   const bo = await api('PUT', '/api/wf-trust', { as: '@나', id: 'kim.any-time', trusted: false }, { origin: 'http://evil.example' });
@@ -278,7 +289,7 @@ try {
     && P('superpowers').skills.join() === 'brainstorm' && fs.existsSync(path.join(CAPS, 'brainstorm', 'SKILL.md')) && !fs.existsSync(path.join(CAPS, 'other'))
     && FK.skills.get('skill.humanizer').tries === 2 && FK.skills.get('skill.superpowers').tries === 1 && W(l18, 'skill.humanizer').installed === true && W(l18, 'skill.humanizer').update === false && W(l18, 'skill.humanizer').tries === 1
     && W(l18b, 'skill.humanizer').update === true && W(l18c, 'skill.humanizer').update === false && pl2.find((x) => x.name === 'humanizer').catalog.rev === SHA('c') && pl2.length === 2
-    && br0.some((x) => x.key === 'cat:community:skill.humanizer' && x.from === 'Community' && x.addable) && !br1.some((x) => x.key === 'cat:community:skill.humanizer'),
+    && br0.some((x) => x.key === 'cat:community:skill.humanizer' && x.from === '커뮤니티' && x.addable) && !br1.some((x) => x.key === 'cat:community:skill.humanizer'),
     `${i0.status} ${i1.status} ${i1.body.reason || ''} ${i2.status} ${i2.body.reason || ''} ${ix.map((x) => x.status)} tries ${FK.skills.get('skill.humanizer').tries}/${FK.skills.get('skill.superpowers').tries} ${JSON.stringify(P('humanizer').catalog)} ${P('superpowers').skills}`);
 
   // C19 올리기 창 '쓰는 skill': GitHub에서 찾기(저장소 모양만 · 소문자 · 한도면 빈 목록 + 한 줄 · 짧은 말은 안 찾음) · 고른 저장소 확인(스킬 수 · 없으면 422 · 사람 전용)
@@ -297,6 +308,34 @@ try {
   const it20 = W(await list(), up20.body.id);
   log('C20 올리기 skills', sv20.status === 200 && g20.fields.skills.join() === 'blader/humanizer' && up20.status === 200 && r20.pack.skills.join() === 'blader/humanizer' && !('skills' in r20) && r20.types.join() === 'design,video'
     && promptOf(r20.pack.readme) === '프롬프트 글' && it20.skills?.join() === 'blader/humanizer' && it20.types.join() === 'design,video', `${up20.status} ${up20.body.reason || ''} ${r20?.pack?.skills}`);
+
+  // C20b (v19 U10) 내가 올린 것 보기·고치기·지우기: 내 것 하나 읽기(검수 대기·공개 모두) · 고치기 = 같은 upload에 id → 칸·소개만 바뀜(그림 그대로) · 판 +1 · 다시 검수(목록에서 빠짐) · 좋아요·써 본 수 그대로
+  //   새 첨부 = 내 꾸러미 초안 폴더(pub-…) → Storage 다음 번호 · 소개에서 뺀 첨부는 지움 · 남의 것 = 404 · 지우기 = 사람만, 행 + 내 첨부
+  {
+    const id = up1.body.id, row = () => FK.workflows.get(id), plan0 = JSON.stringify(row().pack.plan), row0 = row(), dk = 'pub-' + id.replace(/\./g, '-');
+    Object.assign(row(), { likes: 5, tries: 7 });
+    const g1 = await api('GET', `/api/wf-community/mine?as=%40나&id=${id}`), gNo = await api('GET', '/api/wf-community/mine?as=%40나&id=acme.none'), gOut = await api('GET', `/api/wf-community/mine?as=%40동료&id=${id}`);
+    const nf = await api('POST', '/api/wf-community/draft/file', { as: '@나', planId: dk, name: '새.png', data: b64(PNG) }), nfBad = await api('POST', '/api/wf-community/draft/file', { as: '@나', planId: 'pub-uffffffff-w1', name: '새.png', data: b64(PNG) });
+    const ed = await api('POST', '/api/wf-community/upload', { as: '@나', id, title: '고친 보고서', summary: '고친 요약', types: ['ops', 'dev'], time: { min: 5, max: 10 }, readme: `## 결과물 미리보기
+![화면](community:${uid}/${id}/1.png)
+![새 화면](${nf.body.addr})` });
+    const r2 = { ...row() }, l2 = await list(), fk2 = [...FK.files.keys()].filter((k) => k.startsWith(`${uid}/${id}/`)).sort();
+    FK.approve(id); const l3 = await list();
+    // 남: 다른 계정으로 로그인한 사람은 못 읽고 못 고치고 못 지움
+    await api('POST', '/api/wf-community/login', { as: '@동료', email: 'other@example.com' }); await api('POST', '/api/wf-community/verify', { as: '@동료', email: 'other@example.com', code: '123456' });
+    const o = [await api('GET', `/api/wf-community/mine?as=%40동료&id=${id}`), await api('POST', '/api/wf-community/upload', { as: '@동료', id, title: '남이 고침', types: [], time: null, readme: '' }), await api('DELETE', '/api/wf-community/mine', { as: '@동료', id }, HUMAN)].map((x) => x.status);
+    await api('POST', '/api/wf-community/logout', { as: '@동료' }); const kept = row()?.title;
+    const dNo = await api('DELETE', '/api/wf-community/mine', { as: '@나', id }), dOk = await api('DELETE', '/api/wf-community/mine', { as: '@나', id }, HUMAN), dAgain = await api('DELETE', '/api/wf-community/mine', { as: '@나', id }, HUMAN), l4 = await list();
+    log('C20b 내가 올린 것 보기·고치기·지우기', g1.status === 200 && g1.body.item?.status === 'approved' && g1.body.item.pack.readme === rd && g1.body.item.pack.plan.nodes.length === row0.pack.plan.nodes.length && gNo.status === 404 && gOut.status === 401
+      && nf.status === 200 && nf.body.addr.startsWith(`draft:${dk}/`) && nfBad.status === 404
+      && ed.status === 200 && ed.body.id === id && r2.status === 'pending' && r2.reviewed === false && r2.likes === 5 && r2.tries === 7 && r2.version === '1.0.1' && r2.pack.version === '1.0.1' && r2.title === '고친 보고서' && r2.types.join() === 'ops,dev' && r2.time_min === 5 && r2.time_max === 10
+      && JSON.stringify(r2.pack.plan) === plan0 && r2.pack.readme.includes(`community:${uid}/${id}/1.png`) && r2.pack.readme.includes(`community:${uid}/${id}/3.png`) && !r2.pack.readme.includes('draft:')
+      && fk2.join() === `${uid}/${id}/1.png,${uid}/${id}/3.png,${uid}/${id}/9.png` && !fs.existsSync(path.join(DIR, 'wf_drafts', dk))
+      && !l2.items.some((x) => x.id === id) && l2.mine.find((x) => x.id === id)?.status === 'pending' && W(l3, id)?.title === '고친 보고서' && W(l3, id).likes === 5
+      && o.join() === '404,404,404' && kept === '고친 보고서'
+      && dNo.status === 403 && dOk.status === 200 && dAgain.status === 404 && !FK.workflows.has(id) && ![...FK.files.keys()].some((k) => k === `${uid}/${id}/1.png` || k === `${uid}/${id}/3.png`) && !l4.items.some((x) => x.id === id) && !l4.mine.some((x) => x.id === id),
+      JSON.stringify({ g1: g1.status, gNo: gNo.status, gOut: gOut.status, nf: nf.body, nfBad: nfBad.status, ed: ed.body, r2: r2 && { st: r2.status, v: r2.version, likes: r2.likes, rd: r2.pack?.readme }, fk2, o, d: [dNo.status, dOk.status, dAgain.status] }));
+  }
 
   // C21 Community 도우미 = 한 목록 (가짜 답): skill도 고름
   const h21 = await api('POST', '/api/wf-helper', { as: '@나', text: '사람 글처럼 고치는 것' });

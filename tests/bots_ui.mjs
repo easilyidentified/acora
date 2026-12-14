@@ -29,7 +29,7 @@ await go(`${BASE}/?mode=agent`);
 // B1 Acora 드롭다운 [Bots] → 3구역 화면 (목록 · 대화). 12-01: 왼쪽 메뉴 Bots 줄은 뺌
 await until(`!!document.querySelector('[data-app-switch]')`);
 await click('[data-app-switch]'); await until(`!!document.querySelector('[data-app-item="bots"]')`); await click('[data-app-item="bots"]');
-r.B1_화면열기 = !!(await until(`!!document.querySelector('[data-bots] .bots-side') && !!document.querySelector('[data-bot-new]')`));
+r.B1_화면열기 = !!(await until(`!!document.querySelector('[data-bots] [data-k~=bots-side]') && !!document.querySelector('[data-bot-new]')`));
 
 // B2 새 봇: 이름·모양·색 → 만들기 → 목록 맨 위 + 그 봇 대화 열림 (입력칸 안내 = "<이름>에게 메시지")
 const NAME = '리서치봇' + Date.now().toString(36).slice(-3);
@@ -39,13 +39,13 @@ await ev(`(() => { const i = document.querySelector('[data-bot-name]'); const se
 await click('[data-bot-shape="hex"]'); await click('[data-bot-color="jade"]');
 await shot('bots_1_new.png');
 await click('[data-bot-create]');
-const made = await until(`(() => { const it = document.querySelector('[data-bot-item]'); const ta = document.querySelector('[data-bots] textarea'); return it && ta && it.textContent.includes(${JSON.stringify(NAME)}) && it.classList.contains('on') ? { ph: ta.placeholder, hex: !!it.querySelector('.bf-hex'), head: document.querySelector('[data-bot-head]')?.textContent } : null; })()`, 10000);
+const made = await until(`(() => { const it = document.querySelector('[data-bot-item]'); const ta = document.querySelector('[data-bots] .cm-content'); return it && ta && it.textContent.includes(${JSON.stringify(NAME)}) && it.matches('[data-k~=on]') ? { ph: ta.getAttribute('aria-placeholder'), hex: !!it.querySelector('[data-k~=bf-hex]'), head: document.querySelector('[data-bot-head]')?.textContent } : null; })()`, 10000);
 r.B2_새봇 = !!made && made.ph === `${NAME}에게 메시지` && made.hex && made.head.includes(NAME);
 if (!r.B2_새봇) console.log({ made });
 
 // B3 말 걸기 → 대화에 내 글 · 다른 봇 하나 더 만들고 Alt+↑/↓로 오가기 · 다시 오면 같은 대화
-await ev(`(() => { const ta = document.querySelector('[data-bots] textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(ta, '안녕 봇'); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
-const said = await until(`[...document.querySelectorAll('[data-bots] .aw-msgs *')].some((e) => e.textContent === '안녕 봇')`, 8000);
+await ev(`(() => { const ta = document.querySelector('[data-bots] .cm-content'); ((w) => w.dispatch({ changes: { from: 0, to: w.state.doc.length, insert: '안녕 봇' }, selection: { anchor: String('안녕 봇').length } }))(ta.closest('[data-lmd]').cmView); ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+const said = await until(`[...document.querySelectorAll('[data-bots] [data-k~=aw-msgs] *')].some((e) => e.textContent === '안녕 봇')`, 8000);
 const NAME2 = '메일봇' + Date.now().toString(36).slice(-3);
 const ag2 = (await api('POST', '/api/agents', { as: ME, name: NAME2, role: '', visibility: 'private' })).agent;
 await until(`[...document.querySelectorAll('[data-bot-item]')].some((e) => e.textContent.includes(${JSON.stringify(NAME2)}))`, 9000);
@@ -55,20 +55,20 @@ const before = await onName();
 await key('ArrowDown', { altKey: true }); await sleep(800);
 const moved = await onName();
 await key('ArrowUp', { altKey: true }); await sleep(800);
-const back = await until(`[...document.querySelectorAll('[data-bots] .aw-msgs *')].some((e) => e.textContent === '안녕 봇')`, 6000);
+const back = await until(`[...document.querySelectorAll('[data-bots] [data-k~=aw-msgs] *')].some((e) => e.textContent === '안녕 봇')`, 6000);
 r.B3_대화_오가기 = !!said && before !== moved && !!back;
 if (!r.B3_대화_오가기) console.log({ said, before, moved, back });
 
 // B4 이름 누르면 상세 (루틴·라이브러리) · Ctrl+B = 앱 전체 메뉴 접기 (12-01, 얼굴만 남기는 Bots 전용 접기는 뺌)
-await click('[data-bot-head] .bots-name');
+await click('[data-bot-head] [data-k~=bots-name]');
 const det = await until(`(() => { const d = document.querySelector('[data-bot-details]'); return d && d.textContent.includes('루틴') && d.textContent.includes('라이브러리') ? d.getBoundingClientRect().width : 0; })()`);
 await shot('bots_2_details.png');
 await key('b', { ctrlKey: true }); await sleep(400);
-const side = await ev(`document.querySelector('[data-bots] .bots-side').getBoundingClientRect().width`);
-const folded = await ev(`document.querySelector('.app-agent').dataset.side`);
+const side = await ev(`document.querySelector('[data-bots] [data-k~=bots-side]').getBoundingClientRect().width`);
+const folded = await ev(`document.querySelector('[data-k~=app-agent]').dataset.side`);
 await shot('bots_3_folded.png');
 await key('b', { ctrlKey: true }); await sleep(300);
-const unfolded = await ev(`document.querySelector('.app-agent').dataset.side === 'open' && document.querySelector('[data-bots] .bots-side').getBoundingClientRect().width > 200`);
+const unfolded = await ev(`document.querySelector('[data-k~=app-agent]').dataset.side === 'open' && document.querySelector('[data-bots] [data-k~=bots-side]').getBoundingClientRect().width > 200`);
 r.B4_상세_접기 = det > 200 && side === 0 && folded === 'closed' && unfolded;
 if (!r.B4_상세_접기) console.log({ det, side, folded, unfolded });
 
@@ -78,19 +78,19 @@ const menu = await until(`(() => { const m = document.querySelector('[data-app-m
 await click('[data-app-item="agent"]'); await sleep(300);
 const inAgent = await ev(`!document.querySelector('[data-bots]')`);
 await click('[data-app-switch]'); await click('[data-app-item="bots"]');
-const backBots = await until(`!!document.querySelector('[data-bots] .bots-side')`);
+const backBots = await until(`!!document.querySelector('[data-bots] [data-k~=bots-side]')`);
 r.B5_전환메뉴 = !!menu && menu.on && !menu.old && !menu.hello && menu.n === 2 && inAgent && !!backBots; // 12-01: 드롭다운 = Agent · Bots만
 if (!r.B5_전환메뉴) console.log({ menu, inAgent, backBots });
 
 // B6 Bots 대화에서 workflow(단계 계획): [단계] 편집기가 보임 · 보낸 계획이 단계 카드로 (코드 글이 아니라)
-const pane6 = await until(`document.querySelector('[data-bots] textarea[id^="msg-"]')?.id || ''`);
+const pane6 = await until(`document.querySelector('[data-bots] [data-lmd][id^="msg-"]')?.id || ''`);
 const cid = pane6.slice(4);
 await click(`[data-bots] [data-mode="plan"]`);
 const edH = await until(`(() => { const e = document.querySelector('[data-bots] [data-plan-editor]'); return e ? e.getBoundingClientRect().height : 0; })()`);
 await click(`[data-bots] [data-mode="text"]`);
 const sent = await (await fetch(`${BASE}/api/convs/${cid}/plan`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ as: ME, plan: { nodes: [{ id: 's1', kind: 'step', items: [{ type: 'query', text: '봇 단계 시험' }] }], edges: [] } }) })).status;
 const card = await until(`!!document.querySelector('[data-bots] [data-plan-step]')`);
-const raw = await ev(`[...document.querySelectorAll('[data-bots] .aw-msg')].some((e) => e.textContent.includes('[계획 단계'))`);
+const raw = await ev(`[...document.querySelectorAll('[data-bots] [data-k~=aw-msg]')].some((e) => e.textContent.includes('[계획 단계'))`);
 await shot('bots_4_plan.png');
 r.B6_봇_단계계획 = edH > 80 && sent < 300 && !!card && !raw;
 if (!r.B6_봇_단계계획) console.log({ pane6, cid, edH, sent, card, raw });
@@ -110,7 +110,7 @@ const collect = async () => writes.push(...(await ev(`window.__writes || []`) ||
 await spy();
 await ev(`[...document.querySelectorAll('[data-bot-item]')].find((e) => e.textContent.includes(${JSON.stringify(NAME2)}))?.click(), true`);
 await until(`(document.querySelector('[data-bot-head]')?.textContent || '').includes(${JSON.stringify(NAME2)})`);
-if (!(await ev(`!!document.querySelector('[data-bot-details]')`))) await click('[data-bot-head] .bots-name');
+if (!(await ev(`!!document.querySelector('[data-bot-details]')`))) await click('[data-bot-head] [data-k~=bots-name]');
 const RT = `[data-bot-routine="${au7?.id}"] [role="switch"]`;
 const rtOn = await until(`document.querySelector('${RT}')?.getAttribute('aria-checked') === 'true'`);
 await click(RT);
@@ -119,8 +119,8 @@ const rtOff = await until(`document.querySelector('${RT}')?.getAttribute('aria-c
 await collect();
 await go(`${BASE}/?mode=agent`);
 await spy();
-await until(`!!document.querySelector('.aw-side [data-project="${ag2.id}"]')`);
-await click(`.aw-side [data-project="${ag2.id}"]`);
+await until(`!!document.querySelector('[data-k~=aw-side] [data-project="${ag2.id}"]')`);
+await click(`[data-k~=aw-side] [data-project="${ag2.id}"]`);
 const AR = `[data-pane="project:${ag2.id}"] [data-auto="${au7?.id}"]`;
 await until(`document.querySelector('${AR} [data-auto-sw]')?.getAttribute('aria-checked') === 'false'`);
 await click(`${AR} [data-auto-sw]`);

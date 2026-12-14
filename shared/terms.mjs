@@ -28,17 +28,17 @@ export const TERMS_RULE = '가르는 기준: workflow를 짜 달라·만들어 �
 
 export const termName = (k) => TERMS.find((t) => t.key === k)?.name || k; // AI에게 가는 글 (한국어 고정)
 export const termLabel = (k) => t(`term.${k}`); // 화면 (지금 언어). 이름 원본 = 사전 term.<key>
-export const glossary = () => ['용어 (Acora에서 쓰는 뜻):', ...TERMS.map((t) => `- ${t.name}: ${t.def}`), TERMS_RULE].join('\n');
+// 한국어 화면 이름 (12-14 주인 결정, docs/mockups/app-v3/SCENE9.md 7·11): 주인이 화면 이름으로 말해도 같은 것으로 알아듣게 둘 다
+const SCREEN_NAMES = '한국어 화면 이름: 워크플로(workflow) · 자동화(Automation) · 에이전트(agent) · 스킬(skill) · 커뮤니티(Community) · 라이브러리(Artifacts 화면) · 플러그인(Plugins)';
+export const glossary = () => ['용어 (Acora에서 쓰는 뜻):', ...TERMS.map((t) => `- ${t.name}: ${t.def}`), SCREEN_NAMES, TERMS_RULE].join('\n');
 
 // 단계 답변 형식 (12-02 T7): 노드 칸 answer (값 목록 shared/plan.mjs ANSWERS). 화면 이름(name)·단계 글에 붙는 지시(line)가 이 한 곳. 칸 없음 = 그냥 답변하기 = 지시 없음
-//   짧게·생략은 뒤 단계 재료가 답에서 빠지므로 보충 내용 파일로 넘김 (v5 S6: 경로는 Acora가 정해 같은 지시 줄에 붙임 = handoff, 마지막 단계는 없음)
+//   12-14 주인: 짧게 = 필요한 말만 (보충 파일 없음, 다음 단계·다른 엔진은 그 글로 이어받음) · 옛 '생략'(none) = 읽을 때 짧게 · 병렬 묶음 안 노드 = 그냥 고정 (inParallel)
 export const ANSWER = {
   '': { get name() { return t('answer.plain'); }, line: '' },
-  short: { get name() { return t('answer.short'); }, line: '답변 형식: 결과만 몇 줄로 짧게 답한다.' },
-  none: { get name() { return t('answer.none'); }, line: '답변 형식: 답변 글은 쓰지 않고 끝났다는 한 줄만 적는다.' },
+  short: { get name() { return t('answer.short'); }, line: '답변 형식: 필요한 말만 짧게 쓴다.' },
 };
-export const handoff = (file) => `답에 못 적은 보충 내용(근거·자세한 결과·뒤 단계가 쓸 재료)은 이 파일에 남긴다: ${file}`;
-export const answerOf = (node) => ANSWER[node?.answer] || ANSWER[''];
+export const answerOf = (node) => ANSWER[node?.answer === 'none' ? 'short' : node?.answer] || ANSWER[''];
 const ANSWER_GUIDE = `answer = 단계(step)의 답변 형식: ${ANSWERS.map((k) => `${k} ${tAi(`answer.${k}`)}`).join(' · ')} (없으면 ${tAi('answer.plain')})`;
 
 // workflow 형식 설명 하나 (workflow_draft·automation_create 도구 설명). 규격 검사는 shared/plan.mjs checkPlan

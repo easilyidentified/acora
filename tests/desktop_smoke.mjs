@@ -110,8 +110,8 @@ const rowsOf = (p) => p.ev(`[...document.querySelectorAll('[data-engine]')].map(
 const row = (id) => `document.querySelector('[data-engine="${id}"]')`;
 const rowIs = (p, id, state, ms = 20000) => until(() => p.ev(`${row(id)}?.dataset.state === '${state}'`), ms);
 const statusOf = async (p, bridge, id) => JSON.parse((await p.ev(`${bridge}.status().then(JSON.stringify)`)) || '[]').find((s) => s.id === id) || {};
-// 앱 화면: 왼쪽 아래 상자 = 설정 창 → 'AI 엔진' 범주 (v3 S1)
-const openSettings = async (p) => { await until(() => p.ev(`!!document.querySelector('.aw-me')`)); await p.ev(`document.querySelector('.aw-me').click(); true`); await until(() => p.ev(`!!document.querySelector('[data-set-cat="ai"]')`)); await p.ev(`document.querySelector('[data-set-cat="ai"]').click(); true`); return until(() => p.ev(`!!document.querySelector('[data-engine-settings] [data-engine]')`)); };
+// 앱 화면: 왼쪽 아래 '나' → 계정 메뉴 [설정] (12-14 W9) → 'AI 엔진' 범주 (v3 S1)
+const openSettings = async (p) => { await until(() => p.ev(`!!document.querySelector('[data-k~=aw-me]')`)); await p.ev(`document.querySelector('[data-k~=aw-me]').click(); true`); await until(() => p.ev(`!!document.querySelector('[data-acct-settings]')`)); await p.ev(`document.querySelector('[data-acct-settings]').click(); true`); await until(() => p.ev(`!!document.querySelector('[data-set-cat="ai"]')`)); await p.ev(`document.querySelector('[data-set-cat="ai"]').click(); true`); return until(() => p.ev(`!!document.querySelector('[data-engine-settings] [data-engine]')`)); };
 
 // 0) 탐지 규칙 (Electron 없이)
 {
@@ -145,10 +145,10 @@ try {
   ok(await rowIs(p, 'codex', 'missing') && (await rowsOf(p)) === 'claude:missing,codex:missing', '없음: 엔진 줄 둘 다 "이 PC에 없음"', await rowsOf(p));
   const ui1 = await p.ev(`JSON.stringify({ names: [...document.querySelectorAll('.eng-nm')].map((e) => e.textContent), metas: [...document.querySelectorAll('[data-engine] .eng-meta')].map((e) => e.textContent), acts: [...document.querySelectorAll('[data-engine] .eng-card .eng-act')].map((e) => e.hidden ? '' : e.textContent),
     go: document.getElementById('b-go').disabled, p: document.querySelectorAll('main p').length, radius: getComputedStyle(document.querySelector('.eng-card')).borderRadius, h1: document.querySelector('h1').textContent })`);
-  ok(ui1 === JSON.stringify({ names: ['Claude Code', 'Codex (GPT)'], metas: ['이 PC에 없음', '이 PC에 없음'], acts: ['설치', '설치'], go: true, p: 0, radius: '12px', h1: 'Acora 시작' }), '없음: 줄마다 [설치] · [시작] 꺼짐 · 설명 문단 없음 · 줄 모양(CSS) 적용', ui1);
+  ok(ui1 === JSON.stringify({ names: ['Claude Code', 'Codex (GPT)'], metas: ['이 PC에 없음', '이 PC에 없음'], acts: ['설치', '설치'], go: true, p: 0, radius: '16px', h1: 'Acora 시작' }), '없음: 줄마다 [설치] · [시작] 꺼짐 · 설명 문단 없음 · 줄 모양(CSS) 적용', ui1);
   await p.ev(`${row('claude')}.querySelector('.eng-more').click(); true`);
   const menu1 = await p.ev(`JSON.stringify({ open: !${row('claude')}.querySelector('.eng-menu').hidden, items: [...${row('claude')}.querySelectorAll('.eng-menu button')].map((b) => b.textContent) })`);
-  ok(menu1 === JSON.stringify({ open: true, items: ['다시 확인', '공식 설치 문서'] }), '없음: ⋯ 메뉴 = 다시 확인 · 공식 설치 문서 (설치 전에는 API 키 없음)', menu1);
+  ok(menu1 === JSON.stringify({ open: true, items: ['공식 설치 문서', '다시 확인'] }), '없음: ⋯ 메뉴 = 공식 설치 문서 · 다시 확인 (시안 v3 순서 · 설치 전에는 API 키 없음)', menu1);
   await p.ev(`${row('claude')}.querySelector('[data-engine-menu="recheck"]').click(); true`);
   ok(await rowIs(p, 'claude', 'missing') && (await p.ev(`${row('claude')}.querySelector('.eng-menu').hidden`)), '없음: 다시 확인 → 다시 "이 PC에 없음", 메뉴 닫힘');
   const second = launch(env1, []);
@@ -198,7 +198,7 @@ try {
     // 다시 시도: 잠김 1번 → 자동 재시도 → 성공 → 로그인 필요로 자동 이동
     fs.writeFileSync(PLAN, 'lock ok');
     await p.ev(`${act('claude')}.click(); true`);
-    ok(await rowIs(p, 'claude', 'login', 25000) && (await p.ev(`${act('claude')}.textContent + '|' + ${act('claude')}.classList.contains('pri') + '|' + document.getElementById('b-go').disabled`)) === '로그인|true|true', '설치: 잠김 → 재시도 → 성공 → "로그인 필요" + [로그인], [시작]은 아직 꺼짐', runs().join(',') + ' ' + await rowsOf(p));
+    ok(await rowIs(p, 'claude', 'login', 25000) && (await p.ev(`${act('claude')}.textContent + '|' + ${act('claude')}.classList.contains('pri') + '|' + document.getElementById('b-go').disabled`)) === '로그인|false|true', '설치: 잠김 → 재시도 → 성공 → "로그인 필요" + [로그인], [시작]은 아직 꺼짐', runs().join(',') + ' ' + await rowsOf(p));
     ok(starts() === 6 && noOverlap() && !fs.existsSync(path.join(HOME, '.claude', 'downloads', 'claude-9.9.9-win32-x64.exe')), '설치: 재시도 1번으로 성공 (총 6번 실행)', runs().join(','));
     // 시간 초과: 끝나지 않는 설치 → 제한 시간에 중단, 앱이 띄운 프로세스만 종료
     fs.rmSync(INST_BIN); fs.writeFileSync(PLAN, 'hang');
@@ -230,9 +230,14 @@ try {
   ok((await p.ev(`acora.saveKey('claude', 'not-a-key').then((r) => r.ok)`)) === false, '잘못된 키 거절');
   await p.ev(`${row('claude')}.querySelector('.eng-more').click(); true`);
   const menu2 = await p.ev(`[...${row('claude')}.querySelectorAll('.eng-menu button')].map((b) => b.textContent).join(',')`);
-  ok(menu2 === 'API 키로 쓰기,다시 확인,공식 설치 문서', '⋯ 메뉴 = API 키로 쓰기 · 다시 확인 · 공식 설치 문서', menu2);
+  ok(menu2 === '공식 설치 문서,다시 확인,API 키로 쓰기', '⋯ 메뉴 = 공식 설치 문서 · 다시 확인 · API 키로 쓰기 (시안 v3 순서)', menu2);
+  const look2 = await p.ev(`JSON.stringify({ icon: !!${row('claude')}.querySelector('.eng-av svg'), menuIcons: [...${row('claude')}.querySelectorAll('.eng-menu button')].every((b) => !!b.querySelector('svg')), border: getComputedStyle(${row('claude')}.querySelector('.eng-menu')).borderTopWidth })`);
+  ok(look2 === JSON.stringify({ icon: true, menuIcons: true, border: '0px' }), '줄 모양 (시안 v3): 엔진 아이콘 그림 · 메뉴 항목 아이콘 · 메뉴 상자 테두리 없음', look2);
   await p.ev(`${row('claude')}.querySelector('[data-engine-menu="key"]').click(); true`);
-  ok((await p.ev(`!${row('claude')}.querySelector('.eng-key').hidden && ${row('claude')}.querySelector('.eng-key input').type`)) === 'password', 'API 키로 쓰기 → 그 줄 아래 입력칸 (가려짐)');
+  ok((await p.ev(`!${row('claude')}.querySelector('.eng-key').hidden && ${row('claude')}.querySelector('.eng-key input').type + ':' + ${row('claude')}.querySelector('.eng-key [type=submit]').disabled`)) === 'password:true', 'API 키로 쓰기 → 그 줄 아래 입력칸 (가려짐) · 빈칸이면 [저장] 꺼짐');
+  await p.ev(`${row('claude')}.querySelector('.eng-key input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
+  ok(await p.ev(`${row('claude')}.querySelector('.eng-key').hidden`), 'Esc → 키 칸 닫힘');
+  await p.ev(`${row('claude')}.querySelector('.eng-more').click(); ${row('claude')}.querySelector('[data-engine-menu="key"]').click(); true`);
   await p.ev(`(() => { const f = ${row('claude')}.querySelector('.eng-key'); f.querySelector('input').value = 'bad'; f.requestSubmit(); return true; })()`);
   ok(await until(() => p.ev(`!${row('claude')}.querySelector('.eng-err').hidden && ${row('claude')}.querySelector('.eng-err').textContent.includes('sk-ant-')`), 5000), '잘못된 키 → 한 줄 오류');
   await p.ev(`(() => { const f = ${row('claude')}.querySelector('.eng-key'); f.querySelector('input').value = ${JSON.stringify(KEY)}; f.requestSubmit(); return true; })()`);
@@ -257,7 +262,7 @@ try {
         '통계: app_opened·engine_checked·onboarding_completed + server 이벤트 = 같은 ID (main이 정해 넘김)', JSON.stringify(TM_GOT.map((x) => [x.event, x.distinct_id === tmId])));
     }
     const desk = await m.ev(`JSON.stringify({ keys: Object.keys(window.acoraDesktop || {}).sort(), wco: navigator.windowControlsOverlay?.visible })`);
-    ok(desk === JSON.stringify({ keys: ['clipboardFiles', 'copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openBackups', 'openData', 'openEngineSetup', 'openWork', 'pathOfDropped', 'pickFolder', 'revealPath', 'revealWork', 'setTheme', 'trashWork', 'uiHeaders', 'voiceType'], wco: true }), '앱 화면: 기능 18개만(설정 2 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름 + 백업 폴더 열기 + 데이터 폴더 열기 + 위치 링크 + 작업 폴더 다리 6) + 창 틀 없음(창 버튼 오버레이)', desk);
+    ok(desk === JSON.stringify({ keys: ['clipboardFiles', 'copyText', 'engines', 'notify', 'onNotifyClick', 'openArtifact', 'openData', 'openEngineSetup', 'openWork', 'pathOfDropped', 'pickFile', 'pickFolder', 'revealPath', 'revealWork', 'setTheme', 'trashWork', 'uiHeaders', 'update', 'voiceType'], wco: true }), '앱 화면: 기능 19개만(설정 2 + 새 버전 다리 + 엔진 줄 다리 + 승인 머리 + 아티팩트 기본 앱 보기 + 음성 입력 Win+H + 복사 + OS 알림·알림 누름 + 파일 고르기 + 데이터 폴더 열기 + 위치 링크 + 작업 폴더 다리 6) + 창 틀 없음(창 버튼 오버레이)', desk);
     // F6 작업 폴더 다리: 메인은 서버 resolve가 확인한 경로만 씀 → 확인 안 되는 경로(밖·절대·없는 agent·잘못된 모양)는 아무것도 안 하고 거절. 폴더 창은 열지 않음(있음만)
     const victim = path.join(TMP, 'victim.txt'); fs.writeFileSync(victim, 'keep');
     const wf = await m.ev(`(async () => { const D = window.acoraDesktop, org = await fetch('/api/org?as=%40%EB%82%98').then((r) => r.json()).catch(() => ({})), id = org.agents?.[0]?.id || 'AG-none';
@@ -328,7 +333,7 @@ try {
     // 설정 'AI 엔진' = 첫 실행 창과 같은 줄 (같은 부품·같은 다리)
     ok(await openSettings(m) && await rowIs(m, 'claude', 'ready') && (await rowsOf(m)) === 'claude:ready,codex:missing', "설정 'AI 엔진': 같은 엔진 줄 (Claude 연결됨 · Codex 없음)", String(await rowsOf(m)));
     const set = await m.ev(`JSON.stringify({ sec: document.querySelector('[data-engine-settings]').closest('[data-set-pane]').querySelector('h2').textContent, meta: ${row('claude')}.querySelector('.eng-meta').textContent, act: ${row('codex')}.querySelector('.eng-card .eng-act').textContent, radius: getComputedStyle(document.querySelector('.eng-card')).borderRadius, old: [...document.querySelectorAll('[data-settings] button')].some((b) => b.textContent.includes('엔진 연결 설정')) })`);
-    ok(set === JSON.stringify({ sec: 'AI 엔진', meta: 'API 키', act: '설치', radius: '12px', old: false }), "설정 'AI 엔진': 줄 모양·글자 같음, 옛 '엔진 연결 설정 열기' 버튼 없음", set);
+    ok(set === JSON.stringify({ sec: 'AI 엔진', meta: 'API 키', act: '설치', radius: '16px', old: false }), "설정 'AI 엔진': 줄 모양·글자 같음, 옛 '엔진 연결 설정 열기' 버튼 없음", set);
     const stIn = await statusOf(m, 'acoraDesktop.engines', 'claude');
     ok(stIn.ready && stIn.apiKey && !JSON.stringify(stIn).includes('sk-ant-') && !('bin' in stIn), '앱 화면의 엔진 상태에 위치·키 없음', JSON.stringify(stIn));
     // 앱 화면에서 API 키 지우기 → 서버를 새 환경으로 다시 띄우고 화면을 새로 불러옴. 준비된 엔진이 없어져도 첫 실행 창으로 튕기지 않음 (돌지 않음)
@@ -337,7 +342,7 @@ try {
     ok(await until(() => !fs.existsSync(keyFile), 5000), '설정에서 API 키 지우기 → 키 파일 없어짐');
     ok(await until(async () => { const n = serverPid(); return n > 0 && n !== pid0 && (await up()); }, 20000), '키 지움 → 서버가 새 환경으로 다시 시작됨', `${pid0} → ${serverPid()}`);
     await sleep(1500);
-    ok(await until(() => m.ev(`location.origin === ${JSON.stringify(BASE)} && document.readyState === 'complete' && !!document.querySelector('.aw-me')`), 15000), '키 지움 뒤에도 앱 화면 그대로 (첫 실행 창으로 안 감)', String(await m.ev(`location.href`)));
+    ok(await until(() => m.ev(`location.origin === ${JSON.stringify(BASE)} && document.readyState === 'complete' && !!document.querySelector('[data-k~=aw-me]')`), 15000), '키 지움 뒤에도 앱 화면 그대로 (첫 실행 창으로 안 감)', String(await m.ev(`location.href`)));
     const pid1 = serverPid(); await sleep(3000);
     ok(serverPid() === pid1 && (await m.ev(`location.origin`)) === BASE, '다시 시작은 한 번만 (되풀이 없음)', `${pid1} ${serverPid()}`);
     // 앱 화면 → 엔진 줄 창 (트레이 '엔진 연결 설정'과 같은 창)
@@ -385,7 +390,7 @@ try {
   // 설치본(ACORA_EXE)은 가짜 CLI 환경 변수가 꺼져 있어 건너뜀
   if (!process.env.ACORA_EXE) {
     for (const round of [1, 2]) for (const [name, c, x, toApp, want] of [['Claude만', 'in', 'none', true, 'claude:ready,codex:missing'], ['Codex만', 'none', 'in', true, 'claude:missing,codex:ready'],
-      ['둘 다', 'in', 'in', true, 'claude:ready,codex:ready'], ['없음', 'none', 'none', false, 'claude:missing,codex:missing']]) {
+      ['둘 다', 'in', 'in', true, 'claude:ready,codex:ready'], ['Claude 로그아웃 + Codex', 'out', 'in', true, 'claude:login,codex:ready'], ['없음', 'none', 'none', false, 'claude:missing,codex:missing']]) {
       if (c !== 'none') fk.setClaude(c); if (x !== 'none') fk.setCodex(x);
       const envS = envFor(c === 'none' ? NONE : FAKE, { ACORA_HIDDEN: '1', CODEX_BIN: x === 'none' ? NONE : fk.codex });
       app = launch(envS);
@@ -394,10 +399,16 @@ try {
       ok(pg && pg.url.startsWith(BASE) === toApp, `${tag}: ${toApp ? '앱 화면으로 바로' : '첫 실행 창'}`, pg?.url + ' ' + app.log.slice(-300));
       if (pg) {
         if (toApp) await openSettings(pg); else await rowIs(pg, 'codex', 'missing');
-        await until(async () => (await rowsOf(pg)) === want, 10000);
+        const rowsWant = toApp ? want.split(',').sort((a, b) => a.endsWith(':missing') - b.endsWith(':missing')).join() : want; // 설정 'AI 엔진'(v19 B1) = 설치된 줄이 위, 설치 안 된 줄은 아래 · 첫 실행 창 = 등록 순서
+        await until(async () => (await rowsOf(pg)) === rowsWant, 10000);
         const got = await rowsOf(pg), sts = JSON.parse((await pg.ev(`${toApp ? 'acoraDesktop.engines' : 'acora'}.status().then(JSON.stringify)`)) || '[]');
-        ok(got === want && sts.some((s) => s.ready) === toApp, `${tag}: 엔진 줄 = ${want}`, `${got} ${JSON.stringify(sts.map((s) => [s.id, s.ready]))}`);
+        ok(got === rowsWant && sts.some((s) => s.ready) === toApp, `${tag}: 엔진 줄 = ${rowsWant}`, `${got} ${JSON.stringify(sts.map((s) => [s.id, s.ready]))}`);
         if (!toApp) ok((await pg.ev(`document.getElementById('b-go').disabled`)) === true, `${tag}: [시작] 꺼짐`);
+        else { // v19 B1: 새 대화의 엔진 = 순서(Claude → Codex)에서 준비된 첫 엔진 (준비됨 = 이 엔진 줄 결과를 main이 서버에 넘긴 것)
+          const eng = await pg.ev(`(async () => { const h = await window.acoraDesktop.uiHeaders(); const r = await fetch('/api/convs', { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify({ as: '@나' }) }).then((x) => x.json()).catch((e) => ({ error: String(e) })); return r.conv?.engine || JSON.stringify(r); })()`);
+          const wantEng = sts.find((x) => x.ready)?.id;
+          ok(!!wantEng && eng === wantEng, `${tag}: 새 대화 엔진 = 준비된 첫 엔진 (${wantEng})`, String(eng));
+        }
         await sleep(1500);
         ok((await pg.ev(`location.href`)).startsWith(toApp ? BASE : 'file:'), `${tag}: 화면이 바뀌지 않음 (되풀이 없음)`);
         pg.close();

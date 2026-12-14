@@ -3,7 +3,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, safeStorage, shell, nativeImage, session, net: enet, powerSaveBlocker, clipboard, Notification, dialog } = require('electron');
 // 11-27 공개 전 점검 H: 설치본에서는 개발·시험용 환경변수를 맨 처음 한 곳에서 지움 (권한 모드 강제·가짜 claude·가짜 서버 주소 등이 설치본에서 먹히지 않게)
 // 남기는 것: ACORA_DATA_DIR(데이터 폴더) · ACORA_HOME(사용자 자산 폴더 덮어쓰기) · ACORA_PORT · ACORA_HIDDEN(시작 프로그램)
-const DEV_ENV = /^(ACORA_TEST_|ACORA_TELEMETRY_(?:HOST|KEY|CFG)|ACORA_SUPABASE_|ACORA_COMMUNITY_|WORKFLOW_|WFCHAT_|AGENT_|FAKE_CLAUDE|LLM_)|^(DIST_DIR|ACORA_RELEASES_REPO|CLAUDE_BIN|CODEX_BIN|APP_AUTO_EXIT_MS|ACORA_UI_SECRET|ACORA_API_TOKEN|ACORA_DESKTOP|ACORA_ANTHROPIC_API_KEY|PORT|ELECTRON_RUN_AS_NODE)$/;
+const DEV_ENV = /^(ACORA_TEST_|ACORA_TELEMETRY_(?:HOST|KEY|CFG)|ACORA_SUPABASE_|ACORA_COMMUNITY_|WORKFLOW_|WFCHAT_|AGENT_|FAKE_CLAUDE|LLM_)|^(DIST_DIR|CLAUDE_BIN|CODEX_BIN|APP_AUTO_EXIT_MS|ACORA_UI_SECRET|ACORA_API_TOKEN|ACORA_DESKTOP|ACORA_ANTHROPIC_API_KEY|PORT|ELECTRON_RUN_AS_NODE)$/;
 if (app.isPackaged) for (const k of Object.keys(process.env)) if (DEV_ENV.test(k)) delete process.env[k];
 const { fork, execFile } = require('child_process');
 const crypto = require('crypto');
@@ -15,6 +15,7 @@ const osx = require('../shared/os.cjs');
 const i18n = require('./i18n.cjs'); // 화면 글 사전 (메뉴·트레이·엔진 줄 글)
 const { t } = i18n;
 const telemetry = require('../shared/telemetry.cjs'); // 익명 사용 통계: 켜짐·ID 판단은 여기 한 곳 → server에는 serverEnv()로 넘김 (docs/specs/telemetry-v0.md)
+const { createUpdater } = require('./updater.cjs'); // 새 버전 확인·내려받기·설치 (v19 B3)
 const { RAW_PATH } = require('../shared/rawpath.cjs'); // 아티팩트 raw 주소 모양 하나 (서버 열쇠 검사와 같이 씀) // 운영체제 차이 원본 (데이터 폴더 · 로그인 셸 PATH · 프로세스 트리 끝내기)
 
 const ROOT = path.resolve(__dirname, '..');
@@ -35,10 +36,13 @@ const API_TOKEN = crypto.randomBytes(32).toString('hex'); // API 출입증 (공�
 let TCFG = null, TM = telemetry.createTelemetry(null); // whenReady에서 정함
 let win = null, tray = null, server = null, origin = '', serverEnvSig = '', quitting = false, stopped = false, restarts = 0;
 // AI 엔진들 (찾기·설치·로그인·상태·API 키). 설치 진행 상태는 지금 창(첫 실행 창이든 앱 화면이든)에 계속 보냄. 앱 화면에서 한 설치가 끝나면 서버에 반영
-const engines = createEngines({ safeStorage, dataDir: DATA, onInstall: (id, st) => {
+// onReady (v19 B1) = 엔진 '준비됨'이 바뀜 (로그인·로그아웃·키) → 도는 서버에 넘김 (서버는 받기만, server/engines/engine.mjs setReady). 서버가 새로 뜰 때는 serverEnv로 감
+const engines = createEngines({ safeStorage, dataDir: DATA, onReady: (ready) => { try { server?.send({ type: 'acora:engine-ready', ready }); } catch {} }, onInstall: (id, st) => {
   if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('acora:engines:install-state', id, st);
   if (st && st.phase === 'done' && win && !win.isDestroyed() && allowed(win.webContents.getURL())) applyFromApp();
 } });
+// 새 버전: 상태 원본 = desktop/updater.cjs 하나. 바뀔 때마다 앱 화면에 보냄 (왼쪽 위 버튼 · 설정 > 버전)
+const updater = createUpdater({ packaged: app.isPackaged, onState: (st) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed() && allowed(win.webContents.getURL())) win.webContents.send('acora:app:update-state', st); } });
 
 // ---------- 서버 ----------
 const portFree = (port) => new Promise((r) => { const s = net.createServer().once('error', () => r(false)).once('listening', () => s.close(() => r(true))).listen(port, '127.0.0.1'); });
@@ -46,7 +50,7 @@ const randomPort = () => new Promise((r) => { const s = net.createServer().liste
 
 function serverEnv() {
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', ACORA_DATA_DIR: DATA, ACORA_HOME_DEFAULT: path.join(app.getPath('documents'), 'Acora'), ACORA_DESKTOP: '1' }; // ACORA_HOME_DEFAULT: 사용자 자산 첫 위치 = 실제 문서 폴더(OneDrive로 옮겨졌어도). 한 번 정하면 서버가 state.json에 적고 그 뒤로는 그것 (server/store/paths.mjs) // ACORA_DESKTOP: 서버가 artifact_check를 켬
-  delete env.APP_AUTO_EXIT_MS; delete env.ACORA_ANTHROPIC_API_KEY;
+  delete env.APP_AUTO_EXIT_MS; delete env.ACORA_ANTHROPIC_API_KEY; delete env.ACORA_ENGINE_READY;
   env.ACORA_UI_SECRET = UI_SECRET; env.ACORA_API_TOKEN = API_TOKEN;
   delete env.ACORA_TELEMETRY_CFG; if (TCFG) env.ACORA_TELEMETRY_CFG = JSON.stringify(TCFG); // 통계 켜짐·ID = main이 정한 것만
   return Object.assign(env, engines.serverEnv()); // 엔진이 찾은 위치·내 API 키 (desktop/engines/<id>.cjs serverEnv)
@@ -69,12 +73,15 @@ async function startServer() {
   child.on('message', (m) => onServerMessage(child, m));
   origin = `http://127.0.0.1:${port}`;
   await session.defaultSession.cookies.set({ url: origin, name: 'acora_t', value: API_TOKEN, httpOnly: true, sameSite: 'strict' }).catch((e) => console.error('[Acora] 출입증 쿠키 실패', e));
-  for (let i = 0; i < 120; i++) { // 최대 30초
-    try { if ((await fetch(origin + '/api/app/info', { headers: { 'X-Acora-Token': API_TOKEN } })).ok) { restarts = 0; return true; } } catch {}
-    if (server !== child) return false;
+  return serverReady();
+}
+// 서버가 뜰 때까지 기다림. 시간으로 실패를 정하지 않음 (v19 U4: 첫 실행은 백신 검사로 느림): 실패 = 서버 프로세스가 실제로 끝났고 자동 다시 시작(3번)도 다 썼을 때만
+async function serverReady() {
+  for (;;) {
+    if (server) { try { if ((await fetch(origin + '/api/app/info', { headers: { 'X-Acora-Token': API_TOKEN } })).ok) { restarts = 0; return true; } } catch {} }
+    else if (quitting || restarts > 3) return false;
     await new Promise((r) => setTimeout(r, 250));
   }
-  return false;
 }
 
 // 깨끗한 종료: IPC로 'quit'(AI 프로세스 정리) → 3초 안에 안 끝나면 프로세스 트리 강제 종료
@@ -204,6 +211,7 @@ function createWindow() {
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } }); // 닫기 = 트레이로
   win.webContents.setWindowOpenHandler(({ url, referrer }) => { if (/^https?:/i.test(url) && !allowed(url) && !appDir(referrer?.url)) shell.openExternal(url); return { action: 'deny' }; }); // 앱 iframe이 연 창은 바깥 브라우저로도 안 엶
   win.webContents.on('will-navigate', (e, url) => {
+    if (url === RETRY_URL) { e.preventDefault(); if (!server) { restarts = 0; boot(); } return; } // 서버 시작 실패 화면의 [다시 시도] (서버가 없을 때만)
     if (appDir(e.initiator?.url)) { e.preventDefault(); return; } // 앱 iframe이 시킨 최상위 이동 거부 (sandbox도 막음, 한 번 더)
     if (!allowed(url)) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); }
   });
@@ -306,8 +314,6 @@ ipcMain.handle('acora:app:notify', (e, title, body, tag) => {
   for (const ev of ['close', 'failed', 'action']) n.on(ev, drop);
   n.show(); return true;
 });
-// G7 설정 [백업 폴더 열기]: 화면은 경로를 못 줌. 메인이 데이터 폴더 옆 backups(서버 server/backup.mjs와 같은 원본)를 만들어 탐색기·Finder로
-ipcMain.handle('acora:app:openBackups', async (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); const d = osx.backupDir({ dataDir: DATA }); fs.mkdirSync(d, { recursive: true }); return (await shell.openPath(d)) === ''; });
 // F6 작업 폴더 다리: 화면은 agent id + 작업 폴더 안 상대 경로만 줌. 메인은 그 경로를 믿지 않고 서버 GET /api/agents/:id/work/resolve(출입증 머리)가 확인한 절대 경로만 씀
 // 경로 검사 원본 = 서버 한 곳 (realpath 뒤 작업 폴더 안). 확인 안 되면(서버 오류·없는 파일·밖 경로) null → 아무것도 안 함
 const workId = (id) => typeof id === 'string' && /^[\w.-]{1,80}$/.test(id);
@@ -324,6 +330,11 @@ async function resolveWork(agentId, p) {
 ipcMain.handle('acora:app:pickFolder', async (e) => {
   if (!fromApp(e)) throw new Error('FORBIDDEN');
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle('acora:app:pickFile', async (e, image) => {
+  if (!fromApp(e)) throw new Error('FORBIDDEN');
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], ...(image ? { filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }] } : {}) });
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
 // 위치 보이기 한 함수 (v9 K): 폴더 열기(openDir) = 그 폴더를 탐색기·Finder로 · 그 밖 = 그 항목을 고른 채. 없으면 false. 파일을 실행하지 않음 (openPath는 폴더에만)
@@ -370,6 +381,10 @@ ipcMain.handle('acora:app:trashWork', async (e, agentId, paths) => {
 });
 // 탐색기·Finder에서 복사한 파일·폴더 경로만 (OS 파일 목록 형식, shared/os.cjs). 글·그림 클립보드는 계속 못 읽음
 ipcMain.handle('acora:app:clipboardFiles', (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); return osx.clipboardFiles(); });
+// 새 버전 (v19 B3): 상태 읽기 · 지금 확인 · 다시 시작해 설치 (받아 둔 것이 있을 때만, Windows 설치본)
+ipcMain.handle('acora:app:update:state', (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); return updater.state(); });
+ipcMain.handle('acora:app:update:check', (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); return updater.check(); });
+ipcMain.handle('acora:app:update:install', (e) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); return updater.install(); });
 ipcMain.handle('acora:app:openEngineSetup', (e, t) => { if (!fromApp(e)) throw new Error('FORBIDDEN'); setLastTheme(t); showOnboarding(true, getTheme()); return true; });
 
 // ---------- 시작·종료 ----------
@@ -411,10 +426,16 @@ app.whenReady().then(async () => {
   trayMenu();
   tray.on('click', open);
   createWindow();
+  boot();
+});
+// 서버 시작 → 첫 화면. 실패(서버 프로세스가 끝남) = 한 줄 + [다시 시도] (같은 길을 다시, v19 U4)
+const RETRY_URL = 'http://acora.retry/';
+async function boot() {
   const sts = await engines.status().catch((e) => { console.error('[Acora] 엔진 확인 실패', e); return []; }); // 엔진 위치를 정한 뒤 서버 시작 (확인이 실패해도 앱은 열림 → 첫 실행 창)
   const ok = await startServer();
-  if (!ok) { win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="background:#1f1f21;color:#dcdcdf;font:13px Segoe UI,Malgun Gothic,sans-serif;padding:56px 24px 24px">' + t('desktop.err.serverStart') + '</body>')); return; }
+  if (!ok) { win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="background:#1f1f21;color:#dcdcdf;font:13px Segoe UI,Malgun Gothic,sans-serif;padding:56px 24px 24px">' + t('desktop.err.serverStart') + '<p><a href="' + RETRY_URL + '" style="display:inline-block;padding:6px 12px;border:1px solid #4a4a4f;border-radius:6px;color:#dcdcdf;text-decoration:none">' + t('desktop.retry') + '</a></p></body>')); return; }
   engineChecked(sts, 'startup');
   TM.capture('app_opened', { engines_ready: sts.filter((s) => s.ready).length, screen: anyReady(sts) ? 'main' : 'onboarding', $set_once: { first_version: app.getVersion() } });
   if (anyReady(sts)) showMain(); else showOnboarding(false); // 엔진 하나라도 준비됨 → 앱 화면
-});
+  updater.start(); // 새 버전: 시작 뒤 한 번 + 6시간마다 (설치본만). [다시 시도]로 다시 와도 한 번만 걸림
+}

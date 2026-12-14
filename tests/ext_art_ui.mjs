@@ -32,7 +32,7 @@ const rclick = (sel) => ev(`(() => { const e = document.querySelector(${JSON.str
 // 메뉴 줄 = 글 또는 '-'(구분선) 순서 그대로 · 툴팁 · ↗ 표시
 const menuRows = () => ev(`(() => { const m = document.querySelector('[data-item-menu]'); return m && [...m.children].map((x) => (x.getAttribute('role') === 'separator' ? '-' : x.textContent.trim())); })()`);
 const menuTips = () => ev(`(() => { const m = document.querySelector('[data-item-menu]'); return m && Object.fromEntries([...m.querySelectorAll('[data-item-act]')].map((b) => [b.dataset.itemAct, { tip: b.title || '', out: b.querySelectorAll('svg').length === 2 }])); })()`);
-const tabOn = () => ev(`document.querySelector('.aw-tab.on')?.dataset.tab`);
+const tabOn = () => ev(`document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab`);
 await call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 900, deviceScaleFactor: 1, mobile: false });
 await reduceMotionOn(call);
 const ME = '@나', Q = `as=${encodeURIComponent(ME)}`, r = {};
@@ -65,53 +65,54 @@ await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSO
 // E1 대화 카드 → 옆 창
 const msg = `${pane} [data-msg="MX1"]`, uc = `${msg} [data-acora="artifact:${U.id}"]`, hc = `${msg} [data-acora="artifact:${HT.id}"]`;
 const cards = await until(`(() => { const u = document.querySelector('${uc}'), h = document.querySelector('${hc}'); if (!u || !h || u.dataset.acoraKind !== 'url' || h.dataset.acoraKind !== 'html') return null;
-  return { uHost: u.querySelector('.cm-art-host')?.textContent, uSvg: u.querySelectorAll('svg').length, uTitle: u.querySelector('b').textContent, hHost: !!h.querySelector('.cm-art-host'), card: u.matches('.cm-art-card') && h.matches('.cm-art-card') }; })()`);
-r.E1_카드_지구호스트 = !!cards && cards.uHost === 'claude.ai' && cards.uSvg === 2 && cards.uTitle === '남성 뷰티 시장 대시보드' && !cards.hHost && cards.card;
+  return { uHost: u.querySelector('[data-k~=cm-art-host]')?.textContent, uSvg: u.querySelectorAll('svg').length, uTitle: u.querySelector('b').textContent, hHost: !!h.querySelector('[data-k~=cm-art-host]'), card: u.matches('[data-k~=cm-art-card]') && h.matches('[data-k~=cm-art-card]') }; })()`);
+r.E1_카드_지구호스트 = !!cards && cards.uHost === undefined && cards.uSvg === 0 /* 12-13 T4b 주인: 카드 = 제목만 (종류 아이콘·주소 없음, 종류는 data-acora-kind) */ && cards.uTitle === '남성 뷰티 시장 대시보드' && !cards.hHost && cards.card;
 if (!r.E1_카드_지구호스트) console.log('카드', cards);
 const tab0 = await tabOn();
 await click(uc);
 const win = `${pane} [data-dash-win="${U.id}"]`;
 const w1 = await until(`(() => { const w = document.querySelector('${win}'); const v = w?.querySelector('[data-url-view="blocked"]'); if (!v) return null;
-  return { h3: v.querySelector('h3')?.textContent, btn: v.querySelector('[data-url-out]')?.textContent, host: w.querySelector('.uv-host')?.textContent, title: w.querySelector('.cm-art-title')?.textContent, on: document.querySelector('${uc}').classList.contains('on'),
-    tip: w.querySelector('[data-open-out]')?.title, copy: !!w.querySelector('[data-copy-link]'), close: !!w.querySelector('[data-art-close]') }; })()`);
+  return { h3: v.querySelector('h3')?.textContent, btn: v.querySelector('[data-url-out]')?.textContent, host: w.querySelector('[data-k~=uv-host]')?.textContent, title: w.querySelector('[data-k~=cm-art-title]')?.textContent, on: document.querySelector('${uc}').matches('[data-k~=on]'),
+    more: !!w.querySelector('[data-art-more]'), copy: !!w.querySelector('[data-copy-link]'), close: !!w.querySelector('[data-art-back]') }; })()`);
 r.E1_옆창_열수없음 = !!w1 && w1.h3 === '앱 안에서 열 수 없는 페이지' && w1.btn === '기본 브라우저에서 열기' && w1.host === 'claude.ai' && w1.title === '남성 뷰티 시장 대시보드' && w1.on
-  && w1.tip === '기본 브라우저에서 열기' && w1.copy && w1.close && (await tabOn()) === tab0 && tab0 === `conv:${conv.id}`;
+  && w1.more && w1.copy && w1.close && (await tabOn()) === tab0 && tab0 === `conv:${conv.id}`;
 if (!r.E1_옆창_열수없음) console.log('옆 창', w1, tab0, await tabOn());
 await sleep(300); await shot('side_window.png');
 await click(`${win} [data-url-out]`); const o1 = await lastOpened();
-await click(`${win} [data-open-out]`); const o2 = await lastOpened();
+await click(`${win} [data-art-more]`); r.E1_더보기_기본브라우저 = (await until(`document.querySelector('[data-open-out]')?.textContent`, 3000)) === '기본 브라우저에서 열기'; // 12-13 주인: ⋯ 안
+await click(`[data-open-out]`); const o2 = await lastOpened();
 await click(`${win} [data-copy-link]`); const c1 = await until(`window.__copied`, 2000);
 r.E1_기본브라우저_링크복사 = o1 === URL1 && o2 === URL1 && c1 === URL1 && (await ev(`window.__opened.length`)) === 2;
 
 // E2 html 저장본 링크 → 같은 옆 창 (탭 안 열림)
 await click(hc);
-const w2 = await until(`(() => { const f = document.querySelector('${pane} [data-dash-win="${HT.id}"] iframe.cm-art-frame'); return f && { src: f.getAttribute('src'), sb: f.getAttribute('sandbox'), n: document.querySelectorAll('${pane} .aw-artpanel').length }; })()`);
+const w2 = await until(`(() => { const f = document.querySelector('${pane} [data-dash-win="${HT.id}"] iframe[data-k~=cm-art-frame]'); return f && { src: f.getAttribute('src'), sb: f.getAttribute('sandbox'), n: document.querySelectorAll('${pane} [data-k~=aw-artpanel]').length }; })()`);
 r.E2_html저장본_옆창 = !!w2 && w2.src.includes(`/api/dashboards/${HT.id}/raw`) && w2.sb === 'allow-scripts' && w2.n === 1 && (await tabOn()) === `conv:${conv.id}` && !(await ev(`!!document.querySelector('[data-tab="dash:${HT.id}"]')`));
-await click(`${pane} [data-dash-win] [data-art-close]`);
+await click(`${pane} [data-dash-win] [data-art-back]`);
 
 // E3 채팅 옆 창 목록 줄
-await click(`${pane} [data-side-toggle]`);
 const panel = `${pane} [data-side-panel]`;
+if (await ev(`document.querySelector('${pane} [data-side-toggle]').getAttribute('aria-expanded') !== 'true'`)) await click(`${pane} [data-side-toggle]`); // 아티팩트를 열면 옆 창이 이미 열림 (S1 B-U2)
 await until(`!!document.querySelector('${panel} [data-side-tab="arts"]')`); await click(`${panel} [data-side-tab="arts"]`);
-const row3 = await until(`(() => { const b = document.querySelector('${panel} [data-art-item="${U.id}"]'); return b && { host: b.querySelector('[data-art-host]')?.textContent, globe: !!b.querySelector('.csp-ic svg circle') }; })()`);
+const row3 = await until(`(() => { const b = document.querySelector('${panel} [data-art-item="${U.id}"]'); return b && { host: b.querySelector('[data-art-host]')?.textContent, icon: !!b.querySelector('svg') }; })()`);
 await click(`${panel} [data-art-item="${U.id}"]`);
-r.E3_옆창목록_지구호스트_옆창 = !!row3 && row3.host === 'claude.ai' && row3.globe && !!(await until(`!!document.querySelector('${win} [data-url-view="blocked"]')`)) && (await tabOn()) === `conv:${conv.id}`;
+r.E3_옆창목록_지구호스트_옆창 = !!row3 && row3.host === 'claude.ai' && !row3.icon /* 12-14 T6: 제목만 */ && !!(await until(`!!document.querySelector('${win} [data-url-view="blocked"]')`)) && (await tabOn()) === `conv:${conv.id}`;
 await sleep(300); await shot('side_window_list.png');
-await click(`${pane} [data-dash-win] [data-art-close]`);
+await click(`${pane} [data-dash-win] [data-art-back]`);
 await click(`${panel} [data-side-close]`);
 
 // E4 agent 칸 줄 + 우클릭
-await click(`.aw-side [data-project="${ag.id}"]`);
-const pp = `[data-pane="project:${ag.id}"]`, ur = `${pp} .pp-dashrow[data-dash="${U.id}"]`;
-const row4 = await until(`(() => { const e = document.querySelector('${ur}'); return e && { host: e.querySelector('[data-dash-host]')?.textContent, globe: !!e.querySelector('.csp-ic svg circle'), old: e.textContent.includes('외부 주소') }; })()`, 10000);
-const hrow = await ev(`(() => { const e = document.querySelector('${pp} .pp-dashrow[data-dash="${HT.id}"]'); return e && { host: !!e.querySelector('[data-dash-host]'), icon: !!e.querySelector('.csp-ic svg') }; })()`);
-r.E4_줄_지구호스트 = !!row4 && row4.host === 'claude.ai' && row4.globe && !row4.old && !!hrow && !hrow.host && hrow.icon;
+await click(`[data-k~=aw-side] [data-project="${ag.id}"]`);
+const pp = `[data-pane="project:${ag.id}"]`, ur = `${pp} [data-k~=pp-dashrow][data-dash="${U.id}"]`;
+const row4 = await until(`(() => { const e = document.querySelector('${ur}'); return e && { host: e.querySelector('[data-dash-host]')?.textContent, icon: !!e.querySelector('svg:not([data-k~=ib] svg)'), old: e.textContent.includes('외부 주소') }; })()`, 10000);
+const hrow = await ev(`(() => { const e = document.querySelector('${pp} [data-k~=pp-dashrow][data-dash="${HT.id}"]'); return e && { host: !!e.querySelector('[data-dash-host]'), icon: !!e.querySelector('svg:not([data-k~=ib] svg)') }; })()`);
+r.E4_줄_지구호스트 = !!row4 && row4.host === 'claude.ai' && !row4.icon && !row4.old && !!hrow && !hrow.host && !hrow.icon; // 12-14: 제목만 (종류 아이콘 없음)
 await rclick(ur);
 const rows = await until(`!!document.querySelector('[data-item-menu]')`, 3000) && await menuRows();
 const tips = await menuTips();
 r.E4_우클릭_6개_구분선2 = (rows || []).join('|') === '기본 브라우저에서 열기|링크 복사|-|이름 바꾸기|목록에서 빼기|-|앱에서 원본 이름 바꾸기|앱에서 원본 제거하기';
 r.E4_툴팁_밖으로표시 = !!tips && tips.rename?.tip === 'Acora에 보이는 이름만' && tips.unlist?.tip === '원본은 그대로' && tips['src-rename']?.tip === '원본 사이트를 기본 브라우저로 엽니다' && tips['src-remove']?.tip === '원본 사이트를 기본 브라우저로 엽니다'
-  && tips['src-rename'].out && tips['src-remove'].out && !tips.ext.out && !tips.copy.out && (await ev(`document.querySelector('[data-item-act="src-remove"]').classList.contains('im-del')`));
+  && tips['src-rename'].out && tips['src-remove'].out && !tips.ext.out && !tips.copy.out && (await ev(`document.querySelector('[data-item-act="src-remove"]').matches('[data-k~=im-del]')`));
 if (!r.E4_우클릭_6개_구분선2 || !r.E4_툴팁_밖으로표시) console.log('메뉴', rows, tips);
 await sleep(300); await shot('agent_menu.png');
 await ev(`window.__copied = null; true`);
@@ -129,34 +130,34 @@ await rclick(ur); await until(`!!document.querySelector('[data-item-menu]')`, 30
 const dlg = await until(`(() => { const d = document.querySelector('[data-rename-ask]'); return d && { val: d.querySelector('[data-rename-input]').value, off: d.querySelector('[data-rename-ok]').disabled, r: getComputedStyle(d).borderRadius }; })()`, 3000);
 await ev(`(() => { const i = document.querySelector('[data-rename-input]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '내가 바꾼 이름'); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 await sleep(100); await click('[data-rename-ok]');
-const renamed = await until(`!document.querySelector('[data-rename-ask]') && document.querySelector('${ur} .pp-dashrow-t')?.textContent === '내가 바꾼 이름'`, 6000);
+const renamed = await until(`!document.querySelector('[data-rename-ask]') && document.querySelector('${ur} [data-k~=pp-dashrow-t]')?.textContent === '내가 바꾼 이름'`, 6000);
 const again = await api('POST', `/api/projects/${ag.id}/dashboards`, { as: ME, kind: 'url', title: 'AI가 다시 지은 이름', url: URL1 });
 await sleep(800);
-const same = await ev(`document.querySelectorAll('${pp} .pp-dashrow').length === 3 && document.querySelector('${ur} .pp-dashrow-t')?.textContent === '내가 바꾼 이름'`);
-r.E5_이름바꾸기_다시추가_유지 = !!dlg && dlg.val === '남성 뷰티 시장 대시보드' && dlg.off && dlg.r === '12px' && !!renamed && again.dashboard?.id === U.id && again.dashboard?.title === '내가 바꾼 이름' && same;
+const same = await ev(`document.querySelectorAll('${pp} [data-k~=pp-dashrow]').length === 3 && document.querySelector('${ur} [data-k~=pp-dashrow-t]')?.textContent === '내가 바꾼 이름'`);
+r.E5_이름바꾸기_다시추가_유지 = !!dlg && dlg.val === '남성 뷰티 시장 대시보드' && dlg.off && dlg.r === '18px' && !!renamed && again.dashboard?.id === U.id && again.dashboard?.title === '내가 바꾼 이름' && same;
 if (!r.E5_이름바꾸기_다시추가_유지) console.log('이름', dlg, renamed, again.dashboard, same);
 
 // E6 탭 = 같은 UrlView · 띄울 수 있는 주소 = iframe
 await click(ur);
 const tp = `[data-pane="dash:${U.id}"]`;
-const t6 = await until(`(() => { const p = document.querySelector('${tp}'); const v = p?.querySelector('[data-url-view="blocked"]'); return v && { h3: v.querySelector('h3').textContent, host: p.querySelector('.db-bar .uv-host')?.textContent, copy: !!p.querySelector('.db-bar [data-copy-link]'), more: p.querySelector('.db-bar').lastElementChild.matches('[data-item-more]') }; })()`);
+const t6 = await until(`(() => { const p = document.querySelector('${tp}'); const v = p?.querySelector('[data-url-view="blocked"]'); return v && { h3: v.querySelector('h3').textContent, host: p.querySelector('[data-k~=db-bar] [data-k~=uv-host]')?.textContent, copy: !!p.querySelector('[data-k~=db-bar] [data-copy-link]'), more: p.querySelector('[data-k~=db-bar]').lastElementChild.matches('[data-item-more]') }; })()`);
 r.E6_탭_같은부품 = !!t6 && t6.h3 === '앱 안에서 열 수 없는 페이지' && t6.host === 'claude.ai' && t6.copy && t6.more && (await tabOn()) === `dash:${U.id}`;
 await sleep(300); await shot('tab.png');
-await click(`.aw-side [data-project="${ag.id}"]`);
-await until(`!!document.querySelector('${pp} .pp-dashrow[data-dash="${E.id}"]')`);
-await click(`${pp} .pp-dashrow[data-dash="${E.id}"]`);
+await click(`[data-k~=aw-side] [data-project="${ag.id}"]`);
+await until(`!!document.querySelector('${pp} [data-k~=pp-dashrow][data-dash="${E.id}"]')`);
+await click(`${pp} [data-k~=pp-dashrow][data-dash="${E.id}"]`);
 const f6 = await until(`(() => { const f = document.querySelector('[data-pane="dash:${E.id}"] iframe[data-url-view="frame"]'); return f && f.getAttribute('src'); })()`);
 r.E6_띄울수있음_iframe = f6 === EMB;
 
 // E7 목록에서 빼기 → 확인 창 → 줄·탭 사라짐 · 서버 404
-await click(`.aw-side [data-project="${ag.id}"]`);
+await click(`[data-k~=aw-side] [data-project="${ag.id}"]`);
 await until(`!!document.querySelector('${ur}')`);
 await rclick(ur); await until(`!!document.querySelector('[data-item-menu]')`, 3000); await click('[data-item-menu] [data-item-act="unlist"]');
 const a7 = await until(`(() => { const a = document.querySelector('[data-del-ask="artifact"]'); return a && { h: a.querySelector('h4').textContent, p: a.querySelector('p').textContent, ok: a.querySelector('[data-del-ok]').textContent }; })()`, 3000);
 await click('[data-del-ask] [data-del-ok]');
 const gone = await until(`!document.querySelector('[data-del-ask]') && !document.querySelector('${ur}') && !document.querySelector('[data-tab="dash:${U.id}"]')`, 6000);
 const g404 = (await api('GET', `/api/dashboards/${U.id}?${Q}&meta=1`)).status;
-r.E7_목록에서빼기 = !!a7 && a7.h === "'내가 바꾼 이름' 아티팩트 목록에서 빼기" && a7.p === '원본은 그대로' && a7.ok === '목록에서 빼기' && !!gone && g404 === 404;
+r.E7_목록에서빼기 = !!a7 && a7.h === "'내가 바꾼 이름'을 목록에서 뺄까요?" && a7.p === '원본은 그대로' && a7.ok === '빼기' && !!gone && g404 === 404;
 if (!r.E7_목록에서빼기) console.log('빼기', a7, gone, g404);
 
 const keys = Object.keys(r), pass = keys.filter((k) => r[k]).length;

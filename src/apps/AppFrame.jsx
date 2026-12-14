@@ -5,7 +5,9 @@ import ApprovalCard from '../slots/ApprovalCard.jsx';
 import { IconRefresh, IconShield } from '../slots/icons.jsx';
 import { PERM_LABEL } from '../../shared/appRules.mjs';
 import { fetchApp, useAppHost } from './host.js';
-import './appFrame.css';
+import { cn } from 'cn';
+import { Tip } from '@/components/Tip';
+import { ICB, BTN, BTN_PRI, TOAST_IN } from '../slots/pageStyle.js';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
@@ -13,8 +15,12 @@ import { t } from '../../shared/i18n/index.mjs';
  * props { appId, ME, active } · active=false면 숨기기만 함 (iframe 유지)
  * csp 속성(CSP Embedded Enforcement): 앱이 다른 페이지로 이동하면 브라우저가 막음. 같은 iframe이 두 번 읽히면(스스로 이동) 연결을 끊음 (블록과 같은 규칙)
  * 민감 권한 묻는 창 (L4): 외부 앱이 data.read·file.pick·workflow.run을 처음 쓸 때 호스트가 앱 위에 그림. 앱은 이 창을 보거나 누를 수 없음
- * selector: .appf[data-app] · iframe[data-app-frame] · [data-app-approvals] .apv · [data-app-toast] · [data-app-note] · [data-app-prompt=<권한>] [data-prompt=once|always|deny]
+ * selector: [data-k~=appf][data-app] · iframe[data-app-frame] · [data-app-approvals] .apv · [data-app-toast] · [data-app-note] · [data-app-prompt=<권한>] [data-prompt=once|always|deny]
  */
+// 앱 위에 호스트가 띄우는 칸 (승인 카드 · 권한 묻는 창) · 앱이 비었을 때 한 줄
+const OVER = 'absolute inset-0 z-20 flex flex-col items-center gap-2 overflow-auto bg-black/30 px-6 pt-16 pb-6';
+const NOTE = 'm-auto flex items-center gap-2 text-[13px] text-sub';
+
 export default function AppFrame({ appId, ME, active = true }) {
   const [app, setApp] = useState(null);
   const [error, setError] = useState('');
@@ -45,28 +51,28 @@ export default function AppFrame({ appId, ME, active = true }) {
   const csp = app ? blockCsp({ base: appBase(window.location.origin, app.id, app.version), allow: app.allow || [] }) : '';
 
   return (
-    <div className="appf" data-app={appId} style={active ? undefined : { display: 'none' }}>
-      {error ? <div className="appf-note" data-app-note>{error}</div>
+    <div data-k="appf" className="relative flex h-full min-h-0 min-w-0 flex-1 bg-box" data-app={appId} style={active ? undefined : { display: 'none' }}>
+      {error ? <div className={NOTE} data-app-note>{error}</div>
         : !app ? null
-        : !app.enabled ? <div className="appf-note" data-app-note>{t('appFrame.disabled')}</div>
-        : moved ? <div className="appf-note" data-app-note>{t('appFrame.navBlocked')}<button className="ib db-ib" title={t('appFrame.reopen')} onClick={reopen}><IconRefresh size={14} /></button></div>
-        : <iframe key={nonce} ref={frameRef} data-app-frame title={app.name} sandbox="allow-scripts" csp={csp} src={app.url} onLoad={onLoad} />}
-      {live && approvals.length > 0 && <div className="appf-apv" data-app-approvals>
+        : !app.enabled ? <div className={NOTE} data-app-note>{t('appFrame.disabled')}</div>
+        : moved ? <div className={NOTE} data-app-note>{t('appFrame.navBlocked')}<Tip label={t('appFrame.reopen')}><button type="button" data-k="ib" className={ICB} aria-label={t('appFrame.reopen')} onClick={reopen}><IconRefresh size={14} /></button></Tip></div>
+        : <iframe key={nonce} ref={frameRef} className="size-full flex-1 border-0 bg-box" data-app-frame title={app.name} sandbox="allow-scripts" csp={csp} src={app.url} onLoad={onLoad} />}
+      {live && approvals.length > 0 && <div className={cn(OVER, '[&_[data-approval]]:w-[min(520px,100%)] [&_[data-approval]]:shadow-pop')} data-app-approvals>
         {approvals.map((a) => <ApprovalCard key={a.id} a={a} as={ME} onDone={reloadApprovals} flash={flash} />)}
       </div>}
-      {live && prompt && <div className="appf-apv" data-app-prompt={prompt.perm}>
-        <div className="appf-ask" role="dialog" aria-label={t('appFrame.permissionRequest')}>
-          <div className="appf-ask-head"><IconShield size={18} /><b>{app.name}</b></div>
-          <div className="appf-ask-perm">{PERM_LABEL[prompt.perm] || prompt.perm}</div>
-          {app.declared?.find((x) => x.name === prompt.perm)?.why && <div className="appf-ask-why">{app.declared.find((x) => x.name === prompt.perm).why}</div>}
-          <div className="appf-ask-row">
-            <button className="aw-btn" data-prompt="deny" onClick={() => answer('deny')}>{t('common.deny')}</button>
-            <button className="aw-btn" data-prompt="always" onClick={() => answer('always')}>{t('appFrame.allowAlways')}</button>
-            <button className="aw-btn pri" data-prompt="once" onClick={() => answer('once')}>{t('appFrame.allowOnce')}</button>
+      {live && prompt && <div className={OVER} data-app-prompt={prompt.perm}>
+        <div className="flex w-[min(400px,100%)] flex-col gap-2.5 rounded-[18px] bg-raise p-5 text-[13px] text-ink shadow-pop" role="dialog" aria-label={t('appFrame.permissionRequest')}>
+          <div className="flex items-center gap-2 text-[14px]"><IconShield size={18} /><b>{app.name}</b></div>
+          <div className="text-[15px] font-semibold">{PERM_LABEL[prompt.perm] || prompt.perm}</div>
+          {app.declared?.find((x) => x.name === prompt.perm)?.why && <div className="text-sub">{app.declared.find((x) => x.name === prompt.perm).why}</div>}
+          <div className="mt-1 flex justify-end gap-2">
+            <button type="button" data-k="aw-btn" className={BTN} data-prompt="deny" onClick={() => answer('deny')}>{t('common.deny')}</button>
+            <button type="button" data-k="aw-btn" className={BTN} data-prompt="always" onClick={() => answer('always')}>{t('appFrame.allowAlways')}</button>
+            <button type="button" data-k="aw-btn pri" className={BTN_PRI} data-prompt="once" onClick={() => answer('once')}>{t('appFrame.allowOnce')}</button>
           </div>
         </div>
       </div>}
-      {toastShown && <div ref={toastBox} className="appf-toast" data-app-toast role="status" data-leaving={toastLeaving || undefined}>{toastShown}</div>}
+      {toastShown && <div ref={toastBox} className={cn('pointer-events-none absolute bottom-6 left-1/2 z-30 max-w-[min(480px,calc(100%-48px))] -translate-x-1/2 truncate rounded-xl bg-raise px-3.5 py-2 text-[13px] text-ink shadow-pop', TOAST_IN)} data-app-toast role="status" data-leaving={toastLeaving || undefined}>{toastShown}</div>}
     </div>
   );
 }

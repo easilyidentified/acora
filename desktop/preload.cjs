@@ -23,6 +23,16 @@ const engines = {
   onInstall: (cb) => { onInstall = typeof cb === 'function' ? cb : null; },
 };
 
+// 새 버전 다리 (v19 B3, src/update.js가 씀): 상태 {status, version} 읽기 · 바뀜 듣기(듣는 곳 하나) · 지금 확인 · 다시 시작해 설치
+let onUpdate = null;
+ipcRenderer.on('acora:app:update-state', (_e, st) => { if (onUpdate) onUpdate(st); });
+const update = {
+  state: () => ipcRenderer.invoke('acora:app:update:state'),
+  check: () => ipcRenderer.invoke('acora:app:update:check'),
+  install: () => ipcRenderer.invoke('acora:app:update:install'),
+  onState: (cb) => { onUpdate = typeof cb === 'function' ? cb : null; },
+};
+
 // 첫 실행 창(로컬 파일): 엔진 줄 + [시작]
 if (location.protocol === 'file:') {
   contextBridge.exposeInMainWorld('acora', { ...engines, continue: () => ipcRenderer.invoke('acora:continue') });
@@ -33,8 +43,8 @@ else if (/^https?:$/.test(location.protocol)) {
     setTheme: (t) => ipcRenderer.invoke('acora:app:setTheme', t === 'light' ? 'light' : 'dark'),
     openEngineSetup: (t) => ipcRenderer.invoke('acora:app:openEngineSetup', t === 'light' ? 'light' : 'dark'), // 엔진 줄 창 (트레이 '엔진 연결 설정'과 같은 창)
     engines, // 설정 'AI 엔진' 줄 (상태에는 위치·키가 없음)
+    update, // 새 버전 (desktop/updater.cjs)
     openArtifact: (url) => ipcRenderer.invoke('acora:app:openArtifact', String(url || '')), // 아티팩트를 기본 브라우저로 (메인이 이 서버의 아티팩트 raw 주소만 엶, shared/rawpath.cjs)
-    openBackups: () => ipcRenderer.invoke('acora:app:openBackups'), // G7 설정 [백업 폴더 열기]: 인자 없음, 메인이 정한 백업 폴더(shared/os.cjs backupDir)만 엶
     uiHeaders: () => ipcRenderer.invoke('acora:app:uiHeaders'), // 명령 단계 승인 머리 {X-Acora-UI} (아티팩트 iframe에는 preload가 없음)
     ...(caps.voice ? { voiceType: () => ipcRenderer.invoke('acora:app:voiceType') } : {}), // 11-27 입력칸 마이크: Windows 음성 입력(Win+H) 열기 (Electron은 브라우저 음성 인식이 안 됨). 없으면 화면이 마이크 버튼을 안 그림 (Composer)
     copyText: (t) => ipcRenderer.invoke('acora:app:copy', typeof t === 'string' ? t : ''), // 11-29 G 복사: 클립보드 쓰기만 (읽기 없음). 권한 요청은 계속 모두 거절
@@ -42,6 +52,7 @@ else if (/^https?:$/.test(location.protocol)) {
     onNotifyClick: (cb) => { ipcRenderer.on('acora:app:notify-click', (_e, id) => cb(String(id || ''))); }, // 알림 누름 → 그 대화 열기
     // F6 작업 폴더 다리: 화면은 agent id + 작업 폴더 안 상대 경로만 줌. 메인이 서버 resolve로 확인한 절대 경로만 씀 (확인 안 되면 아무것도 안 함)
     pickFolder: () => ipcRenderer.invoke('acora:app:pickFolder'), // OS 폴더 고르기 창 → 경로 | null
+    pickFile: (image) => ipcRenderer.invoke('acora:app:pickFile', !!image), // OS 파일 고르기 창 (image = 그림만) → 경로 | null (빈칸 파일·이미지 형식, 노드 v2)
     revealPath: (url) => ipcRenderer.invoke('acora:app:revealPath', url), // 대화 속 file:/// 링크 = 폴더 열기·파일 고른 채 보이기 (v9 K, 실행 없음)
     openData: () => ipcRenderer.invoke('acora:app:openData'), // 설정 데이터 폴더 [열기] (v9 R)
     revealWork: (agentId, p) => ipcRenderer.invoke('acora:app:revealWork', agentId, p), // 탐색기·Finder에서 보이기 ('' = 작업 폴더 자체 열기)

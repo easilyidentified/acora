@@ -1,9 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Copy, FolderOpen, Paperclip, SquareArrowOutUpRight, X } from 'lucide-react';
+import { cn } from 'cn';
+import { Button } from '@/components/ui/button';
+import { ToolBtn } from './ArtTools.jsx';
 import { createPortal } from 'react-dom';
 import { when } from './awUtil.js';
 import { kbd } from './keys.js';
 import { AiText } from './ChatMessage.jsx';
-import { IconFile, IconFolder, IconImage, IconTable, IconCode, IconPlay, IconMusic, IconOpen, IconReveal, IconClip, IconCopy, IconX, IconChevronL, IconChevron } from './icons.jsx';
+import { Tip } from '@/components/Tip';
+import { IconFile, IconFolder, IconImage, IconTable, IconCode, IconPlay, IconMusic } from './icons.jsx';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
@@ -28,9 +33,10 @@ export const extOf = (name) => { const i = name.lastIndexOf('.'); return i > 0 ?
 export const kindOf = (name) => KIND_OF[extOf(name)] || 'other';
 export const kindLabel = (it) => (it.dir ? t('common.folder') : LABEL[kindOf(it.name)] || (extOf(it.name) ? t('fileViewer.kind.extFile', { toUpperCase: extOf(it.name).toUpperCase() }) : t('fileViewer.kind.file')));
 export const fmtSize = (n) => (n < 1024 ? `${n}B` : n < 1024 * 1024 ? `${Math.ceil(n / 1024)}KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${(n / 1024 ** 3).toFixed(1)}GB`);
-export const ItemIcon = ({ it, size = 15 }) => { const I = it.dir ? IconFolder : ICON[kindOf(it.name)]; return <span className={`wf-ic ${it.dir ? 'dir' : ''}`}><I size={size} /></span>; };
+export const ItemIcon = ({ it, size = 15 }) => { const I = it.dir ? IconFolder : ICON[kindOf(it.name)]; return <span className={cn('inline-grid shrink-0 place-items-center', it.dir ? 'text-sub [&_svg]:fill-[color-mix(in_srgb,var(--a-sub)_22%,transparent)]' : 'text-faint')}><I size={size} /></span>; };
 export const fileUrl = (agentId, ME, rel) => `/api/agents/${encodeURIComponent(agentId)}/work/file?as=${encodeURIComponent(ME)}&path=${encodeURIComponent(rel)}`;
 
+const NAV = 'absolute top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-box text-ink shadow-pop transition-[background-color,opacity] snap hover:bg-hover disabled:pointer-events-none disabled:opacity-0';
 const TEXT_MAX = 2 * 1024 * 1024; // 글로 읽어 그리는 종류(md·텍스트·csv·xlsx)의 상한: 넘으면 이름·크기 카드 (기본 앱으로)
 const ROWS_MAX = 1000;            // 표에 그리는 줄 수
 
@@ -54,9 +60,9 @@ const cellText = (v) => (v == null ? '' : v instanceof Date ? v.toLocaleDateStri
 function SheetTable({ rows }) {
   const [head, ...body] = rows;
   return (
-    <div className="fv-sheet">
-      <table>
-        {head && <thead><tr>{head.map((c, i) => <th key={i}>{cellText(c)}</th>)}</tr></thead>}
+    <div data-k="fv-sheet" className="overflow-auto">
+      <table className="w-full border-collapse text-[12.5px] text-ink tabular-nums [&_td,&_th]:border [&_td,&_th]:border-line [&_td,&_th]:px-2.5 [&_td,&_th]:py-1.5 [&_td,&_th]:text-left [&_td,&_th]:whitespace-nowrap">
+        {head && <thead><tr>{head.map((c, i) => <th key={i} className="sticky top-0 bg-tint font-semibold text-sub">{cellText(c)}</th>)}</tr></thead>}
         <tbody>{body.slice(0, ROWS_MAX).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{cellText(c)}</td>)}</tr>)}</tbody>
       </table>
     </div>
@@ -81,28 +87,28 @@ function Stage({ url, file, kind, foot }) {
   }, [url, file.name, file.size, reads]);
   const n = data?.sheets?.[tab]?.data.length || 0;
   useEffect(() => { foot(data?.sheets ? `${data.sheets.length > 1 ? t('fileViewer.foot.sheets', { n: data.sheets.length }) : ''}${n > ROWS_MAX + 1 ? t('fileViewer.foot.rowsOfTotal', { ROWS_MAX, v: n - 1 }) : t('fileViewer.foot.rows', { v: Math.max(0, n - 1) })}` : ''); }, [data, n]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (data?.err) return <div className="fv-err">{t('fileViewer.readFail', { err: data.err })}</div>;
-  if (kind === 'img') return <img className="fv-img" src={url} alt={file.name} />;
-  if (kind === 'pdf') return <iframe className="fv-pdf" src={url} title={file.name} />;
-  if (kind === 'video') return <video className="fv-media" src={url} controls />;
-  if (kind === 'audio') return <audio className="fv-audio" src={url} controls />;
+  if (data?.err) return <div className="m-auto text-[13px] text-err">{t('fileViewer.readFail', { err: data.err })}</div>;
+  if (kind === 'img') return <img data-k="fv-img" className="max-h-full max-w-full rounded-md object-contain shadow-pop" src={url} alt={file.name} />;
+  if (kind === 'pdf') return <iframe data-k="fv-pdf" className="size-full rounded-md border-0 bg-tint" src={url} title={file.name} />;
+  if (kind === 'video') return <video className="max-h-full max-w-full rounded-lg" src={url} controls />;
+  if (kind === 'audio') return <audio className="m-auto w-[min(520px,100%)]" src={url} controls />;
   if (!reads) return null; // 카드 (아래)
-  if (!data) return <div className="fv-wait" />;
+  if (!data) return <div />;
   if (data.sheets) {
     const s = data.sheets[tab] || data.sheets[0];
     return (
-      <div className="fv-sheetwrap">
+      <div className="flex w-[min(1100px,100%)] flex-col overflow-hidden rounded-xl bg-box shadow-soft">
         <SheetTable rows={s.data} />
-        {data.sheets.length > 1 && <div className="fv-tabs" role="tablist">{data.sheets.map((x, i) => <button key={x.sheet} role="tab" aria-selected={i === tab} onClick={() => setTab(i)}>{x.sheet}</button>)}</div>}
+        {data.sheets.length > 1 && <div className="flex shrink-0 gap-0.5 bg-tint p-1.5" role="tablist">{data.sheets.map((x, i) => <button key={x.sheet} type="button" role="tab" aria-selected={i === tab} onClick={() => setTab(i)}
+          className="rounded-md px-2.5 py-1 text-[12px] text-sub transition-colors snap hover:text-ink aria-selected:bg-box aria-selected:font-semibold aria-selected:text-ink">{x.sheet}</button>)}</div>}
       </div>
     );
   }
-  if (kind === 'md') return <article className="fv-md cm-md"><AiText text={data.text} /></article>;
-  return <pre className="fv-pre">{data.text}</pre>;
+  if (kind === 'md') return <article data-k="fv-md cm-md" className="md-text w-[min(760px,100%)] text-[14px] leading-[1.75] text-ink"><AiText text={data.text} /></article>;
+  return <pre data-k="fv-pre" className="m-0 w-[min(980px,100%)] rounded-lg bg-tint px-[18px] py-4 font-mono text-[12.5px] leading-[1.6] [overflow-wrap:anywhere] whitespace-pre-wrap text-ink">{data.text}</pre>;
 }
 
-// footer = 창 아래 칸 (보충 내용 창의 '고칠 점', SuppView.jsx). 그 안에서 글을 쓰는 동안 단축키(Space·←→·Ctrl+C)는 쓰지 않음, Esc만 닫기
-export default function FileViewer({ url, file, where, pos, leaving, desk = {}, onStep, onClose, onCopy, onAttach, onOpen, onReveal, footer = null }) {
+export default function FileViewer({ url, file, where, pos, leaving, desk = {}, onStep, onClose, onCopy, onAttach, onOpen, onReveal }) {
   const box = useRef(null);
   const [foot, setFoot] = useState('');
   const kind = kindOf(file.name);
@@ -118,36 +124,34 @@ export default function FileViewer({ url, file, where, pos, leaving, desk = {}, 
     e.stopPropagation();
   };
   return createPortal(
-    <div className="fv-back" data-viewer-back data-leaving={leaving || undefined} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div ref={box} className="fv" role="dialog" aria-label={file.name} data-viewer={card ? 'card' : kind} tabIndex={-1} onKeyDown={key}>
-      <div className="fv-head">
-        <span className="fv-ic"><ItemIcon it={file} size={18} /></span>
-        <div className="fv-t"><b className="aw-ellipsis" title={file.name}>{file.name}</b><span className="aw-ellipsis">{[kindLabel(file), fmtSize(file.size), when(file.mtime), where].filter(Boolean).join(' · ')}</span></div>
-        {desk.openWork && <button className="ib ag-act" data-viewer-open title={t('fileViewer.openDefaultApp')} aria-label={t('fileViewer.openDefaultApp')} onClick={onOpen}><IconOpen size={16} /></button>}
-        {desk.revealWork && <button className="ib ag-act" data-viewer-reveal title={t('fileViewer.showInFolder')} aria-label={t('fileViewer.showInFolder')} onClick={onReveal}><IconReveal size={16} /></button>}
-        {onAttach && <button className="ib ag-act" data-viewer-attach title={t('fileViewer.attachToChat')} aria-label={t('fileViewer.attachToChat')} onClick={onAttach}><IconClip size={16} /></button>}
-        {onCopy && <button className="ib ag-act" data-viewer-copy title={t('fileViewer.copy', { kbd: kbd('Ctrl+C') })} aria-label={t('common.copy')} onClick={onCopy}><IconCopy size={16} /></button>}
-        <span className="wf-vsep" />
-        <button className="ib ag-act" data-viewer-close title={t('common.closeEsc')} aria-label={t('common.close')} onClick={onClose}><IconX size={16} /></button>
+    <div className="fixed inset-x-0 top-(--tb,0px) bottom-0 z-[90] grid animate-in place-items-center bg-(--a-overlay) fade-in-0 snap data-leaving:animate-out data-leaving:fade-out-0 data-leaving:fill-mode-forwards" data-viewer-back data-leaving={leaving || undefined} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div ref={box} data-k="fv" className="flex h-[calc(100vh-var(--tb,0px)-64px)] w-[min(1100px,calc(100vw-64px))] animate-in flex-col overflow-hidden rounded-3xl bg-box shadow-pop outline-none fade-in-0 zoom-in-[.98] snap in-data-leaving:animate-out in-data-leaving:fade-out-0 in-data-leaving:zoom-out-[.98] in-data-leaving:fill-mode-forwards" role="dialog" aria-label={file.name} data-viewer={card ? 'card' : kind} tabIndex={-1} onKeyDown={key}>
+      <div className="flex h-[58px] shrink-0 items-center gap-1 pr-3 pl-5">
+        <span className="mr-2 grid size-8 shrink-0 place-items-center rounded-lg bg-tint"><ItemIcon it={file} size={18} /></span>
+        <div data-k="fv-t" className="flex min-w-0 flex-1 flex-col"><Tip label={file.name}><b className="truncate text-[14px] font-semibold text-ink">{file.name}</b></Tip><span className="truncate text-[12px] text-faint">{[kindLabel(file), fmtSize(file.size), when(file.mtime), where].filter(Boolean).join(' · ')}</span></div>
+        {desk.openWork && <ToolBtn data-viewer-open label={t('fileViewer.openDefaultApp')} onClick={onOpen}><SquareArrowOutUpRight strokeWidth={1.8} /></ToolBtn>}
+        {desk.revealWork && <ToolBtn data-viewer-reveal label={t('fileViewer.showInFolder')} onClick={onReveal}><FolderOpen strokeWidth={1.8} /></ToolBtn>}
+        {onAttach && <ToolBtn data-viewer-attach label={t('fileViewer.attachToChat')} onClick={onAttach}><Paperclip strokeWidth={1.8} /></ToolBtn>}
+        {onCopy && <ToolBtn data-viewer-copy label={t('common.copy')} tip={t('fileViewer.copy', { kbd: kbd('Ctrl+C') })} onClick={onCopy}><Copy strokeWidth={1.8} /></ToolBtn>}
+        <ToolBtn data-viewer-close label={t('common.close')} tip={t('common.closeEsc')} onClick={onClose}><X strokeWidth={1.8} /></ToolBtn>
       </div>
-      <div className="fv-body">
-        <div className={`fv-stage ${kind === 'img' || card ? 'center' : ''} ${kind === 'pdf' ? 'fill' : ''}`} data-viewer-stage>
+      <div className="relative flex min-h-0 flex-1">
+        <div data-k="fv-stage" className={cn('flex min-w-0 flex-1 justify-center overflow-auto px-[72px]', kind === 'img' || card ? 'items-center' : 'items-start', kind === 'pdf' ? 'py-4' : 'py-7')} data-viewer-stage>
           {card ? (
-            <div className="fv-card" data-viewer-card>
+            <div className="flex flex-col items-center gap-2.5 rounded-2xl bg-tint px-10 py-8 text-ink" data-viewer-card>
               <ItemIcon it={file} size={40} />
-              <b>{file.name}</b>
-              <span className="aw-muted">{fmtSize(file.size)}</span>
-              {desk.openWork && <button className="aw-btn pri" onClick={onOpen}><IconOpen size={14} />{t('fileViewer.openDefaultApp')}</button>}
+              <b className="text-center text-[14px] [overflow-wrap:anywhere]">{file.name}</b>
+              <span className="text-[12.5px] text-sub">{fmtSize(file.size)}</span>
+              {desk.openWork && <Button className="rounded-full" onClick={onOpen}><SquareArrowOutUpRight />{t('fileViewer.openDefaultApp')}</Button>}
             </div>
           ) : <Stage key={url} url={url} file={file} kind={kind} foot={setFoot} />}
         </div>
         {onStep && pos && <>
-        <button className="fv-nav l" data-viewer-prev disabled={pos.i <= 0} title={t('fileViewer.prevFileTitle')} aria-label={t('fileViewer.prevFileLabel')} onClick={() => onStep(-1)}><IconChevronL size={18} /></button>
-        <button className="fv-nav r" data-viewer-next disabled={pos.i >= pos.n - 1} title={t('fileViewer.nextFileTitle')} aria-label={t('fileViewer.nextFileLabel')} onClick={() => onStep(1)}><IconChevron size={18} /></button>
+        <Tip label={t('fileViewer.prevFileTitle')}><button type="button" className={cn(NAV, 'left-4')} data-viewer-prev disabled={pos.i <= 0} aria-label={t('fileViewer.prevFileLabel')} onClick={() => onStep(-1)}><ChevronLeft className="size-[18px]" /></button></Tip>
+        <Tip label={t('fileViewer.nextFileTitle')}><button type="button" className={cn(NAV, 'right-4')} data-viewer-next disabled={pos.i >= pos.n - 1} aria-label={t('fileViewer.nextFileLabel')} onClick={() => onStep(1)}><ChevronRight className="size-[18px]" /></button></Tip>
         </>}
       </div>
-      {footer}
-      <div className="fv-foot"><span>{foot && `${foot} · `}</span>{pos && pos.n > 1 && <span data-viewer-pos>{pos.i + 1} / {pos.n}</span>}</div>
+      <div className="flex h-10 shrink-0 items-center justify-center gap-1 text-[12px] text-faint tabular-nums"><span>{foot && `${foot} · `}</span>{pos && pos.n > 1 && <span data-viewer-pos>{pos.i + 1} / {pos.n}</span>}</div>
     </div>
     </div>,
     document.body,

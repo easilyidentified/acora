@@ -49,45 +49,45 @@ await open();
 r.대화탭_패널 = !!(await until(`document.querySelector('${pane}')?.style.display === 'flex' && !!document.querySelector('${panel}')`));
 
 // W1 첫 탭
-r.W1_첫탭 = await ev(`[...document.querySelectorAll('${panel} [data-side-tab]')].map((b) => b.dataset.sideTab).join(',') === 'btw,arts,agents' && /곁 질문/.test(document.querySelector('${panel} [data-side-tab="btw"]').title)`);
+r.W1_첫탭 = await ev(`[...document.querySelectorAll('${panel} [data-side-tab]')].map((b) => b.dataset.sideTab).join(',') === 'btw,arts,agents' && /곁 질문/.test(document.querySelector('${panel} [data-side-tab="btw"]').getAttribute('aria-description'))`);
 await click(`${panel} [data-side-tab="btw"]`);
 
 // W2 입력칸 버튼
-const bar = await until(`(() => { const c = document.querySelector('${panel} [data-composer]'); if (!c) return null; const m = document.querySelector('${pane} .aw-composer-wrap [data-composer]');
-  return { plus: !!c.querySelector('[data-cmp-plus]'), wf: !!c.querySelector('[data-mode-toggle]'), extra: ['[data-cmp-mode]', '[data-cmp-model]', '[data-cmp-effort]', '[data-cmp-usage]'].filter((s) => c.querySelector(s)), mainMode: !!m?.querySelector('[data-cmp-mode]'), sel: document.querySelector('${panel} [data-side-tab="btw"]').getAttribute('aria-selected') }; })()`);
+const bar = await until(`(() => { const c = document.querySelector('${panel} [data-composer]'); if (!c) return null; const m = document.querySelector('${pane} [data-k~=aw-composer-wrap] [data-composer]');
+  return { plus: !!c.querySelector('[data-cmp-plus]'), wf: !!c.querySelector('[data-mode-toggle]'), extra: ['[data-cmp-run]', '[data-cmp-model]', '[data-cmp-usage]'].filter((s) => c.querySelector(s)), mainMode: !!m?.querySelector('[data-cmp-run]'), sel: document.querySelector('${panel} [data-side-tab="btw"]').getAttribute('aria-selected') }; })()`);
 r.W2_더하기_workflow만 = !!bar && bar.plus && bar.wf && bar.extra.length === 0 && bar.mainMode && bar.sel === 'true';
 await click(`${panel} [data-cmp-plus]`);
 r.W2_더하기메뉴_명령없음 = !!(await until(`(() => { const m = document.querySelector('${panel} [data-cmp-menu="plus"]'); return !!m && !!m.querySelector('[data-cmp-file]') && !m.querySelector('[data-cmp-cmd]'); })()`));
 await click(`${panel} [data-cmp-plus]`);
 
 // W3 보내기 → 질문 · 도는 점 → 답
-await ev(`document.querySelector('${panel} textarea').focus(); true`);
+await ev(`document.querySelector('${panel} .cm-content').focus(); true`);
 await call('Input.insertText', { text: '비밀 낱말?' });
 await sleep(150);
 await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
 await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
 const pend = await until(`(() => { const q = document.querySelector('${panel} [data-btw-q="BTW1"]'); return q && document.querySelector('${panel} [data-btw-a="BTW1"] [data-agent-dot="running"]') ? q.textContent : null; })()`, 3000);
-const done = await until(`document.querySelector('${panel} [data-btw-a="BTW1"]')?.classList.contains('csp-ai') && document.querySelector('${panel} [data-btw-a="BTW1"]').textContent`);
-const after = await ev(`({ posts: window.__btw.posts, val: document.querySelector('${panel} textarea').value, main: document.querySelector('${pane} .aw-msgs').textContent, tab: document.querySelector('${panel} [data-side-tab="btw"]').textContent })`);
+const done = await until(`document.querySelector('${panel} [data-btw-a="BTW1"]')?.matches('[data-k~=csp-ai]') && document.querySelector('${panel} [data-btw-a="BTW1"]').textContent`);
+const after = await ev(`({ posts: window.__btw.posts, val: document.querySelector('${panel} .cm-content').closest('[data-lmd]').cmView.state.doc.toString(), main: document.querySelector('${pane} [data-k~=aw-msgs]').textContent, tab: document.querySelector('${panel} [data-side-tab="btw"]').textContent })`);
 r.W3_질문_도는점 = pend === '비밀 낱말?';
 r.W3_답 = done === '답: 비밀 낱말?' && after.posts.length === 1 && after.posts[0].text === '비밀 낱말?' && after.posts[0].as === ME && after.val === '';
-r.W3_메인대화에없음_탭수 = !after.main.includes('비밀 낱말') && /btw\s*1/.test(after.tab);
+r.W3_메인대화에없음_탭수 = !after.main.includes('비밀 낱말') && after.tab === 'btw'; // 12-14 T6 시안: 탭에 숫자 없음
 // T5 마크다운 표 답 → <table> (글자 그대로 |---| 아님)
-await ev(`document.querySelector('${panel} textarea').focus(); true`);
+await ev(`document.querySelector('${panel} .cm-content').focus(); true`);
 await call('Input.insertText', { text: '표로?' });
 await sleep(150);
 await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
 await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-const tbl = await until(`(() => { const a = document.querySelector('${panel} [data-btw-a="BTW2"].cm-md'); const t = a?.querySelector('table'); return t ? { th: [...t.querySelectorAll('th')].map((x) => x.textContent).join(), td: [...t.querySelectorAll('td')].map((x) => x.textContent).join(), raw: a.textContent.includes('|---|') } : null; })()`);
+const tbl = await until(`(() => { const a = document.querySelector('${panel} [data-btw-a="BTW2"][data-k~=cm-md]'); const t = a?.querySelector('table'); return t ? { th: [...t.querySelectorAll('th')].map((x) => x.textContent).join(), td: [...t.querySelectorAll('td')].map((x) => x.textContent).join(), raw: a.textContent.includes('|---|') } : null; })()`);
 r.T5_표_table = !!tbl && tbl.th === '회사,값' && tbl.td === 'A사,1' && !tbl.raw;
 if (!r.T5_표_table) console.log({ tbl });
 
 // W4 workflow 편집기 · 붙이는 길은 메인 입력칸만
 await click(`${panel} [data-mode-toggle]`);
-r.W4_workflow편집기 = !!(await until(`!!document.querySelector('${panel} .cmp-plan [data-plan-send]') && document.querySelector('${panel} [data-mode-toggle]').getAttribute('aria-pressed') === 'true'`));
+r.W4_workflow편집기 = !!(await until(`!!document.querySelector('${panel} [data-k~=cmp-plan] [data-plan-send]') && document.querySelector('${panel} [data-mode-toggle]').getAttribute('aria-pressed') === 'true'`));
 await click(`${panel} [data-mode-toggle]`);
 await ev(`window.dispatchEvent(new CustomEvent('acora:attach', { detail: { convId: '${conv.id}', part: { type: 'quote', text: '붙인 글', source: '메모' } } })); true`);
-r.W4_붙이기_메인만 = !!(await until(`!!document.querySelector('${pane} .aw-composer-wrap [data-cmp-attach]') && !document.querySelector('${panel} [data-cmp-attach]')`));
+r.W4_붙이기_메인만 = !!(await until(`!!document.querySelector('${pane} [data-k~=aw-composer-wrap] [data-cmp-attach]') && !document.querySelector('${panel} [data-cmp-attach]')`));
 
 // W5 곁 질문 없는 엔진
 await ev(`window.__btw.side = false; window.__btw.sse(); true`);

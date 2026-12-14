@@ -1,8 +1,8 @@
 import React from 'react';
 
 // 선 아이콘 (이모지 대신). 24 격자, currentColor 선 1.6 (시안 v2)
-const I = ({ size = 14, children }) => (
-  <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+const I = ({ size = 14, className = '', children }) => (
+  <svg data-k="ic" className={`block shrink-0 ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
 export const IconPlus = (p) => <I {...p}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></I>;
 export const IconX = (p) => <I {...p}><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></I>;
@@ -14,6 +14,7 @@ export const IconCheck = (p) => <I {...p}><polyline points="5 12 10 17 19 7" /><
 export const IconStop = (p) => <I {...p}><rect x="7" y="7" width="10" height="10" rx="1" /></I>;
 // 노드 종류 아이콘 (Workflow·연결 편집)
 export const IconPlay = (p) => <I {...p}><polygon points="7 5 19 12 7 19 7 5" /></I>;
+export const IconCalendar = (p) => <I {...p}><rect x="4" y="5" width="16" height="15" rx="2.5" /><line x1="4" y1="10" x2="20" y2="10" /><line x1="8.5" y1="3" x2="8.5" y2="7" /><line x1="15.5" y1="3" x2="15.5" y2="7" /></I>;
 export const IconClock = (p) => <I {...p}><circle cx="12" cy="12" r="8" /><polyline points="12 8 12 12 15 14" /></I>;
 export const IconDownload = (p) => <I {...p}><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /><polyline points="8 11 12 15 16 11" /><line x1="12" y1="4" x2="12" y2="15" /></I>;
 export const IconShuffle = (p) => <I {...p}><polyline points="16 4 20 4 20 8" /><line x1="4" y1="20" x2="20" y2="4" /><polyline points="20 16 20 20 16 20" /><line x1="15" y1="15" x2="20" y2="20" /><line x1="4" y1="4" x2="9" y2="9" /></I>;
@@ -30,7 +31,6 @@ export const IconFitView = (p) => <I {...p}><path d="M4 9V5h4M20 9V5h-4M4 15v4h4
 // 답변 형식 말풍선 (12-02 T7): 그냥 답변하기 · 짧게 답변하기 · 답변 생략하기
 export const IconAnswer = (p) => <I {...p}><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></I>;
 export const IconAnswerShort = (p) => <I {...p}><path d="M4 5h16v11H9l-5 4z" /><path d="M8 10.5h5" /></I>;
-export const IconAnswerNone = (p) => <I {...p}><path d="M4 5h16v11H9l-5 4z" strokeDasharray="3 3" /></I>;
 export const IconCopy = (p) => <I {...p}><rect x="9" y="9" width="11" height="11" rx="1" /><path d="M5 15V5a1 1 0 0 1 1-1h10" /></I>;
 export const IconTrash = (p) => <I {...p}><polyline points="4 7 20 7" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /></I>;
 // 노드 상세 칸: 받은 것(→|) · 내놓은 것(|→)
@@ -69,7 +69,6 @@ export const IconSlash = (p) => <I {...p}><line x1="15" y1="4" x2="9" y2="20" />
 export const IconFlag = (p) => <I {...p}><path d="M6 21V4" /><path d="M6 4h11l-2 4 2 4H6" /></I>; // 확인 지점 (11-26)
 export const IconPause = (p) => <I {...p}><line x1="9" y1="6" x2="9" y2="18" /><line x1="15" y1="6" x2="15" y2="18" /></I>;
 export const IconUp = (p) => <I {...p}><polyline points="6 15 12 9 18 15" /></I>;
-export const IconDown = (p) => <I {...p}><polyline points="6 9 12 15 18 9" /></I>;
 export const IconList = (p) => <I {...p}><line x1="9" y1="6" x2="20" y2="6" /><line x1="9" y1="12" x2="20" y2="12" /><line x1="9" y1="18" x2="20" y2="18" /><circle cx="4.5" cy="6" r=".8" /><circle cx="4.5" cy="12" r=".8" /><circle cx="4.5" cy="18" r=".8" /></I>;
 export const IconPlug = (p) => <I {...p}><line x1="9" y1="3.5" x2="9" y2="8" /><line x1="15" y1="3.5" x2="15" y2="8" /><path d="M6 8h12v3a6 6 0 0 1-12 0z" /><line x1="12" y1="17" x2="12" y2="20.5" /></I>;
 export const IconCompass = (p) => <I {...p}><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2 5-5 2 2-5z" /></I>; // Workflows (11-27)

@@ -17,7 +17,7 @@ export function useZoom() {
   const view = z && createPortal( // 화면 단위 창 = body에 그림: 대화 글 크기(.aw-msgs zoom) 밖 (v14 2절, vw·vh가 배율만큼 커져 화면을 넘지 않게)
     <span className="gu-zoom" role="dialog" aria-label={z.alt || t('zoom.photo')} data-img-zoom onClick={() => setZ(null)}>
       <img src={z.src} alt={z.alt} />
-      {z.page ? <span className="gu-zoom-src">{t('zoom.source')}<a href={z.page} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>{z.page}</a></span> : null}
+      {z.page ? <span data-k="gu-zoom-src" className="gu-zoom-src">{t('zoom.source')}<a href={z.page} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>{z.page}</a></span> : null}
     </span>,
     document.body,
   );

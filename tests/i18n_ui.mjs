@@ -4,10 +4,12 @@
 //   첫 화면 · 대화 · 설정(범주 전부) · Automation · Plugins · Workflows(Community) · Community 올리기 창 · 아티팩트 보기 · workflow 편집기 · 질문 카드
 // L12 없는 열쇠 콘솔 오류([i18n]) 0건 (shared/i18n t())
 // L13 한국어로 되돌림 → <html lang="ko"> · 설정 창 이름이 한국어
+// L14 설정 'AI 엔진' 엔진 줄: 영어 글에서도 모델·생각 깊이 칸·이름이 안 잘림 (tests/eng-fit.mjs)
 //   실행: TEST_PORT=4320 TEST_CDP=9343 node tests/i18n_ui.mjs   (dist 필요: npx vite build)
 import { startFakeSupabase } from './fake-supabase.mjs';
 import { seedStore, homeOf } from './seed.mjs';
 import { reduceMotionOn } from './reduce-motion.mjs';
+import { engFit } from './eng-fit.mjs';
 import osx from '../shared/os.cjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -39,7 +41,7 @@ FK.seed({ id: 'lab.source-check', version: '1.0.0', title: 'Source check', summa
 
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: homeOf(DIR), ACORA_BACKUP_DIR: path.join(DIR, 'backups'),
   CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), CODEX_BIN: path.join(DIR, 'no-codex.exe'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_HOOKS: '1', ACORA_UI_SECRET: UI_SECRET,
-  ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_RELEASES_REPO: '', ACORA_MCP_REGISTRY_URL: '' } });
+  ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_MCP_REGISTRY_URL: '' } });
 kids.add(srv); let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; });
 for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
 const edgeExe = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
@@ -91,16 +93,16 @@ const open = async () => {
   await go(`${BASE}/?mode=agent`);
   await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(UI_SECRET)}); true`);
   await go(`${BASE}/?mode=agent`);
-  return until(`!!document.querySelector('.aw-side-foot .aw-me')`);
+  return until(`!!document.querySelector('[data-k~=aw-side-foot] [data-k~=aw-me]')`);
 };
-const openSettings = async (cat) => { await click('.aw-side-foot .aw-me'); await until(`!!document.querySelector('[data-set-cat="${cat}"]')`); await click(`[data-set-cat="${cat}"]`); await sleep(400); };
+const openSettings = async (cat) => { await click('[data-k~=aw-side-foot] [data-k~=aw-me]').then(() => until(`!!document.querySelector('[data-acct-settings]')`)).then(() => click('[data-acct-settings]')); await until(`!!document.querySelector('[data-set-cat="${cat}"]')`); await click(`[data-set-cat="${cat}"]`); await sleep(400); };
 
 // L1 설정 '언어' 줄
 await open();
 await openSettings('look');
-const l0 = await until(`(() => { const s = document.querySelector('[data-set-row="lang"]'); return s && { name: s.querySelector('.st-k')?.textContent, on: s.querySelector('[data-lang-pick][aria-checked="true"]')?.dataset.langPick, opts: [...s.querySelectorAll('[data-lang-pick]')].map((b) => b.textContent).join('|'), html: document.documentElement.lang }; })()`);
+const l0 = await until(`(() => { const s = document.querySelector('[data-set-row="lang"]'); return s && { name: s.querySelector('[data-k~=st-k]')?.textContent, on: s.querySelector('[data-lang-pick][aria-checked="true"]')?.dataset.langPick, opts: [...s.querySelectorAll('[data-lang-pick]')].map((b) => b.textContent).join('|'), html: document.documentElement.lang }; })()`);
 await click('[data-lang-pick="en"]');
-const l1 = await until(`document.documentElement.lang === 'en' && !!document.querySelector('.aw-side-foot .aw-me')`, 12000);
+const l1 = await until(`document.documentElement.lang === 'en' && !!document.querySelector('[data-k~=aw-side-foot] [data-k~=aw-me]')`, 12000);
 const saved = JSON.parse(fs.readFileSync(path.join(DIR, 'settings.json'), 'utf8')).lang;
 r.L1_언어_줄 = l0?.name === '언어' && l0.on === 'ko' && l0.opts === '한국어|English' && l0.html === 'ko' && !!l1 && (await api('GET', '/api/settings/lang')).lang === 'en' && saved === 'en';
 if (!r.L1_언어_줄) console.log({ l0, l1, saved });
@@ -112,7 +114,7 @@ await scan('L2_첫_화면');
 // L3 대화 (표·아티팩트 카드·입력칸 · + 메뉴)
 await fire('mmp:open-conv', { id: conv.id });
 const pane = `[data-pane="conv:${conv.id}"]`;
-const c3 = await until(`document.querySelector('${pane}')?.style.display === 'flex' && !!document.querySelector('${pane} table') && !!document.querySelector('${pane} textarea')`);
+const c3 = await until(`document.querySelector('${pane}')?.style.display === 'flex' && !!document.querySelector('${pane} table') && !!document.querySelector('${pane} .cm-content')`);
 await scan('L3_대화', c3);
 
 // L9 workflow 편집기 (입력칸 → workflow)
@@ -129,41 +131,59 @@ await scan('L10_질문_카드', c10);
 await fire('acora:test-live', { convId: conv.id, approvals: [] });
 
 // L8 아티팩트 보기 (agent 페이지 → 아티팩트 줄 → 보기 탭)
-await until(`!!document.querySelector('.aw-side [data-project="${AG.id}"]')`);
-await click(`.aw-side [data-project="${AG.id}"]`);
+await until(`!!document.querySelector('[data-k~=aw-side] [data-project="${AG.id}"]')`);
+await click(`[data-k~=aw-side] [data-project="${AG.id}"]`);
 const pp = `[data-pane="project:${AG.id}"]`;
-const c8a = await until(`!!document.querySelector('${pp} .pp-dashrow')`);
+const c8a = await until(`!!document.querySelector('${pp} [data-k~=pp-dashrow]')`);
 await scan('L8a_agent_페이지', c8a);
-await click(`${pp} .pp-dashrow`);
+await click(`${pp} [data-k~=pp-dashrow]`);
 const c8 = await until(`!!document.querySelector('[data-pane="dash:${HD.id}"] iframe')`);
 await scan('L8_아티팩트_보기', c8);
 
 // L5 Automation
-await click('.aw-side [data-side-automations]');
-const c5 = await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'page:automations' && document.body.textContent.includes('Morning brief')`);
+await click('[data-k~=aw-side] [data-side-automations]');
+const c5 = await until(`document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab === 'page:automations' && document.body.textContent.includes('Morning brief')`);
 await scan('L5_Automation', c5);
 
 // L6 Plugins
-await click('.aw-side [data-side-plugins]');
-const c6 = await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'page:plugins'`);
+await click('[data-k~=aw-side] [data-side-plugins]');
+const c6 = await until(`document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab === 'page:plugins'`);
 await sleep(1500);
 await scan('L6_Plugins', c6);
 
 // L7 Workflows (Community 목록) + 올리기 창
-await click('.aw-side [data-side-workflows]');
-await until(`(document.querySelector('.aw-tab.on')?.dataset.tab || '').startsWith('page:')`);
+await click('[data-k~=aw-side] [data-side-workflows]');
+await until(`(document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab || '').startsWith('page:')`);
 const c7 = await until(`!!document.querySelector('[data-workflows-page]') && document.body.textContent.includes('Source check')`);
 await scan('L7_Workflows_Community', c7);
-if (await click('[data-wf-upload]')) { await sleep(1000); const c7b = await ev(`document.querySelectorAll('[role=dialog], .wfu, [data-wf-up-win], [data-wfu]').length > 0`); await scan('L7b_Community_올리기', c7b); await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`); } else r.L7b_Community_올리기 = false;
+if (await click('[data-wf-upload]')) { await sleep(1000); const c7b = await ev(`document.querySelectorAll('[role=dialog], [data-k~=wfu], [data-wf-up-win], [data-wfu]').length > 0`); await scan('L7b_Community_올리기', c7b); await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`); } else r.L7b_Community_올리기 = false;
 
 // L4 설정 (범주 전부)
 await open();
-await click('.aw-side-foot .aw-me');
+await click('[data-k~=aw-side-foot] [data-k~=aw-me]').then(() => until(`!!document.querySelector('[data-acct-settings]')`)).then(() => click('[data-acct-settings]'));
 await until(`!!document.querySelector('[data-set-cat]')`);
 const cats = await ev(`[...document.querySelectorAll('[data-set-cat]')].map((b) => b.dataset.setCat)`);
 let setOk = cats.length >= 5;
 for (const c of cats) { await click(`[data-set-cat="${c}"]`); await sleep(500); const f = await ev(SCAN); if (f.length) { setOk = false; console.log('L4 설정', c, f); } }
 r.L4_설정 = setOk;
+
+// L14 설정 'AI 엔진' 엔진 줄 (바탕화면 앱 다리 흉내, settings_ui W8과 같은 모양): 영어 글에서도 모델·생각 깊이 칸·이름이 안 잘림 · 한글 0자
+{
+  const ST = [{ id: 'claude', label: 'Claude Code', mark: 'C', installed: true, ready: true, loggedIn: true }, { id: 'codex', label: 'Codex (GPT)', mark: 'G', installed: true, ready: false }];
+  const MODELS = [{ id: 'default', label: 'Default', efforts: ['low', 'medium'] }, { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'medium'] }];
+  const P = '[data-set-pane="ai"] [data-engine-settings]';
+  await click('[data-set-cat="look"]'); await sleep(300);
+  await ev(`window.__eng = { st: ${JSON.stringify(ST)} }; window.acoraDesktop = { engines: { status: async () => window.__eng.st, recheck: async () => window.__eng.st, install: async () => null, login: async () => false, saveKey: async () => ({ ok: true }), clearKey: async () => ({ ok: true }), openDocs: () => {}, onInstall: () => {} } }; true`);
+  await click('[data-set-cat="ai"]');
+  const ENGS = ST.map((x) => ({ id: x.id, label: x.label, installed: true, models: MODELS, options: [] }));
+  let rows = false; // 엔진 목록 = 시험 고리로 넣음. 서버 목록이 늦게 와서 덮으면 다시 넣음
+  for (let i = 0; i < 10 && !rows; i++) { await fire('acora:test-engines', ENGS); rows = await until(`document.querySelectorAll('${P} [data-engine] .eng-slot [data-ai-model]').length === 2 && document.querySelectorAll('${P} [data-engine] .eng-slot [data-ai-effort]').length === 2`, 1000); }
+  const fit = await ev(engFit(P)), ko = await ev(SCAN);
+  if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); fs.writeFileSync(path.join(process.env.SHOTS, 'i18n_engines.png'), Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); }
+  await ev('delete window.acoraDesktop; delete window.__eng; true');
+  r.L14_엔진_줄_안_잘림 = !!rows && fit === '' && ko.length === 0;
+  if (!r.L14_엔진_줄_안_잘림) console.log('L14', { rows, fit, ko });
+}
 
 // L12 없는 열쇠 0건
 r.L12_없는_열쇠_0건 = missing.length === 0;
@@ -172,9 +192,9 @@ if (missing.length) console.log([...new Set(missing)]);
 // L13 한국어로 되돌림
 await click('[data-set-cat="look"]'); await until(`!!document.querySelector('[data-lang-pick="ko"]')`);
 await click('[data-lang-pick="ko"]');
-const back = await until(`document.documentElement.lang === 'ko' && !!document.querySelector('.aw-side-foot .aw-me')`, 12000);
+const back = await until(`document.documentElement.lang === 'ko' && !!document.querySelector('[data-k~=aw-side-foot] [data-k~=aw-me]')`, 12000);
 await openSettings('look');
-r.L13_한국어로 = !!back && (await until(`document.querySelector('[data-set-row="lang"] .st-k')?.textContent === '언어'`)) === true;
+r.L13_한국어로 = !!back && (await until(`document.querySelector('[data-set-row="lang"] [data-k~=st-k]')?.textContent === '언어'`)) === true;
 
 ws.close(); stop(); await FK.close();
 const pass = Object.values(r).filter(Boolean).length, all = Object.keys(r).length;

@@ -64,9 +64,9 @@ fs.mkdirSync(PICK); fs.writeFileSync(path.join(PICK, '바깥.txt'), '고른 폴�
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
 await go(`${BASE}/?mode=agent`);
-await until(`!!document.querySelector('.aw-side [data-project="${ag.id}"]')`);
-await click(`.aw-side [data-project="${ag.id}"]`);
-const pane = `[data-pane="project:${ag.id}"]`, box = `${pane} [data-box="work"]`, list = `${box} .wf-list`;
+await until(`!!document.querySelector('[data-k~=aw-side] [data-project="${ag.id}"]')`);
+await click(`[data-k~=aw-side] [data-project="${ag.id}"]`);
+const pane = `[data-pane="project:${ag.id}"]`, box = `${pane} [data-box="work"]`, list = `${box} [data-k~=wf-list]`;
 const row = (rel) => `${box} [data-wf-row="${rel}"]`;
 const rows = () => ev(`[...document.querySelectorAll('${box} [data-wf-row]')].map((e) => e.dataset.wfRow)`);
 const selected = () => ev(`[...document.querySelectorAll('${box} [data-wf-row][aria-selected="true"]')].map((e) => e.dataset.wfRow)`);
@@ -76,7 +76,7 @@ const key = (sel, k, mods = {}) => ev(`(() => { const e = document.querySelector
 const srvNames = async (rel = '') => ((await api('GET', `/api/agents/${ag.id}/work?${Q}&path=${encodeURIComponent(rel)}`)).items || []).map((x) => x.name);
 
 // K1 머리 · 맨 앞 폴더 · 순서 · 점 파일 숨김
-const k1 = await until(`(() => { const b = document.querySelector('${box}'); const rs = [...b.querySelectorAll('[data-wf-row]')].map((e) => e.dataset.wfRow); return rs.length === 4 && { title: [...b.querySelector('.ag-cap').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(), root: b.querySelector('[data-wf-root]')?.textContent.trim(), rs }; })()`, 10000);
+const k1 = await until(`(() => { const b = document.querySelector('${box}'); const rs = [...b.querySelectorAll('[data-wf-row]')].map((e) => e.dataset.wfRow); return rs.length === 4 && { title: [...b.querySelector('[data-k~=ag-cap]').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(), root: b.querySelector('[data-wf-root]')?.textContent.trim(), rs }; })()`, 10000);
 r.K1_머리_작업폴더_순서_점파일숨김 = k1?.title === '작업 폴더' && k1.root === work.root.name && k1.rs.join('|') === '자료|노트.txt|메모.md|보고서.bin';
 if (!r.K1_머리_작업폴더_순서_점파일숨김) console.log({ k1 });
 
@@ -84,7 +84,7 @@ if (!r.K1_머리_작업폴더_순서_점파일숨김) console.log({ k1 });
 await click(`${row('자료')} [data-wf-tw]`);
 await until(`!!document.querySelector(${JSON.stringify(row('자료/2026'))})`);
 await click(`${row('자료/2026')} [data-wf-tw]`);
-const k2 = await until(`(() => { const e = document.querySelector(${JSON.stringify(row('자료/2026/표.csv'))}); return e && { pad: parseInt(e.querySelector('.wf-c1').style.paddingLeft), open: document.querySelector(${JSON.stringify(row('자료'))}).getAttribute('aria-expanded') }; })()`);
+const k2 = await until(`(() => { const e = document.querySelector(${JSON.stringify(row('자료/2026/표.csv'))}); return e && { pad: parseInt(e.querySelector('[data-k~=wf-c1]').style.paddingLeft), open: document.querySelector(${JSON.stringify(row('자료'))}).getAttribute('aria-expanded') }; })()`);
 const k2rows = await rows();
 r.K2_펼치기_두단계 = k2?.pad === 36 && k2.open === 'true' && k2rows.join('|') === '자료|자료/2026|자료/2026/그림.png|자료/2026/안내.pdf|자료/2026/표.csv|노트.txt|메모.md|보고서.bin';
 if (!r.K2_펼치기_두단계) console.log({ k2, k2rows });
@@ -120,11 +120,11 @@ r.K5_끌어서_폴더로_옮기기 = !!k5 && (await srvNames('자료')).includes
 if (!r.K5_끌어서_폴더로_옮기기) console.log({ k5, top: await srvNames(), sub: await srvNames('자료') });
 
 // K6 보기 창: md · ← → · 카드 · 그림 · csv 표 · PDF · Esc · Enter · Space · [대화에 첨부]
-const vinfo = () => ev(`(() => { const v = document.querySelector('[data-viewer]'); return v && { kind: v.dataset.viewer, name: v.querySelector('.fv-t b')?.textContent, pos: v.querySelector('[data-viewer-pos]')?.textContent,
-  h1: v.querySelector('.fv-md h1')?.textContent, li: v.querySelectorAll('.fv-md li').length, img: v.querySelector('.fv-img')?.naturalWidth || 0, th: [...v.querySelectorAll('.fv-sheet th')].map((x) => x.textContent), td: [...v.querySelectorAll('.fv-sheet tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent).join('/')),
-  pdf: v.querySelector('iframe.fv-pdf')?.getAttribute('src') || '', card: !!v.querySelector('[data-viewer-card]'), prev: v.querySelector('[data-viewer-prev]').disabled, next: v.querySelector('[data-viewer-next]').disabled }; })()`);
+const vinfo = () => ev(`(() => { const v = document.querySelector('[data-viewer]'); return v && { kind: v.dataset.viewer, name: v.querySelector('[data-k~=fv-t] b')?.textContent, pos: v.querySelector('[data-viewer-pos]')?.textContent,
+  h1: v.querySelector('[data-k~=fv-md] h1')?.textContent, li: v.querySelectorAll('[data-k~=fv-md] li').length, img: v.querySelector('[data-k~=fv-img]')?.naturalWidth || 0, th: [...v.querySelectorAll('[data-k~=fv-sheet] th')].map((x) => x.textContent), td: [...v.querySelectorAll('[data-k~=fv-sheet] tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent).join('/')),
+  pdf: v.querySelector('iframe[data-k~=fv-pdf]')?.getAttribute('src') || '', card: !!v.querySelector('[data-viewer-card]'), prev: v.querySelector('[data-viewer-prev]').disabled, next: v.querySelector('[data-viewer-next]').disabled }; })()`);
 await dbl('메모.md');
-const v1 = await until(`document.querySelector('[data-viewer="md"] .fv-md h1') && true`) && await vinfo();
+const v1 = await until(`document.querySelector('[data-viewer="md"] [data-k~=fv-md] h1') && true`) && await vinfo();
 await shot('wf_2_viewer_md.png');
 // v5 S7 팝업: 바탕(창 버튼 줄 아래부터) 위 가운데 창 · 열기 버튼은 아이콘만 · 바깥 누르기 = 닫기
 const pop = await ev(`(() => { const b = document.querySelector('[data-viewer-back]'), v = b?.querySelector('[data-viewer]'); if (!v) return null; const r = v.getBoundingClientRect(), br = b.getBoundingClientRect();
@@ -134,19 +134,19 @@ const popClosed = await until(`!document.querySelector('[data-viewer]')`);
 r.K6p_보기창_팝업_바깥_닫기 = pop?.top === 0 && pop.inside && pop.mid && pop.openText === '' && !!popClosed;
 if (!r.K6p_보기창_팝업_바깥_닫기) console.log({ pop, popClosed });
 await dbl('메모.md');
-await until(`document.querySelector('[data-viewer="md"] .fv-md h1') && true`);
+await until(`document.querySelector('[data-viewer="md"] [data-k~=fv-md] h1') && true`);
 await key('[data-viewer]', 'ArrowRight');
 const v2 = await until(`document.querySelector('[data-viewer="card"]') && true`) && await vinfo();
 await key('[data-viewer]', 'ArrowLeft'); await key('[data-viewer]', 'ArrowLeft');
-const v3 = await until(`document.querySelector('[data-viewer="text"] .fv-pre')?.textContent === '그냥 글'`) && await vinfo();
+const v3 = await until(`document.querySelector('[data-viewer="text"] [data-k~=fv-pre]')?.textContent === '그냥 글'`) && await vinfo();
 await key('[data-viewer]', 'Escape');
 const closed = await until(`!document.querySelector('[data-viewer]')`);
 await down('자료/2026/그림.png'); await key(list, 'Enter');
-const v4 = await until(`(document.querySelector('[data-viewer="img"] .fv-img')?.naturalWidth || 0) === 16`) && await vinfo();
+const v4 = await until(`(document.querySelector('[data-viewer="img"] [data-k~=fv-img]')?.naturalWidth || 0) === 16`) && await vinfo();
 await key('[data-viewer]', 'ArrowRight');
 const v5 = await until(`document.querySelector('[data-viewer="pdf"] iframe') && true`) && await vinfo();
 await key('[data-viewer]', 'ArrowRight');
-const v6 = await until(`document.querySelectorAll('[data-viewer="sheet"] .fv-sheet tbody tr').length === 2`) && await vinfo();
+const v6 = await until(`document.querySelectorAll('[data-viewer="sheet"] [data-k~=fv-sheet] tbody tr').length === 2`) && await vinfo();
 await shot('wf_3_viewer_csv.png');
 await key('[data-viewer]', ' ');
 const closed2 = await until(`!document.querySelector('[data-viewer]')`);
@@ -154,7 +154,7 @@ const selAfter = await selected();
 await down('메모.md'); await key(list, ' ');
 await until(`!!document.querySelector('[data-viewer="md"]')`);
 await click('[data-viewer-attach]');
-const chip = await until(`(document.querySelector('${pane} .pp-new [data-cmp-attach]')?.textContent || '').includes('메모.md')`);
+const chip = await until(`(document.querySelector('${pane} [data-k~=pp-new] [data-cmp-attach]')?.textContent || '').includes('메모.md')`);
 await click('[data-viewer-close]');
 await until(`!document.querySelector('[data-viewer]')`);
 r.K6_보기창_종류별_좌우_닫기_첨부 = v1?.h1 === '제목' && v1.li === 2 && v1.pos === '2 / 3' && v1.name === '메모.md' && v2?.name === '보고서.bin' && v2.card && v2.next === true && v2.pos === '3 / 3'
@@ -164,9 +164,9 @@ if (!r.K6_보기창_종류별_좌우_닫기_첨부) console.log({ v1, v2, v3, cl
 
 // K7 크게 보기: 2×2 틀 공용 버튼 · 다른 칸 숨김 · 날짜·종류 칸 · 오른쪽 요약 · 되돌리기
 await click(`${box} [data-big-btn="work"]`);
-const b1 = await until(`(() => { const g = document.querySelector('${pane} .ag-grid'); return g?.dataset.big === 'work' && { others: [...g.querySelectorAll(':scope > .ag-box:not([data-box="work"])')].every((x) => !x.offsetParent), lh: [...document.querySelectorAll('${box} .wf-lh span')].map((x) => x.textContent), side: document.querySelector('${box} [data-wf-side]')?.dataset.wfSide, back: !!document.querySelector('${box} [data-wf-back]'), title: (document.querySelector('${box} .ag-cap').textContent || '').includes('작업 폴더'), w: Math.round(document.querySelector('${box}').getBoundingClientRect().width), gw: Math.round(g.getBoundingClientRect().width) }; })()`);
+const b1 = await until(`(() => { const g = document.querySelector('${pane} [data-k~=ag-grid]'); return g?.dataset.big === 'work' && { others: [...g.querySelectorAll(':scope > [data-k~=ag-box]:not([data-box="work"])')].every((x) => !x.offsetParent), lh: [...document.querySelectorAll('${box} [data-k~=wf-lh] span')].map((x) => x.textContent), side: document.querySelector('${box} [data-wf-side]')?.dataset.wfSide, back: !!document.querySelector('${box} [data-wf-back]'), title: (document.querySelector('${box} [data-k~=ag-cap]').textContent || '').includes('작업 폴더'), w: Math.round(document.querySelector('${box}').getBoundingClientRect().width), gw: Math.round(g.getBoundingClientRect().width) }; })()`);
 await ev(`(() => { const l = document.querySelector('${list}'); l.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); return true; })()`); // 빈 곳 누름 = 고르기 풂
-const b1n = await until(`document.querySelector('${box} [data-wf-side]')?.dataset.wfSide === 'none' && document.querySelector('${box} .wf-side-empty')?.textContent`);
+const b1n = await until(`document.querySelector('${box} [data-wf-side]')?.dataset.wfSide === 'none' && document.querySelector('${box} [data-k~=wf-side-empty]')?.textContent`);
 await down('메모.md');
 const b2 = await until(`document.querySelector('${box} [data-wf-side="file"] h3')?.textContent === '메모.md' && document.querySelector('${box} [data-wf-side="file"]').textContent.includes('Markdown 글')`);
 await down('자료');
@@ -179,12 +179,12 @@ const b5 = await until(`[...document.querySelectorAll('${box} [data-wf-crumb]')]
 await click(`${box} [data-wf-back]`);
 const b6 = await until(`!!document.querySelector(${JSON.stringify(row('메모.md'))}) && !document.querySelector('${box} [data-wf-fwd]').disabled`);
 await click(`${box} [data-big-btn="work"]`);
-const b7 = await until(`(() => { const g = document.querySelector('${pane} .ag-grid'); return !!g && !g.dataset.big && [...g.querySelectorAll(':scope > .ag-box')].every((x) => !!x.offsetParent) && !document.querySelector('${box} [data-wf-side]') && !document.querySelector('${box} .wf-lh'); })()`);
+const b7 = await until(`(() => { const g = document.querySelector('${pane} [data-k~=ag-grid]'); return !!g && !g.dataset.big && [...g.querySelectorAll(':scope > [data-k~=ag-box]')].every((x) => !!x.offsetParent) && !document.querySelector('${box} [data-wf-side]') && !document.querySelector('${box} [data-k~=wf-lh]'); })()`);
 r.K7_크게보기_요약_이동_되돌리기 = !!b1 && b1.others && b1.lh.join('|') === '이름|수정한 날|크기|종류' && b1.side === 'file' && b1n === '고른 항목 없음' && b1.back && !b1.title && b1.w === b1.gw && !!b2 && !!b3 && !!b4 && !!b5 && !!b6 && !!b7;
 if (!r.K7_크게보기_요약_이동_되돌리기) console.log({ b1, b1n, b2, b3, b4, b5, b6, b7 });
 
 // K8 ▾ 창: 다리 없음 → 되돌리기(꺼짐)만 · 다리 있음 → 세 줄 + 지금 폴더 경로
-const popInfo = () => ev(`(() => { const p = document.querySelector('${box} [data-wf-pop]'); return p && { items: [...p.querySelectorAll('button')].map((b) => b.textContent.trim() + (b.disabled ? '(꺼짐)' : '')), cur: p.querySelector('.wf-pop-cur b')?.textContent, abs: p.querySelector('.wf-pop-cur code')?.textContent }; })()`);
+const popInfo = () => ev(`(() => { const p = document.querySelector('${box} [data-wf-pop]'); return p && { items: [...p.querySelectorAll('button')].map((b) => b.textContent.trim() + (b.disabled ? '(꺼짐)' : '')), cur: p.querySelector('[data-k~=wf-pop-cur] b')?.textContent, abs: p.querySelector('[data-k~=wf-pop-cur] code')?.textContent }; })()`);
 await click(`${box} [data-wf-dd]`);
 const p1 = await until(`!!document.querySelector('${box} [data-wf-pop]')`) && await popInfo();
 await click(`${box} [data-wf-dd]`); await until(`!document.querySelector('${box} [data-wf-pop]')`);
@@ -203,7 +203,7 @@ await click(`${box} [data-wf-pick]`);
 const c1 = await until(`document.querySelector('${box} [data-wf-root]')?.textContent.trim() === '고른폴더' && !!document.querySelector(${JSON.stringify(row('바깥.txt'))})`);
 const srvFolder = ((await api('GET', `/api/org?${Q}`)).agents || []).find((a) => a.id === ag.id)?.folder;
 await click(`${box} [data-wf-dd]`);
-const p3 = await until(`!!document.querySelector('${box} [data-wf-pop] .wf-tag')`) && await popInfo();
+const p3 = await until(`!!document.querySelector('${box} [data-wf-pop] [data-k~=wf-tag]')`) && await popInfo();
 await click(`${box} [data-wf-dd]`); await until(`!document.querySelector('${box} [data-wf-pop]')`);
 await ev(`window.__pick = ${JSON.stringify(process.env.SystemRoot || 'C:\\Windows')}; true`);
 await click(`${box} [data-wf-dd]`); await until(`!!document.querySelector('${box} [data-wf-pick]')`);

@@ -28,7 +28,8 @@ const { createCapabilities } = await import('../server/capabilities.mjs');
 const { buildThread, translateRules, permOf, protectionProblem, MODE_TABLE, PROFILE } = await import('../server/engines/codex/config.mjs');
 const { translate, request, answerOf, limitsOf, makeJudge, codexServersOf } = await import('../server/engines/codex/session.mjs');
 const { strictSchema, execArgs, readExec } = await import('../server/engines/codex/complete.mjs');
-const { getEngine, setupEngines, enginesRoute, EVENTS, pickEngine } = await import('../server/engines/index.mjs');
+const { getEngine, setupEngines, enginesRoute, EVENTS, pickEngine, setReady } = await import('../server/engines/index.mjs');
+setReady({ claude: false, codex: true }); // 바탕화면 앱이 넘기는 준비됨 (claude는 시험에서 설치 안 됨)
 const { mcpServer, MCP_HTTP_PATH, MCP_HTTP_HEADER } = await import('../server/engines/mcp.mjs');
 const { createWorkspace } = await import('../server/agents/workspace.mjs');
 
@@ -64,7 +65,7 @@ try {
     return norm({ start: th.start, resume: th.resume('th-1'), turn: th.turn({ threadModel: 'gpt-5.5' }), turnAfterMode: th.turn({ mode: 'auto', effort: 'high', threadModel: 'gpt-5.5', wasPlan: !!th.perm?.plan }), skillRoots: th.skillRoots, soft: th.rules.soft }); };
   const cases = { A: { sys: 'S-A', mode: 'manual', convId: 'c-a' }, C: { sys: 'S-C', mode: 'claude', convId: 'c-c', noTools: true } }, got = {};
   for (const k of ['A', 'C']) got[k] = mk(cases[k]);
-  fs.writeFileSync(path.join(caps.dir, 'rules.json'), JSON.stringify({ schema: 1, mode: 'auto', allow: ['Bash(npm test:*)', 'mcp__notes__read'], ask: ['WebFetch', 'Bash(git push *)'], deny: [`Write(${SECRET_RULE})`, 'Bash(a,b)', 'mcp__notes__drop', 'mcp__gone'] }));
+  fs.writeFileSync(path.join(caps.dir, 'rules.json'), JSON.stringify({ schema: 1, mode: 'auto', allow: ['Bash(npm test:*)', 'mcp__notes__read'], ask: ['WebFetch', 'Bash(git push *)'], deny: [`Write(${SECRET_RULE})`, 'Bash(a,b)', 'Bash(*blocked.example*)', 'PowerShell(*blocked.example*)', 'mcp__notes__drop', 'mcp__gone'] })); // 금지 명령 본보기 = 사용자 규칙 (앱 자체 명령 차단은 v19 A4에서 없앰)
   fs.writeFileSync(path.join(caps.dir, 'mcp.json'), JSON.stringify({ schema: 1, servers: { notes: { type: 'http', url: 'https://mcp.example.com/n', headers: { A: 'b' } }, gone: { type: 'stdio', command: 'x' }, local: { type: 'stdio', command: 'node', args: ['s.js'], env: { K: 'v' } }, off: { type: 'http', url: 'https://x.example', enabled: false } } }));
   fs.mkdirSync(path.join(caps.skillsDir, 's1'), { recursive: true }); fs.writeFileSync(path.join(caps.skillsDir, 's1', 'SKILL.md'), '---\nname: s1\ndescription: d\n---\nx');
   Object.assign(cases, { B: { sys: 'S-B', mode: 'auto', model: 'gpt-5.5', effort: 'high', convId: 'c-b' }, D: { sys: 'S-D', mode: 'plan', convId: 'c-d', readOnly: true }, E: { sys: 'S-E', mode: 'acceptEdits', convId: 'c-e' } });
@@ -90,8 +91,9 @@ try {
   // ---------- X3 규칙 번역 ----------
   const tr = translateRules(caps.rules(), { dataDir, home, cwd: work }), J = tr.judge;
   const cfgB = b.start.config;
-  log('X3 규칙: 데이터 폴더·금지 폴더 = 프로필 deny · 앱 API 명령 금지·데이터 파일 금지 = 승인 때 판정 · 허용 명령(이어 붙이면 안 됨) · 묻기 · MCP 허용 = approve, 금지 도구 = disabled, 금지 서버 = 뺌 · 그 밖 = prompt',
-    tr.fsDeny.includes(dataDir) && tr.fsDeny.includes(SECRET) && J('Bash', { command: 'curl http://127.0.0.1:4310/api/settings/permission -X PUT' }) === 'deny' && J('PowerShell', { command: 'iwr http://LOCALHOST:4310/api/x' }) === 'deny'
+  log('X3 규칙: 데이터 폴더·금지 폴더 = 프로필 deny · 금지 명령(사용자 규칙)·데이터 파일 금지 = 승인 때 판정 · 내 PC 서버 /api 명령은 규칙 없음(v19 A4) · 허용 명령(이어 붙이면 안 됨) · 묻기 · MCP 허용 = approve, 금지 도구 = disabled, 금지 서버 = 뺌 · 그 밖 = prompt',
+    tr.fsDeny.includes(dataDir) && tr.fsDeny.includes(SECRET) && J('Bash', { command: 'curl https://blocked.example/x -X PUT' }) === 'deny' && J('PowerShell', { command: 'iwr https://blocked.example/x' }) === 'deny'
+    && J('Bash', { command: 'curl localhost:3000/api/x' }) === null && J('PowerShell', { command: 'iwr http://127.0.0.1:4310/api/settings/permission' }) === null
     && J('Write', { paths: [path.join(dataDir, 'capabilities', 'rules.json')] }) === 'deny' && J('Edit', { paths: [path.join(work, 'a.txt'), path.join(home, 'agents', 'x', 'agent.json')] }) === 'deny' && J('Edit', { paths: [path.join(work, 'a.txt')] }) === null
     && J('Bash', { command: 'npm test -- a' }) === 'allow' && J('Bash', { command: 'npm test && rm -rf x' }) === null && J('Bash', { command: 'npm testx' }) === null && J('Bash', { command: 'git push origin' }) === 'ask' && J('Bash', { command: 'ls' }) === null
     && J('mcp__notes__read') === 'allow' && J('mcp__notes__drop') === 'deny' && J('mcp__gone__any') === 'deny' && J('mcp__acora__todo_set') === 'allow' && J('mcp__acora__image_fetch') === null
@@ -149,6 +151,7 @@ try {
     f4('item/completed', { threadId: 'th-1', turnId: 't', item: { ...C, status: 'completed', receiverThreadIds: ['th-kid'], agentsStates: { 'th-kid': { status: 'running', message: null } } } });
     f4('item/agentMessage/delta', { threadId: 'th-kid', turnId: 'k', itemId: 'k1', delta: '부분' }); // 부분 답 = 안 씀
     f4('item/completed', { threadId: 'th-kid', turnId: 'k', item: { type: 'webSearch', id: 'k0', query: '가격' } });
+    f4('item/completed', { threadId: 'th-kid', turnId: 'k', item: { type: 'mcpToolCall', id: 'k2', server: 's', tool: 't', arguments: {}, status: 'completed', result: { content: [{ type: 'text', text: '표 결과' }] } } }); // 외부 도구 결과 = 맨 위와 같은 글 (점검 G6)
     f4('item/completed', { threadId: 'th-kid', turnId: 'k', item: { type: 'agentMessage', id: 'k1', text: 'A사 29,000원' } });
     f4('item/completed', { threadId: 'th-other', turnId: 'o', item: { type: 'agentMessage', id: 'o1', text: '모르는 스레드' } }); // 모르는 스레드 = 버림
     f4('item/completed', { threadId: 'th-1', turnId: 't', item: { type: 'collabAgentToolCall', id: 'cl-2', tool: 'wait', status: 'completed', senderThreadId: 'th-1', receiverThreadIds: ['th-kid'], prompt: null, agentsStates: { 'th-kid': { status: 'completed', message: '끝: 29,000원' }, 'th-x': { status: 'completed', message: 'x' } } } });
@@ -156,7 +159,7 @@ try {
     log('X4s 하위 agent: spawnAgent 받는 스레드 = agent_start (종류 없음·지시 첫 줄 = 설명) · agentsStates running → agent_update · completed → agent_end(message = 요약) · 그 스레드 끝난 항목만 agent_message (도구 한 줄·답 글) · 모르는 스레드·부분 답 버림 · 최상위 Agent 도구 그대로',
       same(of('agent_start'), [{ id: 'th-kid', toolUseId: 'cl-1', type: '', description: '가격표 조사', prompt: '가격표 조사\n자세히', background: true }])
       && same(of('agent_update'), [{ id: 'th-kid', status: 'running' }]) && same(of('agent_end'), [{ id: 'th-kid', status: 'done', summary: '끝: 29,000원' }])
-      && same(of('agent_message'), [{ id: 'th-kid', role: 'assistant', blocks: [{ type: 'tool', name: 'WebSearch', input: '가격' }, { type: 'result', text: '', isError: false }] }, { id: 'th-kid', role: 'assistant', blocks: [{ type: 'text', text: 'A사 29,000원' }] }])
+      && same(of('agent_message'), [{ id: 'th-kid', role: 'assistant', blocks: [{ type: 'tool', name: 'WebSearch', input: '가격' }, { type: 'result', text: '', isError: false }] }, { id: 'th-kid', role: 'assistant', blocks: [of('agent_message')[1]?.blocks?.[0], { type: 'result', text: '표 결과', isError: false }] }, { id: 'th-kid', role: 'assistant', blocks: [{ type: 'text', text: 'A사 29,000원' }] }])
       && of('tool_use').filter((v) => v.name === 'Agent').length === 2 && !of('text').length, JSON.stringify(ev4));
   }
 
@@ -173,7 +176,7 @@ try {
   request({ id: 'srv-4', method: 'item/tool/requestUserInput', params: { ...T, itemId: 'it-11', questions: [{ id: 'q-a', header: '모양', question: '어떤 모양?', options: [{ label: '표', description: '행과 열' }, { label: '카드', description: '' }] }] } }, st5, h5);
   const asked = ev5.map((e) => e[0]).join(' '), reqOf = (i) => ev5[i][1];
   // 규칙이 정한 것 = 묻지 않음
-  request({ id: 'srv-5', method: 'item/commandExecution/requestApproval', params: { ...T, itemId: 'i', command: 'curl http://localhost:4310/api/approvals/x/allow' } }, st5, h5); // 금지
+  request({ id: 'srv-5', method: 'item/commandExecution/requestApproval', params: { ...T, itemId: 'i', command: 'curl https://blocked.example/allow' } }, st5, h5); // 금지
   request({ id: 'srv-6', method: 'item/commandExecution/requestApproval', params: { ...T, itemId: 'i', command: 'npm test' } }, st5, h5); // 허용
   request({ id: 'srv-7', method: 'item/fileChange/requestApproval', params: { ...T, itemId: 'it-4' } }, st5, h5); // 데이터 폴더 파일 = 금지
   request({ id: 'srv-8', method: 'mcpServer/elicitation/request', params: { threadId: 'th-1', serverName: 'notes', mode: 'form', message: 'x', _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'drop' } } }, st5, h5); // 금지 도구
@@ -201,7 +204,7 @@ try {
     && same(A('ask', { behavior: 'allow', answers: { '어떤 모양?': '표' } }, { qs: [{ id: 'q-a', question: '어떤 모양?' }] }), { answers: { 'q-a': { answers: ['표'] } } }) && same(A('ask', { behavior: 'deny' }, { qs: [{ id: 'q-a', question: 'x' }] }), { answers: {} }));
   const hj = makeJudge(tr, [{ event: 'PreToolUse', matcher: 'Bash', match: 'git push*', decision: 'deny' }, { event: 'PreToolUse', matcher: 'Write|Edit', match: '*.env', decision: 'ask' }, { event: 'PreToolUse', matcher: 'Bash', match: 'npm test*', decision: 'deny' }, { event: 'PreToolUse', matcher: 'Bash', match: 'curl *', decision: 'allow' }]);
   log('X5e 훅 규칙(hooks.json) = 승인 요청 때 같은 판정: 훅 금지 = decline (규칙 허용보다 앞) · 훅 묻기 = 카드 · 규칙 금지는 훅 허용으로 안 풀림 · 훅이 없으면 규칙대로',
-    hj('Bash', { command: 'git push origin main' }) === 'deny' && hj('Bash', { command: 'npm test' }) === 'deny' && hj('Write', { paths: ['C:\\w\\.env'] }) === 'ask' && hj('Bash', { command: 'curl http://127.0.0.1:4310/api/x' }) === 'deny'
+    hj('Bash', { command: 'git push origin main' }) === 'deny' && hj('Bash', { command: 'npm test' }) === 'deny' && hj('Write', { paths: ['C:\\w\\.env'] }) === 'ask' && hj('Bash', { command: 'curl https://blocked.example/x' }) === 'deny'
     && hj('Bash', { command: 'curl https://example.com' }) === 'allow' && hj('Bash', { command: 'ls' }) === null && makeJudge(tr)('Bash', { command: 'npm test' }) === 'allow');
   translate('serverRequest/resolved', { threadId: 'th-1', requestId: 'srv-1' }, st5, h5);
   log('X5d 서버가 요청을 거둠(serverRequest/resolved) → request_cancel (같은 열쇠) · 표에서 빠짐', ev5.at(-1)[0] === 'request_cancel' && ev5.at(-1)[1].requestId === reqOf(0).requestId && !st5.reqs.has(reqOf(0).requestId) && st5.reqs.size === 4);
@@ -334,15 +337,15 @@ try {
   const cap = codex.capabilities();
   log('X9 models = model/list (숨긴 모델 뺌, 깊이는 모델이 준 값) · info(요금제·기본값·한도 5시간/주) · fastModel = 작은 모델 · status = login status 종료 코드 · complete(글 / 형식 = 엄격한 형식으로 바꿔 넘기고 null 칸 뺌 / 실패) · capabilities(병렬 하위 agent 아님·훅 없음)',
     same(ms.map((x) => x.id), ['gpt-5.5', 'gpt-5.5-mini']) && same(ms[1].efforts, ['minimal', 'low']) && ms[0].label === 'GPT-5.5' && info.plan === 'plus' && info.defaults.model === 'gpt-5.5' && info.defaults.effort === 'high' && same(info.commands, [])
-    && info.usage.session.percent === 12 && info.usage.weekly.percent === 3 && codex.fastModel === 'gpt-5.5-mini' && fs.existsSync(path.join(dataDir, 'engines', 'codex', 'models.json')) && stOn.installed === true && stOn.signedIn === true && stOn.plan === 'plus' && stOff.signedIn === false
+    && info.usage.session.percent === 12 && info.usage.weekly.percent === 3 && same(info.usage.limits.map((x) => [x.kind, x.model, x.percent].join(':')), ['session::12', 'weekly::3', 'weekly:gpt-5.5-bucket:40']) && codex.fastModel === 'gpt-5.5-mini' && fs.existsSync(path.join(dataDir, 'engines', 'codex', 'models.json')) && stOn.installed === true && stOn.signedIn === true && stOn.plan === 'plus' && stOff.signedIn === false
     && c1.ok && c1.output === '가짜 답: ' + '<instructions>\n요약기\n</instructions>\n\n안녕 글'.slice(-60) && c1.cost_usd === null && c1.usage.input_tokens === 1 && c2.ok && same(c2.output, { brief: 'B:가나다라마바사아' }) && c3.ok === false && /fake fail/.test(c3.error)
     && ss9.properties.items.items.additionalProperties === false && same(ss9.properties.items.items.required, ['brief', 'title']) && same(ss9.properties.items.items.properties.title.type, ['string', 'null']) && ss9.properties.items.items.properties.brief.type === 'string'
     && same(ea, ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-C', 'C:\\t', '-m', 'm', '-c', 'model_reasoning_effort="low"', '--output-schema', 'f.json', '-']) && readExec([{ type: 'turn.started' }]).ok === false
-    && cap.parallelSubagents === false && same(cap.hooks, []) && cap.ask === true && codex.label === 'Codex (GPT)' && codex.installed() === true && pickEngine() === 'codex' /* claude는 시험에서 설치 안 됨 */,
+    && cap.parallelSubagents === false && same(cap.hooks, []) && cap.ask === true && codex.label === 'Codex (GPT)' && codex.installed() === true && pickEngine() === 'codex' /* claude는 준비 안 됨 */,
     JSON.stringify({ ms, info, stOn, stOff, c1, c2, c3 }));
 
   // ---------- X10 workspace 끝까지 (Codex 번역기 + 가짜 codex) ----------
-  let D = { version: 1, people: [{ handle: '@나', name: '나' }], agents: [], convs: [], messages: [], approvals: [], ai: { engine: 'codex' } };
+  let D = { version: 1, people: [{ handle: '@나', name: '나' }], agents: [], convs: [], messages: [], approvals: [], aiOrder: [{ engine: 'codex' }] };
   const loadDomainStore = async () => structuredClone(D);
   let q = Promise.resolve();
   const mutateDomain = (fn) => { const run = q.then(async () => { const d = structuredClone(D); const result = await fn(d); d.version = (d.version || 0) + 1; D = d; return { domain: D, result: structuredClone(result) }; }); q = run.catch(() => {}); return run; };

@@ -150,7 +150,7 @@ export function createWorkFolder({ loadDomainStore, store }) {
       const src = inside(root, from[0]?.path); if (src === root) throw err(400, 'BAD_PATH');
       const name = safeName(b.name), t_ = path.join(path.dirname(src), name);
       if (t_ === src) return [out(src)];
-      if (fs.existsSync(t_)) { let same = false; try { same = fs.realpathSync(t_) === src; } catch {} if (!same) throw err(409, 'NAME_TAKEN', t('workfolder.err.nameTaken')); } // 대소문자만 바꾸기는 같은 파일
+      if (fs.existsSync(t_)) { let same = false; try { same = fs.realpathSync.native(t_) === fs.realpathSync.native(src); } catch {} if (!same) throw err(409, 'NAME_TAKEN', t('workfolder.err.nameTaken')); } // 대소문자만 바꾸기는 같은 파일
       fs.renameSync(src, t_); return [out(t_)];
     }
     if (!from.length) throw err(400, 'BAD_FROM');

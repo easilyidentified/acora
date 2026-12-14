@@ -79,7 +79,7 @@ export default function MdField({ value, onChange, label, placeholder }) {
     if (e.relatedTarget?.closest?.('button')) window.addEventListener('pointerup', () => setTimeout(out, 0), { once: true }); else out();
   };
   const src = (cls) => (
-    <textarea className={cls} data-md-src autoFocus={!whole} rows={whole ? 4 : Math.min(12, v.slice(edit.s, edit.e).split('\n').length + 1)} value={whole ? v : v.slice(edit.s, edit.e)} placeholder={whole ? placeholder : undefined} aria-label={label}
+    <textarea data-k={cls} className={cls} data-md-src autoFocus={!whole} rows={whole ? 4 : Math.min(12, v.slice(edit.s, edit.e).split('\n').length + 1)} value={whole ? v : v.slice(edit.s, edit.e)} placeholder={whole ? placeholder : undefined} aria-label={label}
       onChange={(e) => { const t = e.target.value; if (whole) { setEdit({ s: 0, e: t.length, all: true }); onChange(t); return; } setEdit({ s: edit.s, e: edit.s + t.length }); onChange(v.slice(0, edit.s) + t + v.slice(edit.e)); }}
       onBlur={(e) => { if (v.trim()) leave(e); }} />
   );
@@ -97,7 +97,7 @@ export default function MdField({ value, onChange, label, placeholder }) {
   const more = () => { const next = `${v.trimEnd()}\n\n`; onChange(next); setEdit({ s: next.length, e: next.length }); };
   return (
     <CellCtx.Provider value={{ cell, md: v, onCell }}>
-      <div className="md-field md-view cm-md" data-md-field onClick={click}>
+      <div data-k="cm-md" className="md-field md-view md-text" data-md-field onClick={click}>
         <MdView src={edit ? v.slice(0, edit.s) : v} base={0} />
         {edit && src('md-src')}
         {edit && <MdView src={v.slice(edit.e)} base={edit.e} />}

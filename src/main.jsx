@@ -5,7 +5,7 @@ import AppTestMount, { appTestId } from './apps/AppTestMount.jsx';
 import PluginsPage from './apps/PluginsPage.jsx';
 import { ME } from './me.js';
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'; // 글꼴을 앱에 묶음 (Google 글꼴 안 씀, 인터넷 없이도 같음)
-import './shell.css';
+import './app.css'; // Tailwind + shadcn + 토큰 (src/tokens.css)
 import { startTheme } from './themePrefs.js';
 import { api } from './slots/awUtil.js';
 

@@ -31,7 +31,8 @@ process.on('unhandledRejection', (e) => { console.log('중단', e?.stack || e); 
 const focus = (on) => ev(`window.__focus = ${!!on}; document.hasFocus = () => window.__focus; window.dispatchEvent(new Event('focus')); true`);
 const notes = () => ev(`JSON.stringify((window.__acoraNotes || []).map((x) => x.convId + ':' + x.body))`).then((x) => JSON.parse(x || '[]'));
 const mark = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.querySelector('[data-status]')?.dataset.status || ''`);
-const row = (id) => `.aw-side [data-conv="${id}"]`;
+const row = (id) => `[data-k~=aw-side] [data-conv="${id}"]`;
+const SUB = '[data-k~=aw-side] [data-conv-sub]:not([inert] *)'; // 펼친 agent 밑 대화 줄 (12-13 T4b: 접힌 칸은 그려 둔 채 inert, 움직임으로 열고 닫음)
 const patch = (p) => fire('acora:test-convs', { patch: p });
 const iso = (ms = 0) => new Date(Date.now() + ms).toISOString();
 
@@ -49,7 +50,7 @@ await sleep(500);
 const m0 = await Promise.all([cW, cN, cD, cF, cP].map((c) => mark(row(c.id))));
 r.처음_표시없음_배지없음 = m0.every((x) => x === '') && !(await ev(`!!document.querySelector('[data-needs-badge]')`));
 // G1: 메뉴 접힘 때 배지 대신 [펼치기]에 점 — 기다림 0이면 점 없음
-const foldDot = async () => { await click('[data-side-fold]'); await until(`document.querySelector('.app-agent').dataset.side === 'closed'`); const v = await ev(`(() => { const f = document.querySelector('[data-side-fold]'), d = f.querySelector('[data-needs-dot]'); return { dot: !!d, bg: d ? getComputedStyle(d).backgroundColor : '', tip: f.title, badge: !!document.querySelector('[data-needs-badge]') }; })()`); await click('[data-side-fold]'); await until(`document.querySelector('.app-agent').dataset.side === 'open'`); return v; };
+const foldDot = async () => { await click('[data-side-fold]'); await until(`document.querySelector('[data-k~=app-agent]').dataset.side === 'closed'`); const v = await ev(`(() => { const f = document.querySelector('[data-side-fold]'), d = f.querySelector('[data-needs-dot]'); return { dot: !!d, bg: d ? getComputedStyle(d).backgroundColor : '', tip: f.getAttribute('aria-label'), badge: !!document.querySelector('[data-needs-badge]') }; })()`); await click('[data-side-fold]'); await until(`document.querySelector('[data-k~=app-agent]').dataset.side === 'open'`); return v; };
 const fd0 = await foldDot();
 r.G1_접힘_기다림0_점없음 = !fd0.dot && !/기다리는 대화/.test(fd0.tip);
 if (!r.G1_접힘_기다림0_점없음) console.log(fd0);
@@ -59,46 +60,50 @@ if (!r.처음_표시없음_배지없음) console.log({ m0 });
 await patch({ [cW.id]: { working: true }, [cN.id]: { pending: 1, pendingAt: iso() }, [cD.id]: { last: { at: iso(2000), failed: false } }, [cP.id]: { run: { status: 'paused', at: 'b', paused: 'a' } } });
 await api('POST', `/api/convs/${cF.id}/messages`, { as: ME, text: '안녕' });
 await until(`!!document.querySelector(${JSON.stringify(row(cF.id))})?.querySelector('[data-status="failed"]')`, 15000);
-const st2 = await ev(`(() => { const g = (id) => { const e = document.querySelector('.aw-side [data-conv="' + id + '"] [data-status]'); return e ? e.dataset.status + '|' + e.title + '|' + getComputedStyle(e).backgroundColor + '|' + getComputedStyle(e).animationName : ''; };
+const st2 = await ev(`(() => { const g = (id) => { const e = document.querySelector('[data-k~=aw-side] [data-conv="' + id + '"] [data-status]'); return e ? e.dataset.status + '|' + e.getAttribute('aria-label') + '|' + getComputedStyle(e).backgroundColor + '|' + getComputedStyle(e).animationName : ''; };
   return { w: g(${JSON.stringify(cW.id)}), n: g(${JSON.stringify(cN.id)}), d: g(${JSON.stringify(cD.id)}), f: g(${JSON.stringify(cF.id)}), p: g(${JSON.stringify(cP.id)}) }; })()`);
 const s = (x) => (x || '').split('|');
-r.작업중_돌기_색없음 = s(st2.w)[0] === 'working' && s(st2.w)[3] === 'm-spin' && /rgba\(0, 0, 0, 0\)|transparent/.test(s(st2.w)[2]) && s(st2.w)[1] === '작업 중';
-r.나를기다림_주황_승인 = s(st2.n)[0] === 'needs' && s(st2.n)[1] === '승인·질문이 기다림' && s(st2.n)[2] === 'rgb(253, 176, 34)';
-r.나를기다림_workflow확인 = s(st2.p)[0] === 'needs' && s(st2.p)[1] === 'workflow 확인 기다림';
-r.끝남_초록 = s(st2.d)[0] === 'done' && s(st2.d)[2] === 'rgb(71, 205, 137)';
-r.실패_빨강_진짜서버 = s(st2.f)[0] === 'failed' && s(st2.f)[2] === 'rgb(249, 112, 102)';
+r.작업중_돌기_색없음 = s(st2.w)[0] === 'working' && s(st2.w)[3] === 'spin' && /rgba\(0, 0, 0, 0\)|transparent/.test(s(st2.w)[2]) && s(st2.w)[1] === '작업 중';
+r.나를기다림_주황_승인 = s(st2.n)[0] === 'needs' && s(st2.n)[1] === '승인·질문이 기다림' && s(st2.n)[2] === 'rgb(242, 163, 58)';
+r.나를기다림_workflow확인 = s(st2.p)[0] === 'needs' && s(st2.p)[1] === '워크플로 확인 기다림';
+r.끝남_초록 = s(st2.d)[0] === 'done' && s(st2.d)[2] === 'rgb(95, 207, 143)';
+r.실패_빨강_진짜서버 = s(st2.f)[0] === 'failed' && s(st2.f)[2] === 'rgb(242, 120, 108)';
 if (!(r.작업중_돌기_색없음 && r.나를기다림_주황_승인 && r.나를기다림_workflow확인 && r.끝남_초록 && r.실패_빨강_진짜서버)) console.log(st2);
-// G1: 진행 불빛은 '최근 대화' 줄에서만 — agent 줄·agent 아래 대화 줄에는 없음 (승인 기다림 cN은 최근 대화 줄에만)
-await click(`.aw-side [data-project="${ag.id}"] .aw-chev`);
-const subs = await until(`document.querySelectorAll('.aw-side [data-conv-sub]').length`);
-r.G1_불빛_최근대화줄만 = (await mark(row(cN.id))) === 'needs' && (await mark(`.aw-side [data-project="${ag.id}"]`)) === '' && subs >= 1 && !(await ev(`!!document.querySelector('.aw-side [data-conv-sub] [data-status]')`));
-await click(`.aw-side [data-project="${ag.id}"] .aw-chev`); // 다시 접음
-await until(`!document.querySelector('.aw-side [data-conv-sub]')`);
+// G1: agent 줄에는 불빛 없음 · 최근 대화 줄과 agent 아래 대화 줄에는 있음 (12-13 T4b 시안: agent 밑 대화도 상태 표시)
+await click(`[data-k~=aw-side] [data-project="${ag.id}"] [data-k~=aw-chev]`);
+const subs = await until(`document.querySelectorAll('${SUB}').length`);
+r.G1_불빛_agent줄없음 = (await mark(row(cN.id))) === 'needs' && (await mark(`[data-k~=aw-side] [data-project="${ag.id}"]`)) === '' && subs >= 1 && (await mark(`[data-k~=aw-side] [data-conv-sub="${cN.id}"]`)) === 'needs';
+await click(`[data-k~=aw-side] [data-project="${ag.id}"] [data-k~=aw-chev]`); // 다시 접음
+await until(`!document.querySelector('${SUB}')`);
 await shot('status_1_sidebar.png');
 
 // 3. 배지: 나를 기다리는 대화 수 (승인 + 확인 멈춤 = 2) · 누르면 첫 대화 → 다시 누르면 다음 대화
-const badge = await ev(`(() => { const b = document.querySelector('[data-needs-badge]'); return b && { t: b.textContent.trim(), tip: b.title, svg: !!b.querySelector('svg') }; })()`);
+const badge = await ev(`(() => { const b = document.querySelector('[data-needs-badge]'); return b && { t: b.textContent.trim(), tip: b.getAttribute('aria-label'), svg: !!b.querySelector('svg') }; })()`);
 await click('[data-needs-badge]');
-const j1 = await until(`document.querySelector('.aw-tab.on')?.dataset.tab`);
+const j1 = await until(`document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab`);
 await click('[data-needs-badge]');
 await sleep(300);
-const j2 = await ev(`document.querySelector('.aw-tab.on')?.dataset.tab`);
-const order = await ev(`[...document.querySelectorAll('.aw-side .aw-convrow')].map((e) => e.dataset.conv).filter((id) => [${JSON.stringify(cN.id)}, ${JSON.stringify(cP.id)}].includes(id))`);
+const j2 = await ev(`document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab`);
+const order = await ev(`[...document.querySelectorAll('[data-k~=aw-side] [data-k~=aw-convrow]')].map((e) => e.dataset.conv).filter((id) => [${JSON.stringify(cN.id)}, ${JSON.stringify(cP.id)}].includes(id))`);
 r.배지_수_누르면이동 = badge?.t === '2' && badge.svg && /나를 기다림/.test(badge.tip) && j1 === `conv:${order[0]}` && j2 === `conv:${order[1]}`;
 if (!r.배지_수_누르면이동) console.log({ badge, j1, j2, order });
 // G1: 접힘 + 기다림 2 → [펼치기]에 needs 색 점 · 툴팁 '나를 기다리는 대화 2개' · 숫자 배지는 숨음 (펼치면 다시 배지)
 const fd2 = await foldDot();
-r.G1_접힘_기다림_펼치기점 = fd2.dot && fd2.bg === 'rgb(253, 176, 34)' && / · 나를 기다리는 대화 2개$/.test(fd2.tip) && !fd2.badge && !!(await until(`!!document.querySelector('[data-needs-badge]')`));
+r.G1_접힘_기다림_펼치기점 = fd2.dot && fd2.bg === 'rgb(242, 163, 58)' && / · 나를 기다리는 대화 2개$/.test(fd2.tip) && !fd2.badge && !!(await until(`!!document.querySelector('[data-needs-badge]')`));
 if (!r.G1_접힘_기다림_펼치기점) console.log(fd2);
 
-// 4. 알림 2단계 (창 안 봄): 나를 기다림·실패만 알림, 작업 중·끝남은 알림 없음
+// 4. 알림 (창 안 봄): 나를 기다림·실패·끝남(답 완료, v19 U11) 알림, 작업 중은 알림 없음
 const n4 = await notes();
-r.알림_나를기다림_실패만 = n4.includes(`${cN.id}:확인이 필요해요`) && n4.includes(`${cP.id}:확인이 필요해요`) && n4.includes(`${cF.id}:실패했어요`) && !n4.some((x) => x.startsWith(cD.id) || x.startsWith(cW.id));
-if (!r.알림_나를기다림_실패만) console.log({ n4 });
-// 턴이 끝남(작업 중 → 끝남) = 초록 점만, 알림 없음
-await patch({ [cW.id]: { working: false, last: { at: iso(3000), failed: false } } });
+r.알림_나를기다림_실패_끝남 = n4.includes(`${cN.id}:확인이 필요해요`) && n4.includes(`${cP.id}:확인이 필요해요`) && n4.includes(`${cF.id}:실패했어요`) && n4.filter((x) => x === `${cD.id}:답이 끝났어요`).length === 1 && !n4.some((x) => x.startsWith(cW.id));
+if (!r.알림_나를기다림_실패_끝남) console.log({ n4 });
+// 턴이 끝남(작업 중 → 끝남) = 초록 점 + 알림 한 번 (같은 상태판이 다시 와도 또 안 울림)
+const endAt = iso(3000);
+await patch({ [cW.id]: { working: false, last: { at: endAt, failed: false } } });
 await until(`!!document.querySelector(${JSON.stringify(row(cW.id))})?.querySelector('[data-status="done"]')`);
-r.턴끝남_알림없음 = (await notes()).length === n4.length;
+await until(`(window.__acoraNotes || []).length > ${n4.length}`); await patch({ [cW.id]: { working: false, last: { at: endAt, failed: false } } }); await sleep(400);
+const n4b = await notes();
+r.턴끝남_알림한번 = n4b.length === n4.length + 1 && n4b.at(-1) === `${cW.id}:답이 끝났어요`;
+if (!r.턴끝남_알림한번) console.log({ n4b });
 
 // 5. 보고 있는 대화(창 초점 + 그 대화가 보임)는 알림 없음 · 같은 대화라도 창을 안 보면 알림
 await focus(true);
@@ -111,8 +116,8 @@ await focus(false);
 await patch({ [cN.id]: { pending: 0 } }); await sleep(300);
 await patch({ [cN.id]: { pending: 1, pendingAt: iso() } }); await sleep(400);
 const n5b = await notes();
-r.보는대화_알림없음_창안보면_알림 = n5a === n4.length && n5b.length === n4.length + 1 && n5b.at(-1) === `${cN.id}:확인이 필요해요`;
-if (!r.보는대화_알림없음_창안보면_알림) console.log({ n5a, n5b, base: n4.length });
+r.보는대화_알림없음_창안보면_알림 = n5a === n4b.length && n5b.length === n4b.length + 1 && n5b.at(-1) === `${cN.id}:확인이 필요해요`;
+if (!r.보는대화_알림없음_창안보면_알림) console.log({ n5a, n5b, base: n4b.length });
 
 // 6. 끝남·실패는 열면 사라짐 (창 초점이 있을 때 보이면 본 것) · 열기 전엔 그대로
 const beforeOpen = await mark(row(cD.id));
@@ -127,9 +132,9 @@ r.끝남실패_열면사라짐 = beforeOpen === 'done' && !!dGone && !!fGone && 
 await shot('status_2_opened.png');
 
 // 7. 설정 'OS 알림' 끄면 나를 기다림도 알림 없음 (기본 켬)
-await click('.aw-me');
+await click('[data-k~=aw-me]'); await until(`!!document.querySelector('[data-acct-settings]')`); await click('[data-acct-settings]');
 await until(`!!document.querySelector('[data-set-cat="bell"]')`); await click('[data-set-cat="bell"]');
-const tog = await until(`(() => { const e = document.querySelector('[data-notify-toggle]'); return e && { on: e.checked, tip: e.closest('[data-set-row]').querySelector('.st-k').title }; })()`);
+const tog = await until(`(() => { const e = document.querySelector('[data-notify-toggle]'); return e && { on: e.checked, tip: e.closest('[data-set-row]').querySelector('[data-k~=st-k]').title }; })()`);
 await click('[data-notify-toggle]');
 const off = await ev(`localStorage.getItem('acora.notify')`);
 await focus(false);
@@ -138,26 +143,29 @@ await patch({ [cN.id]: { pending: 1, pendingAt: iso() } }); await sleep(400);
 r.설정끄면_알림없음 = tog?.on === true && /알림/.test(tog.tip) && off === '0' && (await notes()).length === n5b.length;
 await click('[data-notify-toggle]');
 await shot('status_3_settings.png');
-await click('.aw-me'); // 설정 닫기
+await click('[data-settings-close]'); // 설정 닫기
 
-// 8. workflow 칩 = 같은 상태 (시험 고리 acora:test-conv): 끝남 · 작업 중(돌기) · 나를 기다림(확인) · 실패(멈춤)
+// 8. workflow 칩 줄 (S3 RunStrip, 시험 고리 acora:test-conv): 끝남 · 지금 · 여기서 확인(pause) · 멈춤(halt) · 멈춘 오류 = 대화 끝 한 줄 [data-plan-error]
 const S = (id, name) => ({ id, kind: 'step', name, items: [{ type: 'query', text: name }], pos: { x: 0, y: 0 } });
 const plan = { id: 'PLAN-st', by: 'user', createdAt: iso(), nodes: [{ id: 's', kind: 'start' }, S('a', '자료'), S('b', '분석'), S('c', '정리')], edges: [{ from: ['s', 'out'], to: ['a', 'in'] }, { from: ['a', 'out'], to: ['b', 'in'] }, { from: ['b', 'out'], to: ['c', 'in'] }] };
 await focus(true);
 await fire('mmp:open-conv', { id: cP.id });
 const bar = `[data-pane="conv:${cP.id}"] [data-plan-bar]`;
 await until(`document.querySelector('[data-pane="conv:${cP.id}"]')?.style.display === 'flex'`);
-const run1 = { plans: [plan], barPlan: plan.id, run: { planId: plan.id, at: 'b', done: [{ nodeId: 'a' }], status: 'running', startedAt: iso() } };
+const run1 = { plans: [plan], run: { planId: plan.id, at: 'b', done: [{ nodeId: 'a' }], status: 'running', startedAt: iso() } };
 await fire('acora:test-conv', { convId: cP.id, conv: run1 });
 await sleep(1500); await fire('acora:test-conv', { convId: cP.id, conv: run1 }); // 대화를 연 직후 서버에서 다시 읽은 conv가 시험 고리 값을 덮을 수 있음 (전체 시험 중 서버가 바쁠 때) → 읽기가 끝난 뒤 한 번 더
-const chips1 = await until(`(() => { const l = [...document.querySelectorAll('${bar} [data-cur]:not([data-lane]) [data-plan-chip]')]; return l.length === 3 && l.map((c) => c.dataset.status + (c.querySelector('.st-working') ? '*' : '')).join(','); })()`);
+await fire('acora:test-msg', { convId: cP.id, msg: { id: 'ST-st', authorType: 'human', author: ME, text: '[계획 1/3] 자료', planStep: { planId: plan.id, nodeId: 'a', n: 1, N: 3, name: '자료', items: [] }, createdAt: iso() } });
+const stOf = `[...document.querySelectorAll('${bar} [data-strip-node]')].map((c) => c.dataset.st || '').join(',')`;
+const chips1 = await until(`(() => { const v = ${stOf}; return v.includes('cur') && v; })()`);
 await shot('status_4_chips_running.png');
-await fire('acora:test-conv', { convId: cP.id, conv: { plans: [plan], barPlan: plan.id, run: { planId: plan.id, at: 'c', done: [{ nodeId: 'a' }, { nodeId: 'b' }], status: 'paused', paused: 'b' } } });
-const chips2 = await until(`(() => { const l = [...document.querySelectorAll('${bar} [data-cur]:not([data-lane]) [data-plan-chip]')]; const v = l.map((c) => c.dataset.status).join(','); return v.includes('needs') && v; })()`);
-await fire('acora:test-conv', { convId: cP.id, conv: { plans: [plan], barPlan: plan.id, run: { planId: plan.id, at: 'b', done: [{ nodeId: 'a' }], status: 'stopped', error: 'x' } } });
-const chips3 = await until(`(() => { const l = [...document.querySelectorAll('${bar} [data-cur]:not([data-lane]) [data-plan-chip]')]; const v = l.map((c) => c.dataset.status).join(','); return v.includes('failed') && v; })()`);
-r.workflow칩_같은상태 = chips1 === 'done,working*,' && chips2 === 'done,needs,' && chips3 === 'done,failed,';
-if (!r.workflow칩_같은상태) console.log({ chips1, chips2, chips3 });
+await fire('acora:test-conv', { convId: cP.id, conv: { plans: [plan], run: { planId: plan.id, at: 'c', done: [{ nodeId: 'a' }, { nodeId: 'b' }], status: 'paused', paused: 'b' } } });
+const chips2 = await until(`(() => { const v = ${stOf}; return v.includes('pause') && v; })()`);
+await fire('acora:test-conv', { convId: cP.id, conv: { plans: [plan], run: { planId: plan.id, at: 'b', done: [{ nodeId: 'a' }], status: 'stopped', error: 'x 오류' } } });
+const chips3 = await until(`(() => { const v = ${stOf}; return v.includes('halt') && v; })()`);
+const err3 = await until(`document.querySelector('[data-pane="conv:${cP.id}"] [data-plan-error]')?.textContent`, 3000);
+r.workflow칩_같은상태 = chips1 === 'done,done,cur,wait' && /^done,done,pause/.test(chips2 || '') && chips3 === 'done,done,halt,wait' && err3 === 'x 오류';
+if (!r.workflow칩_같은상태) console.log({ chips1, chips2, chips3, err3 });
 
 // 9. agent 페이지: 대화 목록 · Automation 줄(마지막 실행) = 같은 상태 (가짜 /api/automations, CDP Fetch)
 const aconv = await mk('아침 요약', ag.id), mconv = await mk('저녁 요약', ag.id);
@@ -176,12 +184,12 @@ await focus(false);
 await fire('mmp:sse', { type: 'AUTOMATIONS_UPDATED' });
 await fire('mmp:open-project', { id: ag.id });
 const pp = `[data-pane="project:${ag.id}"]`;
-const auto = await until(`(() => { const g = (id) => document.querySelector('${pp} [data-auto="' + id + '"] [data-status]')?.dataset.status || ''; const a = g('AU-run'), b = g('AU-err'), m = g('AU-miss'); return a && b && m && { a, b, m, mt: document.querySelector('${pp} [data-auto="AU-miss"] [data-status]').title, mw: document.querySelector('${pp} [data-auto="AU-miss"] [data-auto-when]').textContent, conv: document.querySelector('${pp} [data-pp-conv="${cN.id}"] [data-status]')?.dataset.status || '' }; })()`, 10000);
+const auto = await until(`(() => { const g = (id) => document.querySelector('${pp} [data-auto="' + id + '"] [data-status]')?.dataset.status || ''; const a = g('AU-run'), b = g('AU-err'), m = g('AU-miss'); return a && b && m && { a, b, m, mt: document.querySelector('${pp} [data-auto="AU-miss"] [data-status]').getAttribute('aria-label'), mw: document.querySelector('${pp} [data-auto="AU-miss"] [data-auto-when]').textContent, conv: document.querySelector('${pp} [data-pp-conv="${cN.id}"] [data-status]')?.dataset.status || '' }; })()`, 10000);
 await shot('status_5_agent_page.png');
 const n9 = await notes();
-r.agent페이지_Automation_같은상태_대화불빛없음 = auto?.a === 'needs' && auto.b === 'failed' && auto.conv === '' && n9.includes(`${aconv.id}:실패 · 시작하지 못함`)
-  && auto.m === 'failed' && auto.mt.startsWith('놓침 · 예약 시각에 돌지 못함') && auto.mw === '매일 08:00 · 매일 19:00' && n9.includes(`${mconv.id}:놓침 · 예약 시각에 돌지 못함`); // 놓침 = 실패 점 + 알림, 알림 본문 = 툴팁 글 (FAILED_TIP, 12-07) · // G1: agent 화면 대화 목록에는 불빛 없음 (최근 대화 줄에만)
-if (!r.agent페이지_Automation_같은상태_대화불빛없음) console.log({ auto, n9 });
+r.agent페이지_Automation_같은상태 = auto?.a === 'needs' && auto.b === 'failed' && n9.includes(`${aconv.id}:실패 · 시작하지 못함`)
+  && auto.m === 'failed' && auto.mt.startsWith('놓침 · 예약 시각에 돌지 못함') && auto.mw === '매일 8:00, 19:00' && n9.includes(`${mconv.id}:놓침 · 예약 시각에 돌지 못함`); // 놓침 = 실패 점 + 알림, 알림 본문 = 툴팁 글 (FAILED_TIP, 12-07) · // 대화 줄 불빛은 12-14 T7 시안 v3(AgentPage 대화 줄 StatusMark)로 agent 화면에도 생김 → 보지 않음 (G1 대신)
+if (!r.agent페이지_Automation_같은상태) console.log({ auto, n9 });
 await call('Fetch.disable');
 
 // 11. 늦게 온 옛 대화 목록 응답은 버림 (마지막 요청 것만) → 깜빡임·알림 없음
@@ -218,20 +226,20 @@ if (!r.같은일_알림한번) console.log({ n11b, n11c });
 await click('[data-app-switch]'); await until(`!!document.querySelector('[data-app-item="bots"]')`); await click('[data-app-item="bots"]'); // 12-01: Bots 줄 뺌 → Acora 드롭다운
 const inBots = await until(`!!document.querySelector('[data-app-view="bots"]') && document.querySelector('[data-app-view="agent"]').hidden`);
 await fire('acora:test-notify-click', { convId: cO.id });
-const back = await until(`!document.querySelector('[data-app-view="agent"]').hidden && document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${cO.id}' && document.querySelector('[data-pane="conv:${cO.id}"]')?.style.display === 'flex'`);
+const back = await until(`!document.querySelector('[data-app-view="agent"]').hidden && document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab === 'conv:${cO.id}' && document.querySelector('[data-pane="conv:${cO.id}"]')?.style.display === 'flex'`);
 r.알림누름_Agent화면으로_그대화 = !!inBots && !!back;
 
 // 13. 오류로 멈춘 workflow = 멈춘 시각(run.endedAt)이 본 시각보다 늦을 때만 나를 기다림, 열면 사라짐 (마지막 AI 글 시각과 무관)
 const cH = await mk('오류 멈춤'), cH2 = await mk('예전 오류');
 await until(`!!document.querySelector(${JSON.stringify(row(cH2.id))})`);
 await patch({ [cH.id]: { run: { status: 'stopped', error: '갈래 판단 못 읽음', at: 'b', endedAt: iso(500) } }, [cH2.id]: { run: { status: 'stopped', error: 'x', at: 'b', endedAt: '2020-01-01T00:00:00.000Z' }, last: null } });
-const h1 = await until(`(() => { const e = document.querySelector(${JSON.stringify(row(cH.id))} + ' [data-status]'); return e && e.dataset.status + '|' + e.title; })()`);
+const h1 = await until(`(() => { const e = document.querySelector(${JSON.stringify(row(cH.id))} + ' [data-status]'); return e && e.dataset.status + '|' + e.getAttribute('aria-label'); })()`);
 const h2 = await mark(row(cH2.id));
 await sleep(600);
 await focus(true);
 await click(row(cH.id));
 const hGone = await until(`!document.querySelector(${JSON.stringify(row(cH.id))})?.querySelector('[data-status]')`);
-r.오류멈춤_endedAt기준 = h1 === 'needs|workflow가 오류로 멈춤' && h2 === '' && !!hGone;
+r.오류멈춤_endedAt기준 = h1 === 'needs|워크플로가 오류로 멈춤' && h2 === '' && !!hGone;
 if (!r.오류멈춤_endedAt기준) console.log({ h1, h2, hGone });
 
 // 14. 보고 있는 대화에 새 답 = 초록이 한 번도 안 깜빡임 (보고 있으면 본 것으로 계산)
@@ -251,7 +259,7 @@ r.보는대화_초록안깜빡임 = !blink && !!vDone;
 if (!r.보는대화_초록안깜빡임) console.log({ blink, vDone });
 
 // 10. 화면 규칙: 상태 표시에 글자 없음(아이콘·점) · 이모지 없음
-const rule = await ev(`(() => { const l = [...document.querySelectorAll('[data-status].st-mark')]; return { n: l.length, text: l.some((e) => e.textContent.trim()), tip: l.every((e) => e.title), emoji: /\\p{Extended_Pictographic}/u.test(document.body.innerText) }; })()`);
+const rule = await ev(`(() => { const l = [...document.querySelectorAll('[data-status][data-k~=st-mark]')]; return { n: l.length, text: l.some((e) => e.textContent.trim()), tip: l.every((e) => e.getAttribute('aria-label')), emoji: /\\p{Extended_Pictographic}/u.test(document.body.innerText) }; })()`);
 r.표시_아이콘만_툴팁 = rule.n > 0 && !rule.text && rule.tip && !rule.emoji;
 if (!r.표시_아이콘만_툴팁) console.log(rule);
 
@@ -259,14 +267,14 @@ if (!r.표시_아이콘만_툴팁) console.log(rule);
 await go(`${BASE}/?mode=agent`); // 직접 펼침·접음 값 없이 (위 1단계에서 누른 값 지움)
 await until(`!!document.querySelector(${JSON.stringify(row(cN.id))})`);
 await click(row(cN.id));
-await until(`document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${cN.id}'`);
+await until(`document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab === 'conv:${cN.id}'`);
 await sleep(300);
-const t15 = await ev(`(() => { const c = document.querySelector('.aw-side [data-project="${ag.id}"] .aw-chev'); return { exp: c.getAttribute('aria-expanded'), sub: document.querySelectorAll('.aw-side [data-conv-sub]').length, recentOn: !!document.querySelector(${JSON.stringify(row(cN.id))} + '.on') }; })()`);
-await click(`.aw-side [data-project="${ag.id}"] .aw-chev`); // 직접 펼쳐도 최근 대화에서 연 대화는 강조 없음
-await until(`!!document.querySelector('.aw-side [data-conv-sub="${cN.id}"]')`);
-const subOn0 = await ev(`document.querySelector('.aw-side [data-conv-sub="${cN.id}"]').classList.contains('on')`);
-await click(`.aw-side [data-conv-sub="${cN.id}"]`);
-const subOn1 = await until(`document.querySelector('.aw-side [data-conv-sub="${cN.id}"]')?.classList.contains('on')`);
+const t15 = await ev(`(() => { const c = document.querySelector('[data-k~=aw-side] [data-project="${ag.id}"] [data-k~=aw-chev]'); return { exp: c.getAttribute('aria-expanded'), sub: document.querySelectorAll('${SUB}').length, recentOn: !!document.querySelector(${JSON.stringify(row(cN.id))} + '[data-k~=on]') }; })()`);
+await click(`[data-k~=aw-side] [data-project="${ag.id}"] [data-k~=aw-chev]`); // 직접 펼쳐도 최근 대화에서 연 대화는 강조 없음
+await until(`!!document.querySelector('${SUB}[data-conv-sub="${cN.id}"]')`);
+const subOn0 = await ev(`document.querySelector('[data-k~=aw-side] [data-conv-sub="${cN.id}"]').matches('[data-k~=on]')`);
+await click(`[data-k~=aw-side] [data-conv-sub="${cN.id}"]`);
+const subOn1 = await until(`document.querySelector('[data-k~=aw-side] [data-conv-sub="${cN.id}"]')?.matches('[data-k~=on]')`);
 r.G1_최근대화누름_트리반응없음 = t15.exp === 'false' && t15.sub === 0 && t15.recentOn && subOn0 === false && !!subOn1;
 if (!r.G1_최근대화누름_트리반응없음) console.log({ t15, subOn0, subOn1 });
 

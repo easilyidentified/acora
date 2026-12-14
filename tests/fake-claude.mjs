@@ -3,6 +3,7 @@
 // 글에 'TOOL:<도구>'(Write·Bash·mcp__slack__send)가 있으면 도구 승인 요청(control_request can_use_tool)을 보내고 답(control_response)을 기다림 → '도구 허용됨' / '도구 거절됨: …'
 // 글에 'SLOW:<ms>'가 있으면 WebSearch 도구 쓰는 척(query '환율') 뒤 ms만큼 기다렸다 답함. 그사이 interrupt(control_request)가 오면 바로 끝냄(result error_during_execution)
 // 글에 'ECHO:'가 있으면 받은 글 전체를 답으로 되돌림 (parts_api)
+// 글에 'MCPAPP:'이 있으면 외부 MCP 앱 도구(mcp__counter__show_counter) 결과에 ui:// 화면이 붙어 옴 (T5b, tests/fixtures/mcp-app-server.mjs)
 // 글에 'MCP:<앱 도구>'(agent_update·automation_create·workflow_resume)가 있으면 앱 도구를 부르는 척 (mcp_message tools/call) → '앱 도구 결과: …'
 // 글에 'ATODO:'가 있으면 앱 도구 todo_set을 두 번 (진행 중 → 끝남) 부른 뒤 답 (TODO: = 내장 TodoWrite와 같은 화면인지 보는 짝, P2)
 // 글에 'HOOK:'가 있으면 --settings의 PreToolUse http 훅을 진짜 Claude처럼 부름 (출입증 머리 = env ACORA_HOOK_TOKEN, 입력 Bash 'git push') → '훅 결과: {답 JSON}' / '훅 없음'
@@ -12,6 +13,7 @@
 // 'SUBWAIT:<n>:<ms>' (v5 S2) = 하위 agent n개를 도는 채로 두고 답(턴 끝) → ms 뒤 차례로 끝 줄 + 진짜처럼 남의 턴(내 글 아님)으로 '하위 결과 정리: <n>개 끝' · 'SUBHANG' = 하나를 띄운 채 끝내지 않음
 // 글에 'LIMIT:<유닉스 초|none>'이 있으면 사용량 한도 거절 흉내 (v5 S3): rate_limit_event rejected(resetsAt = 그 초, none = 없음) + 'You've hit your limit' 성공 모양 결과
 //   같은 낱말(LIMIT:…)은 한 번만 거절 (FAKE_CLAUDE_LIMITS 파일에 적음 = 서버를 다시 띄워도 기억, 없으면 이 프로세스 안에서만) → 다시 보낸 말은 보통 답
+// 'SUGGEST:' (C5) = --prompt-suggestions true면 답 뒤 prompt_suggestion '표로 정리해 줘' · 세션 id = --session-id / --resume 그 id / --resume-session-at이면 새 id (C4)
 // FAKE_CLAUDE_LOG: 실행 인자를 한 줄 JSON으로 덧붙임 (시험이 --permission-mode·도구 묶음·--settings·--mcp-config·--add-dir 확인)
 // control_request mcp_status (12-02 C3) = tests/fixtures/claude-cli/mcp-status.json + --mcp-config로 받은 서버(연결됨, 진짜처럼). FAKE_CLAUDE_MCP_MS 만큼 늦게 답함
 //   fixture의 pendingMs = 프로세스 시작 뒤 그 시간 동안 pending·도구 없음 (FAKE_CLAUDE_PENDING_MS가 있으면 그 값)
@@ -20,6 +22,7 @@
 //   echo 도구는 받은 글로 답함 (echo:<arguments.text>) · arguments.FAKE_MS 만큼 늦게 답함 (요청 id 맞춤·시간 초과 시험) · 받은 요청은 FAKE_CLAUDE_LOG.call 에
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const argv = process.argv.slice(2);
 // 대화가 아닌 명령 (Plugins 화면, server/engines/claude/inventory.mjs): 출력 = tests/fixtures/claude-cli/ ({FIX} → tests/fixtures 전체 경로)
@@ -47,10 +50,12 @@ if (process.env.FAKE_CLAUDE_LOG && !SCHEMA) fs.appendFileSync(process.env.FAKE_C
 // v18: Claude Code 자체 메모리 끄기 환경 변수 (세션 줄과 같은 차례, '' = 켜짐 = agent 대화)
 if (process.env.FAKE_CLAUDE_LOG && !SCHEMA && !PROBE) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.mem', (process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY || '') + '\n');
 const T0 = Date.now();
-const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const out = (o) => process.stdout.write(JSON.stringify(o.type === 'assistant' && !o.parent_tool_use_id && !o.uuid ? { ...o, uuid: crypto.randomUUID() } : o) + '\n'); // 최상위 답 글 = uuid (진짜처럼, C4 --resume-session-at 자리)
 const REPLAY = argv.includes('--replay-user-messages'); // 처리 시작한 사람 글을 uuid째 되보냄 (진짜 claude와 같음)
-const at = argv.indexOf('--session-id');
-out({ type: 'system', subtype: 'init', session_id: at >= 0 ? argv[at + 1] : 'fake' });
+// 세션 id: 새 = --session-id · 이어 가기 = --resume 그 id · 잘라 이어 가기(--resume-session-at, C4) = 새 id (진짜 12-13 확인과 같음)
+const val = (f) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : null);
+out({ type: 'system', subtype: 'init', session_id: argv.includes('--resume-session-at') ? crypto.randomUUID() : val('--resume') || val('--session-id') || 'fake' });
+const SUGGEST = val('--prompt-suggestions') === 'true'; // C5: 글에 'SUGGEST:'가 있으면 답 뒤 다음 말 추천 한 줄 (prompt_suggestion, 모양은 shortcut: session.mjs)
 // TOOL:AskUserQuestion = 객관식 질문 요청 (허용되면 '질문 답: {답 JSON}'으로 답함, 거절되면 '도구 거절됨: …')
 import { TOOLS, MCP_ARGS, MCP_TOOL, todoArgs } from './fake-args.mjs'; // 도구 인자 본보기 (가짜 codex와 같이 씀)
 let buf = '', waiting = null, slow = null, mcpWait = null;
@@ -62,9 +67,11 @@ const mcpCall = (tool, args) => {
 };
 // --settings (글 JSON 또는 파일 경로) → 객체
 const settingsArg = () => argOf('--settings');
+let suggestNext = false;
 const reply = (text) => {
   out({ type: 'assistant', message: { content: [{ type: 'text', text }] }, parent_tool_use_id: null });
   out({ type: 'result', subtype: 'success', result: text, duration_ms: 1, total_cost_usd: 0 });
+  if (suggestNext) { suggestNext = false; out({ type: 'prompt_suggestion', suggestion: '표로 정리해 줘', uuid: crypto.randomUUID() }); }
 };
 const limitSeen = new Set(); // LIMIT: 낱말 → 이미 거절함 (FAKE_CLAUDE_LIMITS 파일이 있으면 그것)
 const limited = (k) => {
@@ -77,9 +84,9 @@ let subSeq = 0;
 const SUB_FIX = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'claude-subagent.jsonl'), 'utf8').split('\n').filter(Boolean).slice(0, -1); // 마지막 줄(최상위 답)은 reply가
 const isEnd = (m) => m.type === 'system' && (m.subtype === 'task_updated' || m.subtype === 'task_notification' || (m.subtype === 'background_tasks_changed' && !m.tasks.length));
 const hanging = new Map(); // 도는 채로 둔 하위 agent id → 설명 (stop_task로 멈춤)
-function subagents(n, run, hold = null) { // hold = 배열이면 모든 하위 agent의 끝 줄을 여기에 모아 둠 (SUBWAIT)
+function subagents(n, run, hold = null, at = null) { // hold = 배열이면 모든 하위 agent의 끝 줄을 여기에 모아 둠 (SUBWAIT) · at = 그 번호의 agent를 같은 id로 다시 (SUBAGAIN, Claude가 멈춘 agent를 이어 돌릴 때 모양)
   for (let i = 1; i <= n; i++) {
-    const k = ++subSeq, last = run && i === n;
+    const k = at ?? ++subSeq, last = run && i === n;
     for (const l of SUB_FIX) {
       const m = JSON.parse(l.replaceAll('a0000000000000001', 'a' + String(k).padStart(16, '0')).replaceAll('toolu_SUB1', 'toolu_SUB' + k).replaceAll('count letters', '조사 ' + k));
       if (m.subtype === 'task_started' && last) hanging.set(m.task_id, m.description);
@@ -96,7 +103,7 @@ function handle(m) {
     if (SCHEMA) {
       if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.schema', JSON.stringify({ text }) + '\n'); // 구조화 출력 호출 기록 (간단히 보기 시험: 같은 판이면 안 부름)
       if (text.includes('BRIEFFAIL')) { out({ type: 'result', subtype: 'error', is_error: true, result: 'fake fail', total_cost_usd: 0 }); return; }
-      const so = SCHEMA.includes('"items"')
+      const so = SCHEMA.includes('"icon"') ? { icon: 'mail' } /* 아이콘 고르기 (server/plansimple.mjs /api/plan/icon) */ : SCHEMA.includes('"items"')
         ? { items: [...text.matchAll(/^\[([^\]]+)\] (.*)$/gm)].map((x) => ({ id: x[1], brief: 'B:' + x[2].slice(0, 8) })) }
         : (() => { const t = text.split('글:\n')[1] || ''; return { brief: 'B:' + t.slice(0, 8), ...(SCHEMA.includes('"title"') && text.includes('title:') && t.includes('AITITLE') ? { title: 'T:AI' } : {}) }; })();
       out({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: so, duration_ms: 1, total_cost_usd: 0 });
@@ -104,6 +111,7 @@ function handle(m) {
     }
     // 11-25 턴 맞추기: 'FOREIGN:' = 내 글보다 먼저 끼어든 다른 턴(백그라운드 작업 알림 흉내)의 답·결과를 먼저 냄 → 그 뒤 내 글 되보내기(replay) + 보통 답
     if (text.includes('FOREIGN:')) reply('백그라운드 작업 알림 답');
+    suggestNext = SUGGEST && text.includes('SUGGEST:');
     if (REPLAY && m.uuid) out({ type: 'user', message: { role: 'user', content: text }, uuid: m.uuid, isReplay: true, parent_tool_use_id: null });
     // 계획 갈래 판단 턴: 조건 글에 'ANSWER:<답>'이 있으면 그 답, 없으면 '맞음' · 'JUDGEASK'가 있으면 판단 대신 아래 MCP: 도구 호출 (v6 U7c 판단 턴 묻기 거절 시험)
     if (text.includes('[계획 갈래') && !text.includes('JUDGEASK')) { reply((text.match(/ANSWER:(\S+)/) || [, '맞음'])[1]); return; }
@@ -115,12 +123,18 @@ function handle(m) {
     const sl = text.match(/SLOW:(\d+)/);
     if (sl) {
       out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu0', name: 'WebSearch', input: { query: '환율' } }] }, parent_tool_use_id: null });
-      slow = setTimeout(() => { slow = null; reply('가짜 답: ' + text.slice(-60)); }, +sl[1]); return;
+      slow = setTimeout(() => { slow = null; reply(text.includes('ECHO:') ? '받은 글:\n' + text : '가짜 답: ' + text.slice(-60)); }, +sl[1]); return; // ECHO:도 있으면 받은 글 전체 (W2 알림 시험)
     }
     // 'BG:' = 백그라운드 명령을 띄우고(run_in_background) 바로 답을 끝냄 (11-25 계획 단계 멈춤 시험)
     if (text.includes('BG:')) { out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tbg', name: 'Bash', input: { command: 'python crawl.py', description: '크롤링', run_in_background: true } }] }, parent_tool_use_id: null }); reply('백그라운드에서 돌리는 중'); return; }
     // 'MCP:<앱 도구>' = 앱 도구(mcp__acora__) 호출 흉내 (11-27 설정 제안 시험): 서버에 mcp_message tools/call → 결과 글로 답함
     if (text.includes('ECHO:')) { reply('받은 글:\n' + text); return; }
+    if (text.includes('MCPAPP:')) { // MCP 앱 (T5b, P0 진짜 2.1.346 모양): 외부 MCP 도구 호출 + user 줄 tool_use_result {_meta.ui.resourceUri, structuredContent} 뒤 답
+      const u = 'ui://counter/app.html', id = 'tapp' + Date.now();
+      out({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'mcp__counter__show_counter', input: { start: 3 } }] }, parent_tool_use_id: null, tool_use_meta: [{ id, display_name: 'Show Counter', server_display_name: 'counter', tool_name: 'show_counter' }] });
+      out({ type: 'user', message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content: '{"count":3}' }] }, parent_tool_use_id: null, tool_use_result: { content: '{"count":3}', _meta: { ui: { resourceUri: u } }, structuredContent: { count: 3 } }, tool_result_meta: [{ id, permission_decision: { decision: 'accept', source: 'config' } }] });
+      reply('카운터를 띄웠어요'); return;
+    }
     const sw = text.match(/SUBWAIT:(\d+):(\d+)/);
     if (sw) { const ends = []; subagents(+sw[1], false, ends); reply('하위 agent를 띄움'); setTimeout(() => { ends.forEach(out); reply(`하위 결과 정리: ${sw[1]}개 끝`); }, +sw[2]); return; }
     if (text.includes('SUBHANG')) { subagents(1, true); reply('하위 agent를 띄움'); return; }
@@ -132,6 +146,8 @@ function handle(m) {
         out({ type: 'result', subtype: 'success', is_error: true, result: "You've hit your limit", duration_ms: 1, total_cost_usd: 0 });
       }, 300); return;
     }
+    const again = text.match(/SUBAGAIN:(\d+)/);
+    if (again) { subagents(1, true, null, +again[1]); reply('이어 돌림'); return; }
     const sa = text.match(/SUBAGENT:(\d+)/);
     if (sa) { subagents(+sa[1], text.includes('SUBRUN')); reply('하위 agent 답'); return; } // 세션에 실제로 들어간 글 전체 (대화 조각 펼침 시험, parts_api)
     if (text.includes('ATODO:')) { atodo = true; mcpNext = [{ tool: 'todo_set', args: todoArgs(['completed', 'in_progress', 'pending']) }]; mcpCall('todo_set', todoArgs(['in_progress', 'pending', 'pending'])); return; }
@@ -143,8 +159,9 @@ function handle(m) {
         .then(async (r) => reply(`훅 결과: ${r.status} ${await r.text()}`)).catch((e) => reply('훅 실패: ' + e.message));
       return;
     }
-    const mc = text.match(/MCP:(\w+)/);
-    if (mc) { const id = text.match(/MCPID:([\w-]+)/)?.[1]; mcpCall(MCP_TOOL[mc[1]] || mc[1], id ? { ...MCP_ARGS[mc[1]], id } : MCP_ARGS[mc[1]] || {}); return; } // MCPID:<id> = 본보기 인자에 id를 더함 (workflow_start v5 S1 · artifact_declare v15)
+    // W6: 받은 글에 workflow 중단 알림이 있고 주인이 '이어서 해' = 알림이 가리킨 도구를 부름 (진짜 AI가 알림을 읽고 하는 일 흉내)
+    const mc = text.match(/MCP:(\w+)/) || (text.includes('이어서 해') && text.match(/\[알림\] 이 대화의 workflow가 중단됨[\s\S]*?(workflow_resume)/)?.slice(0, 2).map((x, i) => (i ? x : 'MCP:' + x)));
+    if (mc) { globalThis.__mcpFull = text.includes('MCPFULL'); /* MCPFULL = 도구 결과를 자르지 않고 답 (v19 U1 시험) */ const id = text.match(/MCPID:([\w-]+)/)?.[1]; mcpCall(MCP_TOOL[mc[1]] || mc[1], id ? { ...MCP_ARGS[mc[1]], id } : MCP_ARGS[mc[1]] || {}); return; } // MCPID:<id> = 본보기 인자에 id를 더함 (workflow_start v5 S1 · artifact_declare v15)
     const t = text.match(/TOOL:(\w+)/);
     if (!t) { reply('가짜 답: ' + text.slice(-60)); return; }
     const name = t[1], input = TOOLS[name] || {};
@@ -176,7 +193,9 @@ function handle(m) {
   } else if (m.type === 'control_request' && m.request?.subtype === 'get_settings') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: { effortLevel: 'high' }, applied: { model: 'claude-opus-5-5', effort: 'high' } } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'get_usage') {
-    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { rate_limits_available: true, rate_limits: { five_hour: { utilization: 13, resets_at: '2026-11-27T18:00:00Z' }, seven_day: { utilization: 57, resets_at: '2026-11-29T18:00:00Z' } } } } });
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { rate_limits_available: true, rate_limits: { five_hour: { utilization: 13, resets_at: '2026-11-27T18:00:00Z' }, seven_day: { utilization: 57, resets_at: '2026-11-29T18:00:00Z' },
+      limits: [{ kind: 'session', group: 'all', percent: 13, resets_at: '2026-11-27T18:00:00Z', is_active: true }, { kind: 'weekly_all', group: 'all', percent: 57, resets_at: '2026-11-29T18:00:00Z', is_active: true },
+        { kind: 'weekly_scoped', group: 'model', percent: 61, resets_at: '2026-11-29T18:00:00Z', scope: { model: { display_name: 'Fable' } }, is_active: false }] } } } }); // C2: 한도 목록 (P0 실측 모양)
   } else if (m.type === 'control_request' && m.request?.subtype === 'set_permission_mode') { // 11-26: 도는 세션 Mode 바꾸기 → FAKE_CLAUDE_LOG.mode 에 한 줄
     if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG + '.mode', JSON.stringify({ mode: m.request.mode }) + '\n');
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { mode: m.request.mode } } });
@@ -200,7 +219,7 @@ function handle(m) {
     if (mcpNext.length) { const n = mcpNext.shift(); setTimeout(() => mcpCall(n.tool, n.args), 300); return; } // ATODO: 두 번째 호출 (첫 상태가 화면에 보일 틈)
     if (atodo) { atodo = false; reply('가짜 답: 할 일 진행'); return; }
     const r = m.response.response?.mcp_response?.result;
-    reply('앱 도구 결과: ' + (r?.content?.[0]?.text || JSON.stringify(m.response.response)).slice(0, 600)); // 600: 오류 글의 기대 형식까지 (11-29 G)
+    reply('앱 도구 결과: ' + (r?.content?.[0]?.text || JSON.stringify(m.response.response)).slice(0, globalThis.__mcpFull ? 60000 : 600)); // 600: 오류 글의 기대 형식까지 (11-29 G)
   } else if (m.type === 'control_response' && waiting && m.response?.request_id === waiting) {
     waiting = null;
     const r = m.response.response || {};

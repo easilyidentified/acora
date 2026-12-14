@@ -1,113 +1,93 @@
-/* 생성형 UI (A2UI) → Acora 토큰 (src/shell.css). G0: 변수는 감싸는 요소(.gu-ui)에 줘야 함 (A2UI v1 렌더러에는 .a2ui-surface가 없음) */
+/* 생성형 UI (A2UI) → Acora 토큰 (src/tokens.css). G0: 변수는 감싸는 요소(.gu-ui)에 줘야 함 (A2UI v1 렌더러에는 .a2ui-surface가 없음)
+   남기는 이유 (12-14 T10): AI가 만든 내용(A2UI 렌더러의 a2ui-* 요소·양식 입력칸 · 대화 속 표·링크·사진)을 감싸는 칸 밖에서 덮음 → 대화와 저장한 아티팩트(/lib/acora-ui.css)가 같이 씀 */
 .gu-ui {
-  --a2ui-color-background: var(--bg);
-  --a2ui-color-surface: var(--surface);
-  --a2ui-color-on-background: var(--text);
-  --a2ui-color-on-surface: var(--text);
-  --a2ui-text-color-text: var(--text);
-  --a2ui-text-caption-color: var(--muted);
-  --a2ui-color-border: var(--border);
-  --a2ui-color-primary: var(--accent);
-  --a2ui-color-primary-hover: var(--accent-hover);
-  --a2ui-color-primary-dark: var(--accent);
-  --a2ui-color-primary-light: var(--accent-soft);
-  --a2ui-color-on-primary: var(--on-accent);
-  --a2ui-color-secondary: var(--btn);
-  --a2ui-color-on-secondary: var(--text);
-  --a2ui-color-input: var(--bg);
-  --a2ui-color-on-input: var(--text);
+  --a2ui-color-background: var(--a-box);
+  --a2ui-color-surface: var(--a-tint);
+  --a2ui-color-on-background: var(--a-text);
+  --a2ui-color-on-surface: var(--a-text);
+  --a2ui-text-color-text: var(--a-text);
+  --a2ui-text-caption-color: var(--a-text-2);
+  --a2ui-color-border: var(--a-edge);
+  --a2ui-color-primary: var(--a-accent);
+  --a2ui-color-primary-hover: var(--a-accent-hover);
+  --a2ui-color-primary-dark: var(--a-accent);
+  --a2ui-color-primary-light: var(--a-accent-soft);
+  --a2ui-color-on-primary: var(--a-on-accent);
+  --a2ui-color-secondary: var(--a-chip);
+  --a2ui-color-on-secondary: var(--a-text);
+  --a2ui-color-input: var(--a-box);
+  --a2ui-color-on-input: var(--a-text);
   --a2ui-border-radius: var(--r-md);
-  --a2ui-font-family: var(--font);
-  --a2ui-font-family-title: var(--font);
+  --a2ui-font-family: var(--font-sans);
+  --a2ui-font-family-title: var(--font-sans);
   --a2ui-spacing-xs: 4px; --a2ui-spacing-s: 8px; --a2ui-spacing-m: 12px; --a2ui-spacing-l: 16px; --a2ui-spacing-xl: 24px;
   --a2ui-font-size-xs: 11px; --a2ui-font-size-s: 13px; --a2ui-font-size-m: 14px; --a2ui-font-size-l: 16px; --a2ui-font-size-xl: 18px; --a2ui-font-size-2xl: 22px;
   --a2ui-image-avatar-size: 48px;
   --a2ui-label-font-size: 12px; --a2ui-label-font-weight: 400; /* 칸 이름 = 글 칸 이름(.gu-field-l)과 같게 (v6) */
-  --a2ui-card-background: var(--surface); --a2ui-card-border: 1px solid var(--border); --a2ui-card-border-radius: var(--r-card);
+  --a2ui-card-background: var(--a-tint); --a2ui-card-border: 1px solid var(--a-edge); --a2ui-card-border-radius: var(--r-card);
   --a2ui-card-box-shadow: none; --a2ui-card-margin: 0; --a2ui-card-padding: var(--gu-gap, 12px); --a2ui-row-gap: calc(var(--gu-gap, 12px) + 4px);
-  color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.55; max-width: 100%;
+  color: var(--a-text); font-family: var(--font-sans); font-size: 14px; line-height: 1.55; max-width: 100%;
 }
 .gu-ui p { margin: 0; }
 .gu-ui h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
 .gu-ui img { max-width: 100%; border-radius: var(--r-md); }
 .gu-ui .a2ui-image-avatar { border-radius: 50%; }
-.gu-tablewrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-card); }
+.gu-tablewrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--a-edge); border-radius: var(--r-card); }
 .gu-table { width: 100%; border-collapse: collapse; }
-.gu-table th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
-.gu-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.gu-table th { text-align: left; font-size: 12px; color: var(--a-text-2); font-weight: 500; padding: 8px 12px; border-bottom: 1px solid var(--a-edge); background: var(--a-tint); white-space: nowrap; }
+.gu-table td { padding: 8px 12px; border-bottom: 1px solid var(--a-edge); vertical-align: middle; }
 .gu-table tr:last-child td { border-bottom: 0; }
 .gu-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--gu-gap, 12px); }
-.gu-metric { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); min-width: 0; }
-.gu-metric-l { font-size: 12px; color: var(--muted); }
-.gu-metric-v { font-size: 22px; font-weight: 700; }
-.gu-metric-d { font-size: 12px; color: var(--muted); } .gu-metric-d.up { color: var(--up); } .gu-metric-d.down { color: var(--down); }
-.gu-link { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
-.gu-link:hover { background: var(--hover); }
-.gu-link-t { font-weight: 600; } .gu-link-s { font-size: 13px; color: var(--muted); } .gu-link-site { font-size: 11px; color: var(--faint); }
+.gu-link { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--a-edge); border-radius: var(--r-card); background: var(--a-tint); color: var(--a-text); text-decoration: none; min-width: 0; }
+.gu-link:hover { background: var(--a-hover); }
+.gu-link-t { font-weight: 600; } .gu-link-s { font-size: 13px; color: var(--a-text-2); } .gu-link-site { font-size: 11px; color: var(--a-sub); }
 /* 좁은 화면: 행 → 위아래, 격자 2열 (A2UI Row에는 접기가 없어 앱 CSS로) */
 @container gu (max-width: 560px) { .gu-ui a2ui-basic-row { flex-direction: column !important; align-items: stretch !important; } .gu-ui a2ui-basic-row > * { flex: none !important; } .gu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .gu-ui { container: gu / inline-size; }
-.gu-err { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border-2); border-radius: var(--r-card); font-size: 12px; }
-.gu-err-t { color: var(--err); }
-.gu-code { width: 100%; margin: 0; max-height: 300px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
 /* 마크다운 속 사진 (A층) + 크게 보기 */
-.gu-img { display: inline-block; vertical-align: middle; object-fit: cover; border-radius: var(--r-md); cursor: zoom-in; background: var(--surface-2); }
+.gu-img { display: inline-block; vertical-align: middle; object-fit: cover; border-radius: var(--r-md); cursor: zoom-in; background: var(--a-bubble); }
 .gu-img.s { width: 48px; height: 48px; } .gu-img.m { width: 240px; max-width: 100%; height: auto; } .gu-img.l { display: block; width: 100%; height: auto; }
-.gu-alt { color: var(--muted); font-size: 12px; }
-.gu-zoom { position: fixed; inset: var(--tb, 0px) 0 0 0; z-index: 200; background: var(--overlay); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; }
+.gu-alt { color: var(--a-text-2); font-size: 12px; }
+.gu-zoom { position: fixed; inset: var(--tb, 0px) 0 0 0; z-index: 200; background: var(--a-overlay); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; }
 .gu-zoom img { max-width: 92vw; max-height: 80vh; border-radius: var(--r-card); }
 .gu-zoom-src { font-size: 12px; color: #ddd; max-width: 80vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gu-zoom-src a { color: #fff; }
-.gu-ui .a2ui-text-caption, .gu-ui .a2ui-text-caption em { font-style: normal; color: var(--muted); font-size: 12px; } /* A2UI 기본 caption = 기울임 → Acora는 흐린 작은 글 */
+.gu-ui .a2ui-text-caption, .gu-ui .a2ui-text-caption em { font-style: normal; color: var(--a-text-2); font-size: 12px; } /* A2UI 기본 caption = 기울임 → Acora는 흐린 작은 글 */
 .gu-ui img[src^="/api/media/"] { cursor: zoom-in; }
 .gu-table td:has(img), .gu-table td:has(img) + td { width: 1%; white-space: nowrap; } /* 사진 칸·이름 칸은 내용만큼 */
 .gu-ui img.a2ui-image-avatar { width: 48px; height: 48px; min-width: 48px; max-width: none; object-fit: cover; } /* 표 칸이 좁아도 얼굴이 찌그러지지 않게 */
-/* G7 강조 상자 · 차트 */
-.gu-callout { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--border-2); border-left: 3px solid var(--muted); border-radius: var(--r-md); background: var(--surface); }
-.gu-callout.warn { border-left-color: var(--warn); } .gu-callout.ok { border-left-color: var(--ok); } .gu-callout.info { border-left-color: var(--accent); }
+/* G7 강조 상자 (차트는 ChartView 유틸리티) */
+.gu-callout { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--a-edge); border-left: 3px solid var(--a-text-2); border-radius: var(--r-md); background: var(--a-tint); }
+.gu-callout.warn { border-left-color: var(--a-warn); } .gu-callout.ok { border-left-color: var(--a-ok); } .gu-callout.info { border-left-color: var(--a-accent); }
 .gu-callout b { font-size: 13px; }
-.gu-chart { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); min-height: 240px; }
-.gu-chart .wg-body { height: 240px; }
-.gu-chart-t { font-size: 13px; }
 /* H2 양식: 입력칸·선택·버튼 = Acora 토큰 · 보낸 뒤 잠금 */
-.gu-ui input, .gu-ui textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: var(--r-md); padding: 8px 10px; font: inherit; }
-.gu-ui button { font: inherit; border-radius: var(--r-md); }
+/* 묶음 전용 요소(elements.jsx [data-el])는 Tailwind 모양 그대로 (이 층 밖 규칙이 유틸리티를 덮지 않게 뺌) */
+.gu-ui :is(input, textarea):not([data-el] *) { background: var(--a-box); color: var(--a-text); border: 1px solid var(--a-edge); border-radius: var(--r-md); padding: 8px 10px; font: inherit; }
+.gu-ui button:not([data-el] *) { font: inherit; border-radius: var(--r-md); }
 .gu-sent [data-ui-block], .gu-sent a2ui-button, .gu-sent input, .gu-sent textarea { pointer-events: none; opacity: .7; }
-.gu-sent-t { font-size: 12px; color: var(--muted); margin-top: 6px; }
 
-/* workflow 부품 (catalog.jsx WorkflowBlock, 11-28 S3): 읽기 전용 그림 + 가져오기·복사 */
-.gu-wf { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border-2); border-radius: var(--r-card); background: var(--surface); max-width: 640px; }
-.gu-wf-h { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); }
-.gu-wf-h b { color: var(--text); font-size: 14px; min-width: 0; }
-.gu-wf-n { margin-left: auto; flex: none; font-size: 12px; color: var(--faint); }
-.gu-wf-g { max-height: 240px; padding: 8px; border-radius: var(--r-md); background: var(--canvas); display: grid; place-items: center; overflow: hidden; }
-.gu-wf-g .wf-mini { width: 100%; max-height: 224px; }
-.gu-wf-a { display: flex; align-items: center; gap: 8px; }
-.gu-wf-st { font-size: 12px; color: var(--muted); }
-/* 11-29 C6: 대화 속 workflow 카드 = 입력칸과 같은 편집기 (WorkflowCard.jsx CardCanvas) */
-.gu-wf { max-width: 760px; }
-.gu-wf-c { position: relative; }
-.gu-wf-c .wf-mini { width: 100%; max-height: 100%; }
-.pl-ib.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.pl-ib.pri:not(:disabled):hover { background: var(--accent-hover); color: var(--on-accent); }
 /* 글 칸 (v6, catalog.jsx TextField · MdField.jsx, 시안 v6u78 .f · .mdbox · .grid). 모서리 8 */
 .gu-field { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-.gu-field-l { font-size: 12px; color: var(--muted); }
-.gu-field-in, .md-src { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; font-size: 13px; outline: 0; }
-.gu-field-in:focus, .md-src:focus { border-color: var(--accent-line, var(--dim)); }
-.md-src { resize: vertical; font: 12px/1.5 var(--mono); }
+.gu-field-l { font-size: 12px; color: var(--a-text-2); }
+.gu-field-in, .md-src { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--a-edge); border-radius: var(--r-md); background: var(--a-box); color: var(--a-text); font: inherit; font-size: 13px; outline: 0; }
+.gu-field-in:focus, .md-src:focus { border-color: var(--a-accent-line); }
+.md-src { resize: vertical; font: 12px/1.5 var(--font-mono); }
 .md-src.md-whole { min-height: 96px; }
-.md-view { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--bg); font-size: 13px; cursor: text; }
+.md-view { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid var(--a-edge); border-radius: var(--r-md); background: var(--a-box); font-size: 13px; cursor: text; }
 .md-view > * { margin: 0 !important; }
-.md-view [data-md-s]:not(table):hover { background: var(--hover); border-radius: var(--r-ctl); }
-.md-grid { border: 1px solid var(--border-2); border-radius: var(--r-md); overflow: hidden; }
+.md-view [data-md-s]:not(table):hover { background: var(--a-hover); border-radius: var(--r-ctl); }
+.md-grid { border: 1px solid var(--a-edge); border-radius: var(--r-md); overflow: hidden; }
 .md-view .md-grid table { display: table; width: 100%; border: 0; border-radius: 0; border-collapse: collapse; font-size: 12.5px; margin: 0; } /* 대화 표(.cm-md table)의 테두리는 바깥 칸이 가짐 */
-.md-view .md-grid th, .md-view .md-grid td { padding: 6px 8px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 60px; text-align: left; vertical-align: top; color: var(--text); }
-.md-view .md-grid th { background: var(--surface-2); color: var(--muted); font-weight: 500; }
+.md-view .md-grid th, .md-view .md-grid td { padding: 6px 8px; border-right: 1px solid var(--a-edge); border-bottom: 1px solid var(--a-edge); min-width: 60px; text-align: left; vertical-align: top; color: var(--a-text); }
+.md-view .md-grid th { background: var(--a-bubble); color: var(--a-text-2); font-weight: 500; }
 .md-grid th:last-child, .md-grid td:last-child { border-right: 0; }
-.md-grid td:hover, .md-grid th:hover { box-shadow: inset 0 0 0 1px var(--border-2); }
-.md-cell-in { width: 100%; min-width: 60px; box-sizing: border-box; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; box-shadow: 0 1px 0 var(--accent); }
-.md-addrow { display: block; width: 100%; height: 28px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--faint); font: inherit; cursor: pointer; }
-.md-addrow:hover { background: var(--hover); color: var(--text); }
-.md-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; font-size: 13px; cursor: text; }
-.md-more:hover { color: var(--muted); }
+.md-grid td:hover, .md-grid th:hover { box-shadow: inset 0 0 0 1px var(--a-edge); }
+.md-cell-in { width: 100%; min-width: 60px; box-sizing: border-box; padding: 0; border: 0; outline: 0; background: transparent; color: var(--a-text); font: inherit; box-shadow: 0 1px 0 var(--a-accent); }
+.md-addrow { display: block; width: 100%; height: 28px; border: 0; border-top: 1px solid var(--a-edge); background: transparent; color: var(--a-sub); font: inherit; cursor: pointer; }
+.md-addrow:hover { background: var(--a-hover); color: var(--a-text); }
+.md-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--a-sub); font: inherit; font-size: 13px; cursor: text; }
+.md-more:hover { color: var(--a-text-2); }
+[data-carousel] .gu-img { width: 100%; height: 170px; object-fit: contain; border-radius: 0; background: none; } /* 넘겨 보기 한 장 (ChatMessage Carousel) */
+/* 질문 카드 속 양식 (QuestionCard FormCard, v6 U7a): 카드 안에 테두리·여백 없이 · [보내기] 오른쪽 (12-13 question.css에서 옮김) */
+[data-qc-form] .gu-ui { --a2ui-card-border: 0; --a2ui-card-padding: 0; --a2ui-card-background: transparent; }
+[data-qc-form] .gu-ui a2ui-basic-button { align-self: flex-end; }

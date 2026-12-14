@@ -176,20 +176,20 @@ try {
   // P22 (P4) 엔진 목록 (설치된 엔진 = ENGINES 그대로) · 앱 기본 모델·생각 깊이 → 새 대화 세션이 받음 · 대화에서 고르면 그것이 먼저
   {
     const el = await api('GET', '/api/engines');
-    const s22 = await api('PUT', '/api/settings/ai', { as: ME, ai: { engine: EID, model: X.base, effort: 'medium' } }, H);
+    const s22 = await api('PUT', '/api/settings/ai', { as: ME, aiOrder: [{ engine: EID, model: X.base, effort: 'medium' }] }, H);
     const c = (await api('POST', '/api/convs', { as: ME })).body.conv, n0 = argvs().length;
     await api('POST', `/api/convs/${c.id}/messages`, { as: ME, text: '기본 모델 대화' });
     await agentReply(c.id, /가짜 답: 기본 모델 대화/);
     const a0 = argvs()[n0] || {};
     const v = (await api('GET', `/api/convs/${c.id}/messages?as=${encodeURIComponent(ME)}`)).body;
-    const noAi = await api('PUT', '/api/settings/ai', { as: ME, ai: null }, { ...H, 'x-agent-id': 'x' });
-    await api('PUT', '/api/settings/ai', { as: ME, ai: null }, H);
+    const noAi = await api('PUT', '/api/settings/ai', { as: ME, aiOrder: [{ engine: EID }] }, { ...H, 'x-agent-id': 'x' });
+    await api('PUT', '/api/settings/ai', { as: ME, aiOrder: [{ engine: EID }] }, H);
     const old = await api('PUT', '/api/settings/ai', { as: ME, appAi: { engine: EID } }, H), g22 = await api('GET', '/api/settings/ai'), stFile = JSON.parse(fs.readFileSync(path.join(DIR, 'state.json'), 'utf8')); // v3 S5: 앱 AI 따로 없음
     const cl = el.body.engines?.find((e) => e.id === EID), inst = (el.body.engines || []).filter((e) => e.installed).map((e) => e.id);
-    log('P22 엔진 목록(설치된 엔진·모델) · 앱 기본 모델·깊이 medium → 세션이 받음 · aiBase · AI는 못 바꿈 · appAi 없음(옛 값은 불러올 때 지움·PUT은 무시)', el.body.ok === true && cl?.installed === true && cl.models?.some((m) => m.id === X.model) && inst.join() === ['claude', 'codex'].filter((e) => ENGINES.includes(e)).join() && el.body.default === EID
+    log('P22 엔진 목록(설치된 엔진·모델) · 앱 기본 모델·깊이 medium → 세션이 받음 · aiBase · AI는 못 바꿈 · appAi 없음(옛 값은 불러올 때 지움·PUT은 무시)', el.body.ok === true && cl?.installed === true && cl.models?.some((m) => m.id === X.model) && inst.join() === ['claude', 'codex'].filter((e) => ENGINES.includes(e)).join() && !('default' in el.body)
       && s22.status === 200 && c.engine === EID && a0.model === X.base && a0.effort === 'medium' && v.conv?.aiBase?.model === X.base && noAi.status === 403
-      && !('appAi' in s22.body) && old.status === 200 && !('appAi' in old.body) && !('appAi' in g22.body) && !('appAi' in stFile) && stFile.schema === 2,
-      JSON.stringify({ inst, def: el.body.default, s22: s22.status, m: a0.model, e: a0.effort, base: v.conv?.aiBase, noAi: noAi.status, old: old.body, g22: g22.body, stFile: { schema: stFile.schema, appAi: stFile.appAi } }));
+      && !('appAi' in s22.body) && old.status === 200 && !('appAi' in old.body) && !('appAi' in g22.body) && !('appAi' in stFile) && !('ai' in stFile) && stFile.schema === 4 && stFile.aiOrder?.[0]?.engine === EID && !stFile.aiOrder[0].model && g22.body.aiOrder?.map((x) => x.engine).sort().join() === 'claude,codex',
+      JSON.stringify({ inst, s22: s22.status, m: a0.model, e: a0.effort, base: v.conv?.aiBase, noAi: noAi.status, old: old.body, g22: g22.body, stFile: { schema: stFile.schema, appAi: stFile.appAi, aiOrder: stFile.aiOrder } }));
   }
 
   // P23 (S1) 대화 만들 때 고른 값 함께: Mode·모델·생각 깊이·엔진 → 대화에 저장 + 첫 세션 인자 · 검사 = /mode·/opts와 같음 (잘못된 값 400 · 없는 엔진 400 · AI 요청 403 · 값 없으면 옛 그대로)

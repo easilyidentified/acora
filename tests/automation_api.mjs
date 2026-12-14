@@ -5,7 +5,8 @@
 // A9 남은 못 봄·못 바꿈 · A10 지우기 (사람만, 전용 대화도 지움 E1)
 // A11 workflow 저장 (Automation 화면 [저장], A3): 사람만 · 같은 검사(틀리면 400) · 도는 실행은 보낼 때의 workflow 그대로 · 다음 실행부터 새 workflow
 // A12 Automation 화면 패널 맥락 (ctx automation): 세션에만 id + 지금 저장된 workflow (저장되는 글은 그대로) · 남의 것·없는 id = 맥락 없음 · 옛 모양으로 시작한 것도 새 모양(rules)으로 (v16 1단계)
-// A13 규칙 2개 = 두 번 돎 · runs에 끝 결과 · A14 몇 분 · runs 개수 상한 없음 · A15 옛 저장 모양(lastRun·when 하나) = 서버 시작 뒤 파일이 이미 새 모양 (데이터 버전 올리기, v16 1단계)
+// A13 규칙 2개 = 두 번 돎 · runs에 끝 결과 · A14 몇 분 · runs 개수 상한 없음 · A15 옛 저장 모양(lastRun·when 하나) = 서버 시작 뒤 파일이 이미 새 모양 (데이터 버전 올리기, v16 1단계) + 옛 폴더 이름 workflows → automations · 옮기기 전 백업 1회 (v19 B2)
+// A17 (v19 U1) automation_list = workflow(plan)까지 (화면에 보이는 것과 같음)
 // A16 실행 기록 보관 7일: 8일 전 줄은 읽을 때 지워짐 (꺼 둔 Automation도) · 7일 안 줄은 남음 · 끝 결과 = 실행 줄(runs[].ended), plan 기록에 ended 없음 · API 줄에 planId (12-07 F1·F2)
 // 사용: node tests/automation_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn } from 'node:child_process';
@@ -29,14 +30,18 @@ await seedStore(DIR, ({ version: 1, people: [{ handle: '@나', name: '나' }, { 
     plan: { nodes: [{ id: 'st', kind: 'start', when: { rules: [{ every: 'day', at: '08:00' }] } }, { id: 'a', kind: 'step', items: [{ type: 'query', text: '뉴스' }] }], edges: [{ from: ['st', 'out'], to: ['a', 'in'] }] } },
   { id: 'AUTO-old', owner: '@옛', agentId: null, convId: 'CONV-old', title: '옛 Automation', enabled: false, createdAt: T0, updatedAt: T0, nextAt: null, lastRun: { at: T0, planId: null, status: 'missed' },
     plan: { nodes: [{ id: 'st', kind: 'start', when: { every: 'hours', n: 6 } }, { id: 'a', kind: 'step', items: [{ type: 'query', text: '뉴스' }] }], edges: [{ from: ['st', 'out'], to: ['a', 'in'] }] } }] }));
-const F15 = [path.join(DIR, 'automations.json'), path.join(DIR, 'home', 'workflows', '옛 Automation.json')]; // 옛 앱이 쓴 파일 = schema 1 (깔기는 지금 번호로 적음 → 낮춤)
+const F15 = [path.join(DIR, 'automations.json'), path.join(DIR, 'home', 'automations', '옛 Automation.json')]; // 옛 앱이 쓴 파일 = schema 1 (깔기는 지금 번호로 적음 → 낮춤)
 for (const f of F15) fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), schema: 1 }));
+// 옛 앱의 폴더 이름·버전으로 되돌림 (v19 B2 전): HOME\workflows · state.json schema 3 → 서버가 시작 때 automations로 옮기고 그 전에 백업 한 번
+fs.renameSync(path.join(DIR, 'home', 'automations'), path.join(DIR, 'home', 'workflows'));
+const SF15 = path.join(DIR, 'state.json'), BK15 = path.join(DIR, 'bk');
+fs.writeFileSync(SF15, JSON.stringify({ ...JSON.parse(fs.readFileSync(SF15, 'utf8')), schema: 3 }));
 const UI_SECRET = 'ui-' + Math.random().toString(36).slice(2);
 const results = [];
 const log = (k, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${k} ${detail}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const poll = async (fn, ms = 10000) => { for (let t = 0; t < ms; t += 150) { const v = await fn(); if (v) return v; await sleep(150); } return fn(); };
-const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), ACORA_UI_SECRET: UI_SECRET, ACORA_TEST_HOOKS: '1', LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0',
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), ACORA_BACKUP_DIR: BK15, ACORA_UI_SECRET: UI_SECRET, ACORA_TEST_HOOKS: '1', LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0',
   ...fakeEngineEnv(ROOT) };
 delete env.AGENT_PERMISSION_MODE; delete env.WORKFLOW_AGENT_MOCK;
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env });
@@ -54,7 +59,7 @@ try {
   const okA = checkAuto({ nodes: [st('a', 'x')], edges: [] }, { every: 'hours', n: 6 }), badW = checkAuto({ nodes: [st('a', 'x')], edges: [] }, { every: 'day', at: '25:00' });
   const sat = new Date(2026, 10, 28, 9, 30); // 토요일
   const n1 = nextAfter({ every: 'day', at: '08:00' }, sat), n2 = nextAfter({ every: 'week', days: [1, 6], at: '09:00' }, sat), n3 = nextAfter({ every: 'hours', n: 6 }, sat);
-  log('A0 규격: 언제 필요·닿지 않음 오류·다음 시각', /언제/.test(noWhen.error) && /닿지 않는 노드: b/.test(lost.error) && okA.plan?.nodes[0].when.rules[0].n === 6 && /when/.test(badW.error)
+  log('A0 규격: 언제 필요·닿지 않음 오류·다음 시각', /언제/.test(noWhen.error) && /닿지 않는 노드: b/.test(lost.error) && okA.plan?.nodes[0].when.rules[0].minutes === 360 && /when/.test(badW.error)
     && n1.at.getDate() === 29 && n1.at.getHours() === 8 && n2.at.getDate() === 30 && n2.at.getHours() === 9 && n3.at.getDate() === 28 && n3.at.getHours() === 12, `${noWhen.error} | ${lost.error} | ${n1?.at} | ${n2?.at} | ${n3?.at}`);
 
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
@@ -67,7 +72,7 @@ try {
   await api('POST', `/api/convs/${c.id}/messages`, { as: ME, text: '매일 아침 뉴스 요약 MCP:automation_create' });
   const pm = await poll(async () => (await msgs(c.id)).messages?.find((m) => m.proposal?.kind === 'automation_create'));
   const before = await list();
-  log('A1 제안 = 언제 + 단계, 아직 없음', pm?.proposal?.status === 'pending' && /제안 시험/.test(pm.proposal.title) && pm.proposal.lines[0] === '언제: 매일 08:00' && pm.proposal.lines.some((l) => l.includes('뉴스 모으기')) && before.length === 0,
+  log('A1 제안 = 언제 + 단계, 아직 없음', pm?.proposal?.status === 'pending' && /제안 시험/.test(pm.proposal.title) && pm.proposal.lines[0] === '언제: 매일 8:00' && pm.proposal.lines.some((l) => l.includes('뉴스 모으기')) && before.length === 0,
     JSON.stringify(pm?.proposal?.lines));
 
   // A2 적용
@@ -93,7 +98,7 @@ try {
   const r5x = await api('POST', `/api/automations/${a.id}/run`, { as: ME });
   const r5 = await api('POST', `/api/automations/${a.id}/run`, { as: ME }, H);
   const v5 = await poll(async () => { const v = await msgs(a.convId); return v.conv?.plans?.length === 2 && v.conv.run?.status === 'done' && !v.working && v; });
-  log('A5 지금 실행 (사람만)', r5x.status === 403 && r5.status === 200 && !!v5, `${r5x.status} ${r5.status} ${r5.body.error || ''}`);
+  log('A5 지금 실행 (사람만) · 응답 planId = 그 실행', r5x.status === 403 && r5.status === 200 && !!v5 && r5.body.planId === v5.conv.plans.at(-1)?.id, `${r5x.status} ${r5.status} ${r5.body.error || ''}`);
 
   // A6 끄기 = 안 돎 (사람만)
   const p6x = await api('PUT', `/api/automations/${a.id}`, { as: ME, enabled: false }, { origin: BASE });
@@ -166,9 +171,13 @@ try {
 
   // A15 (v16 1단계) 옛 저장 모양 = 데이터 버전 올리기: 서버 시작 뒤 파일이 이미 새 모양 (f15·w15 = 저장 요청 전에 읽은 것) · lastRun → runs · when 하나 → rules
   const o15 = (await list('@옛')).find((x) => x.id === 'AUTO-old'), i15 = f15?.items?.find((x) => x.id === 'AUTO-old'), n15 = w15?.plan?.nodes?.[0].when;
-  log('A15 옛 lastRun·when → 시작 뒤 파일이 새 모양', o15?.runs.length === 1 && o15.runs[0].status === 'missed' && o15.runs[0].at === T0 && !('lastRun' in o15) && o15.when?.rules[0].n === 6 && o15.when.rules[0].m === 0
-    && f15?.schema === 2 && !!i15 && !('lastRun' in i15) && i15.runs?.length === 1 && i15.runs[0].at === T0 && w15?.schema === 2 && n15?.rules?.[0].n === 6 && !('every' in n15),
+  log('A15 옛 lastRun·when → 시작 뒤 파일이 새 모양', o15?.runs.length === 1 && o15.runs[0].status === 'missed' && o15.runs[0].at === T0 && !('lastRun' in o15) && o15.when?.rules[0].minutes === 360 && o15.when.rules[0].m === 0
+    && f15?.schema === 2 && !!i15 && !('lastRun' in i15) && i15.runs?.length === 1 && i15.runs[0].at === T0 && w15?.schema === 3 && n15?.rules?.[0].minutes === 360 && !('every' in n15),
     `${JSON.stringify(o15 && { runs: o15.runs, when: o15.when })} 파일 ${JSON.stringify({ schema: f15?.schema, item: i15 && { ...i15, workflow: undefined }, wf: w15?.schema, when: n15 })}`);
+  // A15b (v19 B2) 옛 폴더 이름: 시작 때 HOME\workflows → automations · state.json 4 · 적어 둔 경로도 새 이름 · 옮기기 전 백업 1회 (백업 안에는 옛 이름)
+  const ls15 = (d) => { try { return fs.readdirSync(d); } catch { return []; } }, home15 = ls15(path.join(DIR, 'home')), bk15 = ls15(BK15).filter((n) => /^\d{4}-/.test(n));
+  log('A15b 옛 폴더 workflows → automations · 옮기기 전 백업', home15.includes('automations') && !home15.includes('workflows') && JSON.parse(fs.readFileSync(SF15, 'utf8')).schema === 4
+    && i15?.workflow === 'automations/옛 Automation.json' && bk15.length >= 1 && ls15(path.join(BK15, bk15[0], 'home')).includes('workflows'), `${home15} · ${i15?.workflow} · 백업 ${bk15.length} ${ls15(path.join(BK15, bk15[0] || '-', 'home'))}`);
 
   // A16 (12-07) 보관 7일: 꺼 둔 Automation의 8일 전 줄 = 읽을 때 지워짐, 6일 전 줄은 남음 · 다음 저장에도 없음 · 끝 결과는 automations.json의 그 줄에 (대화 plan 기록에는 없음)
   const o16 = (await list('@옛')).find((x) => x.id === 'AUTO-days');
@@ -178,6 +187,36 @@ try {
   log('A16 보관 7일 · 끝 결과 = 실행 줄', o16?.runs.length === 1 && o16.runs[0].at === T6 && !!f16 && f16.includes(T6) && !f16.includes(T8)
     && s16?.runs.filter((x) => x.planId).length === 6 && s16.runs.filter((x) => x.planId).every((x) => x.ended?.status === 'done' && x.ended.at) && c16.plans.every((p) => !('ended' in p)),
     `${JSON.stringify(o16?.runs)} ${!!f16} ${JSON.stringify(s16?.runs.filter((x) => x.planId).map((x) => x.ended?.status))}`);
+
+  // A17 (v19 U1) 읽기 도구 = 화면에 보이는 것: automation_list에 workflow(plan) 전체 → AI가 데이터 폴더를 뒤질 일 없음 (그림 자리 값은 없음)
+  await api('POST', `/api/convs/${c.id}/messages`, { as: ME, text: '내 자동화 보여 줘 MCPFULL MCP:automation_list' });
+  const m17 = await poll(async () => (await msgs(c.id)).messages?.filter((m) => m.authorType === 'agent').find((m) => /앱 도구 결과/.test(m.text) && m.text.includes(a.id)));
+  const j17 = (() => { try { return JSON.parse(m17.text.slice(m17.text.indexOf('['))); } catch { return null; } })(), x17 = j17?.find((x) => x.id === a.id), now17 = (await list()).find((x) => x.id === a.id);
+  log('A17 automation_list = plan 포함 (화면과 같은 workflow)', !!x17?.plan && x17.plan.nodes.length === now17.plan.nodes.length && x17.plan.nodes.some((n) => n.kind === 'start' && n.when?.rules?.length) && x17.plan.nodes.every((n) => !('pos' in n))
+    && JSON.stringify(x17.plan.nodes.filter((n) => n.kind === 'step').map((n) => n.items)) === JSON.stringify(now17.plan.nodes.filter((n) => n.kind === 'step').map((n) => n.items)), (m17?.text || '').slice(0, 300));
+
+  // A18 (v19 U9) 사람이 만들기 = POST /api/automations: 사람만 · 이름 필수 · 검사는 제안과 같은 checkAuto (언제 없음·빈 plan 400 + 이유) · 만들어지면 목록에 (전용 대화 같이)
+  {
+    const P18 = { nodes: [{ id: 'st', kind: 'start', when: { every: 'day', at: '06:30' } }, { id: 'a', kind: 'step', name: '정리', items: [{ type: 'query', text: '메일 정리' }] }], edges: [{ from: ['st', 'out'], to: ['a', 'in'] }] };
+    const noWhen = { ...P18, nodes: [{ id: 'st', kind: 'start' }, P18.nodes[1]] };
+    const n0 = (await list()).length;
+    const st18 = [await api('POST', '/api/automations', { as: ME, title: '손으로', plan: P18 }), await api('POST', '/api/automations', { as: ME, title: '손으로', plan: P18 }, { ...H, 'x-agent-id': 'AG-x' }), await api('POST', '/api/automations', { as: ME, title: '  ', plan: P18 }, H),
+      await api('POST', '/api/automations', { as: ME, title: '손으로', plan: noWhen }, H), await api('POST', '/api/automations', { as: ME, title: '손으로' }, H), await api('POST', '/api/automations', { as: '@없음', title: '손으로', plan: P18 }, H)];
+    const none18 = (await list()).length === n0;
+    const ok18 = await api('POST', '/api/automations', { as: ME, title: '  손으로 만든 것  ', plan: P18 }, H), got18 = (await list()).find((x) => x.id === ok18.body.automation?.id);
+    log('A18 사람이 만들기: 사람만 · 이름 필수 · checkAuto(언제 없음·plan 없음 400 + 이유) · 실패는 아무것도 안 남김 · 201 → 목록·전용 대화', st18.map((x) => x.status).join() === '403,403,400,400,400,400' && st18[2].body.error === 'INVALID_TITLE' && st18[3].body.error === 'INVALID_PLAN' && /언제/.test(st18[3].body.reason || '') && none18
+      && ok18.status === 201 && got18?.title === '손으로 만든 것' && got18.agentId === null && !!got18.convId && got18.enabled === true && got18.when?.rules?.[0]?.at === '06:30' && !!got18.nextAt, `${st18.map((x) => x.status + ':' + (x.body.error || '')).join()} ${ok18.status} ${JSON.stringify(got18).slice(0, 200)}`);
+    await api('DELETE', `/api/automations/${got18?.id}`, { as: ME }, H);
+    // A19 (Q8) 초안 오른쪽에서 시작한 일반 대화 = 만들 때 전용 대화로 (convId) · 남의 것·다른 agent·이미 쓴 대화 = 400 INVALID_CONV, 아무것도 안 남김
+    const c19 = (await api('POST', '/api/convs', { as: ME, projectId: null })).body.conv, cAg = (await api('POST', '/api/convs', { as: ME, projectId: ag.id })).body.conv;
+    const bad19 = [await api('POST', '/api/automations', { as: ME, title: '초안', plan: P18, convId: cAg.id }, H), await api('POST', '/api/automations', { as: ME, title: '초안', plan: P18, convId: 'CONV-없음' }, H), await api('POST', '/api/automations', { as: ME, title: '초안', plan: P18, convId: a.convId }, H)];
+    const n19 = (await list()).length;
+    const ok19 = await api('POST', '/api/automations', { as: ME, title: '초안', plan: P18, convId: c19.id }, H), x19 = ok19.body.automation;
+    const agentList = (await api('GET', `/api/convs?${Q}`)).body.convs.map((c) => c.id), autoList = (await api('GET', `/api/convs?${Q}&surface=automation`)).body.convs.map((c) => c.id);
+    log('A19 초안 대화 = 전용 대화', bad19.every((x) => x.status === 400 && x.body.error === 'INVALID_CONV') && n19 === n0 && ok19.status === 201 && x19?.convId === c19.id && !agentList.includes(c19.id) && autoList.includes(c19.id),
+      `${bad19.map((x) => x.status + ':' + x.body.error).join()} ${ok19.status} ${x19?.convId}`);
+    await api('DELETE', `/api/automations/${x19?.id}`, { as: ME }, H);
+  }
 
   // A9 남
   const o9 = await list('@동료'), p9 = await api('PUT', `/api/automations/${a.id}`, { as: '@동료', enabled: false }, H), d9 = await api('DELETE', `/api/automations/${a.id}`, { as: '@동료' }, H);

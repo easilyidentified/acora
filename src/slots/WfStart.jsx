@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { IconCompass, IconClock, IconPlay, IconFlow } from './icons.jsx';
+import { Clock, Compass, Play, Workflow } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Tip } from '@/components/Tip';
 import { packBlanks, timeText } from '../../shared/wfpack.mjs';
 import { itemOptional } from '../../shared/plan.mjs';
-import './wfStart.css';
+import BlankField from './BlankField.jsx';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
@@ -24,24 +26,24 @@ export default function WfStart({ msg, conv, onStart, onEdit }) {
   // 성공하면 '시작함'으로 바뀔 때까지 눌린 채 (두 번 보내기 막기). 서버가 시작 대신 빈칸 카드를 다시 올리면({card}) 다시 누를 수 있게
   const go = async () => { setBusy(true); try { const r = await onStart(fill(w.plan, vals), msg.id); if (r?.card) setBusy(false); } catch { setBusy(false); /* 오류 알림은 onStart가 띄움 */ } };
   return (
-    <div className="wfs" data-wf-start={w.id || ''}>
-      <div className="wfs-h"><IconCompass size={15} /><b>{w.title}</b>{w.id && <span className="wfs-time" title={t('wfStart.authorEstimate')}><IconClock size={12} />{timeText(w.time)}</span>}</div>
-      {w.summary && <div className="wfs-sum">{w.summary}</div>}
-      <ol className="wfs-steps">{steps.map((n, i) => <li key={n.id}><span className="wfs-num">{i + 1}</span>{n.name || t('wfStart.step')}{n.pause && <span className="wfs-chk" title={t('wfStart.reviewTip')}>{t('wfStart.review')}</span>}</li>)}</ol>
+    <div data-k="wfs" className="flex max-w-[560px] flex-col gap-3 rounded-2xl bg-box p-4 shadow-soft" data-wf-start={w.id || ''}>
+      <div className="flex items-center gap-2"><Compass className="size-[15px] shrink-0 text-sub" /><b className="text-[15px] font-semibold">{w.title}</b>{w.id && <Tip label={t('wfStart.authorEstimate')}><span data-k="wfs-time" className="ml-auto inline-flex items-center gap-1 text-[12px] text-sub tabular-nums"><Clock className="size-3" />{timeText(w.time)}</span></Tip>}</div>
+      {w.summary && <div className="text-[13px] leading-[1.5] text-ink-2">{w.summary}</div>}
+      <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">{steps.map((n, i) => <li key={n.id} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-tint pr-3 pl-1 text-[12.5px]"><span className="grid size-5 place-items-center rounded-full bg-box text-[11px] font-semibold">{i + 1}</span>{n.name || t('wfStart.step')}{n.pause && <Tip label={t('wfStart.reviewTip')}><span className="text-[11px] text-warn">{t('wfStart.review')}</span></Tip>}</li>)}</ol>
       {blanks.length > 0 && (
-        <div className="wfs-form">{blanks.map((b) => {
+        <div className="flex flex-col gap-2">{blanks.map((b) => {
           const k = `${b.node}.${b.i}`;
           return (
-            <label key={k} className="wfs-field"><span>{b.label}{!b.opt && <span className="wfs-req" data-wf-req title={t('wfStart.required')}>*</span>}</span>
-              <textarea data-wf-blank={k} rows={1} value={vals[k]} disabled={started} placeholder={b.opt ? t('wfStart.optionalPlaceholder') : t('wfStart.requiredPlaceholder')}
-                onChange={(e) => setVals((v) => ({ ...v, [k]: e.target.value }))} /></label>
+            <div key={k} data-k="wfs-field" className="flex flex-col gap-1"><span className="text-[12px] font-semibold text-ink-2">{b.label}{!b.opt && <Tip label={t('wfStart.required')}><span className="ml-[3px] font-semibold text-[#f04438]" data-wf-req>*</span></Tip>}</span>
+              <BlankField format={b.format} options={b.options} label={b.label} data-wf-blank={k} value={vals[k]} disabled={started} placeholder={b.opt ? t('wfStart.optionalPlaceholder') : t('wfStart.requiredPlaceholder')}
+                onChange={(x) => setVals((v) => ({ ...v, [k]: x }))} /></div>
           );
         })}</div>
       )}
-      {started ? <div className="wfs-done" data-wf-started>{t('wfStart.started')}</div> : (
-        <div className="wfs-acts">
-          <button className="aw-btn" data-wf-edit title={t('wfStart.editStepsTip')} onClick={() => onEdit(fill(w.plan, vals))}><IconFlow size={13} />{t('wfStart.editSteps')}</button>
-          <button className="aw-btn pri" data-wf-go disabled={busy || missing} title={missing ? t('wfStart.fillBlanks') : t('wfStart.startAsIs')} onClick={go}><IconPlay size={13} />{t('wfStart.startAsIs')}</button>
+      {started ? <div className="self-end text-[12.5px] text-ok" data-wf-started>{t('wfStart.started')}</div> : (
+        <div className="flex justify-end gap-2">
+          <Tip label={t('wfStart.editStepsTip')}><Button variant="secondary" size="lg" className="rounded-full px-4" data-wf-edit onClick={() => onEdit(fill(w.plan, vals))}><Workflow />{t('wfStart.editSteps')}</Button></Tip>
+          <Tip label={missing ? t('wfStart.fillBlanks') : null}><span className="inline-flex"><Button size="lg" className="rounded-full px-4" data-wf-go disabled={busy || missing} onClick={go}><Play />{t('wfStart.startAsIs')}</Button></span></Tip>{/* 꺼진 단추는 마우스를 못 받음: 툴팁은 감싼 칸이 */}
         </div>
       )}
     </div>

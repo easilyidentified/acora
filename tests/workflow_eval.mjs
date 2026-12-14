@@ -38,7 +38,7 @@ const CASES = [
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'acora-wfeval-'));
 await seedStore(DIR, ({ version: 1, people: [{ handle: ME, name: '나' }] }));
-const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', ACORA_RELEASES_REPO: '' };
+const env = { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_HOME: path.join(DIR, 'home'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0' };
 delete env.WORKFLOW_AGENT_MOCK; delete env.CLAUDE_BIN; delete env.ACORA_API_TOKEN; delete env.ACORA_UI_SECRET;
 const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: 'ignore', env });
 const kill = () => { osx.killTree(srv, { wait: true }); };

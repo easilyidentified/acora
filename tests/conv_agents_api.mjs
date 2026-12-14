@@ -69,6 +69,10 @@ try {
     const st5 = await poll(async () => { const a = ((await agentsOf(c.id)).body.agents || []).find((x) => x.id === run?.id); const m = (await api('GET', `/api/convs/${c.id}/messages?${Q}`)).body; return a?.status === 'stopped' && !(m.bg || []).length && a; }, 5000);
     log('A5 뒤 작업 하나 멈춤: bg 목록 · 멈춤 버튼은 안 끊음 · {task} = 그것만 stopped · 모르는 id = 그대로', bg0.length === 1 && bg0[0].id === run?.id && plain.stopped === 0 && still === 'running' && no.stopped === 1 && still2 === 'running' && yes.stopped === 1 && !!st5,
       JSON.stringify({ bg0, plain, still, no, yes, st5: st5 && st5.status }));
+    // A5b (W1, docs/specs/workflow-control-v0.md) 멈춘 agent를 같은 id로 다시 시작 (Claude SendMessage 이어 돌리기) → running, 끝 시각 지움
+    await api('POST', `/api/convs/${c.id}/messages`, { as: ME, text: `SUBAGAIN:${+String(run?.id || '').slice(1)}` }, H);
+    const back = await poll(async () => { const a = ((await agentsOf(c.id)).body.agents || []).find((x) => x.id === run?.id); return a?.status === 'running' && a; }, 5000);
+    log('A5b 멈춘 agent 같은 id로 다시 시작 = running', !!back && !back.endedAt, JSON.stringify(((await agentsOf(c.id)).body.agents || []).find((x) => x.id === run?.id)));
   }
 
   // A3 한 곳에서만 · 주인만

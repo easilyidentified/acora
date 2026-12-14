@@ -63,7 +63,7 @@
   function drawAgent() {
     const a = S.agent;
     el.agentAv.innerHTML = avInner(a);
-    el.agentName.textContent = a ? a.name : 'agent 없음';
+    el.agentName.textContent = a ? a.name : '에이전트 없음';
     el.menu.innerHTML = S.agents.map((x) => '<button class="opt' + (a && x.id === a.id ? ' on' : '') + '" type="button" role="option" data-agent-opt="' + esc(x.id) + '">' + avatar(x) + '<span>' + esc(x.name) + '</span></button>').join('');
     canSend();
   }
@@ -266,7 +266,7 @@
     if (typeof st.rail === 'boolean') setRail(st.rail);
     S.agent = agentOf(st.agentId) || S.agents.find((a) => a.default) || S.agents[0] || null;
     drawAgent(); drawConvs();
-    if (!S.agents.length) showErr('말을 걸 수 있는 agent가 없어요');
+    if (!S.agents.length) showErr('말을 걸 수 있는 에이전트가 없어요');
     if (st.convId && S.convs.some((c) => c.id === st.convId)) openConv(st.convId); else { drawLog(true); el.input.focus(); }
     document.body.dataset.ready = '1';
   });

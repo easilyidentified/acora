@@ -4,8 +4,9 @@
 import { useState } from 'react';
 import remarkGfm from 'remark-gfm';
 import { copyText } from './slots/awUtil.js';
-import { IconCheck, IconCopy } from './slots/icons.jsx';
-import './md.css';
+import { Check, Copy } from 'lucide-react';
+import { cn } from 'cn';
+import { Tip } from '@/components/Tip';
 import { t } from '../shared/i18n/index.mjs';
 
 const U_OPEN = /^<u>$/i, U_CLOSE = /^<\/u>$/i;
@@ -31,13 +32,16 @@ export const MD_PLUGINS = [[remarkGfm, { singleTilde: false }], underline];
 const textOf = (n) => (n?.type === 'text' ? n.value : (n?.children || []).map(textOf).join(''));
 export function CodeBlock({ node, children }) { return <CodeBox text={textOf(node)}>{children}</CodeBox>; }
 // 코드 상자 하나 (글 + 복사 단추): 대화 코드 블록 · 단계의 보낸 내용·결과(v10 E5)가 같이 씀
-export function CodeBox({ text, children }) {
+export function CodeBox({ text, children, wrap = false }) { // wrap = 단계 보낸 내용·결과: 줄 바꿈 + 높이 상한
   const [done, setDone] = useState(false);
   const copy = () => copyText(String(text || '').replace(/\n$/, '')).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, () => {});
   return (
-    <div className="md-code" data-code-block>
-      <pre>{children ?? text}</pre>
-      <button type="button" className="ib md-copy" data-code-copy title={done ? t('md.copied') : t('common.copy')} aria-label={t('common.copy')} onClick={copy}>{done ? <IconCheck size={14} /> : <IconCopy size={14} />}</button>
+    <div className="group/code relative" data-code-block>{/* 마크다운 속 여백 = app.css md-text */}
+      <pre className={cn('m-0 overflow-auto rounded-lg bg-tint px-3 py-2.5 font-mono text-[12.5px] leading-[1.55] text-ink', wrap ? 'max-h-60 break-words whitespace-pre-wrap' : 'whitespace-pre')}>{children ?? text}</pre>
+      <Tip label={done ? t('md.copied') : t('common.copy')}>
+        <button type="button" data-code-copy aria-label={done ? t('md.copied') : t('common.copy')} onClick={copy}
+          className="absolute top-1.5 right-1.5 grid size-[26px] place-items-center rounded-md bg-box text-sub opacity-0 transition-opacity snap group-hover/code:opacity-100 hover:text-ink focus-visible:opacity-100 [@media(hover:none)]:opacity-100">{done ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
+      </Tip>
     </div>
   );
 }

@@ -17,7 +17,7 @@ function dataDir({ platform = process.platform, env = process.env, home = os.hom
       : (env.XDG_CONFIG_HOME || P.join(home, '.config'));
   return P.join(base, 'Acora', 'data');
 }
-// 앱 데이터 백업 자리 (G7) = 데이터 폴더 옆 backups (서버 server/backup.mjs와 바탕화면 앱 [백업 폴더 열기]가 같이 씀). ACORA_BACKUP_DIR가 있으면 그것 (시험용 덮어쓰기)
+// 앱 데이터 백업 자리 (G7) = 데이터 폴더 옆 backups (서버 server/backup.mjs: 데이터 모양 바꾸기 직전 사본). ACORA_BACKUP_DIR가 있으면 그것 (시험용 덮어쓰기)
 function backupDir({ dataDir: d = dataDir(), env = process.env } = {}) {
   return env.ACORA_BACKUP_DIR || path.join(path.dirname(path.resolve(d)), 'backups');
 }

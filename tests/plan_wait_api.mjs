@@ -73,7 +73,7 @@ try {
   const w3 = await poll(async () => { const v = await view(c3.id); return v.conv.run?.waiting && v; });
   const t3 = Date.now();
   const v3 = await poll(async () => { const v = await view(c3.id); return v.conv.run?.status === 'stopped' && v; }, WAIT_MS + 8000);
-  log('W3 신호 끊김 상한 = 실패 한 줄 · 다음 단계 안 감', !!w3 && !!v3 && /하위 agent가 .*분 동안 소식이 없어 멈췄어요/.test(v3.conv.run.error || '') && v3.conv.run.at === 'a' && cards(v3).length === 1
+  log('W3 신호 끊김 상한 = 실패 한 줄 · 다음 단계 안 감', !!w3 && !!v3 && /하위 에이전트가 .*분 동안 소식이 없어 멈췄어요/.test(v3.conv.run.error || '') && v3.conv.run.at === 'a' && cards(v3).length === 1
     && !('waiting' in v3.conv.run) && Date.now() - t3 >= WAIT_MS - 1500, `${JSON.stringify(v3?.conv?.run)} · ${Date.now() - t3}ms`);
 } catch (e) {
   log('ERROR', false, e.stack);

@@ -30,7 +30,7 @@ await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
 await go(`${BASE}/?mode=agent`);
 await fire('mmp:open-conv', { id: conv.id });
-const pane = `[data-pane="conv:${conv.id}"]`, SC = `document.querySelector('${pane} .aw-msgs-scroll')`;
+const pane = `[data-pane="conv:${conv.id}"]`, SC = `document.querySelector('${pane} [data-k~=aw-msgs-scroll]')`;
 await until(`document.querySelector('${pane}')?.style.display === 'flex'`); await sleep(500);
 const gap = () => ev(`(() => { const s = ${SC}; return Math.round(s.scrollHeight - s.scrollTop - s.clientHeight); })()`);
 const top = () => ev(`Math.round(${SC}.scrollTop)`);
@@ -61,7 +61,9 @@ await shot('scroll_1_up.png');
 r.S3_위로_올리면_안끌려감 = t3a === 200 && Math.abs(t3b - 200) <= 2 && g3 > 500;
 if (!r.S3_위로_올리면_안끌려감) console.log({ t3a, t3b, g3 });
 // S6a (v9 N) 위로 올린 채 답하는 중 = 맨 아래로 단추가 점 3개
-r.S6a_위면_단추_답중점 = !!(await until(`document.querySelector('${pane} [data-jump-bottom]')?.dataset.working === '1' && !!document.querySelector('${pane} [data-jump-bottom]').querySelector('.jb-dots')`, 3000));
+r.S6a_위면_단추_답중점 = !!(await until(`document.querySelector('${pane} [data-jump-bottom]')?.dataset.working === '1' && !!document.querySelector('${pane} [data-jump-bottom]').querySelector('[data-jump-dots]')`, 3000));
+// S6d (12-13 T0) Tailwind 부품이 토큰을 읽음: 단추 바탕 = --a-box · 둥근 모양 · 그림자 있음
+r.S6d_단추_토큰 = await ev(`(() => { const b = document.querySelector('${pane} [data-jump-bottom]'), p = document.createElement('div'); p.style.background = 'var(--a-box)'; document.body.append(p); const want = getComputedStyle(p).backgroundColor; p.remove(); const s = getComputedStyle(b); return s.backgroundColor === want && parseFloat(s.borderTopLeftRadius) >= 16 && s.boxShadow !== 'none'; })()`);
 
 // S4 맨 아래로 내리면 다시 따라감
 await ev(`(() => { const s = ${SC}; s.scrollTop = s.scrollHeight; })(), true`); await sleep(300);
@@ -83,10 +85,10 @@ if (!r.S6c_단추누르면_맨아래) console.log({ j6, g6, j6b });
 // S5 위로 올린 채 내가 보내면 맨 아래로 (보낸 글이 보임)
 await ev(`${SC}.scrollTop = 0; true`); await sleep(300);
 const t5a = await top();
-await ev(`document.querySelector('${pane} [data-composer] textarea').focus(), true`);
+await ev(`document.querySelector('${pane} [data-composer] .cm-content').focus(), true`);
 await call('Input.insertText', { text: '스크롤 시험 보냄' });
-await ev(`document.querySelector('${pane} .aw-send').click(), true`);
-const sent = await until(`[...document.querySelectorAll('${pane} .aw-msg.me')].some((m) => m.textContent.includes('스크롤 시험 보냄'))`);
+await ev(`document.querySelector('${pane} [data-k~=aw-send]').click(), true`);
+const sent = await until(`[...document.querySelectorAll('${pane} [data-k~=aw-msg][data-k~=me]')].some((m) => m.textContent.includes('스크롤 시험 보냄'))`);
 await sleep(400);
 const g5 = await gap();
 r.S5_보내면_맨아래 = t5a === 0 && !!sent && g5 <= 2;

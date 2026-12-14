@@ -79,6 +79,24 @@ try {
     && pk.includes('acoraPickReady') && pk.lastIndexOf('acoraPickReady') < pk.toLowerCase().lastIndexOf('</html>') && /data-theme="light"/.test(pk)
     && other.status === 403 && nf.every((x) => x.status === 404 || x.status === 403) && nfJ.slice(0, 4).every((j) => j.error === 'ARTIFACT_NOT_FOUND') && nf[4].status === 403 && shapes,
     `${a.status} ${csp.slice(0, 60)} | ${other.status} | ${nf.map((x) => x.status).join(',')} ${nfJ.map((j) => j.error).join(',')} | 모양 ${shapes}`);
+
+  // L6 요소 출처 source (T5 V6): 새로 만들 때 적음 → 목록·한 개 읽기에 그대로 · 덮어써도 그대로 · 모양이 다르면 400 INVALID_SOURCE (아티팩트 안 생김)
+  const post = async (body) => { const x = await fetch(BASE + '/api/dashboards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ as: ME, kind: 'html', title: '요소', html: ART_HTML, ...body }) }); return { status: x.status, ...(await x.json().catch(() => ({}))) }; };
+  const SRC = { convId: CV, msgId: 'MSG-a1', index: 2 };
+  const s1 = await post({ source: SRC });
+  const ls = (await (await fetch(`${BASE}/api/dashboards?as=${encodeURIComponent(ME)}`)).json()).dashboards || [];
+  const one = await (await fetch(`${BASE}/api/dashboards/${s1.dashboard?.id}?as=${encodeURIComponent(ME)}`)).json();
+  const ow = await post({ id: s1.dashboard?.id, base: (await import('../server/agents/projects.mjs')).artRev(ART_HTML), source: { convId: 'x', msgId: 'y', index: 0 } });
+  const plain = await post({});
+  const bads = [ 'x', [], { convId: CV, msgId: 'M' }, { convId: CV, msgId: 'M', index: -1 }, { convId: CV, msgId: 'M', index: 1.5 }, { convId: CV, msgId: 'M', index: '1' }, { convId: '', msgId: 'M', index: 0 },
+    { convId: 'c'.repeat(81), msgId: 'M', index: 0 }, { convId: CV, msgId: 'M', index: 0, extra: 1 }, { convId: CV, msgId: 'M', index: 10000 } ];
+  const before = ls.length, bres = await Promise.all(bads.map((source) => post({ source })));
+  const after = ((await (await fetch(`${BASE}/api/dashboards?as=${encodeURIComponent(ME)}`)).json()).dashboards || []).length;
+  const same = (s) => JSON.stringify(s) === JSON.stringify(SRC);
+  log('L6 요소 출처 source: 저장·목록·읽기 · 덮어써도 그대로 · 없으면 null · 모양 틀림 = 400 INVALID_SOURCE',
+    s1.status === 201 && same(s1.dashboard?.source) && same(ls.find((x) => x.id === s1.dashboard.id)?.source) && same(one.dashboard?.source) && ow.status === 201 && same(ow.dashboard?.source)
+    && plain.status === 201 && plain.dashboard?.source === null && bres.every((x) => x.status === 400 && x.error === 'INVALID_SOURCE') && after === before + 1,
+    `${s1.status} ${JSON.stringify(s1.dashboard?.source)} | 덮어씀 ${ow.status} ${JSON.stringify(ow.dashboard?.source)} | 틀림 ${bres.map((x) => `${x.status}:${x.error}`).join(',')} | 개수 ${before}→${after}`);
 } finally {
   osx.killTree(srv, { wait: true });
   if (results.includes(false) && srvLog) console.log('[srv]', srvLog.slice(-1500));

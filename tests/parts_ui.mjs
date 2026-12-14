@@ -54,17 +54,17 @@ const p2 = await until(`(() => { const i = document.querySelector('${C} [data-pa
 r.P2_사진_썸네일 = !!p2;
 
 // P3
-await ev(`(() => { const t = document.querySelector('${C} textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '이것들 봐 줘'); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-await click(`${C} .aw-send`);
+await ev(`(() => { const t = document.querySelector('${C} .cm-content'); ((w) => w.dispatch({ changes: { from: 0, to: w.state.doc.length, insert: '이것들 봐 줘' }, selection: { anchor: String('이것들 봐 줘').length } }))(t.closest('[data-lmd]').cmView); return true; })()`);
+await click(`${C} [data-k~=aw-send]`);
 let sent = null; for (let i = 0; i < 30 && !sent; i++) { const d = await api('GET', `/api/convs/${conv.id}/messages?as=${encodeURIComponent(ME)}`); sent = (d.messages || []).find((m) => m.authorType === 'human' && m.text === '이것들 봐 줘'); if (!sent) await sleep(200); }
 const p3 = sent && await until(`(() => { const m = document.querySelector('${pane} [data-msg="${sent.id}"]'); if (!m) return false; const i = m.querySelector('[data-part="image"] img');
-  return !!i && i.naturalWidth > 0 && !!m.querySelector('[data-part="workflow"] [data-wf-mini]') && m.querySelector('.aw-bubble')?.textContent === '이것들 봐 줘' && !document.querySelector('${C} [data-cmp-attach]'); })()`);
+  return !!i && i.naturalWidth > 0 && !!m.querySelector('[data-part="workflow"] [data-wf-mini]') && m.querySelector('[data-k~=aw-bubble]')?.textContent === '이것들 봐 줘' && !document.querySelector('${C} [data-cmp-attach]'); })()`);
 r.P3_보내기_조각 = !!p3 && sent.parts.map((p) => p.type).join() === 'workflow,image' && !!sent.parts[1].media;
 if (!r.P3_보내기_조각) console.log({ sent });
 
 // P4
 await fire('acora:test-msg', { convId: conv.id, msg: { id: 'LEG', authorType: 'human', author: ME, text: '보고서\n\n첨부:\n- C:/x/a.pdf' } });
-r.P4_옛_첨부 = !!(await until(`(() => { const m = document.querySelector('${pane} [data-msg="LEG"]'); return m && m.querySelector('[data-part="file"]')?.textContent.includes('a.pdf') && m.querySelector('.aw-bubble')?.textContent === '보고서'; })()`));
+r.P4_옛_첨부 = !!(await until(`(() => { const m = document.querySelector('${pane} [data-msg="LEG"]'); return m && m.querySelector('[data-part="file"]')?.textContent.includes('a.pdf') && m.querySelector('[data-k~=aw-bubble]')?.textContent === '보고서'; })()`));
 
 // P5
 const ui = JSON.stringify({ bundle: 'workflow', title: '경쟁사 리포트', plan: plan(3, 'w') });
@@ -73,7 +73,7 @@ const b5 = `${pane} [data-msg="WFM"] [data-ui-workflow]`;
 const shown = await until(`document.querySelectorAll('${b5} [data-plan-node], ${b5} [data-wf-mini-node]').length === 3`); // 11-29 C6: 화면 안 = 편집기, 멀면 작은 그림
 await click(`${b5} [data-wf-import]`);
 const ed = `${pane} [data-plan-editor]`;
-const p5 = await until(`document.querySelectorAll('${ed} [data-plan-node]').length === 3 && document.querySelector('${b5} .gu-wf-st')?.textContent === '캔버스에 넣었어요'`);
+const p5 = await until(`document.querySelectorAll('${ed} [data-plan-node]').length === 3 && !!document.querySelector('${b5} [data-wf-import][data-ok] [data-wf-ok]')`); // S3 B-U5: 된 단추 = 그 단추에 잠깐 체크 (상태 글 없음)
 const runs = (await api('GET', `/api/convs/${conv.id}/messages?as=${encodeURIComponent(ME)}`)).conv?.run;
 r.P5_가져오기_캔버스 = !!shown && !!p5 && !runs;
 
@@ -86,7 +86,7 @@ r.P6_다시_가져오기_덧붙임 = !!p6;
 await call('Browser.grantPermissions', { origin: new URL(BASE).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
 await call('Page.bringToFront');
 await click(`${b5} [data-wf-copy]`);
-await until(`document.querySelector('${b5} .gu-wf-st')?.textContent === '복사했어요'`, 3000);
+await until(`!!document.querySelector('${b5} [data-wf-copy][data-ok]')`, 3000);
 const clip = await ev(`navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)`);
 const part = clipToPart(clip);
 r.P7_복사 = part?.type === 'workflow' && part.title === '경쟁사 리포트' && part.plan.nodes.length === 4; // + 시작점 (11-28 C1)
@@ -105,17 +105,17 @@ const new9 = (await api('POST', '/api/convs', { as: ME, projectId: ag9.id })).co
 await fire('acora:show-agent', {}); await fire('mmp:open-conv', { id: new9.id });
 await fire('acora:attach', { convId: new9.id, part: { type: 'quote', text: '오늘 부산은 맑고 낮 최고 18도', source: '날씨봇' } });
 const C9 = `[data-pane="conv:${new9?.id}"] [data-composer]`;
-const chip9 = await until(`(() => { const on = document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${new9.id}', c = document.querySelector('${C9} [data-cmp-attach] [data-part="quote"]'); return on && c && { text: c.textContent, n: document.querySelectorAll('${C9} [data-part]').length }; })()`);
+const chip9 = await until(`(() => { const on = document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab === 'conv:${new9.id}', c = document.querySelector('${C9} [data-cmp-attach] [data-part="quote"]'); return on && c && { text: c.textContent, n: document.querySelectorAll('${C9} [data-part]').length }; })()`);
 await shot('parts_9_quote.png');
 const msgs9 = (await api('GET', `/api/convs/${new9.id}/messages?as=${encodeURIComponent(ME)}`)).messages || [];
 r.P9_붙이는길_인용칩 = /오늘 부산은 맑고/.test(chip9?.text || '') && /날씨봇/.test(chip9.text) && chip9.n === 1 && msgs9.length === 0;
 if (!r.P9_붙이는길_인용칩) console.log({ chip9, msgs9: msgs9.length });
 // P10 붙이는 길 하나에 글도: 'acora:attach' {convId, part, text} → 칩 + 입력 글 (Ask가 쓸 길) · 이미 있는 대화로 넘기기 · 보내면 인용 조각 + 글
 await fire('acora:attach', { convId: new9?.id, part: { type: 'quote', text: '둘째 인용', source: '플러그인' }, text: '이거 설명해 줘' });
-const t10 = await until(`document.querySelector('${C9} textarea')?.value === '이거 설명해 줘' && document.querySelectorAll('${C9} [data-part="quote"]').length === 2`);
-await click(`${C9} .aw-send`);
+const t10 = await until(`document.querySelector('${C9} .cm-content')?.closest('[data-lmd]').cmView.state.doc.toString() === '이거 설명해 줘' && document.querySelectorAll('${C9} [data-part="quote"]').length === 2`);
+await click(`${C9} [data-k~=aw-send]`);
 const sent10 = new9 && await (async () => { for (let i = 0; i < 25; i++) { const m = ((await api('GET', `/api/convs/${new9.id}/messages?as=${encodeURIComponent(ME)}`)).messages || []).find((x) => x.authorType === 'human'); if (m) return m; await sleep(200); } return null; })();
-const bub10 = await until(`document.querySelectorAll('[data-pane="conv:${new9?.id}"] .aw-msg.me [data-part="quote"]').length === 2`);
+const bub10 = await until(`document.querySelectorAll('[data-pane="conv:${new9?.id}"] [data-k~=aw-msg][data-k~=me] [data-part="quote"]').length === 2`);
 r.P10_붙이는길_칩과_글 = !!t10 && sent10?.text === '이거 설명해 줘' && sent10.parts?.map((p) => p.type + ':' + (p.source || '')).join() === 'quote:날씨봇,quote:플러그인' && !!bub10;
 if (!r.P10_붙이는길_칩과_글) console.log({ t10, sent10, bub10 });
 

@@ -3,6 +3,8 @@
 // U2 AI 지시문: 단계별 (끔·보통·많이 · 사진 끔)
 // U3 사진 경로: 그림 판정(SVG·가짜 거절) · 허용 폴더 밖 파일 거절 · 내 PC 주소 받기 거절 · 화면 주소(형식·nosniff·info) · 대화 지우면 사진도 지움
 // U4 image_fetch 도구: 사진 끔이면 거절 · 경로 등록 → media:번호 · 세션마다 개수 상한
+// U7 (T5 V4·V5) 새 묶음 펼침: 차트 compare·highlight·share · 표 · 값 고르기 · 할 일 · 고치는 목록 · 고르기·일정 · 초안
+// U8 (T5 V7) 더 많은 요소 펼침: 차트 7(빈 값 = null 자리 유지 · scatter x·y · heatmap 행 · combo 막대·선 · radar compare) · 이름·값 · 꼬리표 · 탭·접기(칸 = 글 조각) · 칸반 · 달력(달 추정·오류) · 빈 내용 · 끔 글
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,7 +26,7 @@ const root = ppl.components?.[0], imgs = (ppl.components || []).filter((c) => c.
 const mt = P({ bundle: 'media-text', photo: 'media:mabc1234', title: '폴드8', text: '얇음', side: 'right' });
 const gal = P({ bundle: 'gallery', columns: 9, items: [{ photo: 'media:mabc1234', caption: 'a' }, { photo: 'media:mabc1235', caption: 'b' }] });
 const cmp = P({ bundle: 'compare', items: [{ title: 'A', rows: [['가격', '1']] }, { title: 'B', rows: [['가격', '2']] }] });
-const bad = [P({ components: [{ id: 'root', component: 'TextField', label: '비밀번호' }] }), P({ components: [{ id: 'x', component: 'Text', text: 'a' }] }),
+const bad = [P({ components: [{ id: 'root', component: 'Iframe', url: 'https://a.test' }] }), P({ components: [{ id: 'x', component: 'Text', text: 'a' }] }),
   P({ components: [{ id: 'root', component: 'Link', title: 't', url: 'javascript:alert(1)' }] }), parseUi('{bad'), parseUi('"' + 'x'.repeat(17000) + '"'), P({ bundle: 'compare', items: [{ title: 'A' }] }), P({ bundle: 'nope' })];
 const ext = P({ components: [{ id: 'root', component: 'Image', url: 'https://evil.test/a.png', description: '외부' }] });
 const off = P({ bundle: 'people', rows: [{ photo: 'media:mabc1234', name: '김', org: '서울대' }] }, { photos: false });
@@ -47,15 +49,15 @@ log('U5 G7 묶음', g7m.components?.[0].component === 'Grid' && g7m.components.f
   && g7s.components?.[0].component === 'Column' && g7s.components.some((c) => c.component === 'Image') && g7c.components?.[0].tone === 'warn' && g7h.components?.[0].series[0].values.join() === '3,5'
   && /시트 권한 없음/.test(uiPlainText(g7c.components)) && /매출 3·5/.test(uiPlainText(g7h.components)), JSON.stringify({ g7m: g7m.components?.[0], g7s: g7s.components?.[0], g7h: g7h.components?.[0] }));
 
-// U6 (H2) 양식: 펼침·기본값·보내기 버튼 · 피싱 칸 거절 · 비밀 입력칸 거절 · 함수 호출 버튼 거절 · 양식 끈 곳(보드)에서는 거절
+// U6 (H2) 양식: 펼침·기본값·보내기 버튼 · 낱말 필터 없음('결제일'·'카드 번호' 칸 통과, v19 A5) · 가린 입력칸 거절 · 함수 호출 버튼 거절 · 양식 끈 곳(보드)에서는 거절
 const fm = P({ bundle: 'form', title: '검색 조건', fields: [{ key: 'q', label: '검색어', value: 'CES' }, { key: 'k', label: '분야', type: 'choice', options: ['AI', '로봇'] }, { key: 'm', label: '사진 포함', type: 'check', value: true }], submit: '검색' });
 const btn = fm.components?.find((c) => c.component === 'Button');
-const phish = [P({ bundle: 'form', fields: [{ label: '카드 번호' }] }), P({ bundle: 'form', fields: [{ label: '인증번호 6자리' }] }), P({ components: [{ id: 'root', component: 'TextField', label: '이름', value: 'x', variant: 'obscured' }] }),
-  P({ components: [{ id: 'root', component: 'TextField', label: '로그인', placeholder: 'password 입력', value: 'x' }] }), P({ components: [{ id: 'root', component: 'Button', child: 't', action: { functionCall: { call: 'openUrl' } } }, { id: 't', component: 'Text', text: 'a' }] })];
+const words = [P({ bundle: 'form', title: '결제 정보', fields: [{ label: '결제일' }] }), P({ bundle: 'form', fields: [{ label: '카드 번호' }] }), P({ components: [{ id: 'root', component: 'TextField', label: '로그인', placeholder: 'password 입력', value: 'x' }] })];
+const phish = [P({ components: [{ id: 'root', component: 'TextField', label: '이름', value: 'x', variant: 'obscured' }] }), P({ components: [{ id: 'root', component: 'Button', child: 't', action: { functionCall: { call: 'openUrl' } } }, { id: 't', component: 'Text', text: 'a' }] })];
 const noForm = parseUi(JSON.stringify({ bundle: 'form', fields: [{ label: '검색어' }] }), { forms: false });
 log('U6 H2 양식', fm.components?.[0].component === 'Card' && fm.dataModel?.form?.q === 'CES' && Array.isArray(fm.dataModel.form.k) && fm.dataModel.form.m === true && btn?.action?.event?.name === 'submit'
-  && btn.action.event.context['검색어']?.['@path'] === '/form/q' && phish.every((x) => /비밀번호|보내기/.test(x.error || '')) && /양식/.test(noForm.error || ''),
-  JSON.stringify({ fm: fm.dataModel, btn: btn?.action, phish: phish.map((x) => x.error), noForm }));
+  && btn.action.event.context['검색어']?.['@path'] === '/form/q' && phish.every((x) => /비밀번호|보내기/.test(x.error || '')) && words.every((x) => !x.error && x.components?.length) && /양식/.test(noForm.error || ''),
+  JSON.stringify({ fm: fm.dataModel, btn: btn?.action, phish: phish.map((x) => x.error), words: words.map((x) => x.error), noForm }));
 
 // U6b (v6 U7b) 양식 검사 원본 하나 (shared/genuiForm.mjs): 화면 펼침(expand)과 서버(ask_user)가 같은 검사 · 칸 6개 넘으면 오류 (자르지 않음) · 형식 설명도 같은 상수
 const f7 = Array.from({ length: 7 }, (_, i) => ({ key: 'k' + i, label: '칸' + i })), ck7 = checkForm({ fields: f7 }), ck6 = checkForm({ fields: f7.slice(0, 6) });
@@ -94,6 +96,45 @@ log('U6d 묶음 개수 안 자름 · 비교·숫자 Grid', g30.components?.[0].c
   && raw100.components?.length === 100 && /16KB/.test(bigG.error || '') && c1.error === '비교는 2개부터' && m1.error === '숫자 묶음은 2개부터',
   JSON.stringify({ g: g30.error, p: p30.error, ch: ch.error, st: st13.error, c4: c4.error, m5: m5.error, raw: raw100.error, big: bigG.error, c1: c1.error, m1: m1.error }));
 
+// U7 (T5 V4·V5) 새 묶음 펼침: 차트 compare = 둘째 계열 · highlight · share · 표 칸 값(글·숫자) 맞춤 · 값 고르기 범위 검사·값 가둠 · 할 일·목록 빈 줄 뺌 · 고르기 보기 · 초안 제목 칸은 줬을 때만 · 시각화 끔 글
+{
+  const ch = P({ bundle: 'chart', kind: 'bar', labels: ['a', 'b'], series: [{ name: '이번', values: [3, 5] }], compare: { name: '지난', values: [2, 4] }, highlight: 'b' }).components?.[0];
+  const sh = P({ bundle: 'chart', kind: 'share', labels: ['a'], series: [{ name: 'x', values: [1] }] }).components?.[0];
+  const tb = P({ bundle: 'table', columns: ['날짜', '금액'], rows: [['11/02', 38, '넘침'], ['11/03']] }).components?.[0];
+  const pk = P({ bundle: 'pick-number', min: 10, max: 20, value: 99, unit: '만 원' }).components?.[0];
+  const cl = P({ bundle: 'checklist', items: ['하나', ' ', { text: '둘' }] }).components?.[0], el0 = P({ bundle: 'edit-list', items: [] }).components?.[0];
+  const co = P({ bundle: 'choose', title: 'q', options: ['A', { label: 'B', description: '설명' }, ''], multi: true }).components?.[0], sc = P({ bundle: 'schedule', options: ['12/16 14:00'], multi: true }).components?.[0];
+  const dr = P({ bundle: 'draft', to: 'a@b', body: '본문' }).components?.[0], dr2 = P({ bundle: 'draft', to: 'a@b', subject: '', body: 'x' }).components?.[0];
+  const plain = uiPlainText([tb, pk, cl, dr]);
+  log('U7 새 묶음 펼침', ch?.series.map((x) => x.name).join() === '이번,지난' && ch.highlight === 'b' && sh?.kind === 'share' && tb?.component === 'SortTable' && JSON.stringify(tb.rows) === '[["11/02",38],["11/03",""]]'
+    && pk?.component === 'PickNumber' && pk.value === 20 && pk.step === 1 && /min/.test(P({ bundle: 'pick-number', min: 5, max: 5 }).error || '') && cl?.items.join() === '하나,둘' && P({ bundle: 'checklist', items: [] }).error && el0?.items.length === 0
+    && co?.component === 'Choose' && co.multi === true && co.options.length === 2 && co.options[1].description === '설명' && sc?.multi === false && P({ bundle: 'choose', options: [] }).error
+    && dr?.component === 'Draft' && !('subject' in dr) && dr2?.subject === '' && /11\/02 · 38/.test(plain) && /20만 원/.test(plain) && /하나, 둘/.test(plain) && /a@b/.test(plain),
+  JSON.stringify({ ch, tb, pk, co, dr, plain }));
+}
+
+// U8 (T5 V7) 더 많은 요소 펼침
+{
+  const C = (o) => P(o).components?.[0];
+  const sc = C({ bundle: 'scatter', x: '가격', y: '판매', points: [{ label: 'A', x: 1, y: 2 }, { label: 'B', x: 'x', y: 3 }], highlight: 'A' });
+  const hm = C({ bundle: 'heatmap', columns: ['9시', '12시'], rows: [{ name: '월', values: [1, null] }, { name: '화', values: [2] }] });
+  const cb = C({ bundle: 'combo', labels: ['1월'], bar: { name: '매출', values: [3] }, line: { name: '율', values: [5] } });
+  const rd = C({ bundle: 'radar', labels: ['a', 'b', 'c'], series: [{ name: 'A', values: [1, 2, 3] }], compare: { name: 'B', values: [3, 2, 1] } });
+  const fn = C({ bundle: 'funnel', labels: ['a', 'b'], values: [10, 4] }), tm = C({ bundle: 'treemap', labels: ['a'], values: [1] }), ar = C({ bundle: 'area', labels: ['a'], series: [{ name: 's', values: [1] }] });
+  const kv = C({ bundle: 'key-value', items: [['상대', '가나'], { label: '금액', value: 12 }, 'x'] }), bd = C({ bundle: 'badges', items: ['A', ' ', 'B'], highlight: 'B' });
+  const tb = P({ bundle: 'tabs', items: [{ title: 'A', text: '**가**' }, { title: 'B', text: '나' }] }), ac = C({ bundle: 'accordion', items: [{ title: '질문', text: '답' }] });
+  const kb = C({ bundle: 'kanban', columns: [{ title: '할 일', items: ['x', ' ', { text: 'y' }] }, { title: '끝' }] });
+  const ca = C({ bundle: 'calendar', events: [{ date: '2026-12-16', title: '마감' }] }), caBad = P({ bundle: 'calendar', month: '2026-13', events: [] });
+  const empties = ['key-value', 'badges', 'tabs', 'accordion', 'kanban'].map((b) => P({ bundle: b, items: [], columns: [] }).error).filter(Boolean).length;
+  const plain = uiPlainText([kv, bd, kb, ca, tb.components[0]]);
+  log('U8 더 많은 요소 펼침', sc?.kind === 'scatter' && sc.labels.join() === 'A,B' && sc.series[0].name === '가격' && sc.series[0].values[1] === null && sc.highlight === 'A'
+    && hm?.labels.join() === '9시,12시' && hm.series.length === 2 && hm.series[0].values[1] === null && cb?.series.map((x) => x.name).join() === '매출,율' && rd?.series.length === 2
+    && fn?.series[0].values.join() === '10,4' && tm?.kind === 'treemap' && ar?.kind === 'area' && JSON.stringify(kv?.items) === '[["상대","가나"],["금액",12]]' && bd?.items.join() === 'A,B' && bd.highlight === 'B'
+    && tb.components[0].component === 'Tabs' && tb.components[0].labels.join() === 'A,B' && tb.components.slice(1).map((c) => c.text).join() === '**가**,나' && ac?.component === 'Accordion'
+    && kb?.columns[0].items.join() === 'x,y' && kb.columns[1].items.length === 0 && ca?.month === '2026-12' && /month/.test(caBad.error || '') && empties === 5
+    && /상대: 가나/.test(plain) && /할 일: x, y/.test(plain) && /2026-12-16 마감/.test(plain) && /A · B/.test(plain), JSON.stringify({ sc, hm, kv, kb, ca, caBad, empties, plain }));
+}
+
 // U2 (11-28 P1: workflow는 화면 요소가 아니라 workflow_draft 도구 → 지시문 어디에도 묶음 없음 · v6 U7a: 양식도 같음, 묻기 = ask_user 하나)
 const n0 = genuiNote({ viz: 'off' }), n1 = genuiNote({ viz: 'normal', photos: true }), n2 = genuiNote({ viz: 'more', photos: true }), n3 = genuiNote({ viz: 'normal', photos: false });
 log('U2 지시문 단계', /끔/.test(n0) && !/"bundle":"people"/.test(n0) && !/"bundle":"workflow"/.test(n0) && /보통/.test(n1) && /image_fetch\(\{url, page\}\)/.test(n1) && /"bundle":"people"/.test(n1) && /"bundle":"metrics"/.test(n1) && /"bundle":"chart"/.test(n1) && ![n0, n1, n2].some((n) => /"bundle":"form"/.test(n)) && /비밀번호·결제·인증번호/.test(n1) && /display="panel"/.test(n1)
@@ -112,6 +153,10 @@ const eLocal = await tryErr(() => media.fetchUrl('http://127.0.0.1:4310/api/medi
 const eFile = await tryErr(() => media.fetchUrl('file:///C:/Windows/win.ini'));
 log('U3 그림 판정·허용 폴더·내 PC 주소', /^m[0-9a-z]+$/.test(id1) && sniffImage(PNG) === 'png' && sniffImage(Buffer.from('<svg></svg>xxxxxxxx')) === null && eFake === 'NOT_IMAGE' && eOut === 'FILE_OUTSIDE' && eDot === 'FILE_OUTSIDE'
   && eLocal === 'INVALID_URL' && eFile === 'INVALID_URL', JSON.stringify({ id1, eFake, eOut, eDot, eLocal, eFile }));
+// U3b AVIF (v19 A8-3): 받는 형식(accept)에 든 avif를 판정·저장·보내기까지 앎
+const AVIF = Buffer.concat([Buffer.from([0, 0, 0, 0x1c]), Buffer.from('ftypavif'), Buffer.alloc(24)]);
+const idA = media.save(AVIF);
+log('U3b AVIF 저장', sniffImage(AVIF) === 'avif' && /^m[0-9a-z]+$/.test(idA) && fs.existsSync(path.join(DIR, 'media', idA + '.avif')) && sniffImage(Buffer.concat([Buffer.from([0, 0, 0, 0x1c]), Buffer.from('ftypmp42'), Buffer.alloc(24)])) === null, idA);
 const fakeRes = () => { const r = { status: 0, headers: {}, body: null, writeHead(s, h) { r.status = s; r.headers = h; }, end(b) { r.body = b; } }; return r; };
 const sendJson = (res, s, o) => { res.status = s; res.body = o; };
 const r1 = fakeRes(); await media.route({ method: 'GET' }, r1, new URL(`http://x/api/media/${id1}`), { sendJson });

@@ -1,10 +1,11 @@
 // 지우기 시험 (12-02 B3a·E1·B3b, docs/specs/next-build-v3.md 1절). 진짜 claude 없음: 가짜 claude(tests/fake-claude.mjs)
 // X1 대화 지우기 = 주인·사람만 (AI 머리·남·없는 것 거절)
 // X2 지운 뒤 그 대화 id가 데이터 폴더 어디에도 없음 (글·첨부·사진·승인·제안·엔진 세션 표·run 인자 파일) · 도는 승인 대기 중이어도 · 아티팩트는 남고 convId만 빠짐 · 다른 대화 그대로
+// X1r (v19 U8) 대화 이름 바꾸기 = PATCH /api/convs/:id {title}: 주인·사람만 · 60자 · 자동 제목이 안 덮음
 // X3 Automation 전용 대화 = 409 CONV_OWNED · 할당도 409
 // X4 Automation 지우기(E1) = 전용 대화도 지움 (만든 대화의 기록 글 말고는 id 어디에도 없음) · workflow 파일도 없음
 // X5 할당 (항목 메뉴·대화 머리 같은 API): 할당 없음 → agent → 다른 agent → 할당 없음 · 남의 agent 403
-// X6 agent 지우기(B3b): 개수(GET …/cascade) = 지우는 것 · 백업 한 번 · 대화·Automation(전용 대화)·아티팩트 · agent 폴더 = home\.deleted · 그 밖 어디에도 id 없음
+// X6 agent 지우기(B3b): 개수(GET …/cascade) = 지우는 것 · 백업 안 함 (12-14 매일·지우기 전 백업 없앰) · 대화·Automation(전용 대화)·아티팩트 · agent 폴더 = home\.deleted · 그 밖 어디에도 id 없음
 // 사용: node tests/run.mjs conv_delete_api   (PORT·TEST_DIR는 run.mjs가 줌)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -84,6 +85,19 @@ try {
   const x1c = await api('DELETE', '/api/convs/CONV-none', { as: ME }, H);
   const x1d = await api('DELETE', `/api/convs/${CA}`, { as: ME }, { ...H, 'x-agent-id': AG });
   log('X1 주인·사람만', x1a.status === 403 && x1b.status === 403 && x1c.status === 404 && x1d.status === 403 && (await msgs(CA)).status === 200, `${x1a.status} ${x1b.status} ${x1c.status} ${x1d.status}`);
+  {
+  // X1r (v19 U8) 대화 이름 바꾸기 = 주인·사람만 · 1~60자 · 직접 붙인 이름은 첫 말의 자동 제목이 덮지 않음
+  const rn = (id, body, h = H) => api('PATCH', `/api/convs/${id}`, body, h);
+  const r1 = [await rn(CK, { as: ME, title: '새 이름' }, {}), await rn(CK, { as: '@동료', title: '새 이름' }), await rn(CK, { as: ME, title: '새 이름' }, { ...H, 'x-agent-id': AG }), await rn(CK, { as: ME, title: '   ' }), await rn('CONV-none', { as: ME, title: '새 이름' })].map((x) => x.status);
+  const r2 = await rn(CK, { as: ME, title: '  ' + '가'.repeat(70) + '  ' });
+  const nc = (await api('POST', '/api/convs', { as: ME }, H)).body.conv, r3 = await rn(nc.id, { as: ME, title: '내가 붙인 이름' });
+  await api('POST', `/api/convs/${nc.id}/messages`, { as: ME, text: '첫 말은 제목이 되지 않음' }, H);
+  for (let i = 0; i < 40 && !((await msgs(nc.id)).body.messages || []).some((m) => m.authorType === 'agent'); i++) await sleep(250);
+  await sleep(600);
+  const afterR = (await msgs(nc.id)).body.conv;
+  log('X1r 대화 이름 바꾸기: 주인·사람만 · 빈 이름 400 · 60자 · 자동 제목이 안 덮음', r1.join() === '403,403,403,400,404' && r2.status === 200 && r2.body.conv?.title === '가'.repeat(60) && r3.status === 200 && afterR?.title === '내가 붙인 이름' && !('autoTitle' in afterR), `${r1.join()} ${r2.status} ${r2.body.conv?.title?.length} ${afterR?.title}`);
+  await api('DELETE', `/api/convs/${nc.id}`, { as: ME }, H);
+  }
 
   // X2 지움 → 어디에도 없음
   const x2 = await api('DELETE', `/api/convs/${CA}`, { as: ME }, H);
@@ -133,16 +147,16 @@ try {
   const localDir = path.join(DIR, 'local'); fs.mkdirSync(localDir, { recursive: true }); fs.writeFileSync(path.join(localDir, '자료.md'), '글');
   await api('POST', `/api/agents/${X.id}/work/ops`, { as: ME, op: 'copy', from: [{ local: path.join(localDir, '자료.md') }], to: '' }, H); // 기본 작업 폴더(agent 폴더 안 files)에 파일 하나 (12-02 F3)
   const cnt = (await api('GET', `/api/agents/${X.id}/cascade?${Q}`)).body, cntO = await api('GET', `/api/agents/${X.id}/cascade?as=${encodeURIComponent('@동료')}`);
-  const bk0 = fs.readdirSync(BACKUPS).filter((n) => /^\d{4}-/.test(n)).length;
+  const bkN = () => { try { return fs.readdirSync(BACKUPS).filter((n) => /^\d{4}-/.test(n)).length; } catch { return 0; } }, bk0 = bkN();
   const ids = [X.id, c1.id, c2.id, XU.id, XU.convId, art.id];
   const x6 = await api('DELETE', `/api/agents/${X.id}?${Q}`, { as: ME }, H);
   await sleep(1000);
-  const bk1 = fs.readdirSync(BACKUPS).filter((n) => /^\d{4}-/.test(n)).length;
+  const bk1 = bkN();
   const bin = fs.readdirSync(path.join(HOME, '.deleted')).filter((n) => n.startsWith('통째봇'));
   const x6hits = findIn(DIR, ids, [BACKUPS, path.join(HOME, '.deleted')]);
   const autosLeft = ((await api('GET', `/api/automations?${Q}`)).body.automations || []).filter((a) => a.agentId === X.id).length;
-  log('X6 agent 지우기 = 개수대로 · 백업 · 딸린 것 · 폴더 .deleted', cnt.convs === 2 && cnt.automations === 1 && cnt.artifacts === 1 && cnt.files === 1 && cntO.status === 404 && x6.status === 200
-    && bk1 >= bk0 + 1 && bin.length === 1 && fs.existsSync(path.join(HOME, '.deleted', bin[0], 'files', '자료.md')) && !x6hits.length && !autosLeft && (await msgs(c1.id)).status === 404,
+  log('X6 agent 지우기 = 개수대로 · 백업 없음 · 딸린 것 · 폴더 .deleted', cnt.convs === 2 && cnt.automations === 1 && cnt.artifacts === 1 && cnt.files === 1 && cntO.status === 404 && x6.status === 200
+    && bk1 === bk0 && bin.length === 1 && fs.existsSync(path.join(HOME, '.deleted', bin[0], 'files', '자료.md')) && !x6hits.length && !autosLeft && (await msgs(c1.id)).status === 404,
     `${JSON.stringify(cnt)} ${cntO.status} ${x6.status} 백업 ${bk0}→${bk1} 보관 ${bin} 남음 ${JSON.stringify(x6hits)}`);
 } catch (e) {
   log('ERROR', false, e.stack);

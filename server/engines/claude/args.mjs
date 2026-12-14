@@ -64,7 +64,11 @@ export function capsArgs(c, { appTools, port, memoryDir }) {
 // ---------- 켜기 칸 (12-02 R9, 번역기 options) ----------
 // 앱 설정 engineOpts.claude → claude 인자. 대화 세션(buildArgv)과 MCP 상태 조회(session.mjs probeArgv)가 이것 하나로 만듦 (세션·커넥터 목록이 같은 것을 봄)
 //   chrome = Claude in Chrome (--chrome: stream-json 세션에도 claude-in-chrome 커넥터가 붙음, 12-02 진짜 claude 확인. 브라우저 조작 승인은 기존 도구 승인 길 + 확장 프로그램의 사이트 허락)
-export const CLAUDE_OPTIONS = [{ key: 'chrome', label: 'Claude in Chrome' }];
+//   server = 그 칸이 켜지면 붙는 MCP 서버 이름 (mcp_status 이름 그대로): 능력 목록에서 그 서버 줄 대신 이 칸 줄 하나로 보임 (v19 U2, server/pluginlist.mjs)
+export const CLAUDE_OPTIONS = [{ key: 'chrome', label: 'Claude in Chrome', server: 'claude-in-chrome' }];
+// 서버 이름(mcp_status 이름 그대로) → 그 서버 통째 권한 규칙 이름 = Claude Code 도구 이름 머리 (원본 하나: session.mjs mcpToolName도 이것). 커넥터 끄기 = 이 규칙을 deny에 (v19 U2)
+//   3-0 확인: 영문·숫자·_·- 밖 글자는 _ · 계정 커넥터('claude.ai …')는 이어진 _ 를 하나로, 앞뒤 _ 를 뗌 ('claude.ai Higgsfield (2)' → mcp__claude_ai_Higgsfield_2)
+export const mcpRule = (server) => { const s = String(server), n = s.replace(/[^A-Za-z0-9_-]/g, '_'); return `mcp__${s.startsWith('claude.ai ') ? n.replace(/_+/g, '_').replace(/^_|_$/g, '') : n}`; };
 export const optionArgs = (eo) => (eo?.chrome === true ? ['--chrome'] : []);
 
 // ---------- 세션 실행 인자 ----------
@@ -74,15 +78,18 @@ export const optionArgs = (eo) => (eo?.chrome === true ? ['--chrome'] : []);
 export const sessionArgv = (args = [], mode) => ['-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose', '--replay-user-messages',
   '--permission-prompt-tool', 'stdio', ...(resolveMode(mode) ? ['--permission-mode', resolveMode(mode)] : []), ...args];
 
-// 공통 약속 start(opts) → { argv, env, skillsRoot, mcpNames }. sid = 새 세션 id 또는 이어 갈 id
-export function buildArgv(o, { sid, resumed, port }) {
+// 공통 약속 start(opts) → { argv, env, skillsRoot, mcpNames }. sid = 새 세션 id 또는 이어 갈 id · at = 그 세션의 이 답 글(uuid) 뒤를 잘라 이어 감 (C4 갈래, --resume-session-at: 새 세션 id, 옛 세션은 그대로)
+//   suggest = 턴 뒤 다음 말 추천 (C5, --prompt-suggestions true → prompt_suggestion 줄, -p + stream-json에서만)
+export function buildArgv(o, { sid, at, resumed, port }) {
   const c = capsArgs(o.caps, { appTools: !!o.appTools, port, memoryDir: o.memoryDir }); // caps 없으면 오류 (닫힌 쪽, session.mjs도 먼저 막음)
-  const args = ['--append-system-prompt', o.system || '', '--include-partial-messages', '--forward-subagent-text', ...c.args]; // 부분 답(stream_event) → text {delta}
+  const args = ['--append-system-prompt-file', o.caps.argFile('system', o.system || ''), '--include-partial-messages', '--forward-subagent-text', ...c.args]; // 부분 답(stream_event) → text {delta}
   // --forward-subagent-text (12-01 E, 2.1.333 확인): 하위 agent의 글·생각도 stream으로 (안 켜면 도구 호출·결과만). 채팅 옆 패널 Sub Agent 대화의 원본 = 이 stream 하나
   for (const d of o.addDirs || []) args.push('--add-dir', d);
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
   args.push(...optionArgs(o.engineOpts));
+  if (o.suggest) args.push('--prompt-suggestions', 'true');
   args.push(resumed ? '--resume' : '--session-id', sid);
+  if (resumed && at) args.push('--resume-session-at', at);
   return { argv: sessionArgv(args, o.mode), env: c.env, skillsRoot: c.skillsRoot, mcpNames: c.mcpNames };
 }

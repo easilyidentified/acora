@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnCodex, killTree, connect, handshake } from './bin.mjs';
-import { limitsOf } from './session.mjs';
+import { limitsOf, limitListOf } from './session.mjs';
 import { noteUsage, lastUsage } from '../engine.mjs';
 
 const TTL_STATIC = 10 * 60 * 1000, TTL_USAGE = 60 * 1000;
@@ -51,7 +51,7 @@ export function createCodexInfo({ dataDir = () => null } = {}) {
             statAt = Date.now(); saveModels(stat.models);
           }
           const rl = await soft(rpc.request('account/rateLimits/read', {})); // API 키 로그인이면 한도 없음 → null
-          const u = limitsOf(rl?.rateLimits); if (u) noteUsage('codex', u);
+          const u = limitsOf(rl?.rateLimits), ls = limitListOf(rl); if (u || ls.length) noteUsage('codex', { ...u, limits: ls });
         });
       } finally { busy = null; }
     })());

@@ -9,6 +9,7 @@
 // W7 작업 폴더 바꾸기 PATCH {folder}: 시스템 폴더·데이터 폴더 안·사용자 폴더·없는 폴더·상대 경로 400 · 사람만 · 바꾸면 목록이 그 폴더 · '' = 기본으로
 // W8 폴더 없음 = 조용히 기본 폴더로 안 바꿈: 목록 missing:true · 파일 409 · Agent·Bots 대화 = '작업 폴더를 찾을 수 없어요' · Automation 실행 = 실패 기록 · 예전에 넣은 시스템 폴더도 걸림
 // W9 일하는 중 작업 폴더 바꾸기 = 409 AGENT_BUSY (이름 바꾸기와 같은 규칙) · 끝나면 됨
+// W10 이상한 요청(?k= 바이트 다름·잘못된 Host)에도 서버가 안 꺼짐
 // 사용: node tests/run.mjs work_api   (PORT·TEST_DIR는 run.mjs가 줌)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -161,6 +162,13 @@ try {
   const after = await pf(MINE);
   log('W9 일하는 중 폴더 바꾸기 409 AGENT_BUSY · 같은 값은 통과 · 끝나면 됨', busy.status === 409 && busy.body.error === 'AGENT_BUSY' && busy.body.reason === '일하는 중에는 작업 폴더를 바꿀 수 없어요.' && sameBusy.status === 200 && after.status === 200 && after.body.agent.folder === path.resolve(MINE),
     JSON.stringify({ busy: busy.body, same: sameBusy.status, after: after.status }));
+
+  // W10 이상한 요청 하나로 서버가 꺼지지 않음 (점검 G1): ?k= 글자 64개·바이트 128 · 잘못된 Host · 그 뒤에도 답함
+  const { default: http } = await import('node:http');
+  const rawGet = (p, host) => new Promise((res) => { const rq = http.request({ host: '127.0.0.1', port: PORT, path: p, headers: { Host: host } }, (r) => { r.resume(); r.on('end', () => res(r.statusCode)); }); rq.on('error', () => res(0)); rq.end(); });
+  const kBad = await rawGet(`/api/dashboards/a/raw?k=${encodeURIComponent('é'.repeat(64))}`, `127.0.0.1:${PORT}`), hBad = await rawGet('/', '[');
+  const alive = await api('GET', `/api/projects/${AW}?${Q}`);
+  log('W10 이상한 k·Host = 거절, 서버 살아 있음', kBad === 401 && hBad >= 400 && alive.status === 200, JSON.stringify({ kBad, hBad, alive: alive.status }));
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {

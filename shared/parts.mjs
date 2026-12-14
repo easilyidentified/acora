@@ -4,6 +4,7 @@
 // 새 종류가 생기면 이 칸들만 채운다 (종류별 전용 통로를 따로 만들지 않음)
 // 상한은 사용자 쪽 제한이 아니라 이상한 요청만 막는 안전선 (11-28: 인용 길이 상한 없음)
 import { cleanPlan } from './plan.mjs';
+import { t } from './i18n/index.mjs';
 
 export const PARTS_MAX = 20; // 글 하나에 붙는 조각 수
 export const PART_BYTES_MAX = 256 * 1024; // 조각 하나 (workflow 그림 포함)
@@ -15,12 +16,18 @@ const str = (v, n) => (typeof v === 'string' && v.trim() && v.length <= n ? v.tr
 const opt = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 const base = (p) => p.split(/[\\/]/).pop();
 
+// 파일·사진 조각의 경로 = 절대 경로만 (v19 A7: 조각 = 원본 경로, 엔진이 그 경로로 읽음). C:\x · C:/x · \\서버\x · /x. 있는 파일인지는 서버가 보낼 때 봄 (workspace.mjs partsReady)
+const ABS = /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/]|\/)/;
+const absPath = (v) => { const s = str(v, 1000); return s && ABS.test(s) ? s : null; };
+
 // 종류별 검사: 고친 조각 | null (거절)
 export const KINDS = {
-  file: (p) => { const path = str(p.path, 1000); return path && { type: 'file', path, name: opt(p.name, 200) || base(path) }; },
-  image: (p) => { const path = str(p.path, 1000); return path && { type: 'image', path, name: opt(p.name, 200) || base(path), ...(MEDIA_ID.test(p.media || '') ? { media: p.media } : {}) }; },
-  workflow: (p) => { const plan = cleanPlan(p.plan); return plan && { type: 'workflow', title: opt(p.title, 120) || '이름 없는 workflow', plan }; },
+  file: (p) => { const path = absPath(p.path); return path && { type: 'file', path, name: opt(p.name, 200) || base(path) }; },
+  image: (p) => { const path = absPath(p.path); return path && { type: 'image', path, name: opt(p.name, 200) || base(path), ...(MEDIA_ID.test(p.media || '') ? { media: p.media } : {}) }; },
+  workflow: (p) => { const plan = cleanPlan(p.plan); return plan && { type: 'workflow', title: opt(p.title, 120) || '이름 없는 워크플로', plan }; },
   // 인용 (A2): 다른 대화·화면에서 가져온 글 + 어디서 왔는지(source). 길이 상한은 조각 크기 안전선(PART_BYTES_MAX)만
+  // skill (v19 U2): 입력칸 + 메뉴에서 고른 skill 이름. 이 글에 그 skill을 쓰라는 뜻 (내용은 엔진이 자기 skill 목록에서 읽음)
+  skill: (p) => { const name = str(p.name, 120); return name && /^[^\s<>"]+$/.test(name) ? { type: 'skill', name } : null; },
   quote: (p) => { const text = str(p.text, PART_BYTES_MAX); return text && { type: 'quote', text, ...(opt(p.source, 120) ? { source: opt(p.source, 120) } : {}) }; },
 };
 
@@ -40,7 +47,7 @@ export function checkParts(raw) {
 }
 
 // 글이 비었을 때 제목·미리보기에 쓸 한 줄
-export const partsLabel = (parts) => parts.map((p) => (p.type === 'workflow' ? `workflow: ${p.title}` : p.type === 'quote' ? `인용: ${p.source || p.text.slice(0, 40)}` : p.name)).join(', ');
+export const partsLabel = (parts) => parts.map((p) => (p.type === 'workflow' ? `${t('term.workflow')}: ${p.title}` : p.type === 'quote' ? `인용: ${p.source || p.text.slice(0, 40)}` : p.type === 'skill' ? `${t('term.skill')}: ${p.name}` : p.name)).join(', ');
 
 // 복사 칸: 클립보드 글 = 표시가 붙은 JSON (다른 앱에 붙이면 그냥 글). 읽을 때 같은 검사를 다시 거침
 export const partToClip = (part) => JSON.stringify({ acora: 'part', v: 1, part });
@@ -53,8 +60,8 @@ export const msgParts = (msg) => (msg?.parts?.length ? { text: msg.text, parts: 
 // 첨부 바이트 주소 (v10 D3): 그 글의 i번째 file·image 조각 경로만 내어 줌 (서버 workspace.mjs GET /api/convs/:id/parts/file)
 export const partFileUrl = (convId, msgId, i, as) => `/api/convs/${encodeURIComponent(convId)}/parts/file?as=${encodeURIComponent(as)}&msg=${encodeURIComponent(msgId)}&i=${i}`;
 
-// 보내기 전 칩 (v11): 그 대화 작업 폴더 안 경로만 (서버가 검사)
-export const draftFileUrl = (convId, p, as) => `/api/convs/${encodeURIComponent(convId)}/parts/file?as=${encodeURIComponent(as)}&path=${encodeURIComponent(p)}`;
+// 보내기 전 칩 (v11 → v19 A7): 경로로 내어 주는 주소 하나. 서버가 허용 범위를 봄 = 그 사람의 대화 조각·입력 임시 저장 조각에 있는 경로 + 그 사람 agent 작업 폴더 안 (그 밖 403)
+export const draftFileUrl = (p, as) => `/api/parts/file?as=${encodeURIComponent(as)}&path=${encodeURIComponent(p)}`;
 
 // 옛 글 읽기: 11-27 입력칸이 글 끝에 붙이던 "첨부:\n- 경로" → 파일 조각 (화면이 같은 미리보기로 그림)
 export function legacyAttachments(text) {

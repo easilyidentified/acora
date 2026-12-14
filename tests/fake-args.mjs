@@ -9,6 +9,8 @@ MCP_ARGS.automation_create_str = { ...MCP_ARGS.automation_create, title: '문자
 MCP_ARGS.automation_create_badwhen = { ...MCP_ARGS.automation_create, when: { mode: 'daily', at: '08:00' } };
 MCP_ARGS.automation_create_unknown = { name: '옛 인자', flow: { steps: ['a'] } };
 export const MCP_TOOL = { automation_create_str: 'automation_create', automation_create_badwhen: 'automation_create', automation_create_unknown: 'automation_create' };
+// v19 U1: 안내서의 능력 절 (코드 원본에서 만든 글)
+MCP_ARGS.app_help_caps = { topic: '커넥터' }; MCP_TOOL.app_help_caps = 'app_help';
 // P2 앱 도구: 질문 카드(ask_user, 내장 AskUserQuestion과 같은 질문) · 할 일(todo_set)
 MCP_ARGS.ask_user = { questions: TOOLS.AskUserQuestion.questions };
 // v6 U7a·U7h: 양식 질문 · 칸 7개(형식 오류) · 기다릴 분(wait)

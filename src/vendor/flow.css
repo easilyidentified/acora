@@ -1,0 +1,28 @@
+/* React Flow 덮기 (12-14 T8): 캔버스 편집기(Plan.jsx Editor = [data-flow])의 React Flow 안쪽 class만. 우리 요소 모양은 Tailwind (각 jsx)
+   React Flow 기본 CSS가 층 밖이라 이것도 층 밖 */
+[data-flow] {
+  --xy-background-color: transparent; /* 바탕 = 편집기 상자 색 (보기 전용 칸은 감싼 tint 상자) */--xy-background-pattern-dots-color: var(--a-off);
+  --xy-edge-stroke: var(--a-faint); --xy-edge-stroke-selected: var(--a-text); --xy-edge-stroke-width: 1.6;
+  --xy-edge-label-background-color: var(--a-box); --xy-edge-label-color: var(--a-sub);
+  --xy-selection-background-color: color-mix(in srgb, var(--a-text) 6%, transparent); --xy-selection-border: 1px solid color-mix(in srgb, var(--a-text) 30%, transparent);
+  --xy-node-border-radius: var(--r-card);
+}
+/* 대화 글 크기([data-msgs] zoom = --msg-scale, 테마 조절) 안에 놓인 캔버스는 제 배율로 되돌림: 캔버스는 화면 좌표로 자리를 잼 (선 끝·잇는 점·메뉴·고르기 창)
+   → zoom 안에서는 배율만큼 어긋남. 캔버스 글자 크기는 캔버스의 확대·축소가 맡음 (12-04) */
+[data-msgs] [data-flow] { zoom: calc(1 / var(--msg-scale, 1)); }
+[data-flow] :is(.react-flow__node-plan, .react-flow__node-start, .react-flow__node-memo) { padding: 0; border: 0; background: transparent; box-shadow: none; }
+/* 출구 점 (S2 U2, 시안 IconNode): 11px 흰 원 + 1.5 옅은 테 · 노드를 가리킬 때만 · 점을 가리키면 2px 글색 · 입구 점은 안 보임 (자리만, 놓기 = 노드 몸통·connectionRadius) */
+[data-flow] .react-flow__handle { width: 11px; height: 11px; min-width: 0; min-height: 0; background: var(--a-box); border: 0; box-shadow: 0 0 0 1.5px var(--a-faint); opacity: 0; transition: opacity var(--d-snap) var(--ease-snap), box-shadow var(--d-snap) var(--ease-snap); }
+[data-flow] .react-flow__node:hover .react-flow__handle-right, [data-flow] .react-flow__handle.connectingfrom { opacity: 1; }
+[data-flow] .react-flow__handle:hover { box-shadow: 0 0 0 2px var(--a-text); }
+[data-flow] .react-flow__handle-left, [data-flow][data-ro] .react-flow__handle { opacity: 0 !important; pointer-events: none; }
+[data-flow] .react-flow__handle-right::after { content: ''; position: absolute; top: -14px; bottom: -14px; left: 50%; right: -18px; border-radius: 12px; } /* 출구만 넓게 (입구는 connectionRadius + 노드 몸통) */
+[data-flow] .react-flow__edge.selected .react-flow__edge-path, [data-flow] .react-flow__edge:hover .react-flow__edge-path { stroke-width: 2.2; }
+[data-flow] .react-flow__edge:hover .react-flow__edge-path { stroke: var(--a-sub); }
+[data-flow] .react-flow__edge.selected .react-flow__edge-path { stroke: var(--a-text); }
+[data-flow] .react-flow__edgelabel-renderer { z-index: 1005; } /* 꺾는 점·+ 가 고른 화살표(위로 올라옴) 위에 */
+[data-flow] .react-flow__panel { margin: 12px; }
+/* Space 누른 동안 = 화면 이동만 (노드·화살표·잇는 점·+ 안 눌림, 손 모양) */
+[data-plan-space] :is(.react-flow__node, .react-flow__edge, .react-flow__handle), [data-plan-space] .react-flow__edgelabel-renderer * { pointer-events: none !important; }
+[data-plan-space] .react-flow__pane { cursor: grab !important; }
+[data-plan-space] .react-flow__pane.dragging { cursor: grabbing !important; }

@@ -13,7 +13,7 @@
 // API (바꾸기·불러오기는 사람 전용 + 바탕화면 앱만, 앱 요청 거절)
 //   GET  /api/plugins                       → { ok, plugins:[{name, version, description, source, enabled, mcp, skills, skipped, addedAt}], mcp:[{name, type, target, plugin, enabled}](전에 추가한 것), skills:[{name, dir, description, plugin, enabled}] }
 //   GET  /api/plugins/inuse[?fresh=1]         → { ok, engines:[{id, label, installed, account, error, checkedAt, checking}], items, plugins }  '사용 중' 한 벌 = 엔진마다 읽은 것 + 위 목록 (server/pluginlist.mjs mergeInUse)
-//   GET  /api/plugins/browse?q=&kind=all|connector|skill&limit=&fresh=1 → { ok, items, total, refreshing }  '둘러보기' = 엔진 마켓(번역기 catalog) + 공식 MCP 레지스트리(server/mcpregistry.mjs, 알려 주기만) + 추천 커넥터(shared/connectors.json), 이미 쓰는 것은 뺌 (server/pluginlist.mjs browseList)
+//   GET  /api/plugins/browse?q=&kind=all|connector|skill&limit=&fresh=1 → { ok, items, total, refreshing, error(목록을 못 받은 이유 한 줄, 없으면 '') }  '둘러보기' = 엔진 마켓(번역기 catalog) + 공식 MCP 레지스트리(server/mcpregistry.mjs, 알려 주기만) + 추천 커넥터(shared/connectors.json), 이미 쓰는 것은 뺌 (server/pluginlist.mjs browseList)
 //   POST /api/plugins/preview {source}      → { ok, token, items:[{name, version, description, mcp:[{name,type,target}], skills:[{name,description}], skipped, remote?, error?}] } (10분 기억)
 //   POST /api/plugins/contents {key 'cat:<엔진>:<이름@마켓>'} → { ok, item }  둘러보기 플러그인 안에 든 것 (자세히 보기): 출처를 받아 미리 보기와 같은 요약. 10분 안에 [추가]하면 다시 받지 않음
 //   POST /api/plugins/action {action, …}    → { ok }
@@ -190,7 +190,8 @@ const writeTree = (files, from, to) => { const pre = from ? from + '/' : ''; for
 // ---------- 모듈 ----------
 // engines() = 등록된 번역기들 (server.mjs가 넘김. 이 파일은 엔진 연결층을 들이지 않음: 번역기가 inspectPlugin을 씀)
 // fetchGh = GitHub에서만 받기 (둘러보기 추가·마켓 안 다른 저장소. 시험은 가짜)
-export function createPlugins({ dataDir, caps, engines = () => [], sources = () => [], fetchGh = fetchGithubOnly, registry = createRegistry({ dataDir }) }) {
+// engineOpts() = 엔진 켜기 칸 값 전부 {<엔진>: {<칸>: true}} · setOption(엔진, 칸, on) = 그 값을 바꾸는 한 곳 (workspace.setEngineOpts, 설정 화면과 같은 값) · onChange() = 능력이 바뀜 → 쉬는 세션 다시 띄움 (workspace.capsChanged, v19 U2)
+export function createPlugins({ dataDir, caps, engines = () => [], sources = () => [], fetchGh = fetchGithubOnly, registry = createRegistry({ dataDir }), engineOpts = async () => ({}), setOption = null, onChange = () => {} }) {
   const actFile = path.join(dataDir, 'plugins_activity.json');
   const pluginsDir = path.join(caps.dir, 'plugins');
   const previews = new Map(); // token → { files, items, source, at }
@@ -216,20 +217,21 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
 
   // '사용 중' 한 벌. 엔진 하나가 실패해도 나머지는 보임 (그 엔진 줄에 오류 한 줄)
   async function inUse({ fresh = false } = {}) {
+    const eo = await engineOpts();
     const engs = await Promise.all(engines().map(async (e) => {
-      const installed = !!e.installed(), base = { id: e.id, label: e.short || e.label, installed, account: e.account || null, mcpManage: e.mcpManage || null, caps: installed ? e.capabilities() : {}, inv: null };
+      const installed = !!e.installed(), base = { id: e.id, label: e.short || e.label, installed, account: e.account || null, mcpManage: e.mcpManage || null, caps: installed ? e.capabilities() : {}, inv: null, options: e.options || [], opts: eo?.[e.id] || {}, rule: e.mcpRule };
       if (!installed) return base;
-      try { return { ...base, inv: await e.inventory({ fresh }) }; } catch (err) { return { ...base, error: String(err.reason || err.message).slice(0, 200) }; }
+      try { const inv = await e.inventory({ fresh }); return { ...base, inv, error: inv.error || '' }; } catch (err) { return { ...base, error: String(err.reason || err.message).slice(0, 200) }; }
     }));
     const acora = list();
-    return mergeInUse({ acora, engines: engs, updates: updatesOf(acora.plugins, await catalogs()), curated: CURATED, links: caps.links() });
+    return mergeInUse({ acora, engines: engs, updates: updatesOf(acora.plugins, await catalogs()), curated: CURATED, links: caps.links(), off: caps.serverOff });
   }
   // 화면이 '사용 중'과 '둘러보기'를 같이 읽을 때 엔진 명령을 두 번 돌리지 않게 잠깐 기억 (바꾸면 지움)
   let memo = null;
   const inUseOnce = (opts) => (memo = { at: Date.now(), p: inUse(opts) }).p;
   const inUseRecent = () => (memo && Date.now() - memo.at < 3000 ? memo.p : inUseOnce());
   // 목록들 = 엔진 마켓(번역기 catalog = 마지막으로 받은 것, 낡았으면 뒤에서 새로) + 그 밖의 목록 출처(sources)
-  const catOf = async (e, fresh = false) => ({ engine: { id: e.id, label: e.short || e.label }, ...(await e.catalog({ fresh }).catch(() => ({ items: [], refreshing: false }))) });
+  const catOf = async (e, fresh = false) => ({ engine: { id: e.id, label: e.short || e.label }, ...(await e.catalog({ fresh }).catch((err) => ({ items: [], refreshing: false, error: String(err.reason || err.message).slice(0, 200) }))) }); // 못 읽음 = 오류 한 줄 (빈 목록으로 숨기지 않음, v19 U5)
   const listers = () => [...engines().filter((e) => e.installed()), ...sources()];
   const catalogs = (fresh = false) => Promise.all(listers().map((e) => catOf(e, fresh)));
   // 목록 출처 하나에서 넣은 것: Map(목록 id → {name, update}) = Community 화면의 [설치됨]·[업데이트]. 판정은 '사용 중'과 같은 updatesOf
@@ -244,7 +246,8 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
   }
   async function browse({ q = '', kind = 'all', limit = 12, fresh = false } = {}) {
     const [cats, inuse] = await Promise.all([catalogs(fresh), inUseRecent()]), reg = registry.list({ fresh });
-    return { ...browseList({ catalogs: cats, registry: reg.items, curated: CURATED, inuse, q, kind, limit }), refreshing: reg.refreshing || cats.some((c) => c.refreshing) };
+    const errors = [...cats.filter((c) => c.error).map((c) => `${c.engine.label}: ${c.error}`), ...(reg.error ? [`MCP Registry: ${reg.error}`] : [])];
+    return { ...browseList({ catalogs: cats, registry: reg.items, curated: CURATED, inuse, q, kind, limit }), refreshing: reg.refreshing || cats.some((c) => c.refreshing), error: errors.join(' · ') };
   }
   // 둘러보기의 플러그인 하나 받아 보기: 목록에 적힌 출처가 GitHub일 때만, 받는 길은 미리 보기와 같음. 같은 판을 10분 안에 다시 찾으면 받은 것을 씀 (자세히 보기 → [추가])
   const catSeen = new Map(); // '<엔진>:<id>' → { token, name, rev }
@@ -301,7 +304,6 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
     const item = { name: it.name, version: it.version, description: it.description, source, enabled: prev ? prev.enabled !== false : true,
       mcp: Object.entries(mcpFile()).filter(([, s]) => s.plugin === it.name).map(([n]) => n), skills: it.skills.map((s) => s.dir), skipped: { ...it.skipped, ...(it.mcp.length ? { mcp: it.mcp.length } : {}) }, addedAt: new Date().toISOString(), ...(catalog ? { catalog } : {}) };
     savePlugins([...plugins.filter((p) => p.name !== it.name), item]);
-    caps.syncSkills();
     return item;
   }
   function remove(name) {
@@ -311,7 +313,6 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
     for (const s of p.skills || []) if (relOk(s)) fs.rmSync(path.join(caps.skillsDir, s), { recursive: true, force: true });
     fs.rmSync(path.join(pluginsDir, name), { recursive: true, force: true });
     savePlugins(plugins.filter((x) => x.name !== name));
-    caps.syncSkills();
   }
   // 전에 Acora에서 추가한 MCP 지우기 (플러그인에서 들어온 것이면 그 플러그인의 mcp 목록에서도 뺌)
   function removeMcp(name) {
@@ -327,12 +328,14 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
     }
     const e = engines().find((x) => x.id === t?.target);
     if (!e || typeof t.kind !== 'string' || typeof t.id !== 'string' || t.id.length > 200) throw fail(400, 'INVALID_TARGET');
+    // 커넥터 = 그 서버 통째 금지 규칙 (엔진 자체 설정은 안 바꿈) · 켜기 칸 = 앱 설정 engineOpts (설정 화면 스위치와 같은 값) — v19 U2
+    if (t.kind === 'connector') { const rule = (e.mcpRule || ((s) => `mcp__${s}`))(t.id); return () => caps.setServerOff(rule, !on); }
+    if (t.kind === 'option') { if (!setOption || !(e.options || []).some((o) => o.key === t.id)) throw fail(400, 'INVALID_TARGET'); return () => setOption(e.id, t.id, on); }
     return () => e.setEnabled(t.kind, t.id, on);
   }
   function toggle(name, on) {
     const plugins = caps.plugins(); if (!plugins.some((x) => x.name === name)) throw fail(404, 'PLUGIN_NOT_FOUND');
     savePlugins(plugins.map((x) => (x.name === name ? { ...x, enabled: on } : x)));
-    caps.syncSkills();
   }
 
   // 요청 → 할 일 (검사 실패는 400, 아무것도 안 바꿈)
@@ -403,10 +406,24 @@ export function createPlugins({ dataDir, caps, engines = () => [], sources = () 
       const { target, run } = await act(b);
       try { await enqueue(run); } catch (e) { addAct({ action: b.action, target, ok: false, error: e.reason || e.message }); throw e; }
       memo = null; // 바꾸는 사이에 읽은 '사용 중'은 버림
+      caps.touch(); onChange(); // 능력 묶음이 바뀜 → 지문이 달라져 쉬는 세션은 바로, 일하는 세션은 답 뒤에 다시 뜸 (v19 U2, 길 하나)
       addAct({ action: b.action, target, ok: true });
       sendJson(res, 200, { ok: true }); return true;
     }
     return false;
   }
-  return { route, list, inUse, browse, act, catalogPreview, installedFrom, peek };
+  // 안내서의 능력 절 (v19 U1): 손으로 쓰지 않고 '사용 중' 목록(화면과 같은 원본)에서 만듦 → app_help가 붙임
+  async function help() {
+    const u = await inUseRecent(), eng = (it) => u.engines.find((e) => e.id === it.engines[0])?.label || it.engines[0];
+    const st = (it) => (!it.on ? '꺼짐' : it.status === 'auth' ? '켜짐 · 로그인 필요' : it.status === 'failed' ? '켜짐 · 연결 안 됨' : '켜짐');
+    const opts = u.items.filter((x) => x.origin === 'option'), conns = u.items.filter((x) => x.kind === 'connector' && x.origin !== 'option'), skills = u.items.filter((x) => x.kind === 'skill' && x.on);
+    return ['## 커넥터 · 능력 켜기',
+      '- 켜고 끄는 곳 (같은 값): 입력칸 + 메뉴의 Connectors 줄 스위치 · 왼쪽 Plugins 화면 줄 스위치' + (opts.length ? ` · ${opts.map((o) => o.name).join('·')}은 설정 > AI 엔진에도 같은 스위치` : ''),
+      '- 바꾸면: 쉬는 대화는 바로, 일하는 대화는 그 답이 끝난 뒤 다음 말부터 (대화 맥락은 이어짐). 꺼진 것은 그 대화의 도구 목록에 없음',
+      ...opts.map((o) => `- ${o.name} (${eng(o)} 켜기 칸): ${st(o)}`),
+      `- 커넥터 ${conns.length}개${conns.length ? ': ' + conns.slice(0, 60).map((c) => `${c.name} (${st(c)})`).join(' · ') : ''}`,
+      `- skill ${skills.length}개${skills.length ? ': ' + skills.slice(0, 80).map((s) => s.name).join(' · ') : ''} (입력칸 + 메뉴에서 누르면 입력칸에 칩으로 붙음)`,
+      '- 계정 커넥터 추가·로그인 = 입력칸 + 메뉴 [계정에서 추가] (claude.ai가 기본 브라우저로 열림). 앱 밖에서 바꾼 것은 새 대화부터'].join('\n');
+  }
+  return { route, list, inUse, browse, act, catalogPreview, installedFrom, peek, help };
 }

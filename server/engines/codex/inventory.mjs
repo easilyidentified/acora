@@ -96,7 +96,7 @@ export function createCodexInventory({ dataDir = () => null } = {}) {
     const owner = new Map(ps.flatMap((p) => p.mcp.map((s) => [s.name, p])));
     const mcp = (st.servers || []).map((m) => ({ ...m, server: m.name, origin: owner.has(m.name) ? `plugin:${owner.get(m.name).id}` : 'user' }));
     for (const p of ps) for (const s of p.mcp) if (!mcp.some((m) => m.name === s.name)) mcp.push({ ...s, status: 'unknown', origin: `plugin:${p.id}` }); // 확인 전 · 꺼진 플러그인
-    return { plugins: ps, mcp, skills: [...personal, ...read.flatMap((r) => r.skills)], connectors: [], checkedAt: st.at, checking: st.running };
+    return { plugins: ps, mcp, skills: [...personal, ...read.flatMap((r) => r.skills)], connectors: [], checkedAt: st.at, checking: st.running, error: st.error || '' }; // error = 연결 상태 확인이 실패한 이유 (목록은 마지막 결과 그대로)
   }
   async function setEnabled(kind, id, on) {
     if (kind !== 'plugin' || !PLUGIN_ID.test(String(id))) throw fail(400, 'UNSUPPORTED_ITEM', t('codexInventory.err.cannotToggle'));
@@ -114,6 +114,6 @@ export function createCodexInventory({ dataDir = () => null } = {}) {
   }
   const cat = lastResult({ file: fileOf('catalog.json'), ttl: CAT_TTL, tag: '[codex] plugin list --available', valid: (j) => Array.isArray(j.items), fallback: { items: [] }, // 실패 = 빈 목록으로 두고 하루 뒤 다시
     fetch: async () => { const j = lastJson(await cli(['plugin', 'list', '--available', '--json'], 60_000)); if (!Array.isArray(j?.available)) throw new Error('목록 형식 오류'); return { items: readCatalog(j.available) }; } });
-  const catalog = async (o) => { const c = cat(o); return { items: c.items || [], at: c.at, refreshing: c.running }; };
+  const catalog = async (o) => { const c = cat(o); return { items: c.items || [], at: c.at, refreshing: c.running, error: c.error || '' }; };
   return { inventory, setEnabled, catalog, noteMcpStatus };
 }

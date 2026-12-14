@@ -3,11 +3,11 @@
 // - 칸 1~FORM_FIELDS_MAX개: 넘으면 오류 (말없이 자르지 않음 → AI가 같은 턴에서 고침)
 // - AI가 쓴 글(제목·칸 이름·보기·안내·버튼·기본값)은 자르지 않음, 화면이 줄바꿈 (12-06). 글자 상한은 주인이 채운 답에만
 // - long = 긴 글 칸 (마크다운 글 하나, 표도 그대로 글). 답도 글
-// - 비밀번호·결제·카드·계좌·인증번호 입력은 만들 수 없음 (피싱 막기, docs/specs/generative-ui-v0.md 8절)
-export const FORM_TYPES = ['text', 'long', 'number', 'choice', 'multi', 'check'];
+// - 낱말 검사 없음 (v19 A5: '결제일' 같은 보통 칸까지 막던 것). 비밀값을 받는 모양 = 가린 입력칸(TextField variant obscured)만 금지 (src/genui/expand.js), 본 방어 = AI 안내 글·모델 판단
+// date·link·file·image (노드 v2 N1) = workflow 빈칸 형식과 원본 하나 (shared/plan.mjs blank.format). 값은 글 (날짜 YYYY-MM-DD · 주소 · 파일 경로)
+export const FORM_TYPES = ['text', 'long', 'number', 'choice', 'multi', 'check', 'date', 'link', 'file', 'image'];
 export const FORM_FIELDS_MAX = 6, FORM_OPTIONS_MAX = 12;
 const LONG_MAX = 20000, TEXT_MAX = 2000;
-export const PHISHING_RE = /비밀\s*번호|패스워드|password|passcode|\bpin\b|카드\s*번호|card\s*number|cvc|cvv|유효\s*기간|결제|계좌|인증\s*번호|otp|주민(등록)?\s*번호|보안\s*코드|security\s*code/i;
 export const PHISHING_ERR = '비밀번호·결제·인증 입력은 만들 수 없어요';
 const KEY = /^[a-z][\w]{0,30}$/i;
 const str = (v) => String(v ?? '');
@@ -45,12 +45,10 @@ export function checkForm(raw) {
       if (x.options.length > FORM_OPTIONS_MAX) return { error: `양식 칸 ${i + 1}(${x.label}): 보기는 ${FORM_OPTIONS_MAX}개까지` };
     }
     if (f.placeholder) x.placeholder = str(f.placeholder);
-    if (PHISHING_RE.test([x.label, x.placeholder, ...(x.options || []).map((o) => o.label)].filter(Boolean).join(' '))) return { error: PHISHING_ERR };
     if (f.value != null) x.value = valueOf(x, f.value, true);
     fields.push(x);
   }
   const title = str(raw.title).trim(), submit = str(raw.submit).trim();
-  if (PHISHING_RE.test(title)) return { error: PHISHING_ERR };
   return { form: { ...(title ? { title } : {}), fields, ...(submit ? { submit } : {}) } };
 }
 // 칸 기본값 (화면 양식 처음 값)

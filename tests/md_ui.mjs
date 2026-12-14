@@ -33,7 +33,7 @@ await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: 
 const pane = `[data-pane="conv:${conv.id}"]`;
 await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MD1', authorType: 'agent', author: 'AI', text: ${JSON.stringify(TEXT)}, steps: [] } } })); true`);
-const msg = `${pane} [data-msg="MD1"] .cm-md`;
+const msg = `${pane} [data-msg="MD1"] [data-k~=cm-md]`;
 r.글표시 = !!(await until(`!!document.querySelector('${msg}')`));
 const md = await ev(`(() => { const m = document.querySelector('${msg}'); return { dels: [...m.querySelectorAll('del')].map((e) => e.textContent), us: [...m.querySelectorAll('u')].map((e) => e.textContent), strongU: !!m.querySelector('strong u'), text: m.textContent, b: !!m.querySelector('b') }; })()`);
 r.물결하나_글자 = md.text.includes('10~20분') && !md.dels.includes('20분') && !md.dels.some((d) => d.includes('20'));
@@ -45,7 +45,7 @@ await ev(`window.__clip = null; navigator.clipboard.writeText = async (t) => { w
 r.복사단추 = await ev(`document.querySelectorAll('${msg} [data-code-block] [data-code-copy]').length === 1`);
 await click(`${msg} [data-code-copy]`);
 r.복사됨 = (await until(`window.__clip`, 3000)) === 'const a = 1;\nconsole.log(a);';
-r.복사표시 = !!(await until(`document.querySelector('${msg} [data-code-copy]')?.title === '복사함'`, 2000));
+r.복사표시 = !!(await until(`document.querySelector('${msg} [data-code-copy]')?.getAttribute('aria-label') === '복사함'`, 2000));
 await shot('md_1.png');
 
 ws.close();

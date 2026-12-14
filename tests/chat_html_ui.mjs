@@ -7,7 +7,7 @@
 // 필요한 시험 고리 (AgentWorkspace ConvPane): localStorage 'acora.test' === '1' 일 때만
 //   window 'acora:test-msg' {convId, msg} → 그 대화 목록 끝에 msg를 붙임 (진짜 claude 없이 AI 글을 넣음)
 //   window 'acora:test-live' {convId, working?, steps?, partial?} → 진행 중 한 줄·흘려보내는 부분 답 (SSE CONV_UPDATED·CONV_DELTA 흉내)
-// + 9 흘려보내기·과정 표시(진행 중 한 줄 → 끝나면 "단계 N개" 접힌 줄) · 10 왼쪽 패널 순서 agent → 최근 대화 (Pinned는 11-28 제거)
+// + 9 흘려보내기·과정 표시(진행 중 = 단계 목록 펼침 + 지금 하는 일 한 줄 → 끝나면 "N단계 마침" 접힌 줄, 12-13 T4b 시안) · 10 왼쪽 패널 순서 agent → 최근 대화 (Pinned는 11-28 제거)
 import fs from 'node:fs';
 import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`, SHOTS = process.env.SHOTS;
@@ -63,10 +63,10 @@ const msg = `${pane} [data-msg="MT1"]`;
 r.글표시 = !!(await until(`!!document.querySelector('${msg}')`));
 
 // 1. 아티팩트 = 격리 iframe (sandbox allow-scripts만, srcdoc에 CSP)
-r.iframe = await until(`(() => { const f = document.querySelector('${msg} .cm-art-frame'); return !!f && f.getAttribute('sandbox') === 'allow-scripts'; })()`);
-r.sameOrigin없음 = await ev(`!document.querySelector('${msg} .cm-art-frame').getAttribute('sandbox').includes('allow-same-origin')`);
-r.CSP = await ev(`(() => { const s = document.querySelector('${msg} .cm-art-frame').getAttribute('srcdoc'); return s.includes('Content-Security-Policy') && s.includes("connect-src https://fonts.gstatic.com") && s.includes('https://cdnjs.cloudflare.com') && s.includes(location.origin + '/lib/'); })()`);
-r.제목 = await ev(`document.querySelector('${msg} .cm-art-title')?.textContent === ${JSON.stringify(TITLE)}`);
+r.iframe = await until(`(() => { const f = document.querySelector('${msg} [data-k~=cm-art-frame]'); return !!f && f.getAttribute('sandbox') === 'allow-scripts'; })()`);
+r.sameOrigin없음 = await ev(`!document.querySelector('${msg} [data-k~=cm-art-frame]').getAttribute('sandbox').includes('allow-same-origin')`);
+r.CSP = await ev(`(() => { const s = document.querySelector('${msg} [data-k~=cm-art-frame]').getAttribute('srcdoc'); return s.includes('Content-Security-Policy') && s.includes("connect-src https://fonts.gstatic.com") && s.includes('https://cdnjs.cloudflare.com') && s.includes(location.origin + '/lib/'); })()`);
+r.제목 = await ev(`document.querySelector('${msg} [data-k~=cm-art-title]')?.textContent === ${JSON.stringify(TITLE)}`);
 // 2. 내장 라이브러리 읽힘 + 격리 (부모·바깥 인터넷·앱 API 모두 막힘)
 const probe = await until(`window.__probe`, 10000);
 r.라이브러리 = probe?.chart === 'function' && probe?.drawn === true;
@@ -74,28 +74,28 @@ r.부모막힘 = probe?.parent === 'blocked';
 r.인터넷막힘 = probe?.ext === 'blocked';
 r.앱API막힘 = probe?.app === 'blocked';
 // 3. 높이 자동 (내용 420px → 칸도 그만큼, 상한 640)
-r.높이 = !!(await until(`(() => { const h = document.querySelector('${msg} .cm-art-frame').getBoundingClientRect().height; return h >= 410 && h <= 640; })()`));
+r.높이 = !!(await until(`(() => { const h = document.querySelector('${msg} [data-k~=cm-art-frame]').getBoundingClientRect().height; return h >= 410 && h <= 640; })()`));
 await shot('1_artifact.png');
 // 4. 도구 줄 (12-02 R6): [agent에 저장](글만) | 크게 보기 · 기본 앱에서 보기 (아이콘만) · 코드 보기·blob 새 창 없음 · 크게 보기 = 앱 안 팝업 (Esc 닫힘)
-r.도구줄 = await ev(`(() => { const b = document.querySelector('${msg} .cm-art-bar'), s = b.querySelector('[data-art-save]'); return s.textContent === 'agent에 저장' && !s.querySelector('svg') && !b.querySelector('[data-art-code]') && !b.querySelector('[data-art-popout]')
-  && !!b.querySelector('[data-art-big] svg') && !!b.querySelector('[data-open-out] svg') && !b.querySelector('[data-memo-toggle]') && !b.querySelector('[data-art-big]').textContent.trim(); })()`);
+r.도구줄 = await ev(`(() => { const b = document.querySelector('${msg} [data-k~=cm-art-bar]'), s = b.querySelector('[data-art-save]'); return s.textContent === '에이전트에 저장' && !s.querySelector('svg') && !b.querySelector('[data-art-code]') && !b.querySelector('[data-art-popout]')
+  && !!b.querySelector('[data-art-big] svg') && !!b.querySelector('[data-art-more] svg') /* 기본 앱에서 보기·내려받기 = ⋯ 안 (T6, 12-13 주인) */ && !b.querySelector('[data-memo-toggle]') && !b.querySelector('[data-art-big]').textContent.trim(); })()`);
 await click(`${msg} [data-art-big]`);
-r.크게보기 = !!(await until(`!!document.querySelector('.aw-artpanel[data-art-big]')?.querySelector('iframe')`)); // v10 C: 대화 안 블록 크게 = 옆 창을 크게
+r.크게보기 = !!(await until(`!!document.querySelector('[data-k~=aw-artpanel][data-art-full]')?.querySelector('iframe')`)); // v10 C: 대화 안 블록 크게 = 옆 창을 크게
 await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
-r.크게닫기 = !!(await until(`!document.querySelector('.aw-artpanel[data-art-big]')`));
-await click('.aw-artpanel [data-art-close]');
+r.크게닫기 = !!(await until(`!document.querySelector('[data-k~=aw-artpanel][data-art-full]')`));
+await click('[data-k~=aw-artpanel] [data-art-back]');
 // 5. 블록 밖 HTML은 글자로만
-r.HTML글자 = await ev(`!document.querySelector('#rawb') && !document.querySelector('#rawimg') && document.querySelector('${msg} .cm-md').textContent.includes('<b id="rawb">')`);
+r.HTML글자 = await ev(`!document.querySelector('#rawb') && !document.querySelector('#rawimg') && document.querySelector('${msg} [data-k~=cm-md]').textContent.includes('<b id="rawb">')`);
 r.위험링크없음 = await ev(`![...document.querySelectorAll('${msg} a')].some((a) => /^javascript:/i.test(a.getAttribute('href') || ''))`);
 r.바깥링크새창 = await ev(`[...document.querySelectorAll('${msg} a')].some((a) => a.getAttribute('href') === 'https://example.com/' && a.target === '_blank')`);
 // 6. acora: 링크 = 아티팩트만 카드(차트 아이콘, 큰 아티팩트 카드와 같은 부품) → 대화 옆 창 (탭 안 바뀜, v8 X6). 옛 acora:wf·board 링크(11-28 제거)는 글자만 (카드·링크 없음)
 r.카드 = await ev(`!!document.querySelector('${msg} [data-art-card][data-acora="artifact:${DB.id}"]') && document.querySelectorAll('${msg} [data-acora]').length === 1
-  && /옛 Automation.*옛 보드/.test([...document.querySelectorAll('${msg} .cm-md')].map((e) => e.textContent).join(' ')) && ![...document.querySelectorAll('${msg} a')].some((a) => /^acora:/i.test(a.getAttribute('href') || ''))`);
+  && /옛 Automation.*옛 보드/.test([...document.querySelectorAll('${msg} [data-k~=cm-md]')].map((e) => e.textContent).join(' ')) && ![...document.querySelectorAll('${msg} a')].some((a) => /^acora:/i.test(a.getAttribute('href') || ''))`);
 await click(`${msg} [data-acora="artifact:${DB.id}"]`);
-if (!r.카드) console.log('카드', DB?.id, await ev(`[...document.querySelectorAll('${msg} .cm-md')].map((e) => e.innerHTML).join(' | ').slice(-900)`));
-r.아티팩트링크옆창 = !!(await until(`!!document.querySelector('${pane} [data-dash-win="${DB.id}"] iframe.cm-art-frame') && document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${conv.id}' && document.querySelector('${msg} [data-acora]').classList.contains('on')`));
-await click(`${pane} [data-dash-win] [data-art-close]`);
-await click(`.aw-tab[data-tab="conv:${conv.id}"]`); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
+if (!r.카드) console.log('카드', DB?.id, await ev(`[...document.querySelectorAll('${msg} [data-k~=cm-md]')].map((e) => e.innerHTML).join(' | ').slice(-900)`));
+r.아티팩트링크옆창 = !!(await until(`!!document.querySelector('${pane} [data-dash-win="${DB.id}"] iframe[data-k~=cm-art-frame]') && document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab === 'conv:${conv.id}' && document.querySelector('${msg} [data-acora]').matches('[data-k~=on]')`));
+await click(`${pane} [data-dash-win] [data-art-back]`);
+await click(`[data-k~=aw-tab][data-tab="conv:${conv.id}"]`); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
 // 7. agent에 저장 → 저장됨 표시 + 서버 목록에 생김 + 열기 → 대화 옆 창 (v8 X6)
 await click(`${msg} [data-art-save]`);
 r.저장됨 = !!(await until(`!!document.querySelector('${msg} [data-art-saved]')`));
@@ -104,13 +104,13 @@ const saved = (Array.isArray(list) ? list : list.dashboards || []).find((x) => x
 r.서버저장 = !!saved;
 await shot('2_saved.png');
 await click(`${msg} [data-art-opensaved]`);
-r.저장본열기 = !!saved && !!(await until(`!!document.querySelector('${pane} [data-dash-win="${saved.id}"] iframe') && document.querySelector('.aw-tab.on')?.dataset.tab === 'conv:${conv.id}'`));
-await click(`${pane} [data-dash-win] [data-art-close]`);
+r.저장본열기 = !!saved && !!(await until(`!!document.querySelector('${pane} [data-dash-win="${saved.id}"] iframe') && document.querySelector('[data-k~=aw-tab][data-k~=on]')?.dataset.tab === 'conv:${conv.id}'`));
+await click(`${pane} [data-dash-win] [data-art-back]`);
 // 8. 저장본 원본(/raw)도 /lib/ 를 읽을 수 있음 (같은 앱 주소)
 r.lib제공 = (await fetch(`${BASE}/lib/chart.umd.js`)).headers.get('content-type')?.includes('javascript') || false;
 
 // 9. 흘려보내기·과정 표시: 진행 중엔 한 줄만 바뀜 + 부분 답 → 최종 글이 오면 부분 답 사라짐 + 답 위 "단계 N개" 접힘 → 펼침
-await click(`.aw-tab[data-tab="conv:${conv.id}"]`); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
+await click(`[data-k~=aw-tab][data-tab="conv:${conv.id}"]`); await until(`document.querySelector('${pane}')?.style.display === 'flex'`);
 const live = (d) => ev(`window.dispatchEvent(new CustomEvent('acora:test-live', { detail: { convId: ${JSON.stringify(conv.id)}, ...${JSON.stringify(d)} } })); true`);
 await live({ working: true, steps: ['Read · 매출.csv'], partial: '' });
 r.진행한줄 = !!(await until(`document.querySelectorAll('${pane} [data-live]').length === 1 && document.querySelector('${pane} [data-live-step]').textContent.includes('매출.csv')`));
@@ -124,7 +124,7 @@ await live({ working: false });
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MT2', authorType: 'agent', author: 'AI', text: '최종 답이에요', steps: ['Read · 매출.csv', 'WebSearch · 환율'] } } })); true`);
 const m2 = `${pane} [data-msg="MT2"]`;
 r.최종대체 = !!(await until(`!!document.querySelector('${m2}') && !document.querySelector('${pane} [data-partial]') && !document.querySelector('${pane} [data-live]')`));
-r.단계접힘 = await ev(`(() => { const b = document.querySelector('${m2} [data-steps-toggle]'); return !!b && b.textContent.trim() === '파일 읽기 1번 · 웹 검색 1번' && b.getAttribute('aria-expanded') === 'false' && !document.querySelector('${m2} [data-steps-list]'); })()`);
+r.단계접힘 = await ev(`(() => { const b = document.querySelector('${m2} [data-steps-toggle]'); return !!b && b.textContent.trim() === '2단계 마침' && b.getAttribute('aria-expanded') === 'false' && !document.querySelector('${m2} [data-steps-list]'); })()`);
 r.단계0개줄없음 = await ev(`!document.querySelector('${msg} [data-steps-toggle]')`);
 await click(`${m2} [data-steps-toggle]`);
 r.단계펼침 = !!(await until(`document.querySelectorAll('${m2} [data-steps-list] li').length === 2 && document.querySelector('${m2} [data-steps-toggle]').getAttribute('aria-expanded') === 'true'`));
@@ -135,7 +135,7 @@ r.단계다시접힘 = !!(await until(`!document.querySelector('${m2} [data-step
 const ST = [{ t: 'text', text: '먼저 파일을 볼게요' }, { t: 'tool', id: 'a', name: 'Read', summary: '매출.csv', input: '{"file_path": "매출.csv"}', result: '월,매출\n1월,30' }, { t: 'tool', id: 'b', name: 'Bash', summary: '정리', input: '{"command": "rm x"}', result: '없는 파일', err: true }, { t: 'tool', id: 'c', name: 'WebSearch', summary: '환율' }];
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MT3', authorType: 'agent', author: 'AI', text: '정리했어요', steps: ${JSON.stringify(ST)} } } })); true`);
 const m3 = `${pane} [data-msg="MT3"]`;
-r.E_머리요약 = !!(await until(`document.querySelector('${m3} [data-steps-toggle]')?.textContent.trim() === '파일 읽기 1번 · 명령 실행 1번 · 웹 검색 1번'`));
+r.E_머리요약 = !!(await until(`document.querySelector('${m3} [data-steps-toggle]')?.textContent.trim() === '3단계 마침'`));
 await click(`${m3} [data-steps-toggle]`);
 r.E_차례 = !!(await until(`(() => { const l = document.querySelector('${m3} [data-steps-list]'); return !!l && l.children.length === 4 && l.children[0].matches('[data-step-say]') && l.children[0].textContent === '먼저 파일을 볼게요' && !l.children[3].querySelector('[data-step-toggle]'); })()`));
 r.E_실패표시 = await ev(`document.querySelectorAll('${m3} [data-step-err]').length === 1 && !!document.querySelectorAll('${m3} [data-step]')[1].querySelector('[data-step-err]')`);
@@ -147,17 +147,20 @@ await shot('4b_steps_io.png');
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'MQ1', authorType: 'human', author: '나', text: '대기 중인 말' } } })); true`);
 await live({ working: true, steps: ['WebSearch · 환율'], doing: '웹 검색 중 · 환율', queue: ['MQ1'] });
 r.쉬운말한줄 = !!(await until(`document.querySelector('${pane} [data-live-step]')?.textContent === '웹 검색 중 · 환율'`));
-// 11-25: 진행 줄 누르면 이 턴의 단계 전부 (도구 이름은 쉬운 말) · 다시 누르면 접힘
+// 12-13 T4b (시안 Steps): 답하는 중엔 이 턴의 단계가 펼친 채로 (끝난 단계 = 체크 + 쉬운 말, 지금 하는 일 = 도는 표시 + doing)
 await live({ steps: ['WebSearch · 환율', 'Bash · 폴더 정리 — rm -rf tmp'], doing: '명령 실행 중 · 폴더 정리' });
 await until(`document.querySelector('${pane} [data-live-step]')?.textContent === '명령 실행 중 · 폴더 정리'`);
-await click(`${pane} [data-live]`);
 const lv = await until(`(() => { const l = [...document.querySelectorAll('${pane} [data-live-list] li')].map((x) => x.textContent); return l.length === 2 && l.join('|'); })()`);
-await click(`${pane} [data-live]`);
-r.진행줄_펼침 = lv === '웹 검색 · 환율|명령 실행 · 폴더 정리 — rm -rf tmp' && !!(await until(`!document.querySelector('${pane} [data-live-list]')`));
+r.진행줄_펼침 = lv === '웹 검색 · 환율|명령 실행 중 · 폴더 정리' && !!(await ev(`!!document.querySelector('${pane} [data-live-list] li:first-child svg') && !!document.querySelector('${pane} [data-live-list] li:last-child .animate-spin')`));
 if (!r.진행줄_펼침) console.log({ lv });
 await live({ steps: ['WebSearch · 환율'], doing: '웹 검색 중 · 환율' });
-r.대기말풍선 = !!(await until(`(() => { const q = document.querySelector('${pane} [data-queued="MQ1"]'); return !!q && !!q.querySelector('[data-queue-cancel]') && !document.querySelector('${pane} [data-msg="MQ1"]') && +getComputedStyle(q.querySelector('.aw-bubble')).opacity < 1; })()`));
-r.입력칸옆멈춤 = await ev(`!!document.querySelector('${pane} .aw-composer [data-stop]') && !document.querySelector('${pane} [data-live] button')`);
+r.대기말풍선 = !!(await until(`(() => { const q = document.querySelector('${pane} [data-queued="MQ1"]'); return !!q && !!q.querySelector('[data-queue-cancel]') && !document.querySelector('${pane} [data-msg="MQ1"]') && +getComputedStyle(q.querySelector('[data-k~=aw-bubble]')).opacity < 1; })()`));
+r.입력칸옆멈춤 = await ev(`!!document.querySelector('${pane} [data-k~=aw-composer] [data-stop]') && !document.querySelector('${pane} [data-live] button')`);
+await until(`!document.querySelector('[data-k~=aw-toast]')`, 5000); // 앞 단계 알림이 사라진 뒤
+await click(`${pane} [data-k~=aw-composer] [data-stop]`); await sleep(600); // 멈춤 = 대화 안 '멈춤' 한 줄만 (B M13), '멈췄어요' 알림 없음 (주인 12-14 겹치는 정보)
+const toast14 = await ev(`document.querySelector('[data-k~=aw-toast]')?.textContent || ''`);
+r.멈춤_알림없음 = !toast14;
+if (!r.멈춤_알림없음) console.log({ toast14 });
 await shot('4b_queue.png');
 await live({ doing: '', steps: [] });
 r.생각중 = !!(await until(`document.querySelector('${pane} [data-live-step]')?.textContent === '생각 중'`));
@@ -167,30 +170,30 @@ r.대기끝 = !!(await until(`!document.querySelector('${pane} [data-queued]') &
 const bigHtml = '<!DOCTYPE html><html><body><h1>큰 리포트</h1>' + '<p>줄</p>'.repeat(900) + '</body></html>';
 const bigText = ['리포트입니다', '', '```artifact title="큰 리포트"', bigHtml, '```'].join('\n');
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MBIG', authorType: 'agent', author: 'AI', text: bigText } })} })); true`);
-const big1 = await until(`(() => { const c = document.querySelector('${pane} [data-msg="MBIG"] [data-art-card]'), p = document.querySelector('${pane} .aw-artpanel [data-art-panel]');
-  return c && p && { inlineFrame: !!document.querySelector('${pane} [data-msg="MBIG"] iframe'), on: c.classList.contains('on'), title: p.querySelector('.cm-art-title')?.textContent, frame: !!p.querySelector('iframe'), w: Math.round(p.getBoundingClientRect().width) }; })()`);
+const big1 = await until(`(() => { const c = document.querySelector('${pane} [data-msg="MBIG"] [data-art-card]'), p = document.querySelector('${pane} [data-k~=aw-artpanel] [data-art-panel]');
+  return c && p && { inlineFrame: !!document.querySelector('${pane} [data-msg="MBIG"] iframe'), on: c.matches('[data-k~=on]'), title: p.querySelector('[data-k~=cm-art-title]')?.textContent, frame: !!p.querySelector('iframe'), w: Math.round(p.getBoundingClientRect().width) }; })()`);
 await shot('5_art_panel.png');
-await click(`${pane} .aw-artpanel [data-art-close]`);
-const big2 = await until(`!document.querySelector('${pane} .aw-artpanel')`);
+await click(`${pane} [data-k~=aw-artpanel] [data-art-back]`);
+const big2 = await until(`!document.querySelector('${pane} [data-k~=aw-artpanel]')`);
 await click(`${pane} [data-msg="MBIG"] [data-art-card]`);
-const big3 = await until(`!!document.querySelector('${pane} .aw-artpanel [data-art-panel] iframe')`);
-await click(`${pane} .aw-artpanel [data-art-close]`);
-r.큰아티팩트_패널 = !!big1 && !big1.inlineFrame && big1.on && big1.title === '큰 리포트' && big1.frame && big1.w >= 420 && !!big2 && !!big3;
+const big3 = await until(`!!document.querySelector('${pane} [data-k~=aw-artpanel] [data-art-panel] iframe')`);
+await click(`${pane} [data-k~=aw-artpanel] [data-art-back]`);
+r.큰아티팩트_패널 = !!big1 && !big1.inlineFrame && big1.on && big1.title === '큰 리포트' && big1.frame && big1.w >= 380 && !!big2 && !!big3;
 if (!r.큰아티팩트_패널) console.log({ big1, big2, big3 });
-// 12. (v4 R4) 메시지 아래 줄: AI 답 = 복사·소리 내어 읽기·시간 / 내 말 = 복사·시간 · 시간 짧게 + 툴팁 날짜·시각 · 마지막 AI 답만 늘 보임 · ⋯ 메뉴·다시 답하기 없음
+// 12. (v4 R4 · 12-13) 메시지 아래 줄: 복사·시간 (내 말 · AI 답 모두) · 시간 짧게 + 툴팁 날짜·시각 · 마지막 AI 답만 늘 보임 · 소리 내어 읽기·좋아요 없음 (주인 결정)
 const yday = new Date(Date.now() - 86400000); yday.setHours(12, 0, 0, 0);
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MH1', authorType: 'human', author: ME, text: '어제 보낸 말', createdAt: yday.toISOString() } })} })); true`);
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MA1', authorType: 'agent', author: 'AI', text: '첫 답이에요', createdAt: new Date(Date.now() - 5 * 60000).toISOString() } })} })); true`);
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MA2', authorType: 'agent', author: 'AI', text: '**마지막** 답이에요', createdAt: new Date().toISOString() } })} })); true`);
 const A = (id) => `${pane} [data-msg="${id}"] > [data-msg-acts]`;
-const kinds = (s) => `[...document.querySelector('${s}').children].map((e) => e.dataset.msgCopy !== undefined ? 'copy' : e.dataset.msgSay !== undefined ? 'say' : e.dataset.msgTime !== undefined ? 'time' : '?').join(',')`;
+const kinds = (s) => `[...document.querySelector('${s}').children].map((e) => e.dataset.msgCopy !== undefined ? 'copy' : e.dataset.msgTime !== undefined ? 'time' : '?').join(',')`;
 const a12 = await until(`(() => { const q = (s) => document.querySelector(s), op = (s) => +getComputedStyle(q(s)).opacity;
-  if (!q('${A('MA2')}') || !q('${A('MH1')}')) return null; const ais = document.querySelectorAll('${pane} .aw-msgs > .cm-ai'); // 글 순서 = 시각 순 (시각 없는 시험 글은 뒤)
-  return { ai: ${kinds(A('MA2'))}, me: ${kinds(A('MH1'))},
+  if (!q('${A('MA2')}') || !q('${A('MH1')}')) return null; const ais = document.querySelectorAll('${pane} [data-k~=aw-msgs] > [data-k~=cm-ai]');
+  return { ai: ${kinds(A('MA2'))}, me: ${kinds(A('MH1'))}, say: !!q('${pane} [data-msg-say]'),
     t2: q('${A('MA2')} [data-msg-time]').textContent, t1: q('${A('MA1')} [data-msg-time]').textContent, th: q('${A('MH1')} [data-msg-time]').textContent,
-    tip: q('${A('MH1')} [data-msg-time]').title, copyTip: q('${A('MA2')} [data-msg-copy]').title, sayTip: q('${A('MA2')} [data-msg-say]').title,
+    tip: q('${A('MH1')} [data-msg-time]').getAttribute('aria-label'), copyTip: q('${A('MA2')} [data-msg-copy]').getAttribute('aria-label'),
     lastOp: +getComputedStyle([...ais].pop().querySelector(':scope > [data-msg-acts]')).opacity, prevOp: Math.max(...[...ais].slice(0, -1).map((m) => +getComputedStyle(m.querySelector(':scope > [data-msg-acts]')).opacity)), meOp: op('${A('MH1')}') }; })()`);
-r.아래줄_구성 = a12?.ai === 'copy,say,time' && a12.me === 'copy,time' && a12.copyTip === '복사' && a12.sayTip === '소리 내어 읽기';
+r.아래줄_구성 = a12?.ai === 'copy,time' && a12.me === 'copy,time' && a12.copyTip === '복사' && !a12.say;
 r.아래줄_시간 = a12?.t2 === '방금' && a12.t1 === '5분 전' && a12.th === '어제' && /\d{4}년 \d+월 \d+일/.test(a12.tip) && /(오전|오후) 12:00/.test(a12.tip);
 r.아래줄_마지막답만_늘보임 = a12?.lastOp === 1 && a12.prevOp === 0 && a12.meOp === 0;
 if (!r.아래줄_구성 || !r.아래줄_시간 || !r.아래줄_마지막답만_늘보임) console.log({ a12 });
@@ -204,23 +207,21 @@ await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5, button:
 await call('Browser.grantPermissions', { origin: new URL(BASE).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
 await call('Page.bringToFront');
 await click(`${A('MA2')} [data-msg-copy]`);
-const cp = await until(`document.querySelector('${A('MA2')} [data-msg-copy]').title === '복사함' && navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)`, 3000);
+const cp = await until(`document.querySelector('${A('MA2')} [data-msg-copy]').getAttribute('aria-label') === '복사함' && navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)`, 3000);
 r.아래줄_복사 = cp === '**마지막** 답이에요';
 if (!r.아래줄_복사) console.log({ cp });
-// 소리 내어 읽기: OS 음성 (시험은 speak만 가로채 소리 없이) · 보이는 글만 읽음 · 다시 누르면 멈춤
-await ev(`window.__said = []; window.__cancel = 0; speechSynthesis.speak = (u) => { window.__said.push({ text: u.text, lang: u.lang }); }; speechSynthesis.cancel = () => { window.__cancel++; }; true`);
-await click(`${A('MA2')} [data-msg-say]`);
-const s1 = await until(`document.querySelector('${A('MA2')} [data-msg-say]').getAttribute('aria-pressed') === 'true' && JSON.stringify(window.__said)`, 2000);
-await click(`${A('MA2')} [data-msg-say]`);
-const s2 = await until(`document.querySelector('${A('MA2')} [data-msg-say]').getAttribute('aria-pressed') === 'false' && window.__said.length === 1 && window.__cancel >= 2`, 2000);
-r.아래줄_소리내어_읽기 = s1 === JSON.stringify([{ text: '마지막 답이에요', lang: 'ko-KR' }]) && !!s2;
-if (!r.아래줄_소리내어_읽기) console.log({ s1, s2 });
+// 12-13 T4b 글 속 주소 칩 (시안 Rich): 내 말·AI 말 모두 (원문은 그대로, 보이는 모양만) · AI 마크다운 링크는 링크 그대로
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MC1', authorType: 'human', author: ME, text: 'C:\\자료\\보고서.xlsx 보고 /요약 해 줘' } })} })); true`);
+await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: ${JSON.stringify({ convId: conv.id, msg: { id: 'MC2', authorType: 'agent', author: 'AI', text: '참고: naver.com\n\n- 파일 C:\\자료\\보고서.xlsx\n\n[예시](https://example.com)' } })} })); true`);
+const chips = await until(`(() => { const k = (id) => [...document.querySelectorAll('${pane} [data-msg="' + id + '"] [data-addr-chip]')].map((e) => e.dataset.addrChip).join(','); const a = k('MC1'), b = k('MC2'); return a && b && { a, b, link: !!document.querySelector('${pane} [data-msg="MC2"] a[href="https://example.com"]') }; })()`);
+r.글속_주소칩 = chips?.a === 'file,skill' && chips.b === 'url,file' && chips.link;
+if (!r.글속_주소칩) console.log({ chips });
 // ⋯ 메뉴(다른 대화로) 없음 · 다시 답하기 없음 (엔진에 없음)
 r.아래줄_더보기_다시답하기_없음 = await ev(`!document.querySelector('${pane} [data-msg-more], [data-msg-forward]') && ![...document.querySelectorAll('${pane} button')].some((b) => /다시 답|다시 생성|재생성/.test(b.title + b.textContent))`);
 
 // 10. 왼쪽 패널 순서: agent 목록 → 최근 대화 (Pinned 없음)
-r.왼쪽순서 = !!(await until(`(() => { const caps = [...document.querySelectorAll('.aw-side .aw-nav > section .aw-cap')].map((e) => e.textContent.trim());
-  return caps.join() === 'agent,최근 대화' && !document.querySelector('.aw-side .aw-pinned'); })()`));
+r.왼쪽순서 = !!(await until(`(() => { const caps = [...document.querySelectorAll('[data-k~=aw-side] [data-k~=aw-nav] > section [data-k~=aw-cap]')].map((e) => e.textContent.trim());
+  return caps.join() === '에이전트,최근 대화' && !document.querySelector('[data-k~=aw-side] .aw-pinned'); })()`));
 
 console.log(r);
 const bad = Object.entries(r).filter(([, v]) => v !== true);

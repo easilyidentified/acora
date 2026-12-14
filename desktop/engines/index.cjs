@@ -5,7 +5,7 @@
 const SETUPS = [require('./claude.cjs').setup, require('./codex.cjs').setup];
 const { t } = require('../i18n.cjs');
 
-// ctx = { safeStorage, dataDir, onInstall(id, 설치 상태) }
+// ctx = { safeStorage, dataDir, onInstall(id, 설치 상태), onReady?(준비됨 {id: bool}) }
 function createEngines(ctx) {
   const list = SETUPS.map((f) => f(ctx));
   const by = (id) => { const e = list.find((x) => x.id === id); if (!e) throw new Error('UNKNOWN_ENGINE'); return e; };
@@ -17,14 +17,23 @@ function createEngines(ctx) {
     return { id: e.id, label: e.label, mark: e.mark, installed: !!s.installed, version: s.version || null, loggedIn: !!s.loggedIn, account: s.account || null, apiKey: !!s.apiKey, canKey: !!e.apiKey,
       ready: !!s.installed && (!!s.loggedIn || !!s.apiKey), error: s.error || null, install: jobs.get(e.id).state() };
   }
+  // 준비됨 (v19 B1) = 서버가 엔진을 고를 때 보는 값의 원본 (server/engines/engine.mjs pickEngine). 확인할 때마다 마지막 결과를 적고, 바뀌면 알림 (main이 서버에 넘김)
+  let ready = null;
+  async function status() {
+    const sts = await Promise.all(list.map(statusOf)), next = Object.fromEntries(sts.map((s) => [s.id, s.ready]));
+    const changed = JSON.stringify(next) !== JSON.stringify(ready);
+    ready = next;
+    if (changed) ctx.onReady?.(ready);
+    return sts;
+  }
   return {
-    status: () => Promise.all(list.map(statusOf)),
+    status,
     install: (id) => jobs.get(by(id).id).start(),
     login: (id) => by(id).login(),
     saveKey: async (id, key) => { const e = by(id); return e.apiKey ? e.apiKey.save(key) : { ok: false, error: t('desktopEngines.err.noApiKey') }; },
     clearKey: async (id) => { const e = by(id); return e.apiKey ? e.apiKey.clear() : { ok: true }; },
     docsUrl: (id) => by(id).docsUrl,
-    serverEnv: () => Object.assign({}, ...list.map((e) => e.serverEnv())), // 서버(자식)에 넘길 환경 (마지막 status 기준)
+    serverEnv: () => Object.assign({}, ...list.map((e) => e.serverEnv()), ready ? { ACORA_ENGINE_READY: JSON.stringify(ready) } : {}), // 서버(자식)에 넘길 환경 (마지막 status 기준). 준비됨은 sig에 없음 = 바뀌어도 서버를 다시 띄우지 않음 (onReady로 넘김)
     sig: () => list.map((e) => e.sig()).join('||'), // 바뀌면 서버를 새 환경으로 다시 띄움
     stop: () => { for (const e of list) e.stop?.(); },
   };

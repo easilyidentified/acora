@@ -54,6 +54,14 @@ try {
   const x1 = await api({ as: '@없음', plan: plan() }), x2 = await api({ as: ME, plan: { nodes: [{ id: 'a b' }] } }), x3 = await api({ as: ME, plan: plan() }, { 'X-Acora-App': 'some.app' }), x4 = await api({ as: ME, plan: plan() }, { 'x-origin-id': 'app-tools' }), c6 = calls();
   log('S6 사람 확인 400 · 형식 400 · 앱 요청 403 · AI 도구 403', x1.status === 400 && x2.status === 400 && x2.body.error === 'INVALID_PLAN' && x3.status === 403 && x4.status === 403 && x4.body.error === 'HUMAN_ONLY' && c6 === calls(), `${x1.status} ${x2.status} ${x3.status} ${x4.status}`);
 
+  // S8 아이콘 고르기 (노드 v2 N2): 노드 글 → 아이콘 이름 하나 (AI 1회) · 빈 노드 400 · AI 실패 502 + 한 줄 · 사람 확인 400 · 앱 요청 403
+  const icon = (body, headers = {}) => fetch(BASE + '/api/plan/icon', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, ...headers }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+  const c8 = calls(), i1 = await icon({ as: ME, node: { kind: 'step', name: '메일 보내기', items: [{ type: 'query', text: '고객에게 답장' }] } });
+  const i2 = await icon({ as: ME, node: { kind: 'step', items: [{ type: 'query', text: '' }] } }), i3 = await icon({ as: ME, node: { kind: 'step', items: [{ type: 'query', text: 'BRIEFFAIL' }] } });
+  const i4 = await icon({ as: '@없음', node: { kind: 'step', items: [{ type: 'query', text: 'x' }] } }), i5 = await icon({ as: ME, node: { kind: 'step', items: [{ type: 'query', text: 'x' }] } }, { 'X-Acora-App': 'some.app' });
+  log('S8 아이콘 고르기', i1.status === 200 && i1.body.icon === 'mail' && calls() === c8 + 2 && i2.status === 400 && i3.status === 502 && i3.body.error === 'ICON_FAILED' && !/\n/.test(i3.body.reason || '') && i4.status === 400 && i5.status === 403,
+    JSON.stringify([i1, i2.status, i3, i4.status, i5.status]));
+
   const saved = JSON.parse(fs.readFileSync(path.join(DIR, 'plan-simple.json'), 'utf8')), keys = Object.keys(saved), txt = JSON.stringify(saved);
   log('S7 저장 파일 = 판 키·요약만 (plan 복사 없음, 실패 판 없음)', keys.length === 3 && keys.every((k) => /^[0-9a-f]{40}$/.test(k) && saved[k].labels && saved[k].at) && !txt.includes('"items"') && !txt.includes('BRIEFFAIL') && !txt.includes('자료 셋 이상'), `${keys.length} ${txt.slice(0, 160)}`);
 } catch (e) {

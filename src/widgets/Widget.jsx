@@ -1,77 +1,50 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-const UiBlock = lazy(() => import('../genui/UiBlock.jsx')); // H1: 채팅의 생성형 UI (처음 쓸 때만 불러옴)
-import './widgets.css';
+import React, { Suspense, lazy, useState } from 'react';
+import { File } from 'lucide-react';
 import { appImageSrc, fileName } from './parse.js';
-import { useAppTheme } from './theme.js';
-import { IconChart, IconFile, IconTable } from '../slots/icons.jsx';
+const ChartView = lazy(() => import('../genui/ChartView.jsx')); // recharts는 처음 그릴 때만 불러옴 (옛 chart.js와 같음, 앱 켜는 속도)
+import { Tip } from '@/components/Tip';
+import { cn } from 'cn';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
- * 위젯 본문 (채팅). widget = { type, title, data } (parse.js checkWidget 통과본)
- * - chart: 앱에 묶인 Chart.js (iframe 아님, 처음 그릴 때 따로 읽음) · table · image(앱 안 파일만) · ui(생성형 UI)
+ * 옛 ```widget 본문 (옛 대화를 그릴 때). widget = { type, title, data } (parse.js checkWidget 통과본). 상자는 WidgetCard (src/genui/Box.jsx)
+ * - chart: recharts (src/genui/ChartView.jsx, AI 요소 Chart와 같은 곳) · table · image(앱 안 파일만). ui는 WidgetCard가 UiBlock으로
  * - 옛 workflow(연결도 Automation 미니 그림)는 2026-11-28 제거
- * - fill: 부모 높이를 채움 (채팅은 고정 높이)
+ * - big: 전체 화면 (표는 높이 제한 없이)
  */
-export const WIDGET_META = { chart: [t('widget.meta.chart'), IconChart], table: [t('widget.meta.table'), IconTable], image: [t('widget.meta.image'), IconFile], ui: [t('widget.meta.ui'), IconTable] };
-
-function ChartView({ data }) {
-  const ref = useRef();
-  const [err, setErr] = useState('');
-  const theme = useAppTheme(); // 테마가 바뀌면 CSS 변수 색으로 다시 그림
-  useEffect(() => {
-    let chart = null, dead = false;
-    import('chart.js/auto').then(({ default: Chart }) => {
-      if (dead || !ref.current) return;
-      const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
-      const pal = [v('--down'), v('--ok'), v('--warn'), v('--err'), '#a48afb', v('--muted')];
-      const pie = data.kind === 'pie', muted = v('--muted'), grid = v('--border');
-      Chart.defaults.font.family = v('--font');
-      const series = pie ? data.series.slice(0, 1) : data.series; // 원그래프는 첫 계열만
-      chart = new Chart(ref.current, {
-        type: data.kind,
-        data: { labels: data.labels, datasets: series.map((s, i) => ({ label: String(s.name ?? ''), data: s.values,
-          backgroundColor: pie ? data.labels.map((_, j) => pal[j % pal.length]) : pal[i % pal.length],
-          borderColor: pie ? v('--surface') : pal[i % pal.length], borderWidth: pie ? 1 : 2, tension: 0.3, pointRadius: 2, borderRadius: data.kind === 'bar' ? 4 : 0 })) },
-        options: { responsive: true, maintainAspectRatio: false, animation: false,
-          plugins: { legend: { display: pie || series.length > 1, labels: { color: muted, boxWidth: 10, boxHeight: 10 } } },
-          scales: pie ? {} : { x: { ticks: { color: muted }, grid: { color: grid } }, y: { ticks: { color: muted }, grid: { color: grid }, beginAtZero: data.kind === 'bar' } } },
-      });
-      ref.current.dataset.drawn = '1';
-    }).catch(() => { if (!dead) setErr(t('widget.chartFail')); });
-    return () => { dead = true; chart?.destroy(); };
-  }, [data, theme]);
-  return err ? <div className="wg-note wg-err">{err}</div> : <div className="wg-chart"><canvas ref={ref} /></div>;
-}
-
 const ROW_MAX = 1000;
-function TableView({ data }) {
+function TableView({ data, big }) {
   const num = (v) => typeof v === 'number';
   return (
-    <div className="wg-table">
-      <table>
-        <thead><tr>{data.columns.map((c, i) => <th key={i}>{String(c ?? '')}</th>)}</tr></thead>
-        <tbody>{data.rows.slice(0, ROW_MAX).map((r, i) => <tr key={i}>{data.columns.map((_, j) => <td key={j} className={num(r[j]) ? 'n' : ''}>{r[j] == null ? '' : num(r[j]) ? r[j].toLocaleString() : String(r[j])}</td>)}</tr>)}</tbody>
+    <div className={cn('overflow-auto rounded-xl bg-tint', !big && 'max-h-[360px]')}>
+      <table className="w-full border-collapse text-left text-[13.5px]">
+        <thead><tr>{data.columns.map((c, i) => <th key={i} scope="col" className="sticky top-0 h-10 bg-tint px-3.5 text-[12.5px] font-semibold whitespace-nowrap text-sub">{String(c ?? '')}</th>)}</tr></thead>
+        <tbody>{data.rows.slice(0, ROW_MAX).map((r, i) => (
+          <tr key={i} className="border-t border-line">
+            {data.columns.map((_, j) => <td key={j} data-k={num(r[j]) ? 'n' : ''} className={cn('h-10 px-3.5 whitespace-nowrap text-ink', num(r[j]) && 'text-right tabular-nums')}>{r[j] == null ? '' : num(r[j]) ? r[j].toLocaleString() : String(r[j])}</td>)}
+          </tr>
+        ))}</tbody>
       </table>
     </div>
   );
 }
 
-function ImageView({ src, as }) {
+const fileRow = 'inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg bg-tint px-2.5 text-[13px]';
+function ImageView({ src, as, big }) {
   const url = appImageSrc(src, as);
   const [bad, setBad] = useState(false);
-  if (!url) return <div className="wg-file" data-widget-blocked title={t('widget.blockedTip')}><IconFile size={14} /><span>{fileName(src)}</span></div>;
-  if (bad) return <div className="wg-file wg-err" data-widget-missing title={fileName(src)}><IconFile size={14} /><span>{t('widget.imageFail')}</span></div>;
-  return <div className="wg-image"><img src={url} alt={fileName(src)} referrerPolicy="same-origin" onError={() => setBad(true)} /></div>;
+  if (!url) return <Tip label={t('widget.blockedTip')}><div className={cn(fileRow, 'text-sub')} data-widget-blocked><File className="size-3.5 shrink-0" /><span className="truncate">{fileName(src)}</span></div></Tip>;
+  if (bad) return <Tip label={fileName(src)}><div className={cn(fileRow, 'text-err')} data-widget-missing><File className="size-3.5 shrink-0" /><span className="truncate">{t('widget.imageFail')}</span></div></Tip>;
+  return <div className="flex justify-center"><img src={url} alt={fileName(src)} referrerPolicy="same-origin" onError={() => setBad(true)} className={cn('block max-w-full rounded-lg object-contain', !big && 'max-h-[420px]')} /></div>;
 }
 
-export default function WidgetView({ widget, as, fill = false }) {
+export default function WidgetView({ widget, as, big = false }) {
   const { type, data } = widget;
   return (
-    <div className={`wg-body ${fill ? 'wg-fill' : ''}`} data-widget-body={type}>
-      {type === 'chart' ? <ChartView data={data} />
-        : type === 'table' ? <TableView data={data} />
-          : type === 'ui' ? <Suspense fallback={null}><UiBlock raw={data.raw} /></Suspense>
-              : <ImageView src={data.src} as={as} />}
+    <div className="min-w-0" data-widget-body={type}>
+      {type === 'chart' ? <Suspense fallback={<div className={big ? 'h-[420px]' : 'h-[240px]'} />}><ChartView data={data} big={big} /></Suspense>
+        : type === 'table' ? <TableView data={data} big={big} />
+          : <ImageView src={data.src} as={as} big={big} />}
     </div>
   );
 }

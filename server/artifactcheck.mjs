@@ -27,8 +27,7 @@ export function createArtifactCheck({ port, projects, ipc = process }) {
     if (!available()) return CHECK_UNAVAILABLE;
     let html = typeof a.html === 'string' ? a.html : '';
     if (!html && a.id) {
-      if (agent.id === 'assistant') throw new Error('기본 비서에게는 저장된 아티팩트가 없음. html을 직접 넘긴다');
-      const x = await projects.dashRead(agent.id, String(a.id));
+      const x = await projects.dashRead(agent.id === 'assistant' ? null : agent.id, String(a.id)); // 기본 비서 = agent 없는 아티팩트 (v19 B2)
       if (typeof x.html !== 'string') throw new Error('웹 주소 아티팩트는 검사할 수 없음');
       html = x.html;
     }

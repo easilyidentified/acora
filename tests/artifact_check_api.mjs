@@ -16,7 +16,8 @@ const fakeIpc = (reply) => {
   return e;
 };
 const good = () => ({ ok: true, errors: [], warnings: ['w1'], size: { w: 1280, h: 900 }, png: 'AAAA' });
-const proj = { dashRead: async (id, d) => ({ id: d, title: 't', html: '<p>saved</p>' }) };
+const readBy = [];
+const proj = { dashRead: async (id, d) => { readBy.push(id); return { id: d, title: 't', html: '<p>saved</p>' }; } };
 const mk = (ipc) => createArtifactCheck({ port: () => 4315, projects: proj, ipc });
 
 // 1) 일반 서버 모드 (IPC 없음 · ACORA_DESKTOP 없음)
@@ -40,13 +41,13 @@ const m = ipc.seen[0];
 ok(m.type === 'acora:check' && m.html.includes('data-theme="dark"') && m.csp.includes('sandbox allow-scripts') && m.csp.includes('http://127.0.0.1:4315/lib/') && m.csp.includes("connect-src https://fonts.gstatic.com"), 'IPC 요청: 앱 테마 + 아티팩트 CSP(sandbox·/lib만)', JSON.stringify(m).slice(0, 200));
 ok(r2.content[0].type === 'image' && r2.content[0].mimeType === 'image/png' && r2.content[0].data === 'AAAA' && r2.content[1].type === 'text' && JSON.parse(r2.content[1].text).warnings[0] === 'w1', '응답: image(png base64) + text(JSON)');
 
-// 3) id 로 저장본 검사 · 기본 비서 id 거절 · 빈 입력
+// 3) id 로 저장본 검사 · 기본 비서 = agent 없는 아티팩트 묶음(null)에서 읽음 (v19 B2) · 빈 입력
 const ipc3 = fakeIpc(good);
 await mk(ipc3)(ag, { id: 'D1' });
 ok(ipc3.seen[0].html.includes('saved'), 'id: 저장된 아티팩트를 읽어 검사');
-let e3 = ''; try { await mk(fakeIpc(good))({ id: 'assistant' }, { id: 'D1' }); } catch (e) { e3 = e.message; }
+const ipc3b = fakeIpc(good); await mk(ipc3b)({ id: 'assistant' }, { id: 'D1' });
 let e4 = ''; try { await mk(fakeIpc(good))(ag, {}); } catch (e) { e4 = e.message; }
-ok(e3.includes('기본 비서') && e4.includes('html 또는 id'), '기본 비서 id 거절 · 빈 입력 거절', e3 + '|' + e4);
+ok(readBy.join() === `${ag.id},` && readBy[1] === null && ipc3b.seen[0].html.includes('saved') && e4.includes('html 또는 id'), '기본 비서 id = agent 없는 묶음에서 읽음 · 빈 입력 거절', JSON.stringify(readBy) + '|' + e4);
 
 // 4) 동시 1개
 const ipc5 = fakeIpc(good), c5 = mk(ipc5);

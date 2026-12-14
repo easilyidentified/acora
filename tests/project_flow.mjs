@@ -273,10 +273,18 @@ try {
   const u1t = await tapply(agA, 'agent_update', { id: B.id, instructions: 'x' });
   const u2t = await tapply(agA, 'agent_update', { instructions: '도구로 내 지침' });
   const u3t = await tapply(asst, 'agent_update', { id: A.id, instructions: 'x' });
-  const u4t = await tcall(asst, 'artifact_list', {}), u5t = await tcall(asst, 'artifact_save', { title: 'x', html: h1 });
   const aNow = (await api('GET', `/api/projects/${A.id}?as=${me}`)).body.project.instructions, bNow = (await api('GET', `/api/projects/${B.id}?as=${me}`)).body.project.instructions;
-  log('P9b agent_update 자기만·기본 비서 제한', u1t.err && !u2t.err && u3t.err && u4t.err && u5t.err && aNow === '도구로 내 지침' && bNow === '사람이 바꿈',
-    `남 "${u1t.text}" 자기 "${u2t.text}" 비서 지침 "${u3t.text}" 비서 아티팩트 "${u4t.text.slice(0, 30)}…" A=${aNow} B=${bNow}`);
+  log('P9b agent_update 자기만·기본 비서 제한', u1t.err && !u2t.err && u3t.err && aNow === '도구로 내 지침' && bNow === '사람이 바꿈',
+    `남 "${u1t.text}" 자기 "${u2t.text}" 비서 지침 "${u3t.text}" A=${aNow} B=${bNow}`);
+  // P9h 기본 비서 = agent 없는 아티팩트 (v19 B2, HOME\artifacts): 도구로 저장·목록·읽기·데이터 · agent 것과 서로 안 섞임 · 폴더 자리
+  const h0 = await tcall(asst, 'artifact_list', {}), hs = await tcall(asst, 'artifact_save', { title: '비서 표', html: h1 }), hid = hs.text.match(/(DB-[\w-]+)/)?.[1];
+  const hl = JSON.parse((await tcall(asst, 'artifact_list', {})).text), hr = await tcall(asst, 'artifact_read', { id: hid });
+  const hw = await tcall(asst, 'artifact_data_write', { id: hid, op: 'add', row: { t: '하나' } }), hd = JSON.parse((await tcall(asst, 'artifact_data_read', { id: hid })).text);
+  const hx = await tcall(agA, 'artifact_read', { id: hid }), hy = await tcall(asst, 'artifact_read', { id: did }), hla = JSON.parse((await tcall(agA, 'artifact_list', {})).text);
+  const hdir = unitRepo.artifactDir(hid), hrec = ud.dashboards.find((x) => x.id === hid);
+  log('P9h 기본 비서 아티팩트 도구', !h0.err && h0.text === '[]' && !hs.err && !!hid && hl.length === 1 && hl[0].id === hid && !hr.err && hr.text.endsWith(h1) && !hw.err && hd.rows.length === 1 && hd.rows[0].t === '하나'
+    && hx.err && hy.err && !hla.some((x) => x.id === hid) && hdir === path.join(unitRepo.home, 'artifacts', '비서 표') && fs.existsSync(path.join(hdir, 'data.json')) && hrec.projectId === null && hrec.owner === '@나',
+    `목록 ${h0.text} 저장 ${hs.text} 읽기 ${hr.text.slice(0, 30)} 데이터 ${hw.text} 남 ${hx.text.slice(0, 20)}/${hy.text.slice(0, 20)} 폴더 ${hdir}`);
 
   // P10 삭제: 폴더까지
   const ddDir = artifactDirOf(DIR, dash.id), dd = await api('DELETE', `/api/dashboards/${dash.id}?as=${me}`);
@@ -319,11 +327,11 @@ try {
   log('P13b assign 성공 · 다시 200 · 403', asOk.status === 200 && asOk.body.conv?.projectId === pr.body.agent.id && asAgain.status === 200 && as403c.status === 403 && as403a.status === 403,
     `${asOk.status} ${asAgain.status} ${as403c.status} ${as403a.status}`);
 
-  // P14 agent 이름 바꾸기 (PATCH /api/agents/:id {name}): 성공 · 형식 위반 400 · 겹침 409 · 남 403 · 목록·상세에 반영 · AGENTS_UPDATED. 이름 없이 만들면 기본 이름 '새agent…'
+  // P14 agent 이름 바꾸기 (PATCH /api/agents/:id {name}): 성공 · 형식 위반 400 · 겹침 409 · 남 403 · 목록·상세에 반영 · AGENTS_UPDATED. 이름 없이 만들면 기본 이름 '새에이전트…'
   const evBefore = wMe.events.length;
   const rn = await api('PATCH', `/api/agents/${A.id}`, { as: '@나', name: ' 바뀐이름A ' });
   const rnBad = await api('PATCH', `/api/agents/${A.id}`, { as: '@나', name: '이름 공백' });
-  const rnAI = await api('PATCH', `/api/agents/${A.id}`, { as: '@나', name: 'AI비서' });
+  const rnAI = await api('PATCH', `/api/agents/${A.id}`, { as: '@나', name: 'ai' }); // v19 A3: 'AI' 한 단어만 금지 ('AI비서'는 됨, 아래 P14b)
   const rnTaken = await api('PATCH', `/api/agents/${A.id}`, { as: '@나', name: B.name });
   const rnPerson = await api('PATCH', `/api/agents/${A.id}`, { as: '@나', name: '동료' });
   const rnOther = await api('PATCH', `/api/agents/${A.id}`, { as: '@동료', name: '남이바꿈' });
@@ -338,12 +346,18 @@ try {
   log('P9p 설정은 제안만 (규칙 2) · 자동 허용 목록 (규칙 1)', pNo.err && !pYes.err && /제안/.test(pYes.text) && props.length === 1 && props[0].kind === 'agent_update' && props[0].lines.some((l) => l.includes('주입된 지침')) && aStill === '도구로 내 지침'
     && !allowed.some((t) => /image_fetch|memory_|artifact_add_url/.test(t)) && allowed.includes('mcp__acora__list_org') && !allowed.includes('mcp__acora'),
   `밖 "${pNo.text.slice(0, 30)}" 안 "${pYes.text.slice(0, 30)}" 제안 ${props.length} 지침 ${aStill} 허용 ${allowed.length}개`);
+  // P14b 이름 규칙 하나 (v19 A3): agent_create 제안 = 만들 때 검사 → 틀린 이름은 카드 대신 도구 오류 · 'AI비서'·'AI_bot'은 됨
+  const pcBad = await pcall({ convId: 'CONV-x' }, 'agent_create', { name: 'AI', role: '비서' }), pcSp = await pcall({ convId: 'CONV-x' }, 'agent_create', { name: '마케팅 봇', role: '봇' }), nBad = props.length;
+  const pcOk = await pcall({ convId: 'CONV-x' }, 'agent_create', { name: ' AI비서 ', role: '비서' });
+  const mkAI = await api('POST', '/api/agents', { as: '@나', name: 'AI_bot' }), mkBad = await api('POST', '/api/agents', { as: '@나', name: 'AI' });
+  log('P14b 이름 규칙 하나', pcBad.err && /이름 형식 오류/.test(pcBad.text) && pcSp.err && nBad === 1 && !pcOk.err && props.length === 2 && props[1].kind === 'agent_create' && props[1].args.name === 'AI비서'
+    && mkAI.status === 201 && mkAI.body.agent?.name === 'AI_bot' && mkBad.status === 400 && mkBad.body.error === 'INVALID_AGENT_NAME', `${pcBad.text.slice(0, 60)} | ${pcOk.text.slice(0, 30)} | ${mkAI.status} ${mkBad.status}`);
   const detA = (await api('GET', `/api/projects/${A.id}?as=${me}`)).body.project, listA = (await api('GET', `/api/projects?as=${me}`)).body.mine.find((x) => x.id === A.id);
   const nn1 = (await api('POST', '/api/agents', { as: '@나' })).body.agent, nn2 = (await api('POST', '/api/agents', { as: '@나', name: '' })).body.agent;
   log('P14 agent 이름 바꾸기', rn.status === 200 && rn.body.agent?.name === '바뀐이름A' && rnBad.status === 400 && rnBad.body.error === 'INVALID_AGENT_NAME' && !!rnBad.body.reason && rnAI.status === 400
     && rnTaken.status === 409 && rnTaken.body.error === 'AGENT_NAME_TAKEN' && !!rnTaken.body.reason && rnPerson.status === 409 && rnOther.status === 403 && rnOther.body.error === 'NOT_OWNER' && rnSame.status === 200
     && detA.name === '바뀐이름A' && listA?.name === '바뀐이름A' && 'avatarV' in detA && 'avatarV' in listA
-    && wMe.events.slice(evBefore).some((e) => e.mutation === 'AGENTS_UPDATED') && /^새agent\d*$/.test(nn1?.name || '') && /^새agent\d*$/.test(nn2?.name || '') && nn1.name !== nn2.name,
+    && wMe.events.slice(evBefore).some((e) => e.mutation === 'AGENTS_UPDATED') && /^새에이전트\d*$/.test(nn1?.name || '') && /^새에이전트\d*$/.test(nn2?.name || '') && nn1.name !== nn2.name,
   `${rn.status} 형식 ${rnBad.status}/${rnAI.status} 겹침 ${rnTaken.status}/${rnPerson.status} 남 ${rnOther.status} 같은 이름 ${rnSame.status} 기본 이름 ${nn1?.name},${nn2?.name}`);
 
   [wMe, wMate, wOut].forEach((w) => w.close());

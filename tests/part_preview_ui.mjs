@@ -32,9 +32,9 @@ await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: 
 const card = (n) => `[data-msg="${m.id}"] [data-part-open]:nth-of-type(${n})`;
 r.카드 = !!(await until(`document.querySelectorAll('[data-msg="${m.id}"] [data-part-open]').length === 2`));
 await click(`[data-msg="${m.id}"] [data-part-open]`);
-r.P1_보기창_글 = !!(await until(`document.querySelector('[data-viewer="text"] .fv-pre')?.textContent === '첨부 미리보기 글'`));
+r.P1_보기창_글 = !!(await until(`document.querySelector('[data-viewer="text"] [data-k~=fv-pre]')?.textContent === '첨부 미리보기 글'`));
 r.P1_첨부버튼없음 = await ev(`!document.querySelector('[data-viewer-attach]') && !document.querySelector('[data-viewer-prev]')`);
-await ev(`document.querySelector('.fv').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
+await ev(`document.querySelector('[data-k~=fv]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
 r.P1_Esc닫힘 = !!(await until(`!document.querySelector('[data-viewer-back]')`));
 fs.rmSync(up2.path, { force: true });
 await ev(`document.querySelectorAll('[data-msg="${m.id}"] [data-part-open]')[1].click(); true`);
@@ -44,8 +44,8 @@ const setFiles = async (sel, files) => { await call('DOM.enable'); const doc = a
 const pane = `[data-pane="conv:${conv.id}"]`, up3 = path.join(dir, 'chip.txt'); fs.writeFileSync(up3, '칩 미리보기 글');
 r.P3_올림 = await setFiles(`${pane} input[type="file"]`, [up3]) && !!(await until(`!!document.querySelector('${pane} [data-cmp-attach] [data-part-open]')`));
 await click(`${pane} [data-cmp-attach] [data-part-open]`);
-r.P3_칩_보기창 = !!(await until(`document.querySelector('[data-viewer="text"] .fv-pre')?.textContent === '칩 미리보기 글'`));
-await ev(`document.querySelector('.fv').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
+r.P3_칩_보기창 = !!(await until(`document.querySelector('[data-viewer="text"] [data-k~=fv-pre]')?.textContent === '칩 미리보기 글'`));
+await ev(`document.querySelector('[data-k~=fv]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
 r.P3_닫힘_칩그대로 = !!(await until(`!document.querySelector('[data-viewer-back]') && !!document.querySelector('${pane} [data-cmp-attach] [data-part]')`));
 const bad = Object.entries(r).filter(([, v]) => v !== true);
 console.log(r);

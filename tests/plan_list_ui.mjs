@@ -33,6 +33,11 @@ const mouse = (type, x, y, extra = {}) => call('Input.dispatchMouseEvent', { typ
 const tap = async (x, y) => { await mouse('mouseMoved', x, y, { button: 'none' }); await mouse('mousePressed', x, y, { clickCount: 1, buttons: 1 }); await mouse('mouseReleased', x, y, { clickCount: 1 }); await sleep(200); };
 const hover = async (x, y) => { await mouse('mouseMoved', x, y, { button: 'none' }); await sleep(150); };
 const key = (type, k, code, vk, modifiers = 0, text) => call('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) });
+const dbl2 = async (x, y) => { await mouse('mouseMoved', x, y, { button: 'none' }); for (const c of [1, 2]) { await mouse('mousePressed', x, y, { clickCount: c, buttons: 1 }); await mouse('mouseReleased', x, y, { clickCount: c }); } };
+// 설명 창 열기 = 맞춤 → 동그라미 더블클릭
+const openNode = async (id) => { await click(`${ed} [data-plan-fit]`); await sleep(400); // 맞춤 최소 0.85 (S2 U4) → 노드가 칸 밖이면 휠로 줄여 봄 (휠 = 확대·축소)
+  let c = null; for (let k = 0; k < 5; k++) { c = await rect(`${ed} [data-plan-node="${id}"] [data-k~=pl-circle]`); const g = await rect(`${ed} .react-flow__pane`); if (!c || !g || (c.cx > g.x + 20 && c.cx < g.x + g.w - 20 && c.cy > g.y + 60 && c.cy < g.y + g.h - 20)) break; await wheel(g.cx, g.cy, 300); await sleep(300); }
+  if (c) await dbl2(c.cx, c.cy); return until(`!!document.querySelector('${ed} [data-plan-card="${id}"]')`, 2000); };
 const press = async (k, code, vk, modifiers = 0) => { await key('rawKeyDown', k, code, vk, modifiers); await key('keyUp', k, code, vk, modifiers); await sleep(300); };
 const ctrlZ = (shift = false) => press(shift ? 'Z' : 'z', 'KeyZ', 90, shift ? 10 : 2);
 const wheel = async (x, y, dy, modifiers = 0) => { await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy, modifiers }); await sleep(300); };
@@ -97,7 +102,7 @@ r.I2_되돌리기_다시 = !!u1 && qxU?.x === qx0.x && !!r1;
 if (!r.I2_되돌리기_다시) console.log({ u1, qxU, qx0, r1 });
 
 // I3 캔버스 Delete = 앞뒤 이어 줌 (끼운 노드 지움 → c → q 다시) + 되돌리기
-const n1h = await rect(`${ed} [data-plan-node="${N1}"] .pl-num`);
+const n1h = await rect(`${ed} [data-plan-node="${N1}"] [data-k~=pl-circle]`);
 await tap(n1h.cx, n1h.cy); await sleep(150);
 await press('Delete', 'Delete', 46);
 const del3 = await until(`document.querySelectorAll('${ed} [data-plan-node]').length === 10 && !!document.querySelector('${edgeSel('e-c.out-q')}')`, 2000);
@@ -107,9 +112,10 @@ r.I3_지우기_이어줌_되돌리기 = !!del3 && !!und3;
 if (!r.I3_지우기_이어줌_되돌리기) console.log({ del3, und3, es: await edgeIds() });
 
 // I4 Space+끌기 = 화면만 이동
-const pane0 = await rect(`${ed} .react-flow__pane`);
-await tap(pane0.x + 80, pane0.y + pane0.h - 70); // 빈 곳 = 고름 풀기
-const ah = await rect(`${ed} [data-plan-node="c"] .pl-num`), ax0 = await nodeX("c"), v0 = await vp(), e0 = (await edgeIds()).length;
+// 빈 곳 = 고름 풀기. 자리는 화면에서 찾음 (그 점의 맨 위 요소가 캔버스 바탕): 노드 키·배치가 바뀌어도 노드·화살표·지도를 누르지 않음 (v19 E: 발이 생겨 왼쪽 아래 고정 자리에 '논문' 노드가 옴 → 그 노드가 골라져 I4·I8이 깨짐)
+const blank4 = await ev(`(() => { const p = document.querySelector('${ed} .react-flow__pane'), g = p.getBoundingClientRect(), free = (x, y) => document.elementFromPoint(x, y) === p; for (let y = g.bottom - 40; y > g.top + 40; y -= 30) for (let x = g.left + 40; x < g.right - 40; x += 30) if (free(x, y) && free(x - 15, y) && free(x + 15, y) && free(x, y - 15) && free(x, y + 15)) return { x, y }; return null; })()`);
+await tap(blank4.x, blank4.y);
+const ah = await rect(`${ed} [data-plan-node="c"] [data-k~=pl-circle]`), ax0 = await nodeX("c"), v0 = await vp(), e0 = (await edgeIds()).length;
 await hover(ah.cx, ah.cy);
 await ev(`document.querySelector('${ed}').focus(), true`);
 await key('keyDown', ' ', 'Space', 32, 0, ' '); await sleep(120);
@@ -126,7 +132,7 @@ if (!r.I4_Space_화면이동만) console.log({ spaceOn, spaceOff, ax0, ax1, v0, 
 // I5 지도 누름 = 그곳으로 (확대해서 일부만 보이게 한 뒤 'e' 노드를 누름)
 const mid = await rect(`${ed} .react-flow__pane`);
 await hover(mid.cx, mid.cy);
-await key('keyDown', ' ', 'Space', 32, 0, ' '); await wheel(mid.cx, mid.cy, -300); await wheel(mid.cx, mid.cy, -300); await key('keyUp', ' ', 'Space', 32); await sleep(200);
+await wheel(mid.cx, mid.cy, -300); await wheel(mid.cx, mid.cy, -300); await sleep(100); // 휠 = 확대 (S2 U4) · 지도는 움직이는 동안만 보임 → 바로 누름
 const mapE = await rect(`${ed} [data-plan-map] [data-map-node="e"]`);
 const onBefore = await ev(`document.querySelectorAll('${ed} [data-plan-map] [data-map-node][data-on]').length`);
 if (mapE) await tap(mapE.cx, mapE.cy);
@@ -137,11 +143,11 @@ r.I5_지도_누름_이동 = !!mapE && !!eBox && Math.abs(eBox.cx - edBox.cx) < 6
 if (!r.I5_지도_누름_이동) console.log({ mapE, eBox, edBox, eOn, onBefore, total });
 await shot('list_2_map.png');
 
-// I6 전구 = 단축키 목록
+// I6 전구 = 단축키 목록 (S2 U4: 시안 SHORTCUTS 8줄 · 목록 보기엔 전구 없음)
 await click(`${ed} [data-plan-keys]`);
 const keys6 = await until(`(() => { const p = document.querySelector('${ed} [data-plan-keys-pop]'); return p && [...p.querySelectorAll('kbd')].map((k) => k.textContent).join('|'); })()`, 2000);
 await press('Escape', 'Escape', 27);
-r.I6_전구_단축키 = keys6 === 'Ctrl+→|Ctrl+↓|Delete|Ctrl+Z|Ctrl+Shift+Z|Shift+휠|Space+끌기' && !!(await until(`!document.querySelector('${ed} [data-plan-keys-pop]')`, 2000));
+r.I6_전구_단축키 = keys6 === '빈 곳 두 번 누르기|노드 두 번 누르기|Ctrl+Z|Ctrl+C · V|Ctrl+→|Ctrl+↓|Space+끌기|스크롤' && !!(await until(`!document.querySelector('${ed} [data-plan-keys-pop]')`, 2000));
 if (!r.I6_전구_단축키) console.log({ keys6 });
 
 // I7 보기 전환 + 기억
@@ -150,11 +156,12 @@ const L7 = await until(`!!document.querySelector('${ed} [data-plan-list]') && !!
 await click(`${pane} [data-mode-toggle]`); await until(`!document.querySelector('${ed}')`, 3000);
 await click(`${pane} [data-mode-toggle]`);
 const L7b = await until(`!!document.querySelector('${ed} [data-plan-list]')`, 3000);
+const noKeys7 = await ev(`!document.querySelector('${ed} [data-plan-keys]')`); // 목록 보기 = 전구 없음
 await fire('acora:test-msg', { convId: conv.id, msg: { id: 'WFL', authorType: 'agent', author: 'AI', text: '', parts: [{ type: 'workflow', title: '카드', plan: PLAN }] } });
 const CE = `${pane} [data-msg="WFL"] [data-plan-card-ed]`;
 await ev(`document.querySelector('${pane} [data-msg="WFL"]')?.scrollIntoView({ block: 'center' }), true`);
 const L7c = await until(`!!document.querySelector('${CE} [data-plan-list]') && document.querySelectorAll('${CE} [data-list-row]').length >= 6`, 5000);
-r.I7_보기전환_기억 = !!L7 && !!L7b && !!L7c;
+r.I7_보기전환_기억 = !!L7 && !!L7b && !!L7c && noKeys7;
 if (!r.I7_보기전환_기억) console.log({ L7, L7b, L7c });
 await shot('list_3_card_list.png');
 
@@ -167,7 +174,7 @@ await click(`${ed} [data-list-row="b1"] [data-list-next]`);
 const rows1 = await until(`(() => { const r = [...document.querySelectorAll('${ed} [data-plan-list] [data-list-row]')].map((e) => e.dataset.listRow).join(','); return r.includes(',b2,') && r; })()`, 2000);
 const c1 = await count('b2');
 await see(`${ed} [data-list-row="b2"]`); await sleep(100);
-const wb = await rect(`${ed} [data-list-row="b2"] .pl-lc`);
+const wb = await rect(`${ed} [data-list-row="b2"] [data-k~=pl-lc]`);
 await wheel(wb.cx, wb.cy, 100, 8);
 const rows2 = await until(`[...document.querySelectorAll('${ed} [data-plan-list] [data-list-row]')].map((e) => e.dataset.listRow).join(',').includes(',b3,')`, 2000);
 await click(`${ed} [data-list-row="d"] [data-list-next]`);
@@ -181,26 +188,26 @@ await shot('list_4_list.png');
 
 // I9 목록 글 고치기 = 같은 초안 (캔버스에서도 보임)
 const T9 = `${ed} [data-list-row="a"] [data-plan-text]`;
-await ev(`(() => { const t = document.querySelector(${JSON.stringify(T9)}); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '이번 주 IT 뉴스 모으기'); t.dispatchEvent(new Event('input', { bubbles: true })); t.blur(); return true; })()`);
-await click(`${ed} [data-plan-view="canvas"]`);
-const t9 = await until(`document.querySelector('${ed} [data-plan-node="a"] [data-plan-text]')?.value === '이번 주 IT 뉴스 모으기'`, 3000);
+await ev(`(() => { const w = document.querySelector(${JSON.stringify(T9)}).cmView; w.dispatch({ changes: { from: 0, to: w.state.doc.length, insert: '이번 주 IT 뉴스 모으기' } }); return true; })()`); // 글 칸 = LiveMd (S2 U8 몸통 = 설명 창과 같은 NodeBody)
+await click(`${ed} [data-plan-view="canvas"]`); await until(`!!document.querySelector('${ed} .react-flow__pane')`, 3000); await openNode('a');
+const t9 = await until(`document.querySelector('${ed} [data-plan-card="a"] [data-plan-text]')?.value === '이번 주 IT 뉴스 모으기'`, 3000);
 await click(`${ed} [data-plan-view="list"]`);
 r.I9_목록_글고치기 = !!t9 && !!(await until(`document.querySelector(${JSON.stringify(T9)})?.value === '이번 주 IT 뉴스 모으기'`, 3000));
 
 // I9b (v6 U8) 목록 보기의 칸 태그 = 캔버스와 같은 메뉴 (원본 6줄) → 빈칸(선택) = 같은 초안 (캔버스 태그도 바뀜) → 할 일로 되돌림
-const TY = `${ed} [data-list-row="a"] [data-plan-item="0"] [data-plan-type]`;
-await click(TY);
+const TY = `${ed} [data-list-row="a"] [data-plan-item="0"]`, menuAt = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })), true`); // 칸 종류 = 줄 우클릭 (S2 U1)
+await menuAt(TY);
 const m9b = await until(`[...document.querySelectorAll('${ed} [data-plan-tag-menu] [data-plan-tag-pick]')].map((b) => b.textContent).join(',')`, 3000);
 await click(`${ed} [data-plan-tag-menu] [data-plan-tag-pick="blank?"]`);
 const l9b = await until(`document.querySelector(${JSON.stringify(TY)})?.dataset.planType === 'blank?' && !!document.querySelector('${ed} [data-list-row="a"] [data-plan-label]')`, 3000);
-await click(`${ed} [data-plan-view="canvas"]`);
-const c9b = await until(`document.querySelector('${ed} [data-plan-node="a"] [data-plan-item="0"] [data-plan-type]')?.textContent`, 3000);
+await click(`${ed} [data-plan-view="canvas"]`); await until(`!!document.querySelector('${ed} .react-flow__pane')`, 3000); await openNode('a');
+const c9b = await until(`document.querySelector('${ed} [data-plan-card="a"] [data-plan-item="0"]')?.dataset.planType`, 3000);
 await click(`${ed} [data-plan-view="list"]`);
 await until(`!!document.querySelector(${JSON.stringify(TY)})`, 3000);
-await click(TY); await until(`!!document.querySelector('${ed} [data-plan-tag-menu]')`, 3000);
+await menuAt(TY); await until(`!!document.querySelector('${ed} [data-plan-tag-menu]')`, 3000);
 await click(`${ed} [data-plan-tag-menu] [data-plan-tag-pick="query"]`);
 const b9b = await until(`document.querySelector(${JSON.stringify(TY)})?.dataset.planType === 'query'`, 3000);
-r.I9b_목록_태그메뉴 = m9b === '할 일,자료,규칙,결과,빈칸(필수),빈칸(선택)' && !!l9b && c9b === '빈칸(선택)' && !!b9b;
+r.I9b_목록_태그메뉴 = m9b === '할 일,자료,규칙,결과,빈칸(필수),빈칸(선택)' && !!l9b && c9b === 'blank?' && !!b9b;
 if (!r.I9b_목록_태그메뉴) console.log({ m9b, l9b, c9b, b9b });
 
 // I10 줄 사이 + (마우스 따라감) → 단계 = a와 b3 사이에 끼움
@@ -278,7 +285,7 @@ await shot('list_6_after.png');
 // I15 글자 입력만 묶음: 글 고친 바로 뒤(1.2초 안) 확인 깃발 → 되돌리기 = 깃발만 꺼짐, 글은 그대로
 const T15 = `${ed} [data-list-row="d"] [data-plan-text]`, F15 = `${ed} [data-list-row="d"] [data-plan-pause]`;
 await see(T15); await sleep(100);
-await ev(`(() => { const t = document.querySelector(${JSON.stringify(T15)}); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '보고서 짧게 쓰기'); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await ev(`(() => { const w = document.querySelector(${JSON.stringify(T15)}).cmView; w.dispatch({ changes: { from: 0, to: w.state.doc.length, insert: '보고서 짧게 쓰기' } }); return true; })()`); // 글 칸 = LiveMd
 await click(F15);
 const on15 = await until(`document.querySelector(${JSON.stringify(F15)})?.getAttribute('aria-pressed') === 'true'`, 2000);
 await ev(`document.querySelector('${ed}').focus(), true`); await ctrlZ();
@@ -291,7 +298,7 @@ if (!r.I15_글자만_묶음_깃발따로) console.log({ on15, u15, t15 });
 await click(`${ed} [data-plan-view="canvas"]`);
 await until(`!!document.querySelector('${ed} .react-flow__pane')`, 3000); await sleep(400);
 const vis = await ev(`(() => { const g = document.querySelector('${ed} .react-flow__pane').getBoundingClientRect();
-  for (const e of document.querySelectorAll('${ed} [data-plan-node]')) { const b = e.querySelector('.pl-num')?.getBoundingClientRect(); if (b && b.left > g.left + 10 && b.right < g.right - 200 && b.top > g.top + 10 && b.bottom < g.bottom - 120) return { id: e.dataset.planNode, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; }
+  for (const e of document.querySelectorAll('${ed} [data-plan-node]')) { const b = e.querySelector('[data-k~=pl-circle]')?.getBoundingClientRect(); if (b && b.left > g.left + 10 && b.right < g.right - 200 && b.top > g.top + 10 && b.bottom < g.bottom - 120 && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('[data-plan-node]') === e) return { id: e.dataset.planNode, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; }
   return null; })()`);
 if (vis) await tap(vis.cx, vis.cy);
 const cx0 = vis && await nodeX(vis.id);
@@ -334,9 +341,9 @@ await ev(`(() => { const d = { title: 't', plan: ${JSON.stringify(SMALL)}, handl
 await until(`document.querySelectorAll('${ed2} [data-plan-node]').length === 3`); await sleep(700);
 const ids2 = () => ev(`[...document.querySelectorAll('${ed2} [data-plan-node]')].map((e) => e.dataset.planNode)`);
 const sel2 = () => ev(`[...document.querySelectorAll('${ed2} .react-flow__node.selected [data-plan-node]')].map((e) => e.dataset.planNode).sort()`);
-const hx = await rect(`${ed2} [data-plan-node="x"] .pl-num`), hy = await rect(`${ed2} [data-plan-node="y"] .pl-num`);
-await tap(hx.cx, hx.cy);
-await key('rawKeyDown', 'Control', 'ControlLeft', 17, 2); await mouse('mousePressed', hy.cx, hy.cy, { clickCount: 1, buttons: 1, modifiers: 2 }); await mouse('mouseReleased', hy.cx, hy.cy, { clickCount: 1, modifiers: 2 }); await key('keyUp', 'Control', 'ControlLeft', 17, 0); await sleep(300); // Ctrl+클릭 = 하나 더 고름
+const hx = await rect(`${ed2} [data-plan-node="x"] [data-k~=pl-circle]`), hy = await rect(`${ed2} [data-plan-node="y"] [data-k~=pl-circle]`);
+await tap(hy.cx, hy.cy); // y 먼저 (하나 고르면 설명 창이 오른쪽에 열려 오른쪽 노드를 가릴 수 있음)
+await key('rawKeyDown', 'Control', 'ControlLeft', 17, 2); await mouse('mousePressed', hx.cx, hx.cy, { clickCount: 1, buttons: 1, modifiers: 2 }); await mouse('mouseReleased', hx.cx, hx.cy, { clickCount: 1, modifiers: 2 }); await key('keyUp', 'Control', 'ControlLeft', 17, 0); await sleep(300); // Ctrl+클릭 = 하나 더 고름
 const picked19 = await sel2();
 await call('Browser.grantPermissions', { origin: new URL(BASE).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
 await call('Page.bringToFront');
@@ -356,16 +363,20 @@ const after20 = await ids2(), new20 = after20.filter((i) => !['x', 'y', 'z'].inc
 const right20 = await ev(`(() => { const L = (id) => document.querySelector('${ed2} [data-plan-node="' + id + '"]').getBoundingClientRect().left; return ${JSON.stringify(new20)}.every((id) => L(id) > Math.max(L('x'), L('y'), L('z'))); })()`);
 await shot('list_20_paste.png');
 const plain20 = await paste(ed2, '그냥 글'); // 조각이 아닌 글 = 그대로 둠
-const typing20 = await paste(`${ed2} [data-plan-node="x"] input, ${ed2} [data-plan-node="x"] textarea`, text19); // 글 칸 = 가로채지 않음
+await ev(`document.querySelector('${ed2} [data-plan-fit]')?.click(), true`); await sleep(400); // 붙인 노드로 화면이 옮겨 가 x가 밖일 수 있음 → 전체 맞춤
+let hx20 = null; // 글 칸 = 설명 창 (더블클릭) · 붙인 노드로 화면이 옮겨 가는 중이면 자리를 다시 재고 한 번 더
+for (let k = 0; k < 3; k++) { await sleep(300); hx20 = await rect(`${ed2} [data-plan-node="x"] [data-k~=pl-circle]`); await dbl2(hx20.cx, hx20.cy); if (await until(`!!document.querySelector('${ed2} [data-plan-card="x"]')`, 1000)) break; }
+const TX20 = `${ed2} [data-plan-card="x"] [data-plan-text] .cm-content`; await until(`!!document.querySelector(${JSON.stringify(TX20)})`, 3000);
+const side20 = await ev(`[document.querySelector('${ed2} [data-plan-side]')?.dataset.planSide, document.querySelectorAll('${ed2} [data-plan-card] [data-plan-text]').length, document.elementFromPoint(${hx20.cx}, ${hx20.cy})?.closest('[data-plan-node],[data-plan-side]')?.outerHTML.slice(0, 80)]`);
+const typing20 = await paste(TX20, text19); // 글 칸 = 가로채지 않음 (글 칸이 글로 받음, LiveMd)
 await sleep(300);
-const same20 = (await ids2()).length === 5;
+const same20 = (await ids2()).length === 5, took20 = await ev(`(document.querySelector('${ed2} [data-plan-card="x"] [data-plan-text]')?.value || '').includes('acora')`);
 await ev(`document.querySelector('${ed2}').focus(), true`);
-await ctrlZ();
-const undo20 = await until(`document.querySelectorAll('${ed2} [data-plan-node]').length === 3`);
+let undo20 = false; for (let k = 0; k < 3 && !undo20; k++) { await ctrlZ(); undo20 = await until(`document.querySelectorAll('${ed2} [data-plan-node]').length === 3`, 800); } // 글 칸에 붙인 글 → 조각 붙이기 순서로 되돌림
 await ctrlZ(true);
 const redo20 = await until(`document.querySelectorAll('${ed2} [data-plan-node]').length === 5`);
-r.I20_CtrlV_덧붙임_골라짐_되돌리기 = p20?.stopped === true && new20.length === 2 && picked20.join() === new20.join() && e20b === e20 + 1 && right20 === true && plain20?.stopped === false && typing20?.stopped === false && same20 && !!undo20 && !!redo20;
-if (!r.I20_CtrlV_덧붙임_골라짐_되돌리기) console.log({ p20, after20, new20, picked20, e20, e20b, right20, plain20, typing20, same20, undo20, redo20 });
+r.I20_CtrlV_덧붙임_골라짐_되돌리기 = p20?.stopped === true && new20.length === 2 && picked20.join() === new20.join() && e20b === e20 + 1 && right20 === true && plain20?.stopped === false && !!typing20 && took20 && same20 && !!undo20 && !!redo20;
+if (!r.I20_CtrlV_덧붙임_골라짐_되돌리기) console.log({ p20, after20, new20, picked20, e20, e20b, right20, plain20, typing20, took20, side20, same20, undo20, redo20 });
 
 // I21 반복 있는 workflow 지도: 시작 → a → q 갈래 (아님 → c → q 되돌아감, 맞음 → d). 캔버스 자리는 c가 q 옆, d가 위 (자리가 흐름과 다른 실제 모양)
 const conv3 = (await api('POST', '/api/convs', { as: ME })).conv, pane3 = `[data-pane="conv:${conv3.id}"]`, ed3 = `${pane3} [data-plan-editor]`;
@@ -402,7 +413,7 @@ if (!r.I21b_세로지도_목록순서_되돌아감옆) console.log({ rows21, nod
 const mc = await rect(`${ed3} [data-plan-map] [data-map-node="c"]`);
 if (mc) await tap(mc.cx, mc.cy);
 const rows21c = await until(`(() => { const r = [...document.querySelectorAll('${ed3} [data-plan-list] [data-list-row]')].map((e) => e.dataset.listRow); return r.includes('c') && r.includes('loop:q') && r; })()`, 2000);
-const sel21 = await ev(`document.querySelector('${ed3} [data-list-row="c"]')?.hasAttribute('data-on') || document.querySelector('${ed3} [data-list-row="c"]')?.classList.contains('on')`);
+const sel21 = await ev(`document.querySelector('${ed3} [data-list-row="c"]')?.hasAttribute('data-on') || document.querySelector('${ed3} [data-list-row="c"]')?.matches('[data-k~=on]')`);
 r.I21c_세로지도_누름_그노드 = !!rows21c && !!sel21 && down21(await mapGeo(), rows21c) && !!(await ev(`!!document.querySelector('${ed3} [data-plan-map] [data-map-node="c"][data-on]')`));
 if (!r.I21c_세로지도_누름_그노드) console.log({ mc, rows21c, sel21 });
 await shot('list_21_loop_list.png');

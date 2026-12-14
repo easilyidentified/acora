@@ -32,7 +32,7 @@ await go(`${BASE}/?mode=agent`);
 await fire('mmp:open-conv', { id: conv.id });
 const pane = `[data-pane="conv:${conv.id}"]`;
 await until(`document.querySelector('${pane}')?.style.display === 'flex'`); await sleep(500);
-await fire('acora:test-msg', { convId: conv.id, msg: { id: 'IMG', authorType: 'agent', author: 'AI', text: '사진: ![김](media:mabc1234)' } });
+await fire('acora:test-msg', { convId: conv.id, msg: { id: 'IMG', authorType: 'agent', author: 'AI', text: '사진: ![김](media:mzoomscale1)' } }); // 이 시험만 쓰는 번호 (없는 사진 = 출처 줄 없음): 다른 화면 시험(genui_ui)이 같은 서버에 넣은 사진을 쓰면 출처 줄이 늦게 붙어 잰 자리가 달라짐
 await fire('acora:test-msg', { convId: conv.id, msg: { id: 'QT', authorType: 'human', author: ME, text: '이거 봐 줘', parts: [{ type: 'quote', text: Array.from({ length: 80 }, (_, i) => `${i + 1}. 오늘 부산은 맑고 낮 최고 18도`).join('\n'), source: '날씨봇' }] } });
 await until(`!!document.querySelector('${pane} [data-msg="IMG"] img') && !!document.querySelector('${pane} [data-msg="QT"] [data-part="quote"]')`);
 
@@ -40,11 +40,13 @@ await until(`!!document.querySelector('${pane} [data-msg="IMG"] img') && !!docum
 const box = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; })()`;
 const probe = async (open, dlg, inner) => {
   await ev(`(() => { const e = document.querySelector(${JSON.stringify(open)}); e.scrollIntoView({ block: 'center' }); e.click(); return true; })()`);
-  const d = await until(box(dlg), 3000); const i = await ev(box(`${dlg} ${inner}`)); // 창은 body에 (대화 밖)
+  const d = await until(box(dlg), 3000); // 창은 body에 (대화 밖)
+  await until(`(() => { const e = document.querySelector(${JSON.stringify(`${dlg} ${inner}`)}); return !!e && (e.tagName !== 'IMG' || e.complete); })()`, 3000); // 사진은 다 읽은 뒤(없는 사진 = 깨진 그림 상자) 잼: 읽기 전 0x0 / 뒤 아이콘 크기 섞임 (12-13 Z1)
+  const i = await ev(box(`${dlg} ${inner}`));
   await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`); await sleep(300);
   return { d, i };
 };
-const cases = { Z1_사진_크게: [`${pane} [data-msg="IMG"] img`, '[data-img-zoom]', 'img'], Z2_인용_보기: [`${pane} [data-msg="QT"] [data-part="quote"]`, '[data-part-view]', '.part-view-b'] };
+const cases = { Z1_사진_크게: [`${pane} [data-msg="IMG"] img`, '[data-img-zoom]', 'img'], Z2_인용_보기: [`${pane} [data-msg="QT"] [data-part="quote"]`, '[data-part-view]', '[data-k~=part-view-b]'] };
 const scale = (s) => ev(`document.documentElement.style.setProperty('--msg-scale', '${s}'), true`);
 for (const [k, c] of Object.entries(cases)) {
   await scale(1); const a = await probe(...c);

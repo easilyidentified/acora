@@ -61,7 +61,7 @@ export function githubSource(repo, ref = '', sub = '') {
 //   file() = 남길 곳 (null이면 안 남김) · fetch(앞 값|null) → Promise<{…값}> · valid(읽은 것) · fallback = 실패했고 받은 것이 없을 때 둘 값 (있으면 ttl 동안 되풀이하지 않음, 없으면 다음에 또 해 봄)
 //   → read({fresh}) = { …값, at(ISO|null), running } · read.put(앞 값 → 새 값) = 다른 길로 알게 된 새 값으로 덮어씀 (같은 파일, at = 지금. 새로 받기를 띄우지 않음)
 export function lastResult({ file, ttl, fetch, valid, fallback = null, tag = '[engine]' }) {
-  let cur, run = null; // cur = { at, …값 } | null (undefined = 아직 파일을 안 읽음)
+  let cur, run = null, err = ''; // cur = { at, …값 } | null (undefined = 아직 파일을 안 읽음) · err = 마지막 받기가 실패한 이유 (성공하면 지움, v19 U5: 실패를 빈 목록으로 숨기지 않음)
   const load = () => { if (cur !== undefined) return cur; cur = null; try { const j = JSON.parse(fs.readFileSync(file(), 'utf8')); if (typeof j.at === 'string' && valid(j)) cur = j; } catch {} return cur; };
   const save = (v) => {
     cur = { at: new Date().toISOString(), ...v };
@@ -70,9 +70,9 @@ export function lastResult({ file, ttl, fetch, valid, fallback = null, tag = '[e
   const read = ({ fresh = false } = {}) => {
     const c = load();
     if (!run && (fresh || !c || Date.now() - Date.parse(c.at) > ttl)) {
-      run = fetch(c).then(save).catch((e) => { console.error(tag, e.message); if (fallback) cur ||= { at: new Date().toISOString(), ...fallback }; }).finally(() => { run = null; });
+      run = fetch(c).then((v) => { save(v); err = ''; }).catch((e) => { console.error(tag, e.message); err = String(e.reason || e.message || e).slice(0, 200); if (fallback) cur ||= { at: new Date().toISOString(), ...fallback }; }).finally(() => { run = null; });
     }
-    return { ...(c || {}), at: c?.at || null, running: !!run };
+    return { ...(c || {}), at: c?.at || null, running: !!run, error: err };
   };
   read.put = (make) => { save(make(load())); };
   return read;

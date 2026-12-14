@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { spawnCodex, killTree, connect, handshake } from './bin.mjs';
 import { buildThread, protectionProblem, SKILLS_SUB } from './config.mjs';
 import { resolveMode } from '../engine.mjs';
+import { appOfResult } from '../../../shared/mcpapp.mjs';
 import { mcpHttpOpen } from '../mcp.mjs';
 import { mcpIdentity, AGENT_TEXT_MAX, agentText, agentTool, agentResult } from '../tools.mjs';
 import { hookDecision } from '../../capabilities.mjs';
@@ -44,6 +45,10 @@ export function limitsOf(rl) {
   const session = pick(300), weekly = pick(10080);
   return session || weekly ? { session, weekly } : null;
 }
+// 한도 목록 (C2, 문서만·미확인): account/rateLimits/read 응답 {rateLimits, rateLimitsByLimitId{limitId: 같은 모양}} → 묶음마다 창마다 {kind(session·weekly·'<분>m'), model(모델별 버킷 = limitId, 계정 한도 = ''), percent, resetsAt}
+const winKind = (m) => (Math.abs((m || 0) - 300) <= 1 ? 'session' : Math.abs((m || 0) - 10080) <= 1 ? 'weekly' : `${m || 0}m`);
+export const limitListOf = (r) => Object.values(r?.rateLimitsByLimitId || (r?.rateLimits ? { codex: r.rateLimits } : {})).slice(0, 20).flatMap((rl) => [rl?.primary, rl?.secondary]
+  .filter((w) => w && typeof w.usedPercent === 'number').map((w) => ({ kind: winKind(w.windowDurationMins), model: rl.limitId && rl.limitId !== 'codex' ? String(rl.limitId).slice(0, 60) : '', percent: w.usedPercent, resetsAt: w.resetsAt ? new Date(w.resetsAt * 1000).toISOString() : null })));
 
 // MCP 상태 (12-01 A): 요청 mcpServerStatus/list {threadId, detail:'toolsAndAuthOnly'} → {data:[{name, runtimeStatus, authStatus, tools:{이름: {name, description}}}], nextCursor}
 //   근거 = openai/codex main (494c43b) app-server-protocol/src/protocol/common.rs:1369-1373 · v2/mcp.rs:48-122. name = 설정의 서버 이름 = `codex mcp list` 줄 이름. 첫 쪽만 (limit 100)
@@ -74,7 +79,7 @@ function kidItem(p, st, emit) {
   const it = p.item || {}, id = p.threadId;
   if (it.type === 'agentMessage') { if (String(it.text || '').trim()) emit('agent_message', { id, role: 'assistant', blocks: [agentText(it.text)] }); return; }
   const u = TOOL_ITEMS.includes(it.type) ? toolUse(it) : null;
-  if (u) emit('agent_message', { id, role: 'assistant', blocks: [agentTool(u.name, u.input), agentResult(it.aggregatedOutput || '', failed(it))] });
+  if (u) emit('agent_message', { id, role: 'assistant', blocks: [agentTool(u.name, u.input), agentResult(resultOf(it), failed(it))] }); // 맨 위 항목과 같은 결과 글 (명령·외부 도구·파일 고침)
 }
 
 // 보낸 턴이 시작됨: 턴 id를 알게 된 때 한 번 (turn/start 응답 또는 내 글의 되울림 clientId, 먼저 온 쪽)
@@ -97,7 +102,9 @@ export function translate(method, p, st, { emit }) {
     if (it.type === 'agentMessage') { if (String(it.text || '').trim()) emit('text', { text: it.text }); return; }
     if (!TOOL_ITEMS.includes(it.type)) return;
     if (it.type === 'collabAgentToolCall') collab(it, st, emit);
-    use(it); st.items.delete(it.id); emit('tool_result', { id: it.id, isError: failed(it), text: resultOf(it) }); // 시작 알림 없이 끝만 오는 짧은 항목도 받음
+    // MCP 앱 (문서만, 미확인): mcpToolCall.mcpAppUi.resourceUri + result {content, structuredContent, _meta} → app
+    const ui = it.type === 'mcpToolCall' && !failed(it) && it.mcpAppUi?.resourceUri, app = ui ? appOfResult({ ...it.result, _meta: { ...it.result?._meta, ui: { ...it.result?._meta?.ui, resourceUri: ui } } }) : null;
+    use(it); st.items.delete(it.id); emit('tool_result', { id: it.id, isError: failed(it), text: resultOf(it), ...(app ? { app } : {}) }); // 시작 알림 없이 끝만 오는 짧은 항목도 받음
     return;
   }
   if (method === 'turn/plan/updated') { // 내장 할 일 (update_plan) → 앱 도구 todo_set과 같은 bar

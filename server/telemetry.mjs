@@ -7,4 +7,3 @@ const cfg = (() => { try { return JSON.parse(process.env.ACORA_TELEMETRY_CFG || 
 delete process.env.ACORA_TELEMETRY_CFG; // AI·도구 자식 프로세스에 넘기지 않음
 const tm = createTelemetry(cfg, { lang: getLang });
 export const capture = tm.capture, reportError = tm.error;
-export { errFields };

@@ -1,13 +1,15 @@
 // 가짜 Supabase (시험 전용): Acora가 쓰는 만큼만 흉내 — 익명·이메일 코드 로그인, workflows·likes·profiles 표와 행 보안 규칙(supabase/schema.sql · 002 · 003 · 004),
 //   skills·skill_likes 표 · rpc/skill_tried (005: 읽기 = 공개된 것 · 쓰기 = 관리자만 → 시험은 addSkill) · select의 '별칭:pack->칸' (꾸러미 속 값 꺼내 읽기)
-//   profiles(id, nickname) = 읽기 공개 · 쓰기 자기 행 · 같은 이름(대소문자 무시) 23505 · 금지 이름 23514 · workflows 넣기 = 내 profiles 행이 있어야 (004 insert guard)
+//   profiles(id, nickname) = 읽기 공개 · 쓰기 자기 행 · 같은 이름(대소문자 무시) 23505 · 이름 규칙 위반 23514 (007) · workflows 넣기 = 내 profiles 행이 있어야 (004 insert guard)
+//   workflows 고치기·지우기 (008 · schema): 자기 행만 · 고치면 검수 대기로 (좋아요·써 본 수·작성자 그대로) · 검수 대기 개수 제한 없음 · Storage 지우기 = 내 폴더 것만
 //   써 본 횟수 함수 rpc/wf_tried · Storage 버킷 wf-media (올리기 = 이메일 로그인한 사람의 자기 폴더만 · 10MB · 허용 형식 · 공개 읽기)
 // 목록 읽기 (v16 3단계): workflows·skills GET은 order=id.asc · id=gt.<id> · limit 받음, 한 번 최대 1,000줄 (진짜 기본값). 요청마다 기록 log = [{method, path, query, start, end}] (start·end = 순번: 요청이 닿은 차례 · 답이 끝난 차례, 시간 아님)
 //   ctl.delay(ms) = 답하기 전 기다림 (동시에 묻는지 볼 때)
 // 번역 (006): 두 표의 tr·tr_readme 칸 · rpc/push_tr(tok, kind, rows) = 토큰 sha256이 pushTok과 같을 때만 번역 두 칸을 씀 · 사용자 insert는 번역 칸을 비움 (insert guard)
-// 메일 코드는 항상 123456. 관리자 승인 = approve(id). 사용: const fk = await startFakeSupabase(port); … fk.close()
+// 메일 코드는 123456 (메일이 code8@…이면 8자리 12345678: 자릿수는 Supabase 설정, v19 A1) · 429 (너무 자주) = 메일 rate@…의 verify · ratesend@…의 otp. 관리자 승인 = approve(id). 사용: const fk = await startFakeSupabase(port); … fk.close()
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { badName } from '../shared/names.mjs'; // 닉네임 규칙 (supabase/007_names.sql nickname_ok가 이것의 사본)
 
 const TYPES = ['research', 'marketing', 'sales', 'ops', 'dev', 'design', 'video'];
 const MIMES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -41,9 +43,10 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key', pushTok =
     const q = (k) => { const v = u.searchParams.get(k); return v && v.startsWith('eq.') ? v.slice(3) : null; };
     // 로그인
     if (u.pathname === '/auth/v1/signup' && M === 'POST') { const x = { id: crypto.randomUUID() }; users.set(x.id, x); return send(res, 200, issue(x)); }
+    if (M === 'POST' && ((u.pathname === '/auth/v1/verify' && /^rate@/.test(body.email || '')) || (u.pathname === '/auth/v1/otp' && /^ratesend@/.test(body.email || '')))) return send(res, 429, { code: 429, error_code: 'over_email_send_rate_limit', msg: 'email rate limit exceeded' });
     if (u.pathname === '/auth/v1/otp' && M === 'POST') return send(res, 200, {});
     if (u.pathname === '/auth/v1/verify' && M === 'POST') {
-      if (body.token !== '123456') return send(res, 403, { msg: 'Token has expired or is invalid' });
+      if (body.token !== (/^code8@/.test(body.email || '') ? '12345678' : '123456')) return send(res, 403, { msg: 'Token has expired or is invalid' });
       let x = [...users.values()].find((y) => y.email === body.email); if (!x) { x = { id: crypto.randomUUID(), email: body.email }; users.set(x.id, x); }
       return send(res, 200, issue(x));
     }
@@ -59,6 +62,12 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key', pushTok =
       if (!MIMES.includes(type)) return send(res, 415, { statusCode: '415', error: 'invalid_mime_type', message: `mime type ${type} is not supported` });
       if (files.has(k)) return send(res, 409, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' });
       files.set(k, { buf, type, owner: uid }); return send(res, 200, { Key: `wf-media/${k}` });
+    }
+    // Storage 지우기 (003 "wf-media 내 것 지우기"): DELETE /storage/v1/object/wf-media {prefixes:[열쇠…]} = 내 폴더 것만 지워짐 (남의 것·없는 것은 조용히 넘어감)
+    if (u.pathname === '/storage/v1/object/wf-media' && M === 'DELETE') {
+      if (!me) return send(res, 401, { message: 'JWT required' });
+      const gone = []; for (const k of Array.isArray(body.prefixes) ? body.prefixes : []) if (String(k).split('/')[0] === uid && files.delete(k)) gone.push({ name: k });
+      return send(res, 200, gone);
     }
     // 써 본 횟수 (003 wf_tried): 공개된 것만 +1, 로그인 없이
     if (u.pathname === '/rest/v1/rpc/wf_tried' && M === 'POST') { const w = workflows.get(body.wf_id); if (w && w.status === 'approved') w.tries++; return send(res, 204); }
@@ -91,7 +100,7 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key', pushTok =
       if (M === 'POST') {
         if (!me || !me.email || body.id !== uid) return send(res, 403, { message: 'new row violates row-level security policy', code: '42501' });
         const n = String(body.nickname || '');
-        if (n.length < 2 || n.length > 20 || /(acora|아코라|공식|official|anthropic|claude)/i.test(n)) return send(res, 400, { message: 'new row violates check constraint "nickname_ok"', code: '23514' });
+        if (badName(n)) return send(res, 400, { message: 'new row violates check constraint "nickname_ok"', code: '23514' });
         if ([...profiles].some(([id, x]) => id !== uid && x.toLowerCase() === n.toLowerCase())) return send(res, 409, { message: 'duplicate key value violates unique constraint "profiles_nickname_lower"', code: '23505' });
         profiles.set(uid, n); return send(res, 201);
       }
@@ -114,6 +123,20 @@ export async function startFakeSupabase(port, { key = 'fake-anon-key', pushTok =
         workflows.set(body.id, { types: [], map: { nodes: [], edges: [] }, time_min: null, industries: [], time_max: null, step_names: [], ...body, tr: {}, tr_readme: {}, reviewed: false, review_note: '', author_id: uid, status: 'pending', likes: 0, tries: 0, created_at: new Date().toISOString() });
         return send(res, 201);
       }
+    }
+    // 고치기 (008): 이메일 로그인한 작성자의 자기 행만 (남의 것 = 0줄) · 서버가 정하는 칸은 옛 값 · 상태 = 검수 대기 · 번역 비움 (workflows_guard) · 표 조건(003)은 넣을 때와 같음
+    //   지우기 (schema "내 것 지우기"): 자기 행만. 둘 다 Prefer return=representation이면 바뀐 줄을 돌려줌
+    if (u.pathname === '/rest/v1/workflows' && (M === 'PATCH' || M === 'DELETE')) {
+      if (!me) return send(res, 401, { message: 'JWT required' });
+      const w = workflows.get(q('id')), mineRow = w && w.author_id === uid && (M === 'DELETE' || !!me.email), back = /return=representation/.test(req.headers.prefer || '');
+      if (!mineRow) return back ? send(res, 200, []) : send(res, 204);
+      if (M === 'DELETE') { workflows.delete(w.id); for (const k of [...likes]) if (k.startsWith(w.id + '|')) likes.delete(k); return back ? send(res, 200, [w]) : send(res, 204); }
+      const n = { ...w, ...body };
+      const bad = !(Array.isArray(n.types) ? n.types : []).every((t) => TYPES.includes(t)) || Buffer.byteLength(JSON.stringify(n.pack || {})) > 1048576 || JSON.stringify(n.map || {}).length > 16384
+        || [n.time_min, n.time_max].some((t) => t != null && !(t >= 1 && t <= 600)) || (n.time_min != null && n.time_max != null && n.time_min > n.time_max);
+      if (bad) return send(res, 400, { message: 'new row violates check constraint', code: '23514' });
+      Object.assign(w, n, { id: w.id, author_id: w.author_id, created_at: w.created_at, likes: w.likes, tries: w.tries, status: 'pending', reviewed: false, review_note: '', tr: {}, tr_readme: {} });
+      return back ? send(res, 200, [w]) : send(res, 204);
     }
     // likes 표
     if (u.pathname === '/rest/v1/likes') {

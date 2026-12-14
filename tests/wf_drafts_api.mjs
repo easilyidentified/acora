@@ -75,7 +75,7 @@ try {
     && shown.length === 1 && shown[0].convId === 'CV-1' && shown[0].wfUpload?.planId === 'PLAN-edited' && t2.isError && t3.isError && stale.status === 409 && AUTO_TOOLS.includes('workflow_upload_draft'),
     `${t1.content?.[0]?.text} ${JSON.stringify(g4)} ${shown.length} ${t2.isError}/${t3.isError} ${stale.status}`);
 } catch (e) { log('예외', false, e.stack); }
-finally { osx.killTree(srv); }
+finally { osx.killTree(srv, { wait: true }); } // 기다림: 안 기다리는 taskkill이 도는 중에 process.exit하면 Windows에서 libuv 단언 실패(async.c)로 끝남 코드가 깨짐
 
 const pass = results.filter(Boolean).length;
 console.log(`\n${pass}/${results.length} 통과`);

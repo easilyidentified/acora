@@ -171,7 +171,7 @@ function setup({ safeStorage, dataDir }) {
   const readKey = () => { try { return safeStorage.decryptString(fs.readFileSync(KEY_FILE)); } catch { return ''; } };
   let bin = null; // 마지막으로 찾은 위치 (status가 정함)
   return {
-    id: 'claude', label: 'Claude Code', mark: 'C', docsUrl: DOCS_URL,
+    id: 'claude', label: 'Claude Code', mark: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v12"/><path d="M17.196 9 6.804 15"/><path d="m6.804 9 10.392 6"/></svg>', docsUrl: DOCS_URL, // mark = 줄 아이콘 (시안 v3 EngineRow: 별표)
     find: findClaude,
     async status() {
       bin = await findClaude();

@@ -34,8 +34,8 @@ process.on('exit', () => {
   }
 });
 console.log('임시 폴더', TMP_ROOT);
-const ENGINE = ['telemetry_unit', 'store_engine', 'caps_engine', 'engine_contract', 'engine_claude', 'engine_codex', 'desktop_engines', 'desktop_platform', 'app_kit', 'genui_engine', 'terms_check', 'parts_engine', 'plan_engine', 'plan_ops_engine', 'i18n_engine', 'wftr_engine']; // engine_contract = 엔진 연결층 공통 약속 (가짜 엔진으로 workspace 끝까지, P3) // engine_claude = Claude 번역기 골든 인자·이벤트 번역·세션·models (가짜 claude, P3) // engine_codex = Codex 번역기 골든 칸·모드 표·규칙 번역·이벤트·승인·보호 거절·세션·http MCP·workspace 끝까지 (가짜 codex, C1) // caps_engine = 플러그인·지침·도구 원본 capabilities (P2, 서버 없음) // terms_check = 용어 원본·AI가 보는 이름 (11-28 S1, 서버 없음) // genui_engine = 생성형 UI 읽기·지시문·사진 경로 (서버 없음) // app_kit = 앱 개발자 키트 검사기 (서버 없음) // desktop_platform = 운영체제 차이 원본 (Mac·Linux 분기를 Windows에서: 데이터 폴더·엔진 후보·설치 명령·셸 PATH·단축키 글자, M)
-const API = ['project_flow', 'agent_avatar_api', 'wf_catalog_api', 'wf_drafts_api']; // 각자 4315에 서버를 띄우고 끔 (보드·블록·옛 Automation·Pinned 시험은 11-28 archive/tests/)
+const ENGINE = ['telemetry_unit', 'store_engine', 'caps_engine', 'engine_contract', 'engine_claude', 'engine_codex', 'desktop_engines', 'desktop_platform', 'desktop_update', 'app_kit', 'addrs_engine', 'genui_engine', 'terms_check', 'parts_engine', 'plan_engine', 'plan_ops_engine', 'i18n_engine', 'wftr_engine', 'selector_check']; // selector_check = UI 시험이 화면 class로 요소를 찾지 않음 (D6, 서버 없음) // engine_contract = 엔진 연결층 공통 약속 (가짜 엔진으로 workspace 끝까지, P3) // engine_claude = Claude 번역기 골든 인자·이벤트 번역·세션·models (가짜 claude, P3) // engine_codex = Codex 번역기 골든 칸·모드 표·규칙 번역·이벤트·승인·보호 거절·세션·http MCP·workspace 끝까지 (가짜 codex, C1) // caps_engine = 플러그인·지침·도구 원본 capabilities (P2, 서버 없음) // terms_check = 용어 원본·AI가 보는 이름 (11-28 S1, 서버 없음) // genui_engine = 생성형 UI 읽기·지시문·사진 경로 (서버 없음) // app_kit = 앱 개발자 키트 검사기 (서버 없음) // desktop_platform = 운영체제 차이 원본 (Mac·Linux 분기를 Windows에서: 데이터 폴더·엔진 후보·설치 명령·셸 PATH·단축키 글자, M)
+const API = ['project_flow', 'hook_api', 'agent_avatar_api', 'wf_catalog_api', 'wf_drafts_api']; // 각자 4315에 서버를 띄우고 끔 (보드·블록·옛 Automation·Pinned 시험은 11-28 archive/tests/)
 API.push('artifact_lib_api'); // 아티팩트 재료 (/lib/·artifact_guide·저장 단계 기본 화면)
 API.push('artifact_watch_api'); // 아티팩트 파일 직접 고치기·감시 (v9 S6)
 API.push('artifact_csp_api'); // 아티팩트 CSP = Claude와 같은 접속 · 지침 원문 주제 (v9 A)
@@ -44,12 +44,15 @@ API.push('perm_api'); // 권한 모드 + Workflow AI 단계 승인 (가짜 claud
 API.push('question_api'); // 만들기 전 질문 카드 (앱 도구 ask_user, P3부터 내장 AskUserQuestion 꺼짐) — 가짜 claude
 API.push('artifact_data_api'); // 아티팩트 데이터 칸 Acora.data ([라])
 API.push('artifact_mcp_api'); // 아티팩트가 그 agent의 커넥터 부르기 (v15 3단계): 선언·허용·부르기·오류 코드·Codex = null·페이지 도우미 (가짜 claude mcp_call)
+API.push('mcp_apps_api'); // MCP 앱 (T5b): 엔진 흐름 → 단계 app · ui:// 화면 · 앱 도구 = 승인 카드·규칙 · 앱 전용 도구만 · 사람·주인만 · 중계 페이지 머리 (가짜 claude MCPAPP: + tests/fixtures/mcp-app-server.mjs)
 API.push('panel_conv_api'); // 패널 대화 = agent 대화 · 패널 맥락 (가짜 claude, [가])
 API.push('queue_api'); // 대화 대기열·멈춤·진행 한 줄 (가짜 claude, [마])
 API.push('telemetry_api'); // 익명 사용 통계: main이 넘기는 CFG로 띄운 서버 → 이벤트 5종·화면 오류 라우트·누출 없음 (가짜 받는 서버, 12-09)
 API.push('automation_api'); // Automation = 시작점에 '언제'가 걸린 workflow: 제안·적용·예약(가짜 시각)·지금 실행·끄기·지우기 (가짜 claude, 11-28 C3)
 API.push('conv_surface_api'); // 대화 화면(conv.surface) 한 규칙 (12-01 C): 목록 = 같은 화면 것만 · Automation 전용 대화 숨김 · 옛 데이터 옮김 · 보낸 화면 (가짜 claude)
 API.push('plan_api'); // 계획 저장·단계 차례 실행·중단·대기열 (가짜 claude, 프롬프팅 시각화 C1)
+API.push('engine_switch_api'); // 엔진·모델 자유 이동 (v19 E): 첫 말 뒤 엔진 바꿈 = 기록 넘기기 · 노드별 모델 · 병렬 + 다른 모델 = 새 맥락 노드 (가짜 claude + 가짜 codex 둘 다)
+API.push('branch_api'); // 갈래 (C4, Esc Esc 되돌리기): 되돌려 보냄 = 새 갈래·옛 이어짐 남음 · 앞 답 자리에서 잘라 이어 감(--resume-session-at) · 갈래 고르기 · 옛 갈래에서 보냄 = 옛 세션 · 맨 앞 = 새 세션 · 일하는 중 409 (가짜 claude)
 API.push('plan_wait_api'); // 단계 끝 = 남긴 하위 agent까지 (v5 S2): 기다리는 중 → 하위 끝 + 이어 쓴 글 = 단계 결과 · 병렬 묶음 · 신호 끊김 상한 (가짜 claude SUBWAIT·SUBHANG)
 API.push('resume_api'); // workflow 중단 → 재개 (11-29 H): 멈춘 자리 유지·중단 뒤 말은 보통 대화·재개 API·재시작 뒤 재개·말로 재개(workflow_resume) (가짜 claude)
 API.push('brief_api'); // AI 대화 제목·글별 요약·backfill (가짜 claude)
@@ -60,7 +63,7 @@ API.push('parts_api'); // 대화 조각 (11-28 S2): 글 + 파일·사진·workfl
 API.push('plugins_api'); // 플러그인 화면 서버 (P2): 폴더·마켓 불러오기 → MCP·스킬만 capabilities에 · 켜기·끄기·지우기 · 세션 인자 · 실행 없음 · 사람/바탕화면 경계
 API.push('conv_agents_api'); // 채팅 옆 패널 (12-01 E): 하위 agent = conv.agents (가짜 엔진 SUBAGENT:) · GET …/agents 한 곳·주인만 · artifact_save = 만든 대화 id
 API.push('btw_api'); // btw (12-01 G5): Claude /btw = side_question · 메인 턴 중에도 답 · 메인 기록에 없음 · 앞 질문 같이 · 세션 띄움 · 주인만 · Codex = 없음
-API.push('backup_api'); // 앱 데이터 백업 (12-01 G7): data(캐시 제외)+home · 정션 안 따라감 · 최근 7개 · 임시 이름 → 이름 바꿈 · 하루 한 번(가짜 시계) · GET/POST 사람만
+API.push('backup_api'); // 데이터 모양 바꾸기 직전 사본 (12-14): data(캐시 제외)+home(작업 폴더 뺌) · 정션 안 따라감 · 앞 사본 안 지움 · 임시 이름 → 이름 바꿈 · 서버 자동 백업·/api/backup 없음
 API.push('caps_api'); // 플러그인·지침·도구 = Acora 주인 (P2): --settings·--mcp-config·스킬 인자 · ask_user·todo_set = 같은 카드·bar · 훅 끝점 · 지침.md 다시 읽기 · 모드 = rules.json
 API.push('plan_simple_api'); // 간단히 보기 (12-01 G6): 노드마다 몇 단어 · 같은 판 = AI 안 부름 · 글 바뀜 = 새로 · 동시 1회 · 실패 저장 안 함 · 사람만 (가짜 claude)
 API.push('conv_delete_api'); // 지우기 (12-02 B3a·E1·B3b): 대화 지우기 주인·사람만 · 지운 id가 데이터 폴더 어디에도 없음 · Automation 전용 대화 409 · Automation 지우기 = 전용 대화도 · 할당 바꾸기 · agent 지우기 개수·백업·딸린 것·.deleted (가짜 claude)
@@ -69,15 +72,18 @@ API.push('work_api'); // 작업 폴더 (12-02 F1~F5): 목록·점 파일 숨김�
 const UI = ['project_ui', 'agent_ui', 'chat_html_ui']; // 아래에서 띄운 서버 1개 + Edge 1개를 함께 씀
 UI.push('widget_ui'); // 채팅 위젯 (D, 2차)
 UI.push('artifact_view_ui'); // 아티팩트 보기 화면 (F, 2차)
+UI.push('viz_save_ui'); // 대화 속 요소 → 아티팩트로 저장 (T5 V6): source·'저장됨'·같은 요소·Acora.data·테마
+UI.push('mcp_app_ui'); // MCP 앱 카드 (T5b): 저장된 결과로 2겹 iframe · 앱 도구 → 승인 카드 → 허용·거절 · ui/message → 주인 말 · 전체 화면(같은 iframe) · 다시 열기 · 나쁜 앱 막힘
 UI.push('perm_ui'); // 승인 메시지·권한 모드·Workflow 승인 띠
 UI.push('question_ui'); // 질문 카드 화면
 UI.push('shell_nav_ui'); // 탭 탐색(뒤로/앞으로)·마지막 탭 닫기·채팅 입력칸 높이
 UI.push('tabs_ui'); // 탭 줄 (11-29 Track E): 같은 너비·함께 줄어듦·최소 너비·+ 새 탭(빈 화면)
 UI.push('plan_ui'); // 계획 그리드·단계 bar·단계 카드 (프롬프팅 시각화 C1)
 UI.push('plan_input_ui'); // 계획 노드 입력칸(가운데 커서·한글 조합) · 캔버스 조작(휠·네모 고르기·오른쪽 메뉴)
+UI.push('plan_icon_ui'); // 아이콘 노드 (노드 v2 N2): 동그라미·제목·엔진·깃발·꼬다리 · 설명 창 · 아이콘 고르기 · 시작점 여럿
 UI.push('plan_edges_ui'); // workflow 편집기 화살표 (Track D): 근처·몸통에 놓아도 이음 · 굵은 선 · 되돌아가는 길 노드 아래로 · 꺾는 점 bend 저장
 UI.push('resume_ui'); // workflow 중단 → 재개 (11-29 H): 멈춘 workflow 줄에만 [재개]·누르면 재개 API · 도는 workflow가 bar에 안 보이면 n/N 빛남
-UI.push('plan_bar_ui'); // 프롬프트 bar: 글+계획 n/N·목록·갈래 아님 줄·올리면 팝오버·휠 한 줄·가져오기 (11-24)
+UI.push('plan_bar_ui'); // 대화 칩 줄(S3): 보이는 workflow 따라감·칩 = 설명 창·지도 창·실행 메시지·병렬·다시 돌 차례·실행 기록 줄
 UI.push('app_shell_ui'); // 맨 위 줄 (12-01): 한 줄 순서 · Agent·Bots 같은 자리 · 드롭다운 Agent·Bots만 · 메뉴 접기·떠서 보기·Ctrl+B·기억
 UI.push('app_security_ui'); // 앱 격리: 악성 앱(서버 API·다른 출처·window.top·새 창·사칭·허락 안 한 함수) 차단 + hello 왕복 + 승인 카드는 호스트가 (앱 규격 L3)
 UI.push('app_chat_ui'); // 채팅 앱 v1: agent 목록·보내기 말풍선·한글 조합 Enter·새 대화·대화 바꾸기·기억 (앱 규격 L7)
@@ -86,6 +92,7 @@ UI.push('plugins_ui');
 UI.push('genui_ui'); // 생성형 UI: 마크다운 속 사진 · ```ui 묶음·조각(A2UI) · 테마 토큰 · 결과물 자리 표시 · 시각화 정도·사진 포함 설정 // 플러그인 화면: CLI 없음 한 줄 오류 · 목록·거르기·켜기·마켓 추가 확인 창·설치·제거 (창 안 fetch 가짜)
 UI.push('bots_ui'); // Bots 화면 (그록봇식)
 UI.push('composer_ui'); // 입력칸 (11-27): workflow↔키보드 · + · Mode · 모델 · 생각 깊이 · 사용량 · / 명령 · 첨부
+UI.push('branch_ui'); // 갈래 화면 (12-14 C4·C5): 빈 입력칸 Esc Esc → 대화 히스토리 · 고름 → 그 앞까지 + 입력칸 · 보냄 → ‹ 2/2 › · 넘기면 옛 답 · 일하는 중 = 없음 · 다음 말 추천 흐린 글 + Tab
 UI.push('parts_ui'); // 대화 조각 화면 (11-28 S3): workflow·사진 칩 · 말풍선 미리보기 · 옛 첨부 · workflow 부품 가져오기·덧붙이기·복사
 UI.push('wf_ui'); // Workflows 화면 · 바로 써보기 (11-27 F·G)
 UI.push('wf_upload_ui'); // workflow 올리기 창 (v7 Z3): 로그인 먼저 · 고르기 3열·바탕색·[보기] 창 · 칸 → 카드 미리보기 · 기본 ## 5개 · 툴바 · 라이브 모드 · 그림 붙여넣기 draft:·zip 한 줄 · 임시 저장 이어 씀 · 올리기 → 가짜 Supabase
@@ -99,7 +106,7 @@ UI.push('part_preview_ui'); // v10 D 첨부 미리보기: 파일 조각 → 보�
 UI.push('resize_ui'); // v10 B 패널 폭 끌기: 옆 패널 최소·최대·기억·두 번 누르면 기본 · 왼쪽 메뉴
 UI.push('chat_side_panel_ui'); // 채팅 옆 패널 (12-01 E): 머리 아이콘·열림 기억·도는 점·Sub Agent 3줄·제목 줄·대화 그대로(읽기만)·아티팩트 두 묶음·목록/갤러리·패널 안 보기·크게
 UI.push('btw_ui'); // btw 탭 (12-01 G5): 세 번째 탭 · 입력칸 + · workflow만 · 질문 → 도는 점 → 답 · 메인 대화에 없음 · 붙이기 메인만 · 없는 엔진 한 줄
-UI.push('backup_ui'); // 설정 '백업' 줄 (12-01 G7): 마지막 시각·툴팁·[지금 백업] · 브라우저 = 폴더 열기 없음 · 바탕화면 다리 있으면 폴더 열기
+UI.push('artifacts_ui'); // Artifacts 화면 (v19 B2): 왼쪽 메뉴 줄 · agent별 묶음·소속 없음 · 칩 거르기 · 줄 → 아티팩트 탭 · 기본 비서 대화 저장 · 폴더를 손으로 넣음·지움 = 바로 줄
 UI.push('automations_page_ui'); // Automation 화면 목록 (12-01 C): agent별 묶음·소속 없음 · 줄(언제·상태·지금 실행·스위치) · 전용 대화 목록에 없음 · 줄 → 탭 → 맨 위 ←
 UI.push('plan_simple_ui'); // 간단히 보기 (12-01 G6): 눈 → 같은 노드·화살표, 글만 짧게 · 보기 전용 · 다시 누르면 원래 · 목록 보기로 넘기면 원래 · 도는 고리 · 실패 한 줄
 UI.push('item_menu_ui'); // 항목 메뉴·삭제 확인 창 (12-01 G3): 우클릭(아티팩트 줄·카드·Automation 줄·목록·작업 폴더 줄·왼쪽 메뉴) · 보기 ⋮ · 확인 창 Esc·바깥·취소·삭제 · 탭 닫힘
@@ -195,7 +202,7 @@ if (ui.length) {
   ghPut('blader/humanizer/SKILL.md', '---\nname: humanizer\ndescription: 글 고치기\n---\n본문'); ghPut('acme/seo-kit/SKILL.md', '---\nname: seo-kit\ndescription: SEO\n---\n본문'); ghPut('acme/empty/README.md', '없음');
   ghPut('search.json', JSON.stringify({ seo: [{ repo: 'acme/seo-kit', description: 'SEO 점검', stars: 35000 }, { repo: 'acme/empty', description: '빈 저장소', stars: 12 }] }));
   const srv = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PORT: String(PORT), ACORA_DATA_DIR: DIR, ACORA_TEST_GH_DIR: GH, ACORA_HOME: homeOf(DIR), ACORA_BACKUP_DIR: path.join(DIR, 'backups'),
-    CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_HOOKS: '1', ACORA_UI_SECRET: UI_SECRET, ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_RELEASES_REPO: '', ACORA_MCP_REGISTRY_URL: '' } }); // ACORA_MCP_REGISTRY_URL 빈 값 = 시험 중 바깥 레지스트리를 받지 않음
+    CLAUDE_BIN: path.join(DIR, 'no-claude.exe'), LLM_PREWARM: '0', APP_AUTO_EXIT_MS: '0', WORKFLOW_AGENT_MOCK: '1', ACORA_TEST_HOOKS: '1', ACORA_UI_SECRET: UI_SECRET, ACORA_SUPABASE_URL: FK.url, ACORA_SUPABASE_ANON_KEY: FK.key, ACORA_MCP_REGISTRY_URL: '' } }); // ACORA_MCP_REGISTRY_URL 빈 값 = 시험 중 바깥 레지스트리를 받지 않음
   children.add(srv); let srvLog = ''; srv.stderr.on('data', (d) => { srvLog += d; });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/app/info')).ok) break; } catch {} await sleep(250); }
   const edgeExe = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));

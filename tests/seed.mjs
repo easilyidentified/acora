@@ -13,7 +13,8 @@ const noBin = (n) => path.join(os.tmpdir(), `acora-no-${n}.exe`);
 export const fakeEngineEnv = (ROOT) => {
   const on = (process.env.ENGINES || 'claude').split(',').map((s) => s.trim()), fake = (n) => JSON.stringify([path.join(ROOT, 'tests', `fake-${n}.mjs`)]);
   return { ...(on.includes('claude') ? { CLAUDE_BIN: process.execPath, ACORA_TEST_CLAUDE_ARGS: fake('claude') } : { CLAUDE_BIN: noBin('claude'), ACORA_TEST_CLAUDE_ARGS: '' }),
-    ...(on.includes('codex') ? { CODEX_BIN: process.execPath, ACORA_TEST_CODEX_ARGS: fake('codex') } : { CODEX_BIN: noBin('codex'), ACORA_TEST_CODEX_ARGS: '' }) };
+    ...(on.includes('codex') ? { CODEX_BIN: process.execPath, ACORA_TEST_CODEX_ARGS: fake('codex') } : { CODEX_BIN: noBin('codex'), ACORA_TEST_CODEX_ARGS: '' }),
+    ACORA_ENGINE_READY: JSON.stringify({ claude: on.includes('claude'), codex: on.includes('codex') }) }; // 준비됨 = 바탕화면 앱이 넘기는 값 그대로 (v19 B1: 서버는 받기만 → 새 대화 = 순서에서 준비된 첫 엔진)
 };
 // 도메인 일부를 깔기 (people·agents·convs·messages … 옛 store.json과 같은 모양)
 export async function seedStore(dir, domain) {

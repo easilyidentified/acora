@@ -20,7 +20,7 @@ const until = async (js, ms = 8000) => { for (let t = 0; t < ms; t += 200) { con
 const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); const j = await r.json().catch(() => ({})); return { status: r.status, ...j }; };
 const go = async (url) => { await call('Page.enable'); await call('Page.navigate', { url }); await sleep(2500); };
 const click = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
-const setVal = (sel, v) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; const P = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+const setVal = (sel, v) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; if (e.cmView) { e.cmView.dispatch({ changes: { from: 0, to: e.cmView.state.doc.length, insert: ${JSON.stringify(v)} }, selection: { anchor: ${JSON.stringify(String(v).length)} } }); return true; } const P = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
   Object.getOwnPropertyDescriptor(P.prototype, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 const rect = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; })()`);
 const mouse = (type, x, y, extra = {}) => call('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra });
@@ -50,9 +50,9 @@ await click(`${pane} [data-mode="plan"]`); await until(`!!document.querySelector
 const nodeIds = () => ev(`[...document.querySelectorAll('${ed} [data-plan-node]')].map((e) => e.dataset.planNode)`);
 // 노드는 한 줄로 (가로 간격 넉넉히): 빈 자리를 왼쪽 위부터 찾음
 const freeSpot = () => ev(`(() => { const g = document.querySelector('${ed} .react-flow__pane').getBoundingClientRect();
-  const ns = [...document.querySelectorAll('${ed} [data-plan-node]')].map((e) => e.getBoundingClientRect());
-  for (let y = g.top + 20; y + 150 < g.bottom - 10; y += 30) for (let x = g.left + 20; x + 270 < g.right - 50; x += 30)
-    if (!ns.some((b) => x < b.right + 60 && x + 270 > b.left - 60 && y < b.bottom + 30 && y + 150 > b.top - 30)) return { x, y };
+  const ns = [...document.querySelectorAll('${ed} [data-plan-node], ${ed} [data-plan-side]')].map((e) => e.getBoundingClientRect());
+  for (let y = g.top + 56; y + 160 < g.bottom - 10; y += 30) /* 왼쪽 위 = 단축키 전구 (시안 장면 9) */ for (let x = g.left + 20; x + 160 < g.right - 50; x += 30)
+    if (!ns.some((b) => x < b.right + 60 && x + 160 > b.left - 60 && y < b.bottom + 30 && y + 160 > b.top - 30)) return { x, y };
   return null; })()`);
 const addAt = async (kind) => { const p = await freeSpot(); if (!p) return false; const n0 = (await nodeIds()).length; await dbl(p.x, p.y);
   if (!(await until(`!!document.querySelector('${ed} [data-plan-menu]')`, 3000))) return false; await click(`${ed} [data-plan-add="${kind}"]`);
@@ -65,9 +65,10 @@ const edgeD = (id) => ev(`document.querySelector('${edgeSel(id)} path.react-flow
 const pts = (id) => ev(`(() => { const p = document.querySelector('${edgeSel(id)} path.react-flow__edge-path'); if (!p) return null; const m = p.getScreenCTM(), L = p.getTotalLength(), out = [];
   for (let s = 0; s <= L; s += 4) { const q = new DOMPoint(p.getPointAtLength(s).x, p.getPointAtLength(s).y).matrixTransform(m); out.push({ x: q.x, y: q.y }); } return out; })()`);
 
-const ok3 = (await addAt('step')) && (await addAt('step')) && (await addAt('step'));
+// 새 노드 = 골라진 채 설명 창 → 그 카드에 글
+let ok3 = true;
+for (const t of ['조사', '정리', '검토']) { ok3 = ok3 && (await addAt('step')); const id = (await nodeIds()).at(-1); ok3 = ok3 && (await setVal(`${ed} [data-plan-card="${id}"] [data-plan-item="0"] [data-plan-text]`, t)); await click(`${ed} [data-plan-side-close]`); await sleep(200); } // 설명 창 닫음 (노드를 한 줄로 놓게)
 const [A, B, C] = await nodeIds();
-for (const [id, t] of [[A, '조사'], [B, '정리'], [C, '검토']]) await setVal(`${ed} [data-plan-node="${id}"] [data-plan-item="0"] [data-plan-text]`, t);
 await ev(`document.activeElement?.blur(); true`);
 
 // 1. 잇는 점 근처(점 밖 45px)에 놓아도 이어짐
@@ -82,23 +83,46 @@ await drag(await hh(B, 'out'), { cx: cb.x + cb.w * 0.6, cy: cb.y + 14 });
 r.몸통에_놓아도_이음 = !!(await until(`!!document.querySelector('${edgeSel(`e-${B}.out-${C}`)}')`, 3000));
 if (!r.몸통에_놓아도_이음) console.log({ cb, n: await ev(`[...document.querySelectorAll('${ed} .react-flow__edge')].map((e) => e.dataset.testid)`) });
 
-// 3. 굵은 선 · 큰 화살촉 · 글(맞음/아님 자리) 그대로
+// 2b. (S2 U3, 시안 758-761·937-942) 출구를 빈 곳에 놓기 = 그 자리 새 단계(입구 = 놓은 자리) + 화살표 + 고름 (설명 창 안 열림)
+//     끄는 선 = 옅은 점선 → 입구에 붙으면 진한 실선 + 대상 동그라미 테 · 되돌리기 한 번 = 새 단계·화살표 같이 사라짐
+const co = await hh(C, 'out'), sp = await freeSpot(), dp = { x: sp.x + 80, y: sp.y + 80 }, ai = await hh(A, 'in');
+const glide = async (a, b, n = 6) => { for (let i = 1; i <= n; i++) await mouse('mouseMoved', a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, { buttons: 1 }); await sleep(120); };
+await mouse('mouseMoved', co.cx, co.cy, { button: 'none' }); await mouse('mousePressed', co.cx, co.cy, { clickCount: 1, buttons: 1 });
+await glide({ x: co.cx, y: co.cy }, dp);
+const ln1 = await ev(`(() => { const l = document.querySelector('${ed} [data-plan-link]'); return l && l.dataset.planLink + ':' + l.getAttribute('stroke-dasharray'); })()`);
+await glide(dp, { x: ai.cx + 2, y: ai.cy });
+const ln2 = await ev(`(() => { const l = document.querySelector('${ed} [data-plan-link]'), c = document.querySelector('${ed} [data-plan-node="${A}"] [data-k~=pl-circle]'); return l && l.dataset.planLink + ':' + (l.getAttribute('stroke-dasharray') || '-') + ':' + getComputedStyle(c).boxShadow.includes(' 2px'); })()`);
+await glide({ x: ai.cx + 2, y: ai.cy }, dp);
+await mouse('mouseReleased', dp.x, dp.y, { clickCount: 1 }); await sleep(400);
+const nw = (await nodeIds()).find((id) => ![A, B, C].includes(id));
+const new2b = nw && (await until(`(() => { const e = document.querySelector('${edgeSel(`e-${C}.out-${nw}`)}'), n = document.querySelector('${ed} [data-plan-node="${nw}"]'), c = n?.querySelector('[data-k~=pl-circle]')?.getBoundingClientRect(); if (!e || !c) return null;
+  return { at: Math.abs(c.left - ${dp.x}) <= 3 && Math.abs((c.top + c.bottom) / 2 - ${dp.y}) <= 3, sel: !!n.closest('.react-flow__node.selected'), side: !!document.querySelector('${ed} [data-plan-side]') }; })()`, 3000));
+await ctrlZ();
+const undo2b = await until(`!document.querySelector('${ed} [data-plan-node="${nw}"]') && !document.querySelector('${edgeSel(`e-${C}.out-${nw}`)}') && 'ok'`, 2000);
+r.빈곳에_놓으면_새단계 = ln1 === ':5 4' && ln2 === 'on:-:true' && !!new2b && new2b.at && new2b.sel && !new2b.side && undo2b === 'ok';
+if (!r.빈곳에_놓으면_새단계) console.log({ ln1, ln2, dp, nw, new2b, undo2b });
+
+// 3. (S2 U2, 시안 화살표) 1.6 옅은 선 · 작은 채운 촉(6.5) · 출구 점 11px = 노드를 가리킬 때만 · 입구 점 안 보임
 const look = await ev(`(() => { const p = document.querySelector('${ed} .react-flow__edge path.react-flow__edge-path'), m = document.querySelector('${ed} marker');
   if (!p || !m) return null; const sw = parseFloat(getComputedStyle(p).strokeWidth), u = m.getAttribute('markerUnits'), w = +m.getAttribute('markerWidth');
   return { sw, eff: u === 'userSpaceOnUse' ? w : w * sw, type: p.closest('.react-flow__edge').className.baseVal || p.closest('.react-flow__edge').getAttribute('class') }; })()`);
-r.굵은선_큰화살촉 = !!look && look.sw >= 2.5 && look.eff >= 28 && /react-flow__edge-plan/.test(look.type);
-if (!r.굵은선_큰화살촉) console.log({ look });
+const ph = async (on) => { if (on) { const c = await rect(`${ed} [data-plan-node="${A}"] [data-k~=pl-circle]`); await mouse('mouseMoved', c.cx, c.cy, { button: 'none' }); } else { const g = await rect(`${ed} .react-flow__pane`); await mouse('mouseMoved', g.x + 4, g.y + g.h - 4, { button: 'none' }); }
+  await sleep(400); return ev(`(() => { const n = document.querySelector('${ed} [data-plan-node="${A}"]'), o = n.querySelector('.react-flow__handle-right'), i = n.querySelector('.react-flow__handle-left'); return Math.round(o.getBoundingClientRect().width) + ':' + getComputedStyle(o).opacity + ':' + getComputedStyle(i).opacity; })()`); };
+const hOff = await ph(false), hOn = await ph(true);
+r.얇은선_작은촉_출구점 = !!look && Math.abs(look.sw - 1.6) < 0.05 && look.eff > 9 && look.eff < 11.5 && /react-flow__edge-plan/.test(look.type) && hOff === '11:0:0' && hOn === '11:1:0';
+if (!r.얇은선_작은촉_출구점) console.log({ look, hOff, hOn });
 
-// 4. 되돌아가는 화살표 C → A: 지나는 노드(A·B·C) 안을 가로지르지 않음 (양 끝 10px 빼고)
+// 4. 되돌아가는 화살표 C → A: 지나는 노드(A·B·C)의 동그라미 안을 가로지르지 않음 (양 끝 10px 빼고) · 노드 상자 아래로
 await drag(await hh(C, 'out'), await body(A));
 const BK = `e-${C}.out-${A}`;
 const backOn = await until(`!!document.querySelector('${edgeSel(BK)}')`, 3000);
 await sleep(300);
 const bp = await pts(BK);
-const boxes = await ev(`[...document.querySelectorAll('${ed} [data-plan-node]')].map((e) => { const b = e.getBoundingClientRect(); return { l: b.left + 2, t: b.top + 2, r: b.right - 2, b: b.bottom - 2 }; })`);
+const boxOf = (sel) => ev(`[...document.querySelectorAll('${ed} [data-plan-node]${sel}')].map((e) => { const b = e.getBoundingClientRect(); return { l: b.left + 2, t: b.top + 2, r: b.right - 2, b: b.bottom - 2 }; })`);
+const boxes = await boxOf(' [data-k~=pl-circle]'), nodeBoxes = await boxOf('');
 const ends = bp && [bp[0], bp.at(-1)];
 const inside = bp ? bp.filter((p) => !ends.some((e) => Math.hypot(p.x - e.x, p.y - e.y) < 12) && boxes.some((b) => p.x > b.l && p.x < b.r && p.y > b.t && p.y < b.b)).length : -1;
-const below = bp && Math.max(...bp.map((p) => p.y)) > Math.max(...boxes.map((b) => b.b));
+const below = bp && Math.max(...bp.map((p) => p.y)) > Math.max(...nodeBoxes.map((b) => b.b));
 r.되돌아감_노드_안지남 = !!backOn && inside === 0 && !!below;
 if (!r.되돌아감_노드_안지남) console.log({ backOn, inside, below, n: bp?.length });
 await shot('edges_1_back.png');
@@ -158,8 +182,8 @@ r.보내면_bend_저장 = se.filter((e) => !/^start/.test(e.from[0])).length ===
 if (!r.보내면_bend_저장) console.log(JSON.stringify(se));
 
 // 9. 읽기 전용 그림(WorkflowMini): 화살촉 있음 · 되돌아가는 길은 상자 아래로
-const mini = await ev(`(() => { const s = document.querySelector('${pane} [data-wf-mini]'); if (!s) return 'none'; const es = [...s.querySelectorAll('.wf-mini-e')];
-  const rs = [...s.querySelectorAll('.wf-mini-n')].map((x) => ({ y: +x.getAttribute('y'), h: +x.getAttribute('height') }));
+const mini = await ev(`(() => { const s = document.querySelector('${pane} [data-wf-mini]'); if (!s) return 'none'; const es = [...s.querySelectorAll('[data-k~=wf-mini-e]')];
+  const rs = [...s.querySelectorAll('[data-k~=wf-mini-n]')].map((x) => ({ y: +x.getAttribute('y'), h: +x.getAttribute('height') }));
   return { marker: es.every((e) => /url\\(#/.test(e.getAttribute('marker-end') || '')), n: es.length, low: Math.max(...es.map((e) => e.getBBox().y + e.getBBox().height)) > Math.max(...rs.map((x) => x.y + x.h)) }; })()`);
 if (mini !== 'none') { r.작은그림_화살촉_아래로 = mini.marker && mini.n === 3 && mini.low; if (!r.작은그림_화살촉_아래로) console.log({ mini }); }
 

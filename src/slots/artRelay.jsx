@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, q, onSse } from './awUtil.js';
-import { IconPlug } from './icons.jsx';
-import './artifactView.css';
+import { Plug } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Tip } from '@/components/Tip';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
@@ -58,7 +59,7 @@ export function useArtRelay({ id, ME, frame, on, dash, reload, flash }) {
         else if (d.op === 'remove') { await api('POST', url, { as: ME, op: 'remove', id: d.id }); value = true; }
         else throw new Error('INVALID_OP');
         reply({ value });
-      } catch (x) { reply(d.op === 'mcp' ? { error: String(x.reason || x.message || x), code: String(x.message || 'tool_error'), retryable: x.message === 'timeout' } : { error: DATA_ERR[x.message] || String(x.message || x) }); }
+      } catch (x) { reply(d.op === 'mcp' ? { error: String(x.reason || x.message || x), code: String(x.code || x.message || 'tool_error'), retryable: x.message === 'timeout' } : { error: DATA_ERR[x.code] || String(x.message || x) }); }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
@@ -69,7 +70,7 @@ export function useArtRelay({ id, ME, frame, on, dash, reload, flash }) {
     const m = mcp.current, w = m.wait;
     if (!yes) m.denied = true;
     else try { await api('PATCH', `/api/dashboards/${id}`, { as: ME, grantMcp: dash.mcpSig }); } catch (e) {
-      if (e.message === 'MCP_CHANGED') { await reload(); m.wait = []; w.forEach((f) => f(true)); return; } // 본 선언이 아님 → 새 선언을 읽고, 기다리던 호출을 다시 부름 (서버가 다시 needsGrant → 띠가 새 선언으로 물음)
+      if (e.code === 'MCP_CHANGED') { await reload(); m.wait = []; w.forEach((f) => f(true)); return; } // 본 선언이 아님 → 새 선언을 읽고, 기다리던 호출을 다시 부름 (서버가 다시 needsGrant → 띠가 새 선언으로 물음)
       flash(t('dashboardTab.allowFail', { message: e.message })); yes = false;
     }
     m.wait = [];
@@ -82,10 +83,12 @@ export function useArtRelay({ id, ME, frame, on, dash, reload, flash }) {
 export function GrantBand({ dash, ask, answer }) {
   if (!ask || !dash?.mcp) return null;
   return (
-    <div className="av-grant" data-av-grant title={t('dashboardTab.grantTip')}>
-      <ul>{dash.mcp.servers.map((s) => <li key={s.server} data-av-grant-server={s.server}><IconPlug size={15} /><b>{s.server}</b><span>{s.tools.join(', ')}</span></li>)}</ul>
-      <button className="aw-btn pri" onClick={() => answer(true)}>{t('dashboardTab.allow')}</button>
-      <button className="aw-btn" onClick={() => answer(false)}>{t('common.deny')}</button>
-    </div>
+    <Tip label={t('dashboardTab.grantTip')}>
+      <div className="flex shrink-0 items-center gap-2 bg-tint px-5 py-2 text-[13px] text-ink" data-av-grant aria-label={t('dashboardTab.grantTip')}>
+        <ul className="m-0 flex max-h-[132px] min-w-0 flex-1 list-none flex-col gap-1 overflow-y-auto p-0">{dash.mcp.servers.map((s) => <li key={s.server} className="flex items-start gap-2" data-av-grant-server={s.server}><Plug className="mt-0.5 size-[15px] shrink-0 text-sub" strokeWidth={1.8} /><b className="shrink-0 font-semibold">{s.server}</b><span className="min-w-0 [overflow-wrap:anywhere] text-sub">{s.tools.join(', ')}</span></li>)}</ul>
+        <Button size="sm" className="h-7 shrink-0 rounded-lg" onClick={() => answer(true)}>{t('dashboardTab.allow')}</Button>
+        <Button size="sm" variant="ghost" className="h-7 shrink-0 rounded-lg" onClick={() => answer(false)}>{t('common.deny')}</Button>
+      </div>
+    </Tip>
   );
 }

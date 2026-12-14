@@ -20,10 +20,11 @@ export const appRpc = (appId, method, as, params, ticket) =>
 export const appConsent = (appId, permission, decision) =>
   api('POST', `/api/apps/${encodeURIComponent(appId)}/consent`, { permission, decision });
 
-const TOKENS = ['bg', 'surface', 'surface-2', 'text', 'muted', 'faint', 'border', 'accent', 'on-accent', 'ok', 'warn', 'err', 'font', 'r-ctl', 'r-md', 'r-card', 'hover'];
+// 앱에 넘기는 색 이름(앱 SDK 규격, 바꾸지 않음) → 읽는 원본 (src/tokens.css · 글꼴 = app.css --font-sans)
+const TOKENS = { bg: 'a-box', surface: 'a-tint', 'surface-2': 'a-bubble', text: 'a-text', muted: 'a-text-2', faint: 'a-sub', border: 'a-edge', accent: 'a-accent', 'on-accent': 'a-on-accent', ok: 'a-ok', warn: 'a-warn', err: 'a-err', font: 'font-sans', 'r-ctl': 'r-ctl', 'r-md': 'r-md', 'r-card': 'r-card', hover: 'a-hover', selected: 'a-sel' };
 export const themeData = () => {
   const cs = getComputedStyle(document.documentElement);
-  return { theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', tokens: { ...Object.fromEntries(TOKENS.map((k) => [k, cs.getPropertyValue('--' + k).trim()])), selected: cs.getPropertyValue('--sel').trim() } }; // selected = 고른 목록 줄 (호스트 --sel)
+  return { theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', tokens: Object.fromEntries(Object.entries(TOKENS).map(([k, v]) => [k, cs.getPropertyValue('--' + v).trim()])) }; // selected = 고른 목록 줄
 };
 // agent 사진: 앱은 서버 주소를 못 읽음(CSP) → 호스트가 data: 주소로 바꿔 줌
 const toDataUrl = (url) => fetch(url).then((r) => (r.ok ? r.blob() : null)).then((b) => b && new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }));
@@ -110,7 +111,7 @@ export function useAppHost({ app, ME, frameRef, onToast, onPrompt, active = true
           if (d.method === 'agent.list') for (const a of result?.agents || []) a.avatar = a.avatar && a.avatar.startsWith('/api/agents/') ? await toDataUrl(a.avatar).catch(() => null) : null;
         }
         reply(true, result);
-      } catch (e) { reply(false, { code: e.message || 'ERROR', message: e.reason || e.message || t('common.failed') }); }
+      } catch (e) { reply(false, { code: e.code || e.message || 'ERROR', message: e.reason || e.message || t('common.failed') }); }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);

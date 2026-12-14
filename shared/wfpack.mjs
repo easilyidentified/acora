@@ -8,7 +8,8 @@
 //   readme 소개 md 하나 (≤ README_MAX, 패널·크게 보기). 그림·첨부 주소 = 아래 주소 종류 표 (올린 꾸러미는 community:만)
 //   항목 type = 칸 태그 원본 shared/plan.mjs (v6 U8). 옛 태그(url·ban)도 받아 itemType으로 바꿔 읽음
 import { t, tAi } from './i18n/index.mjs';
-import { ANSWERS, KINDS, itemDefs, knownItemType, itemType, itemOptional, planCols } from './plan.mjs'; // 답변 형식 값 (12-02 T7)
+import { badName } from './names.mjs';
+import { ANSWERS, KINDS, itemDefs, knownItemType, itemType, itemOptional, cleanItem, planCols, isModel, isEffort, isIcon, cleanMemos } from './plan.mjs';
 // 작업 유형 원본 하나 (v7 W1 · v13 7개): Community 탭 · 카드 · 올리기 칩 · 도우미 · Supabase types 칸 (supabase/005_community.sql 같은 7개, workflow·skill 같이 씀)
 //   이름 = 사전 wftype.<key> (v15 4-1). tr = 화면이면 t(기본), AI에게 가는 글이면 tAi
 export const TYPE_KEYS = ['research', 'marketing', 'sales', 'ops', 'dev', 'design', 'video'];
@@ -46,9 +47,11 @@ export const timeOf = (v) => {
 };
 // 시간 표기 원본 하나: 카드·패널·올리기 미리보기·바로 써보기 카드·도우미 → 25~40분 · ~40분 · 25분~ · 요청에 따라 다름
 export const timeText = (x, tr = t) => (x?.min && x?.max ? (x.min === x.max ? tr('wftime.exact', { min: x.min }) : tr('wftime.range', { min: x.min, max: x.max })) : x?.max ? tr('wftime.upTo', { max: x.max }) : x?.min ? tr('wftime.from', { min: x.min }) : tr('wftime.varies'));
-// 닉네임 (v9 B1): 2~20자 · 공식처럼 보이는 이름 금지 (supabase 002 author_name_not_official·004 profiles와 같은 규칙). 통과 = 다듬은 글, 아니면 오류 코드
-export const NICK_RESERVED = /(acora|아코라|공식|official|anthropic|claude)/i;
-export const nickOf = (v) => { const s = typeof v === 'string' ? v.trim() : ''; if (s.length < 2 || s.length > 20 || /\p{Cc}/u.test(s)) return { error: 'INVALID_NICK' }; if (NICK_RESERVED.test(s)) return { error: 'NICK_RESERVED' }; return { nick: s }; };
+// 메일 인증번호 (v19 A1): 자릿수는 Supabase 설정을 따름 (6~10자리 숫자). 서버(verify)·화면(입력칸·[확인])이 같이 씀
+export const CODE_MAX = 10;
+export const CODE_RE = new RegExp(`^\\d{6,${CODE_MAX}}$`);
+// 닉네임 (v9 B1 → v19 A3): 이름 규칙 원본 하나 = shared/names.mjs (agent 이름과 같음, 금지어 없음). 통과 = 다듬은 글, 아니면 오류 코드
+export const nickOf = (v) => { const s = typeof v === 'string' ? v.trim() : ''; return badName(s) ? { error: 'INVALID_NICK' } : { nick: s }; };
 
 // 카드 지도 (v7 W4): 노드 id·kind·pos + 화살표, 글 없음. 올릴 때 map 칸을 만들고, 목록에서 받은 map도 같은 함수로 다시 거름
 export function packMap(plan) {
@@ -75,7 +78,7 @@ export function checkPack(m, { id = null, version = null } = {}) {
   const readme = typeof m.readme === 'string' ? m.readme : '';
   if (bytes(readme) > README_MAX) return bad(`readme ${README_MAX / 1024}KB 이하`);
   const nodes = Array.isArray(m.plan?.nodes) ? m.plan.nodes : [], edges = Array.isArray(m.plan?.edges) ? m.plan.edges : [];
-  if (!nodes.length || nodes.length > 40) return bad('plan 단계 1~40개');
+  if (!nodes.length) return bad('plan 단계 1개 이상'); // 단계·항목 개수 상한 없음 (12-14, 크기 안전선 = PACK_MAX)
   const ids = new Set();
   for (const n of nodes) {
     if (typeof n?.id !== 'string' || !/^[\w-]{1,40}$/.test(n.id) || ids.has(n.id)) return bad('단계 id 형식·중복');
@@ -86,11 +89,13 @@ export function checkPack(m, { id = null, version = null } = {}) {
   return {
     id: m.id, version: m.version, title, summary: str(m.summary, 120), types: cleanTypes(m.types), time,
     plan: {
-      nodes: nodes.map((n, i) => ({ id: n.id, kind: n.kind === 'branch' || n.kind === 'start' ? n.kind : 'step', ...(str(n.name, 60) ? { name: str(n.name, 60) } : {}), ...(n.pause ? { pause: true } : {}), // start = 시작점 (11-28 C1, 없으면 읽을 때 붙음)
-        ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}), ...(n.kind === 'step' && ANSWERS.includes(n.answer) ? { answer: n.answer } : {}), // 답변 형식 (12-02 T7)
-        items: n.items.slice(0, 20).map((it) => { const type = itemType(it.type); return { type, ...(type === 'blank' && str(it.label, 30) ? { label: str(it.label, 30) } : {}), ...(type === 'blank' ? { optional: itemOptional(it) } : {}), text: String(it.text).slice(0, 4000) }; }),
+      nodes: nodes.map((n, i) => ({ id: n.id, kind: n.kind === 'branch' || n.kind === 'start' ? n.kind : 'step', ...(str(n.name, 60) ? { name: str(n.name, 60) } : {}), ...(n.kind !== 'start' && isIcon(n.icon) ? { icon: n.icon } : {}), ...(n.pause ? { pause: true } : {}), // start = 시작점 (11-28 C1, 없으면 읽을 때 붙음)
+        ...(+n.est > 0 ? { est: Math.min(36000, Math.round(+n.est)) } : {}), ...(n.kind === 'step' && (ANSWERS.includes(n.answer) || n.answer === 'none') ? { answer: n.answer === 'none' ? 'short' : n.answer } : {}), // 답변 형식 (12-02 T7, 옛 생략 = 짧게 12-14)
+        ...(n.kind !== 'start' && isModel(n.model) ? { model: n.model } : {}), ...(n.kind !== 'start' && isEffort(n.effort) ? { effort: n.effort } : {}), // 노드의 모델·생각 깊이 (v19 E, 받는 사람에게 그 모델이 없으면 그 단계에서 한 줄 오류 → 노드 메뉴 '대화 설정 따름')
+        items: n.items.map(cleanItem), // 항목 정리 = checkPlan과 같은 함수 (shared/plan.mjs cleanItem)
         pos: { x: Number.isFinite(+n.pos?.x) ? Math.round(+n.pos.x) : i * 300, y: Math.round(+n.pos?.y || 0) } })), // x 0도 그대로 (위치 없을 때만 옆으로 늘어놓음)
       edges: edges.map((e) => ({ from: [e.from[0], e.from[1] === 'yes' || e.from[1] === 'no' ? e.from[1] : 'out'], to: [e.to[0], 'in'] })),
+      ...(cleanMemos(m.plan?.memos).length ? { memos: cleanMemos(m.plan.memos) } : {}),
     },
     readme, skills: cleanSkills(m.skills),
   };
@@ -142,7 +147,7 @@ export function planPrompt({ title = '', summary = '', plan }) {
 }
 
 // 빈칸 목록 (바로 써보기 양식): [{node, i, label, text}]
-export const packBlanks = (plan) => plan.nodes.flatMap((n) => n.items.map((it, i) => (itemType(it.type) === 'blank' ? { node: n.id, i, label: it.label || '메모', text: it.text, optional: itemOptional(it) } : null)).filter(Boolean));
+export const packBlanks = (plan) => plan.nodes.flatMap((n) => n.items.map((it, i) => (itemType(it.type) === 'blank' ? { node: n.id, i, label: it.label || '메모', text: it.text, optional: itemOptional(it), format: it.format || 'text', ...(it.options ? { options: it.options } : {}) } : null)).filter(Boolean));
 
 // 그림·첨부 주소 종류 표 하나 (v7 W7 ②): 화면(urlTransform·MdImage·링크·편집기)과 서버(파일 길·올리기)가 같이 읽음
 //   media:<id>                                 AI가 받은 사진 (server/media.mjs, 그림만)

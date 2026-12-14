@@ -2,12 +2,12 @@
 //   주소 = 앱이 정한 한 곳 (ACORA_MCP_REGISTRY_URL로 바꿈 · 빈 값이면 받지 않음. 시험은 가짜 서버). 사람이 적는 주소가 아니라 netguard를 거치지 않음
 //   받은 글은 믿지 않음: 이름·설명·주소만 읽고, 주소만으로 쓰는 것만 남김 = https 주소가 있고 머리값(키)·변수({…})가 필요 없는 서버 (명령으로 도는 패키지는 빠짐)
 //   알려 주기만 함 (12-01 단순화): Acora에 넣지 않음. 화면은 저장소·홈페이지로 나가는 버튼만, 추가는 엔진에서
-// list({fresh}) → { items:[{ id(레지스트리 이름), title, description, url, version, link }], at, refreshing }
+// list({fresh}) → { items:[{ id(레지스트리 이름), title, description, url, version, link }], at, refreshing, error(마지막 받기 실패 이유, 없으면 '') }
 import fs from 'node:fs';
 import path from 'node:path';
 
 export const REGISTRY_URL = 'https://registry.modelcontextprotocol.io/v0/servers';
-const TTL = 24 * 3600_000, PAGES = 5, TIMEOUT = 8000;
+const TTL = 24 * 3600_000, RETRY = 60_000, PAGES = 5, TIMEOUT = 8000;
 
 // 레지스트리 답 한 쪽 → 항목들 (모양: {servers:[{server:{…}, _meta} | {…}], metadata:{nextCursor}})
 export function readRegistry(json) {
@@ -23,7 +23,7 @@ export function readRegistry(json) {
 
 export function createRegistry({ dataDir, url = process.env.ACORA_MCP_REGISTRY_URL ?? REGISTRY_URL }) {
   const file = path.join(dataDir, 'plugins_registry.json');
-  let cache = undefined, running = null;
+  let cache = undefined, running = null, error = '', tried = 0; // error = 마지막 받기가 실패한 이유 (v19 U5: 빈 목록으로 숨기지 않음) · tried = 그때 (바로 되풀이하지 않게)
   const load = () => { if (cache !== undefined) return cache; cache = null; try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (Array.isArray(j.items) && typeof j.at === 'string') cache = j; } catch {} return cache; };
   async function fetchAll() {
     const byId = new Map(); let cursor = '';
@@ -39,12 +39,13 @@ export function createRegistry({ dataDir, url = process.env.ACORA_MCP_REGISTRY_U
   }
   function list({ fresh = false } = {}) {
     const c = load();
-    if (url && !running && (fresh || !c || Date.now() - Date.parse(c.at) > TTL)) {
-      running = fetchAll().then((items) => { cache = { at: new Date().toISOString(), items }; try { fs.writeFileSync(file, JSON.stringify(cache)); } catch {} })
-        .catch((e) => { console.error('[plugins] MCP 레지스트리', e.message); cache ||= { at: new Date().toISOString(), items: [] }; }) // 실패 = 빈 목록으로 두고 하루 뒤 다시 (열 때마다 되풀이하지 않음)
+    if (url && !running && (fresh || ((!c || Date.now() - Date.parse(c.at) > TTL) && Date.now() - tried > RETRY))) {
+      tried = Date.now();
+      running = fetchAll().then((items) => { error = ''; cache = { at: new Date().toISOString(), items }; try { fs.writeFileSync(file, JSON.stringify(cache)); } catch {} })
+        .catch((e) => { console.error('[plugins] MCP 레지스트리', e.message); error = String(e.message || e).slice(0, 200); }) // 실패 = 마지막으로 받은 목록 그대로 + 오류 한 줄 (1분 안에는 되풀이하지 않음, fresh는 바로)
         .finally(() => { running = null; });
     }
-    return { items: cache?.items || [], at: cache?.at || null, refreshing: !!running };
+    return { items: cache?.items || [], at: cache?.at || null, refreshing: !!running, error };
   }
   return { list };
 }

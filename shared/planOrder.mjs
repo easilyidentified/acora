@@ -13,6 +13,8 @@ export const planStart = (plan) => {
   return plan.nodes.find((n) => head(n) && out(n)) || plan.nodes.find((n) => head(n) && (n.kind === 'branch' || hasText(n)))
     || plan.nodes.find((n) => n.kind === 'step' && hasText(n)) || plan.nodes[0];
 };
+// 시작점 모두 (노드 v2 N1: 여러 개 허용, 주인 결정 12-12). 흐름은 모든 시작점에서 함께 출발 (번호·닿음·되돌아감 판정이 같이 씀). 옛 workflow = planStart 하나
+export const planStarts = (plan) => { const s = plan.nodes.filter((n) => n.kind === 'start'); if (s.length) return s; const h = planStart(plan); return h ? [h] : []; };
 
 // 되돌아가는 화살표 판정 하나 (v6 U7f, 12-03): u→v = 되돌아감 ⇔ 고리 안(v에서 u로 다시 닿음) + 시작에서 거리(화살표 수) v ≤ u
 //   번호(planOrder)와 실행 고르기(planPick: 되돌아가는 화살표는 '앞 노드 남음'으로 안 셈)가 같이 씀. 반환 = Set('u>v')
@@ -20,9 +22,9 @@ export const planStart = (plan) => {
 //   - 거리만으로 가르면 지름길(시작→A→B→C, 시작→C)의 B→C가 되돌아감이 됨 → 고리 안일 때만
 //   - 고리마다 거리가 줄거나 같은 화살표가 하나는 있음 → 나머지 화살표는 고리 없음 (위상 순서가 있음)
 export function planBack(plan) {
-  const start = planStart(plan), outs = new Map();
+  const starts = planStarts(plan), outs = new Map();
   for (const e of plan.edges) (outs.get(e.from[0]) || outs.set(e.from[0], []).get(e.from[0])).push(e.to[0]);
-  const dist = new Map(start ? [[start.id, 0]] : []), q = start ? [start.id] : [];
+  const dist = new Map(starts.map((s) => [s.id, 0])), q = starts.map((s) => s.id);
   while (q.length) { const x = q.shift(); for (const y of outs.get(x) || []) if (!dist.has(y)) { dist.set(y, dist.get(x) + 1); q.push(y); } }
   const reachOf = new Map(), reach = (a) => {
     if (!reachOf.has(a)) { const seen = new Set([a]), st = [a]; while (st.length) for (const y of outs.get(st.pop()) || []) if (!seen.has(y)) { seen.add(y); st.push(y); } reachOf.set(a, seen); }
@@ -37,16 +39,16 @@ export function planOrder(plan) {
   const byId = new Map(plan.nodes.map((n) => [n.id, n]));
   const RANK = { out: 0, yes: 1, no: 2 };
   const outs = (id) => plan.edges.filter((e) => e.from[0] === id && byId.has(e.to[0])).sort((a, b) => RANK[a.from[1]] - RANK[b.from[1]]).map((e) => e.to[0]);
-  const start = planStart(plan);
+  const starts = planStarts(plan);
   // 찾은 순서(깊이 우선, 맞음 출구가 아님보다 먼저) = 같은 번호끼리의 순서. 되돌아가는 화살표(planBack)를 뺀 그림에서 가장 긴 길 = 번호
   const pre = [], seen = new Set();
   const visit = (id) => { seen.add(id); pre.push(id); for (const to of outs(id)) if (!seen.has(to)) visit(to); };
-  if (start) visit(start.id);
+  for (const s of starts) if (!seen.has(s.id)) visit(s.id);
   const back = planBack(plan), fwd = (id) => outs(id).filter((to) => !back.has(id + '>' + to));
   const indeg = new Map(pre.map((id) => [id, 0]));
   for (const id of pre) for (const to of fwd(id)) indeg.set(to, indeg.get(to) + 1);
   const lv = new Map(pre.map((id) => [id, 0]));
-  if (start) lv.set(start.id, start.kind === 'step' ? 1 : 0);
+  for (const s of starts) lv.set(s.id, s.kind === 'step' ? 1 : 0);
   const st = pre.filter((id) => !indeg.get(id));
   while (st.length) {
     const id = st.shift();
@@ -63,16 +65,9 @@ export function planOrder(plan) {
   return { order: [...reach, ...rest], num, N };
 }
 
-// 대화마다 Acora가 쓰는 숨은 폴더 하나 (v5 S6): <작업 폴더>/.acora/<대화> — 첨부 = attachments, 단계 보충 내용 = workflow/<실행 id>/<번호>-<이름>[-회차].md (v6 U2: 서버가 보낼 때 정해 단계 카드에 적음)
-//   k = 회차 (그 실행에서 그 노드가 든 단계 카드 수 + 1). 1회차는 접미사 없음, 2회차부터 -2·-3
+// 대화마다 Acora가 쓰는 숨은 폴더 하나 (v5 S6): <작업 폴더>/.acora/<대화> — 첨부 = attachments · 기록 = history.md
 export const CONV_DIR = '.acora';
-export const stepFile = (n, name, k = 1) => `${n}-${String(name || '').replace(/[\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 60).replace(/[. ]+$/, '') || '단계'}${k > 1 ? '-' + k : ''}.md`;
-// 단계 카드의 보충 파일 (v6 U2): 경로 = 보낼 때 서버가 카드에 적음 (작업 폴더 기준 상대 경로, 카드.file · 묶음은 group[i].file). 화면·앞 단계 결과·멈춤 카드는 여기서 읽음
-//   옛 카드(경로 없음) = 옛 이름 규칙 <CONV_DIR>/<대화>/workflow/<번호>-<이름>.md
-export function cardFile(card, nodeId, convId, n, name) {
-  const g = card?.group?.find((x) => x.nodeId === nodeId);
-  const f = g ? g.file : card?.nodeId === nodeId ? card.file : null;
-  return f || `${CONV_DIR}/${convId}/workflow/${stepFile(n, name)}`;
-}
-// 보충 내용 파일을 남기는 단계: '짧게'·'생략' 답변 형식이고 다음 노드가 있음 (마지막 단계는 파일 없이 답)
-export const keepsFile = (plan, node) => (node?.answer === 'short' || node?.answer === 'none') && plan.edges.some((e) => e.from[0] === node.id);
+// 병렬 = 한 출구(노드·포트)에서 화살표 여럿. 갈래의 맞음·아님은 둘 중 하나만 가므로 병렬 아님
+const fanned = (plan, e) => plan.edges.filter((x) => x.from[0] === e.from[0] && x.from[1] === e.from[1]).length > 1;
+// 병렬 묶음 안 노드 = 병렬 출구로 들어오는 노드 (12-14 주인: 답변 형식 = 그냥 고정. 하위 agent 답이 그대로 다음 단계 재료)
+export const inParallel = (plan, id) => plan.edges.some((e) => e.to[0] === id && fanned(plan, e));

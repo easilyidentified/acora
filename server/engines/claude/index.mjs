@@ -6,7 +6,7 @@ import { startSession, createToolHosts, toolArgv } from './session.mjs';
 import { createClaudeInfo } from './info.mjs';
 import { complete } from './complete.mjs';
 import { createClaudeInventory, splitMcp } from './inventory.mjs';
-import { HOOK_PATH, HOOK_HEADER, hookAnswer, CLAUDE_OPTIONS } from './args.mjs';
+import { HOOK_PATH, HOOK_HEADER, hookAnswer, CLAUDE_OPTIONS, mcpRule } from './args.mjs';
 import { hookDecision } from '../../capabilities.mjs';
 import { t } from '../../../shared/i18n/index.mjs';
 
@@ -36,12 +36,15 @@ async function hookRoute(req, res, url, { readJsonBody, sendJson }) {
 
 export const claudeEngine = {
   id: 'claude', label: 'Claude Code', short: 'Claude', bin: CLAUDE_BIN,
+  color: { text: '#EE9A7D', dot: '#D97757' }, // 시그니처 색 (시안 wf-node-v1: 칩 글자 · 메뉴 점)
+  historyMax: 60000, // 넘겨받는 기록 글자 수 (맥락 20만 토큰의 절반쯤: 한글 1자 ≈ 1~2토큰으로 어림, 추정)
   account: { label: 'claude.ai', url: 'https://claude.ai/settings/connectors' }, // 계정 소유(계정 커넥터·계정에서 온 플러그인·스킬)를 관리하는 곳
   mcpManage: { url: 'https://code.claude.com/docs/en/mcp', get title() { return t('claudeEngine.mcpManageTitle'); } }, // 내 MCP·플러그인 MCP는 앱 화면이 없음 → 안내 문서
   inventory: (o) => inv.inventory(o),
   setEnabled: (kind, id, on) => inv.setEnabled(kind, id, on),
   catalog: (o) => inv.catalog(o),
   noteMcpStatus: (servers) => inv.noteMcpStatus(servers),
+  mcpRule, // 서버 이름 → 그 서버 통째 권한 규칙 (커넥터 끄기, v19 U2)
   options: CLAUDE_OPTIONS, // 켜기 칸 (12-02 R9): 설정 'AI 엔진' Claude 줄 스위치 → args.mjs optionArgs
   setup(c) { ctx = { ...ctx, ...c }; },
   start: (opts) => startSession(opts, ctx),

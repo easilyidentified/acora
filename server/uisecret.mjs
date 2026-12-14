@@ -17,7 +17,6 @@ const DIGEST = SECRET ? crypto.createHash('sha256').update(SECRET).digest() : nu
 const TOKEN = process.env.ACORA_API_TOKEN || '';
 delete process.env.ACORA_API_TOKEN;
 const TOKEN_DIGEST = TOKEN ? crypto.createHash('sha256').update(TOKEN).digest() : null;
-export const API_COOKIE = 'acora_t';
 export const internalHeaders = () => (TOKEN ? { 'X-Acora-Token': TOKEN } : {});
 const same = (v) => typeof v === 'string' && !!v && crypto.timingSafeEqual(crypto.createHash('sha256').update(v).digest(), TOKEN_DIGEST);
 const cookieOf = (req) => { const m = String(req.headers.cookie || '').match(/(?:^|;\s*)acora_t=([^;]*)/); return m ? m[1] : ''; };
@@ -29,7 +28,7 @@ export function apiAllowed(req, url) {
   const get = req.method === 'GET' || req.method === 'HEAD', pathname = url.pathname;
   if (get && STATIC.test(pathname)) return true;
   const k = url.searchParams.get('k');
-  if (get && k && rawpath.RAW_PATH.test(pathname) && k.length === 64
+  if (get && k && rawpath.RAW_PATH.test(pathname) && Buffer.byteLength(k) === 64 /* 글자 수 아님: 바이트가 다르면 timingSafeEqual이 던짐 */
     && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(rawKey(TOKEN, pathname)))) return true;
   return same(req.headers['x-acora-token']) || same(cookieOf(req));
 }
@@ -46,12 +45,7 @@ export const UI_HEADER = 'x-acora-ui';
 export const APP_HEADER = 'x-acora-app';
 export const fromApp = (req) => req.headers[APP_HEADER] !== undefined;
 const appDenied = () => Object.assign(new Error('APP_FORBIDDEN'), { statusCode: 403, reason: t('uisecret.err.appForbidden') });
-export const hasUiSecret = () => !!DIGEST;
-// 같은 길이 다이제스트끼리 비교 (시간 차로 값을 알아내지 못하게). 앱 요청 표시가 있으면 비밀값이 맞아도 거절
-export function uiOk(req) {
-  if (!DIGEST || fromApp(req)) return false;
-  return secretOk(req);
-}
+// 같은 길이 다이제스트끼리 비교 (시간 차로 값을 알아내지 못하게)
 function secretOk(req) {
   if (!DIGEST) return false;
   const v = req.headers[UI_HEADER];

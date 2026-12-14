@@ -42,20 +42,20 @@ const APV = { id: 'APV-q1', status: 'pending', tool: 'AskUserQuestion', what: QS
 await fire('acora:test-live', { convId: conv.id, approvals: [APV] });
 
 // 1. 질문 카드: 질문 2개 · 보기 버튼(+직접 입력) · 보내기(처음엔 막힘) · 권장 보기 표시 · 모서리 12 · 승인 카드 아님
-const card = await until(`(() => { const c = document.querySelector('${pane} .qc[data-question="APV-q1"]'); if (!c) return null;
-  const qs = [...c.querySelectorAll('.qc-q')]; return { n: qs.length, opts: qs.map((q) => [...q.querySelectorAll('[data-qc-opt]')].map((b) => b.textContent + (b.dataset.rec === '1' ? '*' : '')).join('|')),
+const card = await until(`(() => { const c = document.querySelector('${pane} [data-k~=qc][data-question="APV-q1"]'); if (!c) return null;
+  const qs = [...c.querySelectorAll('[data-k~=qc-q]')]; return { n: qs.length, opts: qs.map((q) => [...q.querySelectorAll('[data-qc-opt]')].map((b) => b.textContent + (b.dataset.rec === '1' ? '*' : '')).join('|')),
     custom: qs.every((q) => !!q.querySelector('[data-qc-custom-btn]')), send: c.querySelector('[data-qc-send]')?.disabled, radius: getComputedStyle(c).borderRadius, optR: getComputedStyle(c.querySelector('[data-qc-opt]')).borderRadius,
-    apv: !!document.querySelector('${pane} .apv[data-approval="APV-q1"]') }; })()`);
+    apv: !!document.querySelector('${pane} [data-k~=apv][data-approval="APV-q1"]') }; })()`);
 await shot('1_question_card.png');
-r.질문카드_모양 = !!card && card.n === 2 && card.opts[0] === '표 (권장)*|카드' && card.opts[1] === '날짜*|메모|금액' && card.custom && card.send === true && card.radius === '12px' && card.optR === '8px' && !card.apv;
+r.질문카드_모양 = !!card && card.n === 2 && card.opts[0] === '표 (권장)*|카드' && card.opts[1] === '날짜*|메모|금액' && card.custom && card.send === true && card.radius === '18px' && parseFloat(card.optR) >= 18 && !card.apv; // 12-13 T4: 시안 Ask 카드(rounded-2xl) · 보기 = 알약
 if (!r.질문카드_모양) console.log({ card });
 
 // 2. 고르기: 첫 질문만 고르면 아직 막힘 → 둘째(여러 개) 두 개 + 직접 입력 → 켜짐
-const q = (i, sel) => `${pane} .qc[data-question="APV-q1"] .qc-q:nth-of-type(${i}) ${sel}`;
+const q = (i, sel) => `${pane} [data-k~=qc][data-question="APV-q1"] [data-k~=qc-q]:nth-of-type(${i}) ${sel}`;
 await click(q(1, '[data-qc-opt]:nth-of-type(2)'));
 const half = await ev(`document.querySelector('${pane} [data-qc-send]').disabled`);
 await click(q(2, '[data-qc-opt]:nth-of-type(1)')); await click(q(2, '[data-qc-opt]:nth-of-type(3)'));
-const multi = await ev(`[...document.querySelectorAll('${pane} .qc-q:nth-of-type(2) [data-qc-opt][aria-pressed="true"]')].map((b) => b.textContent).join(',')`);
+const multi = await ev(`[...document.querySelectorAll('${pane} [data-k~=qc-q]:nth-of-type(2) [data-qc-opt][aria-pressed="true"]')].map((b) => b.textContent).join(',')`);
 await click(q(2, '[data-qc-custom-btn]'));
 const hasIn = await until(`!!document.querySelector('${pane} [data-qc-custom]')`);
 const ready = await ev(`!document.querySelector('${pane} [data-qc-send]').disabled`);
@@ -65,16 +65,16 @@ if (!r.고르기_여러개_직접입력) console.log({ half, multi, hasIn, ready
 
 // 3. 답한 질문: 읽기 전용으로 남음 (보기·보내기 없음, 고른 답 표시)
 await fire('acora:test-live', { convId: conv.id, approvals: [{ ...APV, status: 'answered', answers: { [QS[0].question]: '카드', [QS[1].question]: '날짜, 금액' } }] });
-const done = await until(`(() => { const c = document.querySelector('${pane} .qc[data-qc-done][data-question="APV-q1"]'); return c && { ans: [...c.querySelectorAll('[data-qc-answer]')].map((e) => e.textContent), inputs: c.querySelectorAll('button,input').length }; })()`);
+const done = await until(`(() => { const c = document.querySelector('${pane} [data-k~=qc][data-qc-done][data-question="APV-q1"]'); return c && { ans: [...c.querySelectorAll('[data-qc-answer]')].map((e) => e.textContent), inputs: c.querySelectorAll('button,input').length }; })()`);
 await shot('3_question_done.png');
 r.답한_질문_남음 = !!done && done.ans.join('/') === '카드/날짜, 금액' && done.inputs === 0;
 if (!r.답한_질문_남음) console.log({ done });
 
 // 4. 앱 도구 ask_user(P2)가 만든 기록 (tool만 다름, 기록 모양은 caps_api A2) = 같은 질문 카드
 await fire('acora:test-live', { convId: conv.id, approvals: [{ ...APV, id: 'APV-q2', tool: 'mcp__acora__ask_user' }] });
-const card2 = await until(`(() => { const c = document.querySelector('${pane} .qc[data-question="APV-q2"]'); if (!c) return null;
-  const qs = [...c.querySelectorAll('.qc-q')]; return { n: qs.length, opts: qs.map((q) => [...q.querySelectorAll('[data-qc-opt]')].map((b) => b.textContent + (b.dataset.rec === '1' ? '*' : '')).join('|')),
-    send: c.querySelector('[data-qc-send]')?.disabled, apv: !!document.querySelector('${pane} .apv[data-approval="APV-q2"]') }; })()`);
+const card2 = await until(`(() => { const c = document.querySelector('${pane} [data-k~=qc][data-question="APV-q2"]'); if (!c) return null;
+  const qs = [...c.querySelectorAll('[data-k~=qc-q]')]; return { n: qs.length, opts: qs.map((q) => [...q.querySelectorAll('[data-qc-opt]')].map((b) => b.textContent + (b.dataset.rec === '1' ? '*' : '')).join('|')),
+    send: c.querySelector('[data-qc-send]')?.disabled, apv: !!document.querySelector('${pane} [data-k~=apv][data-approval="APV-q2"]') }; })()`);
 await shot('4_ask_user_card.png');
 r.ask_user_같은_카드 = !!card2 && card2.n === 2 && card2.opts[0] === '표 (권장)*|카드' && card2.opts[1] === '날짜*|메모|금액' && card2.send === true && !card2.apv;
 if (!r.ask_user_같은_카드) console.log({ card2 });
@@ -86,10 +86,10 @@ const FORM = { header: 'ACH ① 경쟁 가설 세우기', title: '채울 표를 
   { key: 'goal', label: '이 표로 할 일', type: 'text', value: '비교' }, { key: 'kind', label: '종류', type: 'choice', options: ['남성', '여성'] }, { key: 'ok', label: '출처 포함', type: 'check' }] };
 const FQ = { id: 'APV-f1', status: 'pending', tool: 'mcp__acora__ask_user', what: FORM.title, form: FORM, convId: conv.id, createdAt: new Date().toISOString() };
 await fire('acora:test-live', { convId: conv.id, approvals: [FQ] });
-const F = `${pane} .qc[data-question="APV-f1"]`;
+const F = `${pane} [data-k~=qc][data-question="APV-f1"]`;
 const fc = await until(`(() => { const c = document.querySelector('${F}'); if (!c || !c.querySelector('[data-md-field] table')) return null;
-  return { form: c.hasAttribute('data-qc-form'), head: c.querySelector('.qc-hd')?.textContent, title: c.querySelector('.qc-t')?.textContent, labels: [...c.querySelectorAll('.gu-field-l')].map((e) => e.textContent).join('|'),
-    th: [...c.querySelectorAll('[data-md-field] th')].map((e) => e.textContent).join('|'), whole: !!c.querySelectorAll('[data-md-field]')[1]?.querySelector('textarea.md-whole'), apv: !!document.querySelector('${pane} .apv[data-approval="APV-f1"]') }; })()`, 12000);
+  return { form: c.hasAttribute('data-qc-form'), head: c.querySelector('[data-k~=qc-hd]')?.textContent, title: c.querySelector('[data-k~=qc-t]')?.textContent, labels: [...c.querySelectorAll('[data-k~=gu-field-l]')].map((e) => e.textContent).join('|'),
+    th: [...c.querySelectorAll('[data-md-field] th')].map((e) => e.textContent).join('|'), whole: !!c.querySelectorAll('[data-md-field]')[1]?.querySelector('textarea[data-k~=md-whole]'), apv: !!document.querySelector('${pane} [data-k~=apv][data-approval="APV-f1"]') }; })()`, 12000);
 await shot('5_form_question.png');
 r.양식질문_모양 = fc?.form && fc.head === FORM.header && fc.title === FORM.title && fc.labels === '채울 표와 설명|메모|이 표로 할 일' && fc.th === '회사|매출' && fc.whole && !fc.apv;
 if (!r.양식질문_모양) console.log({ fc });
@@ -129,7 +129,7 @@ if (!r.양식_답) console.log({ sent });
 
 // 7. 끝난 양식 질문: 칸 이름 → 값 (읽기 전용, 대화를 다시 열어도 남음)
 await fire('acora:test-live', { convId: conv.id, approvals: [{ ...FQ, status: 'answered', answers: A }] });
-const fd = await until(`(() => { const c = document.querySelector('${pane} .qc[data-qc-done][data-question="APV-f1"]'); return c && { rows: [...c.querySelectorAll('[data-qc-answer]')].map((e) => e.querySelector('b').textContent + '=' + e.querySelector('span').textContent), inputs: c.querySelectorAll('button,input,textarea').length }; })()`);
+const fd = await until(`(() => { const c = document.querySelector('${pane} [data-k~=qc][data-qc-done][data-question="APV-f1"]'); return c && { rows: [...c.querySelectorAll('[data-qc-answer]')].map((e) => e.querySelector('b').textContent + '=' + e.querySelector('span').textContent), inputs: c.querySelectorAll('button,input,textarea').length }; })()`);
 await shot('7_form_done.png');
 r.끝난_양식카드 = !!fd && fd.rows.length === 5 && fd.rows[2] === '이 표로 할 일=비교' && fd.rows[3] === '종류=여성' && fd.rows[4] === '출처 포함=예' && fd.rows[0].startsWith('채울 표와 설명=매출은') && fd.inputs === 0;
 if (!r.끝난_양식카드) console.log({ fd });

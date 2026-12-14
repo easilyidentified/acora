@@ -2,9 +2,11 @@
 // I1 ko·en 열쇠가 같음 · I2 `{n}` 자리가 같음 · I3 t(): 값 끼움·없는 값은 자리 그대로 · I4 없는 열쇠 = 열쇠 그대로 + 콘솔 오류(열쇠마다 한 번)
 // I8 기본 agent 이름(번역 값)이 서버 이름 규칙 통과 (ko·en, 1~99번)
 // I5 언어 고르기: 저장값 → 그 언어, 없으면 OS 언어(ko로 시작하면 ko, 아니면 en) · I6 날짜·숫자 = 지금 언어 · I7 열쇠 이름 `<곳>.<무엇>`
+import fs from 'node:fs';
 import ko from '../shared/i18n/ko.mjs';
 import en from '../shared/i18n/en.mjs';
-import { badAgentName } from '../server/agents/registry.mjs';
+import { badName, NAME_MIN, NAME_MAX, NAME_SYMBOLS, NAME_ONLY_BAD } from '../shared/names.mjs';
+import { nickOf } from '../shared/wfpack.mjs';
 import { t, setLang, getLang, langOf, osLang, locale, fmtDate, fmtTime, fmtNum } from '../shared/i18n/index.mjs';
 
 const r = {};
@@ -38,9 +40,20 @@ const badKey = kk.filter((k) => !/^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/.test(k)
 log('I7 열쇠 이름 <곳>.<무엇>', !badKey.length, badKey.slice(0, 5).join(', '));
 
 const badDefault = [];
-for (const L of ['ko', 'en']) { setLang(L); for (let i = 1; i < 100; i++) { const nm = i === 1 ? t('agentWorkspace.agentName.first') : t('agentWorkspace.agentName.numbered', { n: i }); if (badAgentName(nm)) badDefault.push(`${L}:${nm}`); } }
+for (const L of ['ko', 'en']) { setLang(L); for (let i = 1; i < 100; i++) { const nm = i === 1 ? t('agentWorkspace.agentName.first') : t('agentWorkspace.agentName.numbered', { n: i }); if (badName(nm)) badDefault.push(`${L}:${nm}`); } }
 setLang('ko');
 log('I8 기본 agent 이름이 이름 규칙 통과', !badDefault.length, badDefault.slice(0, 3).join(', '));
+
+// I9 이름 규칙 하나 (v19 A3): agent 이름 = 닉네임 = shared/names.mjs · Supabase 007 nickname_ok = 같은 규칙의 사본 (JS 상수로 만든 조건 글이 SQL에 그대로)
+{
+  const ok = ['AI비서', 'AI_bot', 'Claudia', '비공식', '새agent', 'ab', 'a'.repeat(NAME_MAX)], bad = ['AI', 'ai', 'Ai', '마케팅 봇', 'a', 'a'.repeat(NAME_MAX + 1), 'a.b', 'me@x', '따옴"표', "it's", '탭\t칸', '줄\n바꿈', '(주)회사', ''];
+  const sql = fs.readFileSync(new URL('../supabase/007_names.sql', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => !l.trimStart().startsWith('--')).join('\n');
+  const sym = `'[][${[...NAME_SYMBOLS].filter((c) => c !== '[' && c !== ']').join('').replace(/'/g, "''")}]'`;
+  const want = [`char_length(nickname) between ${NAME_MIN} and ${NAME_MAX}`, "nickname !~ '[[:space:][:cntrl:]]'", `nickname !~ ${sym}`, `lower(nickname) <> '${NAME_ONLY_BAD}'`, 'drop constraint if exists author_name_not_official'];
+  const miss = want.filter((w) => !sql.includes(w));
+  log('I9 이름 규칙 하나 (JS = SQL 사본)', ok.every((x) => !badName(x) && nickOf(x).nick === x) && bad.every((x) => badName(x) && nickOf(x).error === 'INVALID_NICK') && nickOf('  Claudia ').nick === 'Claudia'
+    && NAME_SYMBOLS.includes('[') && NAME_SYMBOLS.includes(']') && !miss.length && !/acora/.test(sql), JSON.stringify({ ok: ok.filter((x) => badName(x)), bad: bad.filter((x) => !badName(x)), miss }));
+}
 
 const n = Object.values(r).filter(Boolean).length, all = Object.keys(r).length;
 console.log(`\n${n}/${all} 통과`);

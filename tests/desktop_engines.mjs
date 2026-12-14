@@ -3,7 +3,7 @@
 // D2 Codex 찾기: 공식 설치 위치 > npm 네이티브 > PATH · 셔임(.cmd)만 = 쓸 수 없음 · 서버 번역기와 같은 후보(원본 하나)
 // D3 Codex 상태·API 키(stdin으로만)·지우기 · 설치(공식 → npm 자리 · 둘 다 실패 · 시간 초과 · 끝났지만 못 찾음)
 // D4 Claude는 전과 같음: 상태(auth status JSON·옛 버전은 로그인 파일)·API 키 형식·서버 환경·바뀜 표시
-// D5 엔진 목록: 4상태(Claude만·Codex만·둘 다·없음) → 준비됨 판정 · 한 엔진 확인이 죽어도 다른 엔진은 그대로
+// D5 엔진 목록: 4상태(Claude만·Codex만·둘 다·없음) → 준비됨 판정 · 한 엔진 확인이 죽어도 다른 엔진은 그대로 · D5i 준비됨을 서버에 넘김 (v19 B1)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -173,6 +173,18 @@ try {
   s = await states('out', 'key');
   ok(s.ready && s.row === 'claude:login codex:ready' && s.st[1].apiKey && !s.st[1].loggedIn, 'D5f Codex API 키만 → 준비됨', s.row);
   ok(same(Object.keys(s.st[0]), ['id', 'label', 'mark', 'installed', 'version', 'loggedIn', 'account', 'apiKey', 'canKey', 'ready', 'error', 'install']) && !JSON.stringify(s.st).includes(fk.claude.replace(/\\/g, '\\\\')), 'D5g 화면에 주는 상태 칸 (위치·키 없음)', JSON.stringify(s.st[0]));
+  // D5i (v19 B1) 준비됨을 서버에 넘김: 확인할 때마다 마지막 결과 → 서버 환경(ACORA_ENGINE_READY) · 바뀔 때만 onReady · 서버 고르기(pickEngine)는 받은 것만 봄
+  {
+    const { pickEngine, setReady } = await import('../server/engines/index.mjs');
+    process.env.CLAUDE_BIN = fk.claude; process.env.CODEX_BIN = fk.codex; fk.setClaude('out'); fk.setCodex('in');
+    const got = [], e = createEngines({ safeStorage, dataDir: DATA, onInstall() {}, onReady: (m) => got.push(JSON.stringify(m)) });
+    const env0 = e.serverEnv(), sig0 = e.sig(); await e.status(); await e.status();
+    const env1 = e.serverEnv().ACORA_ENGINE_READY; setReady(JSON.parse(env1)); const p1 = pickEngine(), p1a = pickEngine('claude', [{ engine: 'claude' }, { engine: 'codex' }]);
+    const sig1 = e.sig(); fk.setClaude('in'); await e.status(); setReady(JSON.parse(got.at(-1))); const p2 = pickEngine();
+    setReady(null); const p3 = pickEngine(undefined, [{ engine: 'codex' }, { engine: 'claude' }]);
+    ok(!('ACORA_ENGINE_READY' in env0) && env1 === '{"claude":false,"codex":true}' && got.join(' ') === '{"claude":false,"codex":true} {"claude":true,"codex":true}' && e.sig() === sig1 && p1 === 'codex' && p1a === 'codex' && p2 === 'claude' && p3 === 'codex',
+      'D5i Claude 로그아웃 + Codex 준비 → 서버에 넘김 → 새 대화 = codex · 로그인하면 다시 알림(서버 다시 띄우지 않음) → claude · 받은 적 없음 → 첫 줄', JSON.stringify({ env0: Object.keys(env0), env1, got, p1, p1a, p2, p3, sig: [sig0, sig1, e.sig()] }));
+  }
   // 한 엔진의 확인이 죽어도 (상태 파일 없음 → 가짜 claude가 예외) 다른 엔진·목록은 그대로
   fs.rmSync(fk.claudeState);
   s = await states('none', 'in'); process.env.CLAUDE_BIN = fk.claude;

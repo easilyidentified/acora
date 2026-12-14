@@ -3,7 +3,7 @@
 // R2 틀린 상태 재개 = 오류 (도는 중 409 PLAN_RUNNING · 끝남·없음 409 NOT_STOPPED · 남의 대화 403)
 // R3 서버 재시작으로 멈춘 workflow도 같은 재개
 // R4 말로 재개: 가짜 claude가 앱 도구 workflow_resume을 부름 → 같은 재개 · 멈춘 workflow 없으면 도구 오류 글
-// R5 빠른 중단→재개 반복 = 같은 단계 두 번 안 감 (run.seq) · R6 확인 대기 중 재시작 → 멈춤 표시 없이 중단 → 재개
+// R5 빠른 중단→재개 반복 = 같은 단계 두 번 안 감 (run.seq) · R6 확인 대기 중 재시작 → 멈춤 그대로 → 계속 (v19 A8-6)
 // 사용: node tests/resume_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -89,10 +89,50 @@ try {
   await atB(c3.id);
   down(); await sleep(500); await up();
   const v3a = await view(c3.id);
+  // R3n (W2) 재시작으로 멈춘 뒤 첫 말 앞에 AI 알림 한 번 (몇 단계에서 멈췄나·workflow_resume) · 그다음 말엔 없음
+  const echo = async (s) => { await api('POST', `/api/convs/${c3.id}/messages`, { as: ME, text: s }); return (await poll(async () => { const v = await view(c3.id), m = v.messages.at(-1); return !v.working && m?.authorType === 'agent' && m.text.includes(s) && m; }))?.text || ''; };
+  const n1 = await echo('ECHO: 첫'), n2 = await echo('ECHO: 둘');
+  log('R3n 멈춘 뒤 첫 말 앞 알림 한 번 → 다음 말엔 없음', /\[알림\] 이 대화의 workflow가 중단됨\.\n상태: stopped/.test(n1) && /끝난 단계: 1\/3/.test(n1) && /멈춘 단계: 2단계 "분석"/.test(n1) && /workflow_resume/.test(n1) && !n2.includes('[알림]'), `${n1.slice(0, 300)} | ${n2.slice(0, 120)}`);
   const rs3 = await api('POST', `/api/convs/${c3.id}/plan/resume`, { as: ME });
   const v3 = await poll(async () => { const v = await view(c3.id); return v.conv.run?.status === 'done' && !v.working && v; });
   log('R3 재시작으로 멈춘 workflow도 재개 → 끝까지', v3a.conv.run?.status === 'stopped' && v3a.conv.run.at === 'b' && done(v3a.conv.run) === 'a' && rs3.status === 200 && done(v3?.conv.run) === 'a,b,c'
     && /셋째 단계$/.test(v3?.messages.at(-1)?.text || ''), `${JSON.stringify(v3a.conv.run)} · ${rs3.status} ${JSON.stringify(rs3.body)} · ${brief(v3?.messages || [])}`);
+
+  // R3s (W2) 중단 알림이 쌓인 채 [재개] = 지난 알림은 버림 (재개한 단계 글 앞에 '중단됨'이 붙지 않음) → 끝나면 '끝남' 알림
+  const c3s = await newConv();
+  await api('POST', `/api/convs/${c3s.id}/plan`, { as: ME, plan: { ...plan3(2500), nodes: plan3(2500).nodes.map((n) => (n.id === 'b' ? step('b', '분석', 'SLOW:2500 ECHO: 둘째') : n)) } });
+  await atB(c3s.id);
+  await api('POST', `/api/convs/${c3s.id}/plan/stop`, { as: ME });
+  await poll(async () => { const v = await view(c3s.id); return v.conv.run?.status === 'stopped' && !v.working && v.messages.some((m) => m.stopped) && v; }); // 끊긴 턴의 답까지 (그 전에 재개하면 늦게 온 중단 답이 새 실행을 멈춤: 이 시험 밖의 경쟁)
+  const rs3s = await api('POST', `/api/convs/${c3s.id}/plan/resume`, { as: ME });
+  const v3s = await poll(async () => { const v = await view(c3s.id); return v.conv.run?.status === 'done' && !v.working && v; });
+  const bAns = (v3s?.messages || []).filter((m) => m.authorType === 'agent' && m.text.includes('ECHO: 둘째')).at(-1)?.text || '';
+  await api('POST', `/api/convs/${c3s.id}/messages`, { as: ME, text: 'ECHO: 끝 뒤' });
+  const after = (await poll(async () => { const v = await view(c3s.id), m = v.messages.at(-1); return !v.working && m?.authorType === 'agent' && m.text.includes('ECHO: 끝 뒤') && m; }))?.text || '';
+  log('R3s 재개하면 지난 중단 알림 버림 · 끝나면 끝남 알림', !!bAns && !bAns.includes('[알림]') && /\[알림\] 이 대화의 workflow가 끝남\.\n상태: done/.test(after) && /끝난 단계: 3\/3/.test(after) && !after.includes('중단됨'), `${rs3s.status} | ${bAns.slice(0, 200)} | ${after.slice(0, 200)}`);
+
+  // R3t (W4) 말로 상태 보기·중단 = 앱 도구 (버튼과 같은 길). 상태 = 원본 run 그대로 · 도는 것 없으면 중단은 '없다'
+  const tool = async (id, s) => { await api('POST', `/api/convs/${id}/messages`, { as: ME, text: s }); return (await poll(async () => { const v = await view(id), m = v.messages.at(-1); return !v.working && m?.authorType === 'agent' && /앱 도구/.test(m.text) && m; }))?.text || ''; };
+  const t1 = await tool(c3s.id, 'MCP:workflow_status 어디까지'), t2 = await tool(c3s.id, 'MCP:workflow_stop 멈춰'), t3 = await tool(c3s.id, 'MCP:workflow_continue 계속');
+  log('R3t 상태·중단·계속 도구', /상태: done/.test(t1) && /끝난 단계: 3\/3/.test(t1) && /도는 workflow가 없다/.test(t2) && /멈춘 workflow가 없다/.test(t3), `${t1} | ${t2} | ${t3}`);
+
+  // W6 끝 시험: 도는 중 앱 꺼짐 → 켬 → 채팅 '이어서 해' (MCP: 없음) → 가짜 AI가 알림을 보고 workflow_resume → 멈춘 단계부터 끝까지
+  const c7 = await newConv();
+  await api('POST', `/api/convs/${c7.id}/plan`, { as: ME, plan: plan3(2500) });
+  await atB(c7.id);
+  down(); await sleep(500); await up();
+  await api('POST', `/api/convs/${c7.id}/messages`, { as: ME, text: '이어서 해' });
+  const v7 = await poll(async () => { const v = await view(c7.id); return v.conv.run?.status === 'done' && !v.working && v; });
+  log('W6 앱 꺼짐 → 켬 → 이어서 해 → 알림 보고 재개 → 끝까지', !!v7 && done(v7.conv.run) === 'a,b,c' && v7.messages.some((m) => /앱 도구 결과: 멈춘 단계부터/.test(m.text)), brief(v7?.messages || (await view(c7.id)).messages));
+
+  // R3r 중단 직후 바로 재개 (끊긴 단계의 '(중단됨)' 답이 오기 전): 늦게 온 지난 답이 새 실행을 멈추지 않음 → 끝까지 (12-12 경쟁 고침)
+  const c3r = await newConv();
+  await api('POST', `/api/convs/${c3r.id}/plan`, { as: ME, plan: plan3(2500) });
+  await atB(c3r.id);
+  await api('POST', `/api/convs/${c3r.id}/plan/stop`, { as: ME });
+  const rs3r = await api('POST', `/api/convs/${c3r.id}/plan/resume`, { as: ME });
+  const v3r = await poll(async () => { const v = await view(c3r.id); return ['done', 'stopped'].includes(v.conv.run?.status) && !v.working && v; }, 20000);
+  log('R3r 중단 직후 재개 = 늦은 지난 답 버림 → 끝까지', rs3r.status === 200 && v3r?.conv.run.status === 'done' && done(v3r.conv.run) === 'a,b,c', `${rs3r.status} ${JSON.stringify(v3r?.conv.run)}`);
 
   // R4 말로 재개 (앱 도구 workflow_resume) · 멈춘 workflow 없으면 도구 오류
   const r4 = await api('POST', `/api/convs/${c2.id}/messages`, { as: ME, text: 'MCP:workflow_resume 재개해' });
@@ -122,8 +162,8 @@ try {
   log('R5 빠른 중단·재개 반복 = 같은 단계 두 번 안 감', !!v5 && done(v5.conv.run) === 'a,b,c' && twice === 0 && m5.filter((m) => m.planStep?.nodeId === 'c').length === 1 && !v5.conv.run.error,
     `${codes.join(' / ')} · 겹침 ${twice} · ${JSON.stringify(v5?.conv.run)} · ${brief(m5)}`);
 
-  // R6 '여기서 확인'(병렬 묶음)으로 멈춘 채 서버 재시작 → 멈춤 표시(paused·pausedGroup·why) 없이 중단 → 재개 → 끝까지
-  //   한 턴에 여럿을 못 돌리는 엔진 = a1만 돌고 멈춤(묶음 없음) → 재개하면 다음 단계 a2가 돌고 그 '여기서 확인'에서 다시 멈춤 → 계속 → 끝까지
+  // R6 (v19 A8-6) '여기서 확인'(병렬 묶음)으로 멈춘 채 서버 재시작 → 멈춤 그대로 (원본 = 저장된 run, 앱 켜기·끄기는 사건이 아님) → 멈춤 중 말에 머리 줄 → [계속] 통과 → 다음 단계 → 끝까지
+  //   한 턴에 여럿을 못 돌리는 엔진 = a1만 돌고 멈춤(묶음 없음) → 계속하면 다음 단계 a2가 돌고 그 '여기서 확인'에서 다시 멈춤 → 계속 → 끝까지
   const PAR = !!ENGINE_CAPS.parallelSubagents;
   const c6 = await newConv();
   const pz = (id) => ({ ...step(id, id, `${id} 단계`), pause: true });
@@ -131,13 +171,17 @@ try {
   const v6p = await poll(async () => { const v = await view(c6.id); return v.conv.run?.status === 'paused' && !v.working && v; });
   down(); await sleep(500); await up();
   const v6a = await view(c6.id), r6 = v6a.conv.run || {};
-  const rs6 = await api('POST', `/api/convs/${c6.id}/plan/resume`, { as: ME });
-  const v6b = PAR ? null : await poll(async () => { const v = await view(c6.id); return v.conv.run?.status === 'paused' && !v.working && v; });
+  const say6 = await api('POST', `/api/convs/${c6.id}/messages`, { as: ME, text: '멈춤 중 말 ECHO:' });
+  const a6 = await poll(async () => { const ms = (await view(c6.id)).messages, i = ms.findIndex((m) => m.id === say6.body?.message?.id); return i >= 0 && ms.slice(i + 1).find((m) => m.authorType === 'agent'); });
+  await poll(async () => !(await view(c6.id)).working);
+  const go6a = await api('POST', `/api/convs/${c6.id}/plan/continue`, { as: ME });
+  const v6b = PAR ? null : await poll(async () => { const v = await view(c6.id); return v.conv.run?.status === 'paused' && v.conv.run.paused === 'a2' && !v.working && v; });
   const go6 = PAR ? null : await api('POST', `/api/convs/${c6.id}/plan/continue`, { as: ME });
   const v6 = await poll(async () => { const v = await view(c6.id); return v.conv.run?.status === 'done' && !v.working && v; });
-  const stale = (r) => ['paused', 'pausedGroup', 'why'].filter((k) => r && k in r);
-  log('R6 확인 대기 중 재시작 → 멈춤 표시 없이 중단 → 재개 끝까지', !!v6p && (PAR ? v6p.conv.run.pausedGroup?.length === 2 : v6p.conv.run.paused === 'a1' && !v6p.conv.run.pausedGroup && done(v6p.conv.run) === 'a1' && v6b?.conv.run.paused === 'a2' && go6.status === 200) && r6.status === 'stopped' && !stale(r6).length && rs6.status === 200 && done(v6?.conv.run) === 'a1,a2,b' && !stale(v6?.conv.run).length,
-    `${JSON.stringify(v6p?.conv.run)} → ${JSON.stringify(r6)} · ${rs6.status} · ${JSON.stringify(v6b?.conv.run)} · ${JSON.stringify(v6?.conv?.run)}`);
+  const stale = (r) => ['paused', 'pausedGroup', 'why', 'head'].filter((k) => r && k in r);
+  log('R6 확인 대기 중 재시작 → 멈춤 그대로 → 멈춤 중 말 머리 줄 → 계속 → 끝까지', !!v6p && (PAR ? v6p.conv.run.pausedGroup?.length === 2 : v6p.conv.run.paused === 'a1' && !v6p.conv.run.pausedGroup && done(v6p.conv.run) === 'a1' && v6b?.conv.run.paused === 'a2' && go6.status === 200)
+    && r6.status === 'paused' && JSON.stringify(r6) === JSON.stringify(v6p.conv.run) && /확인 중 — 주인 말/.test(a6?.text || '') && go6a.status === 200 && done(v6?.conv.run) === 'a1,a2,b' && !stale(v6?.conv.run).length,
+    `${JSON.stringify(v6p?.conv.run)} → ${JSON.stringify(r6)} · 말 ${(a6?.text || '').slice(0, 60).replace(/\n/g, '/')} · ${go6a.status} · ${JSON.stringify(v6b?.conv.run)} · ${JSON.stringify(v6?.conv?.run)}`);
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {

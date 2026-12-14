@@ -26,7 +26,8 @@ const ME = '@나';
 const AG = (await api('POST', '/api/agents', { as: ME, name: 'loc' + Date.now().toString(36).slice(-4), role: '', visibility: 'public' })).agent;
 const conv = (await api('POST', '/api/convs', { as: ME, projectId: AG.id })).conv;
 const OK = 'file:///C:/Users/me/My%20Docs', MISS = 'file:///C:/missing/x.txt';
-const TEXT = `폴더 [내 문서](${OK}) · 파일 [없는 것](${MISS}) · 남의 PC [공유](file://server/share/a.txt)`;
+const BAD = 'file:///C:/a/50%off.png'; // 깨진 % (점검 G1: 그리는 중 decodeURI 오류 = 화면 전체 꺼짐)
+const TEXT = `폴더 [내 문서](${OK}) · 파일 [없는 것](${MISS}) · 남의 PC [공유](file://server/share/a.txt) · 깨진 [반값](${BAD}) · [아티](acora:artifact/%E0/x)`;
 const open = async () => {
   await go(`${BASE}/?mode=agent`);
   await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.setItem('acora.test', '1'); localStorage.setItem('acora.uiSecret', ${JSON.stringify(process.env.UI_SECRET || '')}); true`);
@@ -34,16 +35,17 @@ const open = async () => {
   await ev(`window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id: ${JSON.stringify(conv.id)} } })); true`);
   await until(`document.querySelector('[data-pane="conv:${conv.id}"]')?.style.display === 'flex'`);
   await ev(`window.dispatchEvent(new CustomEvent('acora:test-msg', { detail: { convId: ${JSON.stringify(conv.id)}, msg: { id: 'FL1', authorType: 'agent', author: 'AI', text: ${JSON.stringify(TEXT)}, steps: [] } } })); true`);
-  return until(`!!document.querySelector('[data-msg="FL1"] .cm-md')`);
+  return until(`!!document.querySelector('[data-msg="FL1"] [data-k~=cm-md]')`);
 };
-const M = '[data-msg="FL1"] .cm-md';
+const M = '[data-msg="FL1"] [data-k~=cm-md]';
 // 브라우저 (다리 없음) = 글자만
 await open();
-r.브라우저_글자 = await ev(`(() => { const m = document.querySelector('${M}'); return m.querySelectorAll('[data-file-loc=""]').length === 2 && !m.querySelector('a[data-file-loc]') && m.textContent.includes('내 문서'); })()`);
+r.브라우저_글자 = await ev(`(() => { const m = document.querySelector('${M}'); return m.querySelectorAll('[data-file-loc=""]').length === 3 && !m.querySelector('a[data-file-loc]') && m.textContent.includes('내 문서'); })()`);
 // 바탕화면 앱 다리 흉내
 const { identifier } = (await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.acoraDesktop = { revealPath: (u) => { (window.__rev = window.__rev || []).push(u); return Promise.resolve(!u.includes('missing')); } };` })).result;
 await open();
 r.칩 = await ev(`(() => { const a = document.querySelector('${M} a[data-file-loc="${OK}"]'); return !!a && !!a.querySelector('svg') && a.textContent === '내 문서'; })()`);
+r.깨진퍼센트_화면유지 = await ev(`[...document.querySelectorAll('${M} a[data-file-loc]')].some((a) => a.textContent === '반값')`);
 r.남의PC_링크아님 = await ev(`![...document.querySelectorAll('${M} a')].some((a) => /server/.test(a.getAttribute('href') || '')) && document.querySelector('${M}').textContent.includes('공유')`);
 await ev(`document.querySelector('${M} a[data-file-loc="${OK}"]').click(), true`);
 r.누르면_다리 = !!(await until(`(window.__rev || [])[0] === ${JSON.stringify(OK)} && !document.querySelector('${M} [data-file-loc-miss]') && location.href.startsWith('http')`, 3000));

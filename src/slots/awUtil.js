@@ -6,7 +6,8 @@ export const api = async (method, url, body, headers = {}) => {
   const ui = !/^(GET|HEAD)$/i.test(method) && sameOrigin(url) ? await uiHeaders() : {};
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...ui, ...headers }, body: body && JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(d.error || `HTTP ${r.status}`); e.status = r.status; if (d.reason) e.reason = d.reason; e.data = d; throw e; }
+  // 오류 한 곳 (v19 A2): e.message = 사람이 읽는 문구 (서버 reason, 없으면 코드) · e.code = 코드 (견줄 때는 이것만) · e.reason = 서버가 준 문구 (있을 때만)
+  if (!r.ok) { const code = d.error || `HTTP ${r.status}`, e = new Error(d.reason || code); e.code = code; e.status = r.status; if (d.reason) e.reason = d.reason; e.data = d; throw e; }
   return d;
 };
 export const when = (ts) => {

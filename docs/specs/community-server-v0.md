@@ -49,6 +49,7 @@
 3. Authentication → Sign In / Providers
     - Email 켬 (기본)
     - Allow anonymous sign-ins 켬 (좋아요용)
+    - Email → Email OTP Length = 6 (앱 코드 칸이 6칸 `src/apps/WfUpload.jsx` CODE_N. 8이면 메일 코드를 다 못 넣음, 12-11 버그)
 4. Authentication → Email Templates → Magic Link 본문에 `{{ .Token }}` 넣기 (앱은 링크가 아니라 6자리 코드를 받음)
 5. Project Settings → API → Project URL과 anon(public) 키를 Acora에 전달 → shared/community-config.mjs
     - service_role 키는 절대 앱·채팅에 넣지 않음

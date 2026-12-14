@@ -1,23 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, ChartColumn, Clock, ImagePlus, MessageSquare, Play, Plus, Settings2 } from 'lucide-react';
+import { cn } from 'cn';
 import { api, when, q, onSse, hostOf } from './awUtil.js';
-import { IconPlus, IconChat, IconChart, IconOpen, IconFlow, IconPlay, IconGlobe } from './icons.jsx';
 import AgentProfile from './AgentProfile.jsx';
 import WorkFolder from './WorkFolder.jsx';
 import { BigGrid } from './BigBox.jsx';
 import { useArtView, ArtViewToggle, ArtCard } from './ChatSidePanel.jsx';
 import StartComposer from './StartComposer.jsx';
-import { useItemMenu, artItem, autoItem, agentItem, ItemMore } from './ItemMenu.jsx';
+import { useItemMenu, artItem, autoItem, agentItem, ItemMore, MORE_HOVER } from './ItemMenu.jsx';
 import { StatusMark, tipOf } from '../status.jsx';
+import { Tip } from '@/components/Tip';
+import { RING, ROW, ICB, META, BOX, CAP } from './pageStyle.js';
+import { Switch } from '@/components/ui/switch';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { whenText } from '../../shared/plan.mjs';
-import './agentPage.css';
 import { t } from '../../shared/i18n/index.mjs';
 
-const IconUser = ({ size = 14 }) => (
-  <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></svg>
-);
-const IconPencil = ({ size = 14 }) => (
-  <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /><line x1="13" y1="7" x2="17" y2="11" /></svg>
-);
 const avatarUrl = (a) => (a?.avatarV ? `/api/agents/${a.id}/avatar?v=${a.avatarV}` : null);
 const coverUrl = (a) => (a?.coverV ? `/api/agents/${a.id}/cover?v=${a.coverV}` : null);
 // 커버 색 (Notion 갤러리처럼). 키는 서버가 /^g[1-9]$/만 받음 (server/agents/registry.mjs)
@@ -27,22 +25,21 @@ const COVERS = {
   g7: '#fdebdc', g8: 'linear-gradient(120deg,#dbe7f6,#a8c5ea)', g9: 'linear-gradient(120deg,#e3efe0,#9fcf9a)',
 };
 const hasCover = (a) => !!(a.coverV || COVERS[a.cover]);
-const IconImage = ({ size = 14 }) => (
-  <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M20.5 16l-5-5-9 8.5" /></svg>
-);
+
+const COVER_BTN = cn('inline-flex h-8 items-center gap-1.5 rounded-full bg-box/90 px-3 text-[12.5px] font-medium text-ink transition-colors snap hover:bg-box', RING);
 
 /**
- * agent 페이지
- * 주인: 머리(아바타·이름·설명·agent profile) / 새 대화 = 시작 입력칸(StartComposer, S1: 새 탭과 같은 부품) / 칸 2×2: [대화 | Automation] / [아티팩트 | 작업 폴더] (12-01 G4 · 12-02 F7)
- *   칸 높이는 화면에 맞춰 고정, 목록이 길면 칸 안에서 스크롤 (좁으면 1열, 칸마다 고정 높이). 칸은 테두리·배경 없이 여백 + 제목 + 가운데 얇은 구분선
- *   Automation 칸 = GET /api/automations?agent= (시작점에 '언제'가 걸린 workflow). 줄: 상태 점 · 이름 · 언제 · 켜기 스위치(PUT) · 지금 실행(POST run) · 줄 누르면 Automation 화면 (AutomationTab, A3)
- *   API가 없거나(404) 실패하면 빈 칸. 만들기는 대화로 (automation_create 제안 → [적용])
- *   작업 폴더 칸 = AI가 일하는 폴더 그대로 (WorkFolder.jsx, 12-02 F7~F10). 2×2 틀 = BigGrid (칸 머리 [크게 보기] 공용, BigBox.jsx — 지금은 작업 폴더 칸만 켬)
- *   우클릭(아티팩트 줄·카드 · Automation 줄 · 작업 폴더 줄) = 항목 메뉴 (ItemMenu.jsx: 새 창에서 열기 · 칸의 일 · 삭제, 12-01 G3)
+ * agent 페이지 (시안 v3 AgentPage, 12-14 T7)
+ * 주인: 커버 · 머리(얼굴 · 이름 · 하는 일 · 설정 톱니 = AgentProfile · ⋯) / 새 대화 = 시작 입력칸(StartComposer) / 칸 2×2: [대화 | Automation] / [아티팩트 | 작업 폴더]
+ *   칸 = 머리(아이콘 · 이름 · 칸의 단추) + 목록. 테두리·바탕·구분선 없음. 바깥 스크롤 없음: 칸 격자가 남은 높이를 채우고(줄마다 1fr) 목록이 길면 칸 안에서 스크롤 (좁으면 1열)
+ *   입력칸 자리 124px 미리 비움 (입력칸만 아래로 넓어지고 칸 격자는 안 움직임, 시안 AgentPage) · 머리·칸 = rise
+ *   Automation 칸 = GET /api/automations?agent= · 줄: 이름 · 상태(꺼지면 없음) · 언제 · 지금 실행 · 켜기 스위치 · ⋯ · 줄 누르면 Automation 화면. 머리 + = 이 agent의 새 Automation (저장 안 된 초안 탭)
+ *   작업 폴더 칸 = WorkFolder.jsx. 2×2 틀 = BigGrid (칸 머리 [크게 보기] 공용, BigBox.jsx)
+ *   우클릭 + ⋯(마우스 올릴 때) (아티팩트 · Automation 줄) · 우클릭(작업 폴더 줄) = 항목 메뉴 (ItemMenu.jsx). 아티팩트 '새 창'은 메뉴 첫 줄
  * 멤버: 아티팩트 칸만
  * 아티팩트 = 이 agent의 대시보드 데이터(API 이름은 dashboards 그대로). 목록/갤러리 = 채팅 옆 패널과 같은 부품(ChatSidePanel.jsx), 고른 보기 기억
  */
-export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), onStart, onOpenConv, onOpenDash, onOpenAuto, onGone }) {
+export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), onStart, onOpenConv, onOpenDash, onOpenAuto, onNewAuto, onGone }) {
   const [d, setD] = useState(null);
   const [prof, setProf] = useState(false);
   const [urlForm, setUrlForm] = useState(null); // 아티팩트 '주소로 추가' 입력 (null = 닫힘)
@@ -62,28 +59,33 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
     if (m.type === 'AUTOMATIONS_UPDATED' || (m.type === 'DOMAIN_MUTATED' && m.mutation === 'AUTOMATIONS_UPDATED')) loadAutos();
   }), [id, load, loadAutos]);
 
-  if (!d) return <div className="aw-empty">{t('common.loadingDots')}</div>;
+  if (!d) return <div className="m-auto text-[13px] text-faint">{t('common.loadingDots')}</div>;
   const { project: p, role } = d;
   const owner = role === 'owner';
+  const urlOk = !!urlForm && /^https?:\/\/\S+$/.test(urlForm.url.trim());
   const artBox = (
-    <section className="ag-box ag-dashsec" data-box="artifact">
-      <div className="ag-cap"><IconChart size={14} />{t('projectPage.artifacts')}
+    <Group k="ag-box ag-dashsec" box="artifact" icon={ChartColumn} title={t('projectPage.artifacts')} empty={!d.dashboards.length && !urlForm}
+      acts={<>
         <ArtViewToggle view={artView} setView={setArtView} />
-        {owner && <button className="ib ag-act ag-adddash" title={t('projectPage.addByUrl')} aria-label={t('projectPage.addByUrl')} onClick={() => setUrlForm(urlForm ? null : { url: '', title: '' })}><IconPlus size={14} /></button>}</div>
-      <Artifacts list={d.dashboards} view={artView} id={id} ME={ME} flash={flash} onOpen={onOpenDash} reload={load} form={owner ? urlForm : null} setForm={setUrlForm} owner={owner} menuOf={menuOf} />
-    </section>
+        {owner && <Tip label={t('projectPage.addByUrl')}><button type="button" data-k="ib ag-act ag-adddash" className={ICB} aria-label={t('projectPage.addByUrl')} aria-expanded={!!urlForm} onClick={() => setUrlForm(urlForm ? null : { url: '', title: '' })}><Plus className="size-4" strokeWidth={1.9} /></button></Tip>}
+      </>}>
+      <Artifacts list={d.dashboards} view={artView} id={id} ME={ME} flash={flash} onOpen={onOpenDash} reload={load} form={owner ? urlForm : null} setForm={setUrlForm} formOk={urlOk} owner={owner} menuOf={menuOf} />
+    </Group>
   );
 
   if (!owner)
     return (
-      <div className="pp pp-member">
-        <div className="pp-center ag">
-          <Cover a={p} />
-          <div className={`ag-head ${hasCover(p) ? 'on-cover' : ''}`}>
-            <Avatar a={p} />
-            <div className="ag-id"><h2 className="ag-name">{p.name}</h2><div className="ag-desc" title={t('projectPage.owner')}>{p.owner}</div></div>
+      <div data-k="pp-center pp-member" className="flex min-h-0 flex-1 flex-col overflow-auto px-8">
+        <Cover a={p} />
+        <div className={cn('mx-auto flex min-h-0 w-full max-w-[1080px] flex-1 flex-col gap-6 pb-8', hasCover(p) ? 'pt-0' : 'pt-14')}>
+          <div data-k="ag-head" className={cn('relative mx-auto flex w-full max-w-[760px] items-center gap-4', hasCover(p) && '-mt-7 items-end')}>
+            <Avatar a={p} cover={hasCover(p)} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <h2 data-k="ag-name" className="m-0 truncate text-[24px] font-bold tracking-[-.02em] text-ink">{p.name}</h2>
+              <Tip label={t('projectPage.owner')}><div data-k="ag-desc" className="truncate text-[14px] text-sub">{p.owner}</div></Tip>
+            </div>
           </div>
-          {artBox}
+          <div className="flex min-h-[320px] flex-1 flex-col">{artBox}</div>
         </div>
       </div>
     );
@@ -101,38 +103,41 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
     fr.onload = () => api('POST', `/api/agents/${id}/avatar`, { as: ME, dataUrl: String(fr.result) }).then(load).catch((e) => flash(t('projectPage.photoFail', { message: e.message })));
     fr.readAsDataURL(f);
   };
+  const cover = hasCover(p);
   return (
-    <div className="pp">
-      <div className="pp-center ag">
-        <Cover a={p} owner={ME} patch={patch} flash={flash} />
-        <div className={`ag-head ${hasCover(p) ? 'on-cover' : ''}`}>
-          <Avatar a={p} onPick={upload} />
-          <div className="ag-id">
-            <Inline value={p.name} cls="ag-name" tip={t('common.rename')} max={20} onSave={(name) => patch({ name })} />
+    <div data-k="pp-center" className="@container flex min-h-0 flex-1 flex-col overflow-hidden px-8">
+      <Cover a={p} owner={ME} patch={patch} flash={flash} />
+      <div className={cn('rise mx-auto flex min-h-0 w-full max-w-[1080px] flex-1 flex-col pb-8', cover ? 'pt-0' : 'pt-14')}>
+        <div data-k="ag-head" className={cn('group/head relative mx-auto flex w-full max-w-[760px] items-center gap-4', cover && '-mt-7 items-end')}>
+          {!cover && <AddCover patch={patch} flash={flash} />}
+          <Avatar a={p} cover={cover} onPick={upload} />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <Inline value={p.name} cls="ag-name" tip={t('common.rename')} ph={t('common.name')} max={20} onSave={(name) => patch({ name })} />
             <Inline value={p.role || ''} cls="ag-desc" tip={t('projectPage.desc.editTip')} ph={t('projectPage.desc.placeholder')} max={200} onSave={(role) => patch({ role })} />
-            <button className="aw-btn ag-prof" onClick={() => setProf(true)}><IconUser size={13} />agent profile</button>
           </div>
-          <div className="ag-more"><ItemMore item={agentItem(p, ME)} /></div>
+          <Tip label={t('projectPage.settingsTip')}>
+            <button type="button" data-k="ib ag-prof" aria-label={t('projectPage.settings')} onClick={() => setProf(true)}
+              className={cn('grid size-10 shrink-0 place-items-center rounded-xl text-sub transition-colors snap hover:bg-hover hover:text-ink', RING)}><Settings2 className="size-[19px]" strokeWidth={1.8} /></button>
+          </Tip>
+          <ItemMore item={agentItem(p, ME)} />
         </div>
-        <div className="pp-new"><StartComposer ME={ME} agent={p} dkey={`start:${id}`} flash={flash} onStart={onStart} /></div>
-        <BigGrid className="ag-grid">
-          <section className="ag-box ag-convs" data-box="conv">
-            <div className="ag-cap"><IconChat size={14} />{t('projectPage.chats')}</div>
-            <div className="ag-list pp-convs">
-              {d.convs.map((c) => (
-                <button key={c.id} className="pp-conv" data-pp-conv={c.id} onClick={() => onOpenConv(c.id)}>
-                  <span className="aw-ellipsis">{c.title}</span><span className="aw-muted">{when(c.updatedAt)}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-          <section className="ag-box ag-autos" data-box="auto">
-            <div className="ag-cap" title={t('projectPage.automationTip')}><IconFlow size={14} />Automation</div>
-            <div className="ag-list">
-              {autos.map((a) => <AutoRow key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggleAuto(a)} onRun={() => runAuto(a)}
-                menu={menuOf(autoItem(a, ME, onOpenAuto))} />)}
-            </div>
-          </section>
+        {/* 넓어질 자리를 미리 비워 둠: 입력칸만 늘고 아래 칸은 안 움직임 (시안 AgentPage) */}
+        <div data-k="pp-new" className="relative mx-auto mt-8 h-[124px] w-full max-w-[760px] shrink-0 [--cmp-w:100vw]"><div className="absolute inset-x-0 top-0 z-10"><StartComposer ME={ME} agent={p} dkey={`start:${id}`} flash={flash} onStart={onStart} /></div></div>
+        <BigGrid k="ag-grid" className="mt-2 grid min-h-0 flex-1 auto-rows-[minmax(0,1fr)] grid-cols-1 gap-x-10 gap-y-6 @min-[720px]:grid-cols-2 data-big:grid-cols-1 data-big:[&>[data-box]:not([data-big-on])]:hidden">
+          <Group k="ag-box ag-convs" box="conv" icon={MessageSquare} title={t('projectPage.chats')} listK="pp-convs">
+            {d.convs.map((c) => (
+              <button type="button" key={c.id} data-k="pp-conv" className={ROW} data-pp-conv={c.id} onClick={() => onOpenConv(c.id)}>
+                <span data-k="aw-ellipsis" className="flex-1 truncate">{c.title}</span>
+                <StatusMark st={stOf(c.id)} />
+                <span className={META}>{when(c.updatedAt)}</span>
+              </button>
+            ))}
+          </Group>
+          <Group k="ag-box ag-autos" box="auto" icon={Clock} title={t('term.automation')} tip={t('projectPage.automationTip')}
+            acts={onNewAuto && <Tip label={t('automationTab.newTitle')}><button type="button" data-k="ib ag-act" data-auto-new className={ICB} aria-label={t('automationTab.newTitle')} onClick={() => onNewAuto(id)}><Plus className="size-4" strokeWidth={1.9} /></button></Tip>}>
+            {autos.map((a) => { const it = autoItem(a, ME, onOpenAuto); return <AutoRow key={a.id} a={a} st={stOf(a.convId, a)} onOpen={() => onOpenAuto(a)} onToggle={() => toggleAuto(a)} onRun={() => runAuto(a)}
+              it={it} menu={menuOf(it)} />; })}
+          </Group>
           {artBox}
           <WorkFolder id={id} ME={ME} flash={flash} />
         </BigGrid>
@@ -142,170 +147,196 @@ export default function ProjectPage({ id, ME, flash, stOf = () => ({ s: '' }), o
   );
 }
 
-// 제자리 고치기: 눌러서 입력 → Enter·포커스 이동 = 저장, Esc = 취소. 서버가 거절하면 이유를 빨간 한 줄로
+// 칸 하나 (시안 Group): 머리 = 아이콘 · 이름 · 단추들, 아래 = 목록 (칸 안 스크롤). 빈 칸은 머리만 흐리게 ('없음' 글 안 씀)
+// 작업 폴더 칸(WorkFolder)도 같은 머리 모양 (pageStyle.js CAP · BOX)
+function Group({ k, box, icon: I, title, tip, acts, listK, empty, children }) {
+  const none = empty ?? !React.Children.toArray(children).length;
+  const ic = <I className="size-[15px] shrink-0" strokeWidth={1.8} />;
+  return (
+    <section data-k={k} className={BOX} data-box={box}>
+      <h3 data-k="ag-cap" className={cn(CAP, none && 'text-faint')}>{tip ? <Tip label={tip}>{ic}</Tip> : ic}{title}<span className="flex-1" />{acts}</h3>
+      <div data-k={cn('ag-list', listK)} className="-mr-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pr-2">{children}</div>
+    </section>
+  );
+}
+
+// 늘 입력칸 (시안 AgentPage, C 3-5): 마우스 올리면·고칠 때 바탕. Enter·포커스 이동 = 저장, Esc = 되돌리기. 서버가 거절하면 이유를 빨간 한 줄로
 const NAME_ERR = { INVALID_NAME: t('projectPage.err.invalidName'), INVALID_AGENT_NAME: t('projectPage.err.unusableName'), AGENT_NAME_TAKEN: t('projectPage.err.nameTaken') };
-export function Inline({ value, cls, tip, ph, max, onSave }) {
-  const [v, setV] = useState(null);
+const INL = { 'ag-name': 'h-9 text-[24px] font-bold tracking-[-.02em] text-ink', 'ag-desc': 'h-7 text-[14px] text-sub' };
+function Inline({ value, cls, tip, ph, max, onSave }) {
+  const [v, setV] = useState(value);
   const [er, setEr] = useState('');
-  const busy = useRef(false);
-  const stop = () => { setV(null); setEr(''); };
+  const busy = useRef(false), inp = useRef(null);
+  useEffect(() => { if (document.activeElement !== inp.current) { setV(value); setEr(''); } }, [value]); // 밖에서 바뀜 (설정 창 등) = 고치는 중이 아니면 따라감
   const save = async () => {
-    if (busy.current || v == null) return;
     const t_ = v.trim();
-    if (t_ === value) { stop(); return; }
+    if (busy.current || t_ === value) return;
     busy.current = true;
-    try { await onSave(t_); stop(); } catch (e) { setEr(e.reason || NAME_ERR[e.message] || t('projectPage.saveFail', { message: e.message })); } finally { busy.current = false; }
+    try { await onSave(t_); setEr(''); } catch (e) { setEr(e.reason || NAME_ERR[e.code] || t('projectPage.saveFail', { message: e.message })); } finally { busy.current = false; }
   };
-  if (v == null)
-    return (
-      <div className={`ag-inl ${cls}`} title={tip} role="button" tabIndex={0} onClick={() => setV(value)} onKeyDown={(e) => { if (e.key === 'Enter') setV(value); }}>
-        {value || <span className="ag-ph">{ph}</span>}<IconPencil size={13} />
-      </div>
-    );
   return (
     <>
-      <input autoFocus className={`ag-inl-in ${cls}`} value={v} maxLength={max} placeholder={ph} onChange={(e) => { setV(e.target.value); setEr(''); }}
-        onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') stop(); }}
+      <input ref={inp} data-k={`ag-inl ${cls}`} className={cn('-ml-1.5 w-full min-w-0 rounded-lg bg-transparent px-1.5 outline-none transition-colors snap placeholder:text-faint hover:bg-hover focus:bg-hover', INL[cls])}
+        value={v} maxLength={max} placeholder={ph} aria-label={tip} onChange={(e) => { setV(e.target.value); setEr(''); }}
+        onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { setV(value); setEr(''); } }}
         onBlur={() => { if (!er) save(); }} />
-      {er && <div className="ag-err">{er}</div>}
+      {er && <div data-k="ag-err" className="text-[12.5px] text-err">{er}</div>}
     </>
   );
 }
 
-// 커버 (Notion 페이지 커버처럼, 11-24): 사진(coverV) > 색(cover) > 없음
-// owner = 주인 handle (멤버 화면은 안 넘김 = 보기만). 없으면 머리에 마우스를 올릴 때 '커버 추가'(색 하나 골라 줌)
-// 있으면 커버 위에 '커버 변경'(색 · 사진 올리기 · 지우기) · 사진이면 '위치 변경'(위아래로 끌기 → 저장)
+// 커버 색 · 사진 고르기 (커버 [바꾸기])
+function CoverPick({ a, setColor, upload, children }) {
+  const inp = useRef();
+  return (
+    <Popover>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent align="end" className="w-[280px] rounded-xl p-3 shadow-pop ring-0" data-cover-pick>
+        <div className="grid grid-cols-3 gap-2">
+          {Object.keys(COVERS).map((k) => {
+            const on = a.cover === k && !a.coverV;
+            return <Tip key={k} label={t('projectPage.cover.useColor')}><button type="button" data-cover-key={k} aria-pressed={on} aria-label={t('projectPage.cover.colorLabel', { k })} onClick={() => setColor(k)}
+              className={cn('h-11 rounded-lg ring-2 ring-transparent transition-shadow snap ring-inset hover:ring-off aria-pressed:ring-ink', RING)} style={{ background: COVERS[k] }} /></Tip>;
+          })}
+        </div>
+        <button type="button" data-cover-upload onClick={() => inp.current.click()} className={cn('mt-3 flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-[13.5px] text-ink transition-colors snap hover:bg-hover', RING)}><ImagePlus className="size-4 text-sub" strokeWidth={1.8} />{t('projectPage.cover.upload')}</button>
+        <input ref={inp} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { upload(e.target.files[0]); e.target.value = ''; }} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// 커버 없음: 머리에 마우스를 올리면 '배경' (색 하나를 골라 줌 → [바꾸기]에서 사진·다른 색)
+function AddCover({ patch, flash }) {
+  const keys = Object.keys(COVERS);
+  const add = () => patch({ cover: keys[Math.floor(Math.random() * keys.length)] }).catch((e) => flash(t('projectPage.cover.changeFail', { message: e.message })));
+  return (
+    <Tip label={t('projectPage.cover.add')}>
+      <button type="button" data-cover-add aria-label={t('projectPage.cover.add')} onClick={add}
+        className={cn('absolute -top-11 right-0 flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-sub opacity-0 transition-opacity snap group-hover/head:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100', RING)}>
+        <ImagePlus className="size-4" strokeWidth={1.8} />{t('projectPage.cover.short')}
+      </button>
+    </Tip>
+  );
+}
+
+// 커버 (Notion 페이지 커버처럼, 11-24): 사진(coverV) > 색(cover) > 없음. owner = 주인 handle (멤버 화면은 안 넘김 = 보기만)
+// 마우스를 올리면 [바꾸기](색 · 사진 올리기) · 사진이면 [위치](위아래로 끌기 → 저장) · [빼기]
 function Cover({ a, owner, patch, flash }) {
-  const [pick, setPick] = useState(false);
   const [pos, setPos] = useState(null); // 위치 변경 중인 세로 % (null = 아님)
-  const box = useRef(), inp = useRef(), drag = useRef(null);
-  useEffect(() => {
-    if (!pick) return;
-    const out = (e) => { if (!box.current?.contains(e.target)) setPick(false); };
-    const esc = (e) => { if (e.key === 'Escape') setPick(false); };
-    document.addEventListener('mousedown', out); document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); };
-  }, [pick]);
-  const src = coverUrl(a), bg = !src && COVERS[a.cover], keys = Object.keys(COVERS);
+  const drag = useRef(null);
+  const src = coverUrl(a), bg = !src && COVERS[a.cover];
+  if (!src && !bg) return null;
   const err = (e) => flash(t('projectPage.cover.changeFail', { message: e.message }));
   const dropImg = () => (a.coverV ? api('DELETE', `/api/agents/${a.id}/cover?${q(owner)}`) : Promise.resolve());
   const setColor = (k) => dropImg().then(() => patch({ cover: k })).catch(err);
-  const remove = () => dropImg().then(() => patch({ cover: '' })).then(() => setPick(false)).catch(err);
+  const remove = () => dropImg().then(() => patch({ cover: '' })).catch(err);
   const upload = (f) => {
     if (!f) return;
     if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { flash(t('projectPage.imageTypes')); return; }
     if (f.size > 5 * 1024 * 1024) { flash(t('projectPage.imageSize')); return; }
     const fr = new FileReader();
-    fr.onload = () => api('POST', `/api/agents/${a.id}/cover`, { as: owner, dataUrl: String(fr.result) }).then(() => patch({ coverY: 50 })).then(() => setPick(false)).catch(err);
+    fr.onload = () => api('POST', `/api/agents/${a.id}/cover`, { as: owner, dataUrl: String(fr.result) }).then(() => patch({ coverY: 50 })).catch(err);
     fr.readAsDataURL(f);
   };
-  if (!src && !bg) {
-    if (!owner) return null;
-    return (
-      <div className="ag-cover-none">
-        <button className="ag-cover-btn" data-cover-add title={t('projectPage.cover.add')} onClick={() => setColor(keys[Math.floor(Math.random() * keys.length)])}><IconImage size={14} />{t('projectPage.cover.add')}</button>
-      </div>
-    );
-  }
   const y = pos ?? a.coverY ?? 50;
   const down = (e) => { if (pos == null || e.target.closest('button')) return; e.preventDefault(); drag.current = { y0: e.clientY, p0: pos, h: e.currentTarget.clientHeight }; };
   const move = (e) => { const d = drag.current; if (d) setPos(Math.round(Math.min(100, Math.max(0, d.p0 - ((e.clientY - d.y0) / d.h) * 100)))); };
   const up = () => { drag.current = null; };
+  const acts = 'absolute right-4 bottom-3 flex gap-1 transition-opacity snap';
   return (
-    <div ref={box} className={`ag-cover ${pos != null ? 'moving' : ''} ${pick ? 'picking' : ''}`} data-cover={src ? 'image' : a.cover}
+    <div className={cn('group/cover relative -mx-8 h-36 shrink-0 overflow-hidden rounded-t-2xl', pos != null && 'cursor-ns-resize')} data-cover={src ? 'image' : a.cover}
       style={bg ? { background: bg } : undefined} onMouseDown={down} onMouseMove={move} onMouseUp={up} onMouseLeave={up}>
-      {src && <img src={src} alt="" draggable={false} style={{ objectPosition: `center ${y}%` }} />}
+      {src && <img src={src} alt="" draggable={false} className="absolute inset-0 size-full object-cover select-none" style={{ objectPosition: `center ${y}%` }} />}
       {owner && (pos != null ? (
-        <div className="ag-cover-act on">
-          <button className="ag-cover-btn" data-cover-pos-save onClick={() => patch({ coverY: pos }).then(() => setPos(null)).catch(err)}>{t('common.save')}</button>
-          <button className="ag-cover-btn" onClick={() => setPos(null)}>{t('common.cancel')}</button>
+        <div className={acts}>
+          <button type="button" className={COVER_BTN} data-cover-pos-save onClick={() => patch({ coverY: pos }).then(() => setPos(null)).catch(err)}>{t('common.save')}</button>
+          <button type="button" className={COVER_BTN} onClick={() => setPos(null)}>{t('common.cancel')}</button>
         </div>
       ) : (
-        <div className="ag-cover-act">
-          <button className="ag-cover-btn" data-cover-change title={t('projectPage.cover.change')} onClick={() => setPick((v) => !v)}>{t('projectPage.cover.change')}</button>
-          {src && <button className="ag-cover-btn" data-cover-pos title={t('projectPage.cover.positionTip')} onClick={() => { setPick(false); setPos(a.coverY ?? 50); }}>{t('projectPage.cover.position')}</button>}
+        <div className={cn(acts, 'opacity-0 group-hover/cover:opacity-100 focus-within:opacity-100 has-aria-expanded:opacity-100')}>
+          <CoverPick a={a} setColor={setColor} upload={upload}><button type="button" className={COVER_BTN} data-cover-change>{t('projectPage.cover.change')}</button></CoverPick>
+          {src && <Tip label={t('projectPage.cover.positionTip')}><button type="button" className={COVER_BTN} data-cover-pos onClick={() => setPos(a.coverY ?? 50)}>{t('projectPage.cover.position')}</button></Tip>}
+          <button type="button" className={COVER_BTN} data-cover-remove onClick={remove}>{t('projectPage.cover.remove')}</button>
         </div>
       ))}
-      {pick && (
-        <div className="ag-cover-pick" role="dialog" aria-label={t('projectPage.cover.change')}>
-          <div className="ag-cover-sw">
-            {keys.map((k) => <button key={k} data-cover-key={k} className={a.cover === k && !src ? 'on' : ''} style={{ background: COVERS[k] }} title={t('projectPage.cover.useColor')} aria-label={t('projectPage.cover.colorLabel', { k })} onClick={() => setColor(k)} />)}
-          </div>
-          <div className="ag-cover-row">
-            <button className="aw-btn" data-cover-upload onClick={() => inp.current.click()}><IconImage size={13} />{t('projectPage.cover.upload')}</button>
-            <button className="aw-btn ag-cover-del" data-cover-remove onClick={remove}>{t('common.delete')}</button>
-          </div>
-          <input ref={inp} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { upload(e.target.files[0]); e.target.value = ''; }} />
-        </div>
-      )}
     </div>
   );
 }
 
-// 아바타: 사진(gif 포함) 또는 첫 글자. onPick이 있으면 눌러서 바꾸기
-function Avatar({ a, onPick }) {
+// 얼굴: 사진(gif 포함) 또는 첫 글자. onPick이 있으면 눌러서 바꾸기 (올리면 사진기 표시)
+function Avatar({ a, cover, onPick }) {
   const inp = useRef();
   const src = avatarUrl(a);
-  const face = src ? <img src={src} alt="" /> : <span>{(a.name || '?').slice(0, 1).toUpperCase()}</span>;
-  if (!onPick) return <div className="ag-av">{face}</div>;
+  const box = cn('relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-sel text-[22px] font-semibold text-ink', cover && 'ring-4 ring-box');
+  const face = src ? <img src={src} alt="" className="size-full object-cover" /> : <span>{(a.name || '?').slice(0, 1).toUpperCase()}</span>;
+  if (!onPick) return <div data-k="ag-av" className={box}>{face}</div>;
   return (
-    <button className="ag-av" title={t('projectPage.avatar.changeTip')} onClick={() => inp.current.click()}>
-      {face}
-      <input ref={inp} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden
-        onClick={(e) => e.stopPropagation()} onChange={(e) => { onPick(e.target.files[0]); e.target.value = ''; }} />
-    </button>
+    <Tip label={t('projectPage.avatar.changeTip')}>
+      <button type="button" data-k="ag-av" className={cn('group/av', box, RING)} aria-label={t('projectPage.avatar.changeTip')} onClick={() => inp.current.click()}>
+        {face}
+        <span className="absolute inset-0 grid place-items-center rounded-full bg-black/35 text-white opacity-0 transition-opacity snap group-hover/av:opacity-100"><Camera className="size-5" strokeWidth={1.8} /></span>
+        <input ref={inp} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden
+          onClick={(e) => e.stopPropagation()} onChange={(e) => { onPick(e.target.files[0]); e.target.value = ''; }} />
+      </button>
+    </Tip>
   );
 }
 
-// Automation 한 줄: 이름 · 상태(src/status.jsx, 마지막 실행) · 언제 · 켜기 스위치 · 지금 실행. 줄 = 그 Automation 화면 열기
-function AutoRow({ a, st, onOpen, onToggle, onRun, menu }) {
+// Automation 한 줄: 이름 · 상태(src/status.jsx, 마지막 실행 · 꺼지면 없음) · 언제 · 지금 실행 · 켜기 스위치 · ⋯. 줄 = 그 Automation 화면 열기
+function AutoRow({ a, st, onOpen, onToggle, onRun, it, menu }) {
   const stop = (e) => e.stopPropagation();
-  return (
-    <div className="ag-wfrow" data-auto={a.id} role="button" tabIndex={0} title={a.nextAt ? t('projectPage.auto.nextRun', { when: when(a.nextAt) }) : undefined} {...menu}
+  if (!a.enabled) st = { s: '' };
+  const row = (
+    <div className={cn(ROW, 'group group/ar pr-1.5')} data-auto={a.id} role="button" tabIndex={0} {...menu}
       onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }}>
-      <span className="aw-ellipsis">{a.title}</span>
+      <span data-k="aw-ellipsis" className={cn('flex-1 truncate', !a.enabled && 'text-sub')}>{a.title}</span>
       <StatusMark st={st} tip={st?.s && a.runs?.[0]?.at ? `${tipOf(st)} · ${when(a.runs[0].at)}` : undefined} />
-      <small data-auto-when title={t('projectPage.auto.when')}>{whenText(a.when)}</small>
-      <button className={`ag-sw ${a.enabled ? 'on' : ''}`} role="switch" aria-checked={!!a.enabled} title={a.enabled ? t('common.on') : t('common.off')} data-auto-sw
-        onClick={(e) => { stop(e); onToggle(); }} />
-      <button className="ib ag-act ag-autorun" title={t('common.runNow')} aria-label={t('common.runNow')} data-auto-run onClick={(e) => { stop(e); onRun(); }}><IconPlay size={13} /></button>
+      <Tip label={t('projectPage.auto.when')}><span data-auto-when className={META}>{whenText(a.when)}</span></Tip>
+      <Tip label={t('common.runNow')}><button type="button" data-k="ib" className={cn(ICB, 'size-6 opacity-0 group-hover/ar:opacity-100 focus-visible:opacity-100')} aria-label={t('common.runNow')} data-auto-run onClick={(e) => { stop(e); onRun(); }}><Play className="size-3.5" strokeWidth={1.9} /></button></Tip>
+      <span className="flex" onClick={stop}><Switch checked={!!a.enabled} onCheckedChange={onToggle} data-auto-sw aria-label={a.enabled ? t('common.on') : t('common.off')} /></span>
+      <span className="contents" onClick={stop}><ItemMore item={it} className={MORE_HOVER} /></span>
     </div>
   );
+  return a.nextAt ? <Tip label={t('projectPage.auto.nextRun', { when: when(a.nextAt) })}>{row}</Tip> : row;
 }
 
-// 아티팩트 목록: 줄 = 아이콘(url 지구 · html 차트) · 이름 · url 호스트(v8 X8) · 시각 = 열기(탭), 오른쪽 아이콘 = 새 창. 위에 '주소로 추가' 입력(머리의 +). 갤러리 = 패널과 같은 카드
+// 아티팩트 목록: 줄 = 이름 · url 호스트(v8 X8) · 시각 · ⋯(마우스 올릴 때, 첫 줄 = 새 창) = 열기(탭). 위에 '주소로 추가' 입력(머리의 +). 갤러리 = 패널과 같은 카드
 // 줄·카드 하나 = 요소 하나 (data-dash = 아티팩트 id)
 const ART_VIEW_KEY = 'acora.agentPage.artView';
-function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, owner, menuOf }) {
+const FIELD = 'h-9 rounded-lg bg-tint px-3 text-[13.5px] text-ink outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring';
+function Artifacts({ list, view, id, ME, flash, onOpen, reload, form, setForm, formOk, owner, menuOf }) {
   const add = (e) => {
     e.preventDefault();
     api('POST', `/api/projects/${id}/dashboards`, { as: ME, kind: 'url', title: form.title.trim() || form.url, url: form.url.trim() })
       .then((x) => { setForm(null); reload(); x.dashboard && onOpen({ ...x.dashboard, projectId: id }); })
-      .catch((err) => flash(err.message === 'INVALID_URL' ? t('projectPage.urlInvalid') : t('projectPage.addFail', { message: err.message })));
+      .catch((err) => flash(err.code === 'INVALID_URL' ? t('projectPage.urlInvalid') : t('projectPage.addFail', { message: err.message })));
   };
-  const win = (b) => window.open(b.kind === 'url' ? b.url : `/api/dashboards/${b.id}/raw?${q(ME)}&v=${b.latest || 1}`, '_blank', 'noopener');
   const openRow = (b) => onOpen({ ...b, projectId: id });
-  const menu = (b) => menuOf(artItem({ ...b, projectId: id }, ME, onOpen, owner));
+  const itOf = (b) => artItem({ ...b, projectId: id }, ME, onOpen, owner);
+  const menu = (b) => menuOf(itOf(b));
   return (
-    <div className="ag-list pp-dash">
+    <>
       {form && (
-        <form className="pp-form" onSubmit={add}>
-          <input autoFocus value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://…" />
-          <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('projectPage.urlNamePlaceholder')} />
-          <div className="aw-acts"><button className="aw-btn pri" disabled={!/^https?:\/\/\S+$/.test(form.url.trim())}>{t('common.add')}</button><button type="button" className="aw-btn" onClick={() => setForm(null)}>{t('common.cancel')}</button></div>
+        <form data-k="pp-form" className="flex flex-col gap-1.5 px-1 pt-1 pb-2" onSubmit={add}>
+          <input autoFocus className={FIELD} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://…" />
+          <input className={FIELD} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={t('projectPage.urlNamePlaceholder')} />
+          <div className="flex justify-end gap-1">
+            <button type="button" className={cn('h-8 rounded-full px-3 text-[13px] font-medium text-sub transition-colors snap hover:bg-hover hover:text-ink', RING)} onClick={() => setForm(null)}>{t('common.cancel')}</button>
+            <button data-k="aw-btn pri" className={cn('h-8 rounded-full bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground disabled:opacity-40', RING)} disabled={!formOk}>{t('common.add')}</button>
+          </div>
         </form>
       )}
       {view === 'gallery' ? (
-        <div className="csp-grid">{list.map((b) => <ArtCard key={b.id} item={{ key: b.id, title: b.title, kind: b.kind, dash: b, at: b.updatedAt }} ME={ME} data-dash={b.id} onClick={() => openRow(b)} {...menu(b)} />)}</div>
+        <div data-k="csp-grid" className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2 pb-1.5">{list.map((b) => <ArtCard key={b.id} item={{ key: b.id, title: b.title, kind: b.kind, dash: b, at: b.updatedAt }} ME={ME} data-dash={b.id} onClick={() => openRow(b)} {...menu(b)} />)}</div>
       ) : list.map((b) => (
-        <div key={b.id} className="pp-dashrow" data-dash={b.id} role="button" tabIndex={0} onClick={() => openRow(b)} onKeyDown={(e) => { if (e.key === 'Enter') openRow(b); }} {...menu(b)}>
-          <span className="csp-ic">{b.kind === 'url' ? <IconGlobe size={14} /> : <IconChart size={14} />}</span>
-          <span className="pp-dashrow-t"><span className="aw-ellipsis">{b.title}</span></span>
-          {b.kind === 'url' && <span className="aw-muted" data-dash-host>{hostOf(b.url)}</span>}
-          <span className="aw-muted" title={t('projectPage.lastUpdated')}>{when(b.updatedAt)}</span>
-          <button className="ib ag-act pp-dashwin" title={t('projectPage.newWindow')} aria-label={t('projectPage.newWindow')} onClick={(e) => { e.stopPropagation(); win(b); }}><IconOpen size={13} /></button>
+        <div key={b.id} data-k="pp-dashrow" className={cn(ROW, 'group pr-1.5')} data-dash={b.id} role="button" tabIndex={0} onClick={() => openRow(b)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openRow(b); }} {...menu(b)}>
+          <span data-k="pp-dashrow-t" className="flex-1 truncate">{b.title}</span>
+          {b.kind === 'url' && <span className={META} data-dash-host>{hostOf(b.url)}</span>}
+          <Tip label={t('projectPage.lastUpdated')}><span className={META}>{when(b.updatedAt)}</span></Tip>
+          <span className="contents" onClick={(e) => e.stopPropagation()}><ItemMore item={itOf(b)} className={MORE_HOVER} /></span>
         </div>
       ))}
-    </div>
+    </>
   );
 }

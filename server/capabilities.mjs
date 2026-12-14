@@ -31,20 +31,19 @@ const log = (...a) => console.error('[capabilities]', ...a);
 export const ACORA_MCP = 'acora'; // 앱 도구 MCP 이름 (mcp__acora__<도구>)
 export const HOOK_EVENTS = ['PreToolUse']; // 지금 넣는 시점 (막을 수 있는 것). 대화 시작·도구 뒤·답 끝은 나중
 const INLINE_MAX = 8000; // --settings·--mcp-config를 명령줄에 바로 넣는 상한 (Windows 명령줄 32KB, 지시문이 이미 큼). 넘으면 run 폴더 파일로
-const ARG_FILES = ['settings', 'mcp']; // run 아래 대화별 인자 파일 종류
+const ARG_FILES = ['settings', 'mcp', 'system']; // run 아래 대화별 인자 파일 종류
 const mcpRule = (t) => `mcp__${ACORA_MCP}__${t}`;
 
 // ---------- 앱 자체 규칙 (코드에만, P2 전 server/agents/claude.mjs에 있던 목록 그대로) ----------
-// 금지 1: AI가 내 앱 API를 명령으로 직접 부르기 (승인·권한 설정을 스스로 바꾸지 못하게. 진짜 경계는 서버의 화면 비밀값, 이건 보조). 낱말 사이 *로 띄어쓰기·따옴표 변형도 잡음
-// 금지 2: 앱 설정 파일을 AI가 파일 도구(Write·Edit)로 고치기 — 데이터 폴더 전체(capabilities\* rules·mcp·hooks·plugins, 대화별 Mode·settings·automations …) + 사용자 자산 중 설정(agent.json·지침.md·workflows)
+// 명령 글자 차단(옛 금지 1: *localhost*/api/*)은 없앰 (v19 A4): 127.1·[::1]·PC 이름·스크립트 파일로 돌아가므로 경계가 아니었고 남의 localhost 서버까지 막음
+//   경계 = 서버의 문 두 개 (server/uisecret.mjs): API 출입증(/api 전체, AI가 실행한 명령은 값을 몰라 401) + 화면 비밀값(humanOnly, 사람만 하는 쓰기)
+// 금지: 앱 설정 파일을 AI가 파일 도구(Write·Edit)로 고치기 — 데이터 폴더 전체(capabilities\* rules·mcp·hooks·plugins, 대화별 Mode·settings·automations …) + 사용자 자산 중 설정(agent.json·지침.md·automations)
 //   (보안 규칙 2: 바꾸기는 제안 → 사람 [적용]). limit: 승인된 Bash·PowerShell 명령으로 파일을 쓰는 것은 못 막음 (전과 같음) — 그래도 앱 자체 규칙은 코드라 안 빠짐
 // 허용: 앱 안에서 읽거나 보이는 결과만 만드는 앱 도구 (apptools AUTO_TOOLS, 보안 규칙 1). 도구가 늘면 코드와 함께 늚 (파일에 얼려 두지 않음)
-const DENY_CMDS = ['*127.0.0.1*/api/*', '*localhost*/api/*'];
-const cases = (c) => [...new Set([c, c.toLowerCase()])];
 const SETTINGS_FILES = [...['~/AppData/Roaming/Acora/data', '**/Acora/data', '{DATA}'].map((d) => `${d}/**`),
-  ...['**/Acora', '{HOME}'].flatMap((h) => [`${h}/agents/*/agent.json`, `${h}/agents/*/지침.md`, `${h}/agents/*/workflows/**`, `${h}/workflows/**`])];
+  ...['**/Acora', '{HOME}'].flatMap((h) => [`${h}/agents/*/agent.json`, `${h}/agents/*/지침.md`, `${h}/agents/*/automations/**`, `${h}/automations/**`])];
 export const BASE_RULES = Object.freeze({ allow: AUTO_TOOLS.map(mcpRule), ask: [],
-  deny: [...DENY_CMDS.flatMap((c) => cases(c).flatMap((x) => [`Bash(${x})`, `PowerShell(${x})`])), ...SETTINGS_FILES.flatMap((f) => [`Write(${f})`, `Edit(${f})`])] });
+  deny: SETTINGS_FILES.flatMap((f) => [`Write(${f})`, `Edit(${f})`]) });
 // 경로 표기 한 곳 (Claude Code 권한 규칙 문법, code.claude.com/docs/en/permissions): 절대 경로 = '//' + 루트부터 · '/x' = 설정 위치 기준(절대 아님) · '~/' = 홈
 //   rulePath: 이 PC 절대 경로 → 규칙 경로. Windows C:\x → //c/x (드라이브 소문자) · Mac·Linux /Users/x → //Users/x (12-01 M2: 전에는 Mac에서 ///sers/… 로 깨짐)
 //   osPath: 규칙 경로 → 이 PC 절대 경로 (Codex 번역기). //c/x → C:/x (win32) · //x → /x (그 밖) · Windows 경로 C:\x 그대로 · 절대가 아니면 null
@@ -64,7 +63,8 @@ export const userRulesSeed = (mode = 'claude') => ({ mode: PERM_MODES.includes(m
 export const mergeRules = (user) => ({ mode: user.mode, ...Object.fromEntries(['allow', 'ask', 'deny'].map((k) => [k, [...new Set([...BASE_RULES[k], ...(user[k] || [])])]])) });
 
 // ---------- 검사 (손으로 고친 파일도 읽음: 틀린 항목만 빼고 오류 목록) ----------
-const RULE = /^[A-Za-z][\w-]*(\([^\n]*\))?$/;
+// 규칙 문법의 원본 = 엔진 (Claude Code 권한 규칙). Acora는 다시 검사하지 않음: 한 줄 비지 않은 글자열이면 통과 (mcp__github__* 등), 해석은 엔진 · Codex 번역기는 아는 모양만 옮김 (v19 A6)
+const RULE = /^.*\S.*$/;
 const strMap = (o) => o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every((v) => typeof v === 'string');
 export function checkRules(o) {
   const errors = [], src = o && typeof o === 'object' ? o : (errors.push('rules.json 형식 오류'), {});
@@ -178,6 +178,15 @@ export function createCapabilities({ dataDir, home }) {
     if (o?.broken) { const bad = file(`rules.json.bad-${Date.now()}`); try { fs.copyFileSync(file('rules.json'), bad); log('깨진 rules.json을 남김:', bad); } catch (e) { log('깨진 rules.json 남기기 실패', e.message); } }
     writeJson('rules.json', 'rules', { ...(o && !o.broken ? o : userRulesSeed()), mode });
   };
+  // 커넥터 끄기 (v19 U2) = 그 서버 통째 금지 규칙 하나 (rules.json deny 'mcp__<서버>', Claude Code 권한 규칙 문법 그대로 = 있는 구조). 켜기 = 그 규칙을 뺌
+  //   rule = 번역기가 준 그 서버의 도구 이름 머리 (mcp__<서버>). 앱 도구 자리(mcp__acora)는 못 끔
+  const serverOff = (rule) => userRules().deny.includes(rule);
+  const setServerOff = (rule, off) => {
+    if (typeof rule !== 'string' || !/^mcp__[A-Za-z0-9_-]{1,120}$/.test(rule) || rule === mcpRule('').slice(0, -2)) throw Object.assign(new Error('INVALID_TARGET'), { statusCode: 400 });
+    const o = read('rules.json', 'rules'); if (o?.broken) throw Object.assign(new Error('RULES_BROKEN'), { statusCode: 409 });
+    const cur = o || userRulesSeed(), deny = (Array.isArray(cur.deny) ? cur.deny : []).filter((r) => r !== rule);
+    writeJson('rules.json', 'rules', { ...cur, deny: off ? [...deny, rule] : deny });
+  };
   const mcp = () => { const o = read('mcp.json', 'mcp'); if (!o || o.broken) return {}; const r = checkMcp(o); warn(r.errors); return r.value; };
   const hooks = () => { const o = read('hooks.json', 'hooks'); if (!o) return []; if (o.broken) return Object.assign([], { broken: true }); const r = checkHooks(o); warn(r.errors); return r.value; }; // 깨짐 = broken 표시 (끝점은 닫힌 쪽으로)
   const plugins = () => { const o = read('plugins.json', 'plugins'); return Array.isArray(o?.items) ? o.items.filter((p) => p && typeof p.name === 'string') : []; };
@@ -231,9 +240,15 @@ export function createCapabilities({ dataDir, home }) {
     let ds = []; try { ds = fs.readdirSync(skillsRoot); } catch { return; }
     for (const d of ds) { const p = path.resolve(skillsRoot, d); if (!live.has(p)) try { fs.rmSync(p, { recursive: true, force: true }); } catch { /* 쓰는 중이면 다음에 */ } }
   }
-  // 긴 인자 → run\<종류>\<대화>.json (짧으면 그대로)
+  // 능력 묶음 지문 (v19 U2): 세션에 넣는 것(규칙·MCP·스킬·훅)의 모양 + 엔진 쪽 바꾸기 횟수(rev). 떠 있는 세션의 지문과 다르면 그 세션은 옛 묶음 → workspace가 쉴 때 다시 띄움 (켜기 칸 optsKey와 같은 길)
+  //   rev = Acora가 엔진 자체 설정을 바꾼 횟수 (플러그인 켜기·끄기 등, server/plugins.mjs가 올림). 엔진 밖(claude.ai 웹)에서 바꾼 것은 새 세션부터 (감시 없음)
+  let rev = 0;
+  const touch = () => { rev++; };
+  const fingerprint = (engine = null) => crypto.createHash('sha1').update(JSON.stringify([rev, userRules(), activeMcp(), (() => { const h = hooks(); return h.broken ? 'broken' : h; })(),
+    skills().filter((s) => s.enabled).map((s) => [s.dir, s.mtime]), linkedSkills(engine).map((l) => [l.from, l.mtime])])).digest('hex').slice(0, 16);
+  // 인자 → run\<종류>\<대화>.json. settings만 짧으면 명령줄에 그대로 (점검 G3: mcp = env·headers에 토큰 → 명령줄은 다른 프로세스가 읽음 · system = 지침 길이 제한 없음 → Windows 명령줄 32K 넘음)
   const argOrFile = (kind, convId, text) => {
-    if (text.length <= INLINE_MAX) return text;
+    if (kind === 'settings' && text.length <= INLINE_MAX) return text;
     const f = path.join(run, kind, safeName(convId, 'conv') + '.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f;
   };
   const dropConv = (convId) => { for (const k of ARG_FILES) fs.rmSync(path.join(run, k, safeName(convId, 'conv') + '.json'), { force: true }); }; // 대화를 지우면
@@ -249,7 +264,7 @@ export function createCapabilities({ dataDir, home }) {
       skills: readOnly ? null : (sub) => syncSkills(sub, engine), argFile: (kind, text) => argOrFile(kind, convId, text) };
   }
 
-  return { dir, skillsDir, file, read, writeJson, ensure, rules, userRules, setMode, mcp, activeMcp, hooks, plugins, skills, links, setLink, syncSkills, useLive, dropConv, forSession, token };
+  return { dir, skillsDir, file, read, writeJson, ensure, rules, userRules, setMode, serverOff, setServerOff, fingerprint, touch, mcp, activeMcp, hooks, plugins, skills, links, setLink, syncSkills, useLive, dropConv, forSession, token };
 }
 const stamp = (kind, o) => ({ schema: SCHEMA[kind] || 1, ...o });
 const unstamp = ({ schema: _s, ...o }) => o;

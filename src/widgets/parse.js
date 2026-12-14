@@ -1,12 +1,12 @@
 // 위젯 표기 (docs/specs/batch-next-2.md '위젯 표기'): 코드 펜스 ```widget + JSON {type, title?, data}
-// type: chart {kind:'line'|'bar'|'pie', labels:[], series:[{name, values:[]}]} · table {columns:[], rows:[[]]} · image {src} (옛 workflow·automation = 연결도 Automation, 11-28 제거 → 모르는 종류)
+// type: chart {kind:'line'|'bar'|'share'|'pie', labels:[], series:[{name, values:[]}]} · table {columns:[], rows:[[]]} · image {src} (옛 workflow·automation = 연결도 Automation, 11-28 제거 → 모르는 종류)
 // 검사만 (화면 없음). 실패 = { error: 한 줄 } → 화면은 코드 그대로 + 한 줄 오류
 export const WIDGET_TYPES = ['chart', 'table', 'image', 'ui']; // ui = 생성형 UI ```ui 블록 그대로 (H1, docs/specs/generative-ui-v0.md)
 import { PART_BYTES_MAX } from '../../shared/parts.mjs';
 import { t } from '../../shared/i18n/index.mjs';
 const UI_WIDGET_MAX = PART_BYTES_MAX + 8 * 1024; // 대화 속 ```ui (workflow 묶음 포함, 11-28 S3)
 export const WIDGET_MAX = 48 * 1024; // JSON 바이트 상한
-const CHART_KINDS = ['line', 'bar', 'pie'];
+const CHART_KINDS = ['line', 'bar', 'share', 'pie', 'area', 'radar', 'combo', 'funnel', 'treemap', 'scatter', 'heatmap']; // share = 한 줄 비중 막대 (T5 V4 시안 Share) · area~heatmap = T5 V7 (AI는 ui 묶음으로 냄)
 const isArr = Array.isArray;
 const isObj = (v) => !!v && typeof v === 'object' && !isArr(v);
 const cell = (v) => v === null || ['string', 'number', 'boolean'].includes(typeof v);

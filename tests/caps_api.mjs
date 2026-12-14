@@ -5,6 +5,7 @@
 // A4 hooks.json → http 훅 → 서버 판정 (deny) · 출입증 틀림 403 · 훅 없으면 인자에 없음
 // A5 지침.md를 손으로 고치면 다음 세션 지시문에 그 글 (화면 지침도 맞춰짐) · 메모리도 세션마다 읽음
 // A6 권한 모드 = rules.json mode (PUT /api/settings/permission → 파일, 손으로 고친 파일 → GET)
+// A11 (v19 U1·U2) 능력 스위치 = 길 하나: 커넥터 끄기(금지 규칙)·켜기 칸 → 쉬는 세션 바로 새 인자 · app_help 능력 절 = 같은 목록
 // A7 ask_user 카드 + 멈춤 → 만료 (리뷰 7) · A8 답 두 번 → 409 (500 없음) · A9 rules.json을 비워도 앱 자체 규칙 유지 (리뷰 4) · A10 GET /api/engines (P3)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -180,12 +181,39 @@ try {
     codex: async () => { await api('POST', `/api/convs/${c9.id}/messages`, { as: ME, text: 'TOOL:Bash 규칙으로' }); return !!(await reply(c9.id, /도구 허용됨/)) && !(await view(c9.id)).approvals?.length && GOLD(s9); } }[EID];
   log('A9 rules.json을 비워도 앱 자체 금지·허용은 세션에 그대로 (코드 원본) · 사용자 규칙은 더함', !!s9 && s9.protects(DIR) && s9.allows('mcp__acora__artifact_list') && await userRule(), JSON.stringify(s9?.rules).slice(0, 300));
 
-  // A10 엔진 목록 (P3, P4 고르는 화면용): GET /api/engines → 설치된 엔진 · default(안 골랐을 때 엔진) · 모델 = 엔진이 준 목록 (가짜 claude initialize models[] · 가짜 codex model/list, 숨긴 모델 뺌)
+  // A10 엔진 목록 (P3, P4 고르는 화면용): GET /api/engines → 설치된 엔진 · 모델 = 엔진이 준 목록 (가짜 claude initialize models[] · 가짜 codex model/list, 숨긴 모델 뺌)
   const E10 = { claude: { label: 'Claude Code', models: '["default","sonnet"]', efforts: 3 }, codex: { label: 'Codex (GPT)', models: '["gpt-5.5","gpt-5.5-mini"]', efforts: 2 } }[EID];
   const en = (await api('GET', '/api/engines')).body, ce = en.engines?.find((e) => e.id === EID);
   const convE = (await newConv()).engine;
-  log('A10 GET /api/engines: 설치된 엔진·모델 목록(엔진에서) · 새 대화에 engine 고정', en.ok === true && ce?.label === E10.label && ce.installed === true && JSON.stringify(ce.models.map((m) => m.id)) === E10.models && ce.models[1].efforts.length === E10.efforts && convE === EID && en.default === EID
+  log('A10 GET /api/engines: 설치된 엔진·모델 목록(엔진에서) · 새 대화에 engine 고정', en.ok === true && ce?.label === E10.label && ce.installed === true && JSON.stringify(ce.models.map((m) => m.id)) === E10.models && ce.models[1].efforts.length === E10.efforts && convE === EID && !('default' in en)
     && en.engines.map((e) => e.id).join() === 'claude,codex', JSON.stringify(en).slice(0, 300));
+
+  // A11 (v19 U2) 능력 묶음 하나 · 켜기 길 하나 (Claude 엔진): 목록의 스위치 → 커넥터 끄기 = rules.json deny 한 줄 · 쉬는 세션은 바로 끝나 다음 말이 새 인자(--resume, 그 서버 금지)로 · 켜기 칸(Chrome) = 설정 화면과 같은 값 → --chrome
+  //   (v19 U1) app_help의 능력 절 = 같은 목록에서 만든 글 (켜기 칸 이름 = 번역기 options 원본 · 켜짐/꺼짐 = 지금 값)
+  if (EID === 'claude') {
+    const inuse = async () => (await api('GET', '/api/plugins/inuse')).body, act = (targets, on) => api('POST', '/api/plugins/action', { action: 'set-enabled', targets, on }, H);
+    const { claudeEngine } = await import('../server/engines/claude/index.mjs');
+    const u0 = await poll(async () => { const u = await inuse(); return u.items?.some((x) => x.origin === 'account' && x.toggle) && u; }, 15000) || await inuse();
+    const g = u0.items?.find((x) => x.origin === 'account' && x.toggle), opt = u0.items?.find((x) => x.key === 'opt:claude:chrome'), rule = g && claudeEngine.mcpRule(g.toggle[0].id);
+    const c11 = await newConv(); await api('POST', `/api/convs/${c11.id}/messages`, { as: ME, text: '하나' }); await reply(c11.id, /가짜 답/);
+    const n0 = V.count(), sA = V.last();
+    const noHuman = await act(g?.toggle, false).then(() => api('POST', '/api/plugins/action', { action: 'set-enabled', targets: g?.toggle, on: true })), off = await act(g?.toggle, false);
+    const u1 = await inuse(), denyFile = JSON.parse(fs.readFileSync(path.join(CAPS, 'rules.json'), 'utf8')).deny;
+    await api('POST', `/api/convs/${c11.id}/messages`, { as: ME, text: '둘' }); await poll(async () => (await view(c11.id)).messages?.filter((m) => m.authorType === 'agent').length >= 2);
+    const n1 = V.count(), sB = V.last();
+    const on = await act(opt?.toggle, true), ai = (await api('GET', '/api/settings/ai')).body, u2 = await inuse();
+    await api('POST', `/api/convs/${c11.id}/messages`, { as: ME, text: '셋 MCPFULL MCP:app_help_caps' }); const h11 = await reply(c11.id, /앱 도구 결과/);
+    const n2 = V.count(), sC = V.last();
+    const back = await act(g?.toggle, true), u3 = await inuse(), bad = await act([{ target: 'claude', kind: 'option', id: 'nope' }], true), bad2 = await act([{ target: 'claude', kind: 'connector', id: 'acora' }], false);
+    await act(opt?.toggle, false);
+    log('A11 능력 스위치: 커넥터 끄기 = 금지 규칙 → 쉬는 세션 바로 새 인자(이어 가기) · 켜기 칸 = 설정 값 → --chrome · 안내서 능력 절 = 같은 목록 · 사람만 · 틀린 대상 400',
+      !!g && !!opt && opt.on === false && !sA.blocks(rule) && noHuman.status === 403 && off.status === 200 && denyFile.includes(rule) && u1.items.find((x) => x.key === g.key)?.on === false
+      && n1 === n0 + 1 && sB.resumed === true && sB.blocks(rule) && !sB.raw.includes('--chrome')
+      && on.status === 200 && ai.engineOpts?.claude?.chrome === true && u2.items.find((x) => x.key === 'opt:claude:chrome')?.on === true && n2 === n1 + 1 && sC.raw.includes('--chrome') && sC.blocks(rule)
+      && /## 커넥터 · 능력 켜기/.test(h11?.text || '') && h11.text.includes(`Claude in Chrome (Claude 켜기 칸): 켜짐`) && h11.text.includes(`${g.name} (꺼짐)`) && /입력칸 \+ 메뉴/.test(h11.text) && /설정 > AI 엔진/.test(h11.text)
+      && back.status === 200 && u3.items.find((x) => x.key === g.key)?.on === true && !JSON.parse(fs.readFileSync(path.join(CAPS, 'rules.json'), 'utf8')).deny.includes(rule) && bad.status === 400 && bad2.status === 400,
+      JSON.stringify({ g: g?.key, rule, opt: opt?.on, st: [noHuman.status, off.status, on.status, back.status, bad.status, bad2.status], n: [n0, n1, n2], resumed: sB?.resumed, blocks: [sA?.blocks(rule), sB?.blocks(rule)], chrome: sC?.raw.includes('--chrome'), ai: ai.engineOpts, help: (h11?.text || '').slice(-700) }));
+  }
 } catch (e) {
   log('ERROR', false, e.stack);
 } finally {

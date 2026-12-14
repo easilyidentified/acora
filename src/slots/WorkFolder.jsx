@@ -3,10 +3,13 @@ import { api, q, when, onSse } from './awUtil.js';
 import { kbd, modKey } from './keys.js';
 import { useItemMenu, useAskDelete } from './ItemMenu.jsx';
 import { useBig, BigBtn } from './BigBox.jsx';
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Folder, FolderOpen, Plus } from 'lucide-react';
+import { cn } from 'cn';
+import { Tip } from '@/components/Tip';
+import { ICB, CAP, BOX } from './pageStyle.js';
 import FileViewer, { ItemIcon, kindOf, kindLabel, fmtSize, fileUrl } from './FileViewer.jsx';
-import { IconFolder, IconPlus, IconReveal, IconOpen, IconClip, IconCopy, IconEye, IconDown, IconChevron, IconChevronL } from './icons.jsx';
+import { IconFolder, IconPlus, IconReveal, IconOpen, IconClip, IconCopy, IconEye } from './icons.jsx';
 import { useExit } from '../motion.js';
-import './workFolder.css';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
@@ -24,12 +27,15 @@ import { t } from '../../shared/i18n/index.mjs';
  *         [data-wf-reveal] [data-wf-add] [data-wf-back] [data-wf-fwd] [data-wf-openapp] [data-wf-side=none|file|folder|multi] [data-wf-missing] [data-wf-repick] [data-wf-reset] [data-wf-err] [data-wf-ren]
  */
 const ERR = { BAD_PATH: t('workFolder.err.badPath'), FILE_NOT_FOUND: t('workFolder.err.fileNotFound'), INVALID_NAME: t('workFolder.err.invalidName'), NOT_A_FOLDER: t('workFolder.err.notAFolder') };
-const errText = (e) => e.reason || ERR[e.message] || t('workFolder.err.generic', { message: e.message });
+const errText = (e) => e.reason || ERR[e.code] || t('workFolder.err.generic', { message: e.message });
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 const dirOf = (rel) => { const i = rel.lastIndexOf('/'); return i < 0 ? '' : rel.slice(0, i); };
 const nameOf = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
 const below = (dir, rel) => (dir === '' ? rel !== '' : rel.startsWith(dir + '/'));
 // 메뉴 줄 정리: false·빈 값 = 빼기 · null = 구분선 (앞뒤·겹친 구분선 없앰)
+const POP_ITEM = 'flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13.5px] text-ink-2 transition-colors snap hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:text-faint disabled:opacity-60';
+const SIDE_BTN = 'inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-colors snap outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const DIM = 'truncate text-[12px] whitespace-nowrap text-faint tabular-nums';
 const tidy = (l) => l.filter((x) => x === null || !!x).filter((x, i, a) => x !== null || (i > 0 && a[i - 1] !== null && i < a.length - 1));
 
 export default function WorkFolder({ id, ME, flash }) {
@@ -53,7 +59,6 @@ export default function WorkFolder({ id, ME, flash }) {
   const [dropAt, setDropAt] = useState(null); // 놓일 폴더 줄
   const [pop, setPop] = useState(false);    // ▾ 창
   const listRef = useRef(null), rootRef = useRef(null), popRef = useRef(null), addIn = useRef(null), drag = useRef(null), renBusy = useRef(false);
-  const [popShown, popLeaving] = useExit(pop, popRef);
   const now = useRef({}); now.current = { cwd, open };
 
   const read = (rel) => api('GET', `${base}?${q(ME)}&path=${encodeURIComponent(rel)}`);
@@ -176,7 +181,7 @@ export default function WorkFolder({ id, ME, flash }) {
   };
   const setFolder = async (folder) => {
     setPop(false); setErr('');
-    try { await api('PATCH', `/api/agents/${encodeURIComponent(id)}`, { as: ME, folder }); } catch (e) { setErr(e.reason || ERR[e.message] || t('workFolder.err.changeFailed', { message: e.message })); return; }
+    try { await api('PATCH', `/api/agents/${encodeURIComponent(id)}`, { as: ME, folder }); } catch (e) { setErr(e.reason || ERR[e.code] || t('workFolder.err.changeFailed', { message: e.message })); return; }
     setOpen(new Set()); setSel(new Set()); setHist({ back: [], fwd: [] }); setView(null); setClip(null);
     if (cwd) setCwd(''); else refresh();
   };
@@ -255,99 +260,108 @@ export default function WorkFolder({ id, ME, flash }) {
   const closeView = () => { setView(null); listRef.current?.focus(); };
   const whereOf = (rel) => [root?.name, ...dirOf(rel).split('/').filter(Boolean)].join(' › ');
   const missing = !!root?.missing;
+  const ib = (k, label, icon, onClick, disabled) => <Tip label={label}><button type="button" data-k="ib ag-act" className={ICB} {...{ [`data-wf-${k}`]: '' }} aria-label={label} disabled={disabled} onClick={onClick}>{icon}</button></Tip>;
+  const crumbBtn = 'inline-flex h-[26px] max-w-[200px] min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[13px] text-sub transition-colors snap hover:bg-hover hover:text-ink';
   const head = (
-    <div className="ag-cap wf-head">
+    <h3 data-k="ag-cap" className={cn(CAP, 'relative gap-1', big.on && 'pl-1')}>
       {big.on ? <>
-        <button className="ib ag-act" data-wf-back disabled={!hist.back.length} title={t('workFolder.nav.back')} aria-label={t('workFolder.nav.back')} onClick={back}><IconChevronL size={16} /></button>
-        <button className="ib ag-act" data-wf-fwd disabled={!hist.fwd.length} title={t('workFolder.nav.forward')} aria-label={t('workFolder.nav.forward')} onClick={fwd}><IconChevron size={16} /></button>
-      </> : <><IconFolder size={14} />{t('workFolder.title.workingFolder')}</>}
-      <div className="wf-crumb">
-        <button className="wf-root" data-wf-crumb="" data-wf-root title={root?.abs || ''} onClick={() => go('')}><IconFolder size={14} /><span className="aw-ellipsis">{root?.name || ''}</span></button>
-        <button className="ib wf-dd" data-wf-dd title={t('workFolder.nav.changeFolder')} aria-label={t('workFolder.nav.changeFolder')} aria-haspopup="menu" aria-expanded={pop} onClick={() => setPop(!pop)}><IconDown size={12} /></button>
-        {crumbs.map((c) => <React.Fragment key={c.rel}><span className="wf-sl">›</span><button data-wf-crumb={c.rel} onClick={() => go(c.rel)}><span className="aw-ellipsis">{c.name}</span></button></React.Fragment>)}
+        {ib('back', t('workFolder.nav.back'), <ChevronLeft className="size-4" strokeWidth={1.8} />, back, !hist.back.length)}
+        {ib('fwd', t('workFolder.nav.forward'), <ChevronRight className="size-4" strokeWidth={1.8} />, fwd, !hist.fwd.length)}
+      </> : <><Folder className="mr-1 size-[15px] shrink-0" strokeWidth={1.8} />{t('workFolder.title.workingFolder')}</>}
+      <div className="ml-1.5 flex min-w-0 flex-1 items-center gap-px overflow-hidden font-normal">
+        <Tip label={root?.abs || ''}><button type="button" className={cn(crumbBtn, 'shrink-0', !crumbs.length && 'font-medium text-ink')} data-wf-crumb="" data-wf-root onClick={() => go('')}><Folder className="size-3.5 shrink-0 text-faint" strokeWidth={1.8} /><span data-k="aw-ellipsis" className="truncate">{root?.name || ''}</span></button></Tip>
+        <Tip label={t('workFolder.nav.changeFolder')}><button type="button" data-k="ib" className={cn(crumbBtn, '-ml-1 w-5 shrink-0 justify-center px-0')} data-wf-dd aria-label={t('workFolder.nav.changeFolder')} aria-haspopup="menu" aria-expanded={pop} onClick={() => setPop(!pop)}><ChevronDown className="size-3" strokeWidth={1.8} /></button></Tip>
+        {crumbs.map((c, i) => <React.Fragment key={c.rel}><span className="shrink-0 text-[11px] text-faint">›</span><button type="button" className={cn(crumbBtn, i === crumbs.length - 1 && 'font-medium text-ink')} data-wf-crumb={c.rel} onClick={() => go(c.rel)}><span data-k="aw-ellipsis" className="truncate">{c.name}</span></button></React.Fragment>)}
       </div>
-      {big.on && desk.openWork && <button className="ib ag-act" data-wf-openapp title={t('workFolder.menu.openDefaultApp')} aria-label={t('workFolder.menu.openDefaultApp')} disabled={!picked.some((x) => !x.dir)} onClick={() => openApp(picked.find((x) => !x.dir).rel)}><IconOpen size={16} /></button>}
-      {desk.revealWork && !missing && <button className="ib ag-act" data-wf-reveal title={t('workFolder.menu.revealInFolder')} aria-label={t('workFolder.menu.revealInFolder')} onClick={() => reveal(cwd)}><IconReveal size={16} /></button>}
-      {desk.pathOfDropped && !missing && <button className="ib ag-act" data-wf-add title={t('workFolder.nav.addFiles')} aria-label={t('workFolder.nav.addFiles')} onClick={() => addIn.current.click()}><IconPlus size={16} /></button>}
+      {big.on && desk.openWork && ib('openapp', t('workFolder.menu.openDefaultApp'), <ExternalLink className="size-4" strokeWidth={1.8} />, () => openApp(picked.find((x) => !x.dir).rel), !picked.some((x) => !x.dir))}
+      {desk.revealWork && !missing && ib('reveal', t('workFolder.menu.revealInFolder'), <FolderOpen className="size-4" strokeWidth={1.8} />, () => reveal(cwd))}
+      {desk.pathOfDropped && !missing && ib('add', t('workFolder.nav.addFiles'), <Plus className="size-4" strokeWidth={1.9} />, () => addIn.current.click())}
       <input ref={addIn} type="file" multiple hidden onChange={(e) => { const l = [...e.target.files].map((f) => deskNow().pathOfDropped?.(f) || '').filter(Boolean); e.target.value = ''; put(l, cwd); }} />
-      {((desk.revealWork || desk.pathOfDropped) && !missing) && <span className="wf-vsep" />}
       <BigBtn box="work" />
-      {popShown && root && (
-        <div ref={popRef} className="aw-dd wf-pop" role="menu" data-wf-pop data-leaving={popLeaving || undefined}>
-          <div className="wf-pop-cur"><IconFolder size={22} /><div><b>{root.custom ? root.name : t('workFolder.popover.defaultFolder')}{root.custom && <span className="wf-tag">{t('workFolder.popover.custom')}</span>}</b><code>{root.abs}</code></div></div>
-          {desk.pickFolder && <button role="menuitem" data-wf-pick onClick={pickFolder}><span>{t('workFolder.popover.pickOther')}</span></button>}
-          <button role="menuitem" data-wf-default disabled={!root.custom} onClick={() => setFolder('')}><span>{t('workFolder.popover.resetDefault')}</span></button>
-          {desk.revealWork && !root.missing && <><div className="aw-dd-sep" /><button role="menuitem" data-wf-pop-reveal onClick={() => { setPop(false); reveal(''); }}><span>{t('workFolder.menu.revealInFolder')}</span></button></>}
+      {pop && root && (
+        <div ref={popRef} role="menu" data-wf-pop className="absolute top-[34px] left-2 z-40 flex w-[340px] flex-col rounded-xl bg-raise p-1.5 text-[13px] font-normal shadow-pop animate-in fade-in-0 zoom-in-95 snap">
+          <div data-k="wf-pop-cur" className="flex items-center gap-2.5 px-2 pt-1.5 pb-2.5"><Folder className="size-[22px] shrink-0 text-faint" strokeWidth={1.6} /><div className="min-w-0">
+            <b className="block font-semibold text-ink">{root.custom ? root.name : t('workFolder.popover.defaultFolder')}{root.custom && <span data-k="wf-tag" className="ml-1.5 rounded-full bg-chip px-1.5 text-[11px] font-normal text-sub">{t('workFolder.popover.custom')}</span>}</b>
+            <code className="mt-0.5 block font-mono text-[11px] break-all text-faint">{root.abs}</code></div></div>
+          {desk.pickFolder && <button type="button" role="menuitem" className={POP_ITEM} data-wf-pick onClick={pickFolder}><span>{t('workFolder.popover.pickOther')}</span></button>}
+          <button type="button" role="menuitem" className={POP_ITEM} data-wf-default disabled={!root.custom} onClick={() => setFolder('')}><span>{t('workFolder.popover.resetDefault')}</span></button>
+          {desk.revealWork && !root.missing && <button type="button" role="menuitem" className={POP_ITEM} data-wf-pop-reveal onClick={() => { setPop(false); reveal(''); }}><span>{t('workFolder.menu.revealInFolder')}</span></button>}
         </div>
       )}
-    </div>
+    </h3>
   );
   const one = picked.length === 1 ? picked[0] : null;
+  const meta = (rel, at) => <dl className="m-0 grid w-full grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 pt-2.5 text-left text-[12px]"><dt className="text-faint">{t('workFolder.meta.modified')}</dt><dd className="m-0 text-right break-words text-sub">{when(at)}</dd><dt className="text-faint">{t('workFolder.meta.location')}</dt><dd className="m-0 text-right break-words text-sub">{whereOf(rel)}</dd></dl>;
+  const acts = (...b) => <div className="flex w-full gap-2">{b.filter(Boolean).map((x, i) => <React.Fragment key={i}>{x}</React.Fragment>)}</div>;
+  const btn = (label, onClick, pri, icon) => <button type="button" data-k={pri ? 'aw-btn pri' : 'aw-btn'} onClick={onClick} className={cn(SIDE_BTN, pri ? 'bg-primary text-primary-foreground' : 'bg-tint text-ink hover:bg-hover')}>{icon}{label}</button>;
+  const sub = (x) => <div className="-mt-1 text-[12.5px] text-faint">{x}</div>;
   const side = !big.on || missing ? null : (
-    <aside className="wf-side" data-wf-side={!picked.length ? 'none' : one ? (one.dir ? 'folder' : 'file') : 'multi'}>
-      {!picked.length ? <div className="wf-side-empty">{t('workFolder.side.nothingSelected')}</div>
+    <aside className="flex w-[300px] shrink-0 flex-col items-center gap-2.5 overflow-auto rounded-xl bg-tint px-[18px] py-[22px] text-center [&_h3]:m-0 [&_h3]:mt-1 [&_h3]:text-[14px] [&_h3]:font-semibold [&_h3]:break-words [&_h3]:text-ink" data-wf-side={!picked.length ? 'none' : one ? (one.dir ? 'folder' : 'file') : 'multi'}>
+      {!picked.length ? <div data-k="wf-side-empty" className="m-auto text-[13px] text-faint">{t('workFolder.side.nothingSelected')}</div>
         : !one ? <>
-          <div className="wf-stack">{picked.slice(0, 3).map((x, i) => <span key={x.rel} style={{ rotate: `${(i - 1) * 6}deg`, translate: `${(i - 1) * 8}px ${-i * 2}px` }}><ItemIcon it={x} size={40} /></span>)}</div>
+          <div className="relative h-[120px] w-[150px] shrink-0">{picked.slice(0, 3).map((x, i) => <span key={x.rel} className="absolute inset-0 grid place-items-center rounded-xl bg-raise shadow-pop" style={{ rotate: `${(i - 1) * 6}deg`, translate: `${(i - 1) * 8}px ${-i * 2}px` }}><ItemIcon it={x} size={40} /></span>)}</div>
           <h3>{t('workFolder.side.itemsHeading', { n: picked.length })}</h3>
-          <div className="aw-muted">{fmtSize(picked.reduce((a, x) => a + (x.dir ? 0 : x.size), 0))}</div>
-          <div className="wf-acts"><button className="aw-btn" onClick={() => copy('copy')}>{t('common.copy')}</button>{desk.revealWork && <button className="aw-btn" onClick={() => reveal(picked[0].rel)}>{t('workFolder.menu.revealInFolder')}</button>}</div>
-          {picked.some((x) => !x.dir) && <div className="wf-acts"><button className="aw-btn" onClick={() => attach([...sel])}>{t('workFolder.menu.attachToChat')}</button></div>}
+          {sub(fmtSize(picked.reduce((a, x) => a + (x.dir ? 0 : x.size), 0)))}
+          {acts(btn(t('common.copy'), () => copy('copy')), desk.revealWork && btn(t('workFolder.menu.revealInFolder'), () => reveal(picked[0].rel)))}
+          {picked.some((x) => !x.dir) && acts(btn(t('workFolder.menu.attachToChat'), () => attach([...sel])))}
         </> : one.dir ? <>
-          <div className="wf-big"><IconFolder size={72} /></div>
+          <div className="grid h-[150px] w-[200px] shrink-0 place-items-center text-faint"><Folder className="size-[72px]" strokeWidth={1.2} /></div>
           <h3>{one.name}</h3>
-          <div className="aw-muted">{t('workFolder.side.folderKind', { v: kids[one.rel] ? t('workFolder.side.folderCount', { n: kids[one.rel].length }) : '' })}</div>
-          {kids[one.rel]?.length > 0 && <div className="wf-mini">{kids[one.rel].slice(0, 6).map((k) => <span key={k.name} title={k.name}><ItemIcon it={k} size={14} /></span>)}</div>}
-          <dl className="wf-meta"><dt>{t('workFolder.meta.modified')}</dt><dd>{when(one.mtime)}</dd><dt>{t('workFolder.meta.location')}</dt><dd>{whereOf(one.rel)}</dd></dl>
-          <div className="wf-acts"><button className="aw-btn pri" onClick={() => go(one.rel)}>{t('common.open')}</button>{desk.revealWork && <button className="aw-btn" onClick={() => reveal(one.rel)}>{t('workFolder.menu.revealInFolder')}</button>}</div>
+          {sub(t('workFolder.side.folderKind', { v: kids[one.rel] ? t('workFolder.side.folderCount', { n: kids[one.rel].length }) : '' }))}
+          {kids[one.rel]?.length > 0 && <div className="flex flex-wrap justify-center gap-1.5">{kids[one.rel].slice(0, 6).map((k) => <Tip key={k.name} label={k.name}><span className="grid h-7 w-8 place-items-center rounded-md bg-box"><ItemIcon it={k} size={14} /></span></Tip>)}</div>}
+          {meta(one.rel, one.mtime)}
+          {acts(btn(t('common.open'), () => go(one.rel), true), desk.revealWork && btn(t('workFolder.menu.revealInFolder'), () => reveal(one.rel)))}
         </> : <>
-          <div className="wf-big shot">{kindOf(one.name) === 'img' ? <img src={fileUrl(id, ME, one.rel)} alt="" /> : <ItemIcon it={one} size={56} />}</div>
+          <div className={cn('grid h-[150px] w-[200px] shrink-0 place-items-center overflow-hidden rounded-xl text-faint', kindOf(one.name) === 'img' && 'bg-raise shadow-pop')}>{kindOf(one.name) === 'img' ? <img src={fileUrl(id, ME, one.rel)} alt="" className="size-full object-cover" /> : <ItemIcon it={one} size={56} />}</div>
           <h3>{one.name}</h3>
-          <div className="aw-muted">{kindLabel(one)} · {fmtSize(one.size)}</div>
-          <dl className="wf-meta"><dt>{t('workFolder.meta.modified')}</dt><dd>{when(one.mtime)}</dd><dt>{t('workFolder.meta.location')}</dt><dd>{whereOf(one.rel)}</dd></dl>
-          {desk.openWork && <div className="wf-acts"><button className="aw-btn pri" onClick={() => openApp(one.rel)}><IconOpen size={14} />{t('workFolder.menu.openDefaultApp')}</button></div>}
-          <div className="wf-acts">{desk.revealWork && <button className="aw-btn" onClick={() => reveal(one.rel)}>{t('workFolder.menu.revealInFolder')}</button>}<button className="aw-btn" onClick={() => attach([one.rel])}>{t('workFolder.menu.attachToChat')}</button></div>
+          {sub(`${kindLabel(one)} · ${fmtSize(one.size)}`)}
+          {meta(one.rel, one.mtime)}
+          {desk.openWork && acts(btn(t('workFolder.menu.openDefaultApp'), () => openApp(one.rel), true, <ExternalLink className="size-3.5" strokeWidth={1.8} />))}
+          {acts(desk.revealWork && btn(t('workFolder.menu.revealInFolder'), () => reveal(one.rel)), btn(t('workFolder.menu.attachToChat'), () => attach([one.rel])))}
         </>}
     </aside>
   );
+  const cols = big.on ? 'grid-cols-[minmax(0,1fr)_110px_72px_104px]' : 'grid-cols-[minmax(0,1fr)_72px]';
   return (
-    <section className={`ag-box ag-work ${big.on ? 'big' : ''} ${over ? 'over' : ''}`} data-box="work" data-big-on={big.on || undefined}
+    <section data-k={`ag-box ag-work ${big.on ? 'big' : ''}`} className={cn(BOX, 'relative', over && 'rounded-xl bg-tint outline-1 -outline-offset-1 outline-dashed outline-(--a-accent-line)')} data-box="work" data-big-on={big.on || undefined}
       onDragOver={(e) => { if (!missing && isOsFiles(e)) { e.preventDefault(); setOver(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setOver(false); setDropAt(null); } }}
       onDrop={(e) => { e.preventDefault(); setOver(false); setDropAt(null); if (!drag.current && !missing && isOsFiles(e)) put(dropped(e), cwd); }}>
       {head}
-      {err && <div className="ag-err wf-err" data-wf-err title={err}>{err}</div>}
+      {err && <Tip label={err}><div data-k="ag-err" className="shrink-0 truncate px-3 pb-1 text-[12.5px] text-err" data-wf-err>{err}</div></Tip>}
       {missing ? (
-        <div className="wf-miss" data-wf-missing>
-          <IconFolder size={40} />
-          <b>{t('workFolder.missing.title')}</b>
-          <code>{root.abs}</code>
-          <div className="wf-acts">{desk.pickFolder && <button className="aw-btn pri" data-wf-repick onClick={pickFolder}>{t('workFolder.missing.pickAgain')}</button>}<button className="aw-btn" data-wf-reset onClick={() => setFolder('')}>{t('workFolder.missing.useDefault')}</button></div>
+        <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-5 text-center text-faint" data-wf-missing>
+          <Folder className="size-10" strokeWidth={1.4} />
+          <b className="font-semibold text-ink">{t('workFolder.missing.title')}</b>
+          <code className="max-w-[90%] font-mono text-[11px] break-all">{root.abs}</code>
+          <div className="flex gap-2">{desk.pickFolder && <button type="button" data-k="aw-btn pri" className={cn(SIDE_BTN, 'flex-none bg-primary text-primary-foreground')} data-wf-repick onClick={pickFolder}>{t('workFolder.missing.pickAgain')}</button>}<button type="button" data-k="aw-btn" className={cn(SIDE_BTN, 'flex-none bg-tint text-ink hover:bg-hover')} data-wf-reset onClick={() => setFolder('')}>{t('workFolder.missing.useDefault')}</button></div>
         </div>
       ) : (
-        <div className="wf-body">
-          <div ref={listRef} className="wf-list" tabIndex={0} role="tree" aria-multiselectable="true" onKeyDown={onKey} onContextMenu={bgMenu}
+        <div className="flex min-h-0 flex-1 gap-2">
+          <div ref={listRef} data-k="wf-list" className="group/wl -mr-2 min-w-0 flex-1 overflow-auto pr-2 pb-1.5 outline-none" tabIndex={0} role="tree" aria-multiselectable="true" onKeyDown={onKey} onContextMenu={bgMenu}
             onMouseDown={(e) => { if (e.target === e.currentTarget) setSel(new Set()); }}>
-            {big.on && <div className="wf-lh"><span>{t('common.name')}</span><span>{t('workFolder.meta.modified')}</span><span>{t('workFolder.list.size')}</span><span>{t('workFolder.list.kind')}</span></div>}
+            {big.on && <div data-k="wf-lh" className={cn('sticky top-0 z-[1] mb-0.5 grid h-[30px] items-center gap-2 bg-box pr-4 pl-[22px] text-[11.5px] text-faint', cols)}><span>{t('common.name')}</span><span>{t('workFolder.meta.modified')}</span><span>{t('workFolder.list.size')}</span><span>{t('workFolder.list.kind')}</span></div>}
             {rows.map((r, i) => {
               const s = sel.has(r.rel), ps = i > 0 && sel.has(rows[i - 1].rel), ns = i < rows.length - 1 && sel.has(rows[i + 1].rel);
               return (
-                <div key={r.rel} className={`wf-row ${s ? 'sel' : ''} ${s && ps ? 'join-up' : ''} ${s && ns ? 'join-down' : ''} ${cut.has(r.rel) ? 'cut' : ''} ${dropAt === r.rel ? 'dropin' : ''}`}
+                <div key={r.rel} data-k={`${s ? 'sel' : ''}`} className={cn('grid h-8 cursor-default items-center gap-2 rounded-lg pr-3 pl-1.5 text-[13.5px] text-ink select-none hover:bg-hover', cols,
+                  s && 'bg-sel hover:bg-sel group-focus-visible/wl:shadow-[inset_0_0_0_1px_var(--a-accent-line)]', s && ps && 'rounded-t-none', s && ns && 'rounded-b-none', cut.has(r.rel) && 'opacity-45', dropAt === r.rel && 'bg-(--a-accent-soft) shadow-[inset_0_0_0_1px_var(--a-accent-line)]')}
                   data-wf-row={r.rel} data-dir={r.dir || undefined} role="treeitem" aria-selected={s} aria-expanded={r.dir ? open.has(r.rel) : undefined}
                   draggable={!ren} onMouseDown={(e) => { if (e.button === 0 && !e.target.closest('[data-wf-tw], input')) { pick(i, e); listRef.current.focus(); } }}
                   onDoubleClick={(e) => { if (!e.target.closest('[data-wf-tw], input')) enterOrView(r); }} onContextMenu={(e) => rowMenu(e, r)}
                   onDragStart={(e) => { const paths = sel.has(r.rel) ? [...sel] : [r.rel]; if (!sel.has(r.rel)) { setSel(new Set(paths)); anchor.current = r.rel; } drag.current = paths; e.dataTransfer.setData('application/x-acora-work', JSON.stringify(paths)); e.dataTransfer.effectAllowed = 'move'; }}
                   onDragEnd={() => { drag.current = null; setDropAt(null); }} {...rowDrag(r)}>
-                  <span className="wf-c1" style={{ paddingLeft: r.depth * 18 }}>
-                    {r.dir ? <button className={`ib wf-tw ${open.has(r.rel) ? 'open' : ''}`} data-wf-tw tabIndex={-1} aria-label={open.has(r.rel) ? t('common.collapse') : t('workFolder.list.expand')} onClick={() => toggle(r.rel)}><IconChevron size={12} /></button> : <span className="wf-tw" />}
+                  <span data-k="wf-c1" className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: r.depth * 18 }}>
+                    {r.dir ? <button type="button" data-k={`ib ${open.has(r.rel) ? 'open' : ''}`} className="grid size-4 shrink-0 place-items-center text-sub" data-wf-tw tabIndex={-1} aria-label={open.has(r.rel) ? t('common.collapse') : t('workFolder.list.expand')} onClick={() => toggle(r.rel)}><ChevronRight className={cn('size-3 transition-transform snap', open.has(r.rel) && 'rotate-90')} strokeWidth={2} /></button> : <span className="size-4 shrink-0" />}
                     <ItemIcon it={r} />
                     {ren?.rel === r.rel
-                      ? <input className="wf-ren" data-wf-ren autoFocus value={ren.name} onChange={(e) => setRen({ ...ren, name: e.target.value })} onFocus={(e) => { const v = e.target.value, d = r.dir ? -1 : v.lastIndexOf('.'); e.target.setSelectionRange(0, d > 0 ? d : v.length); }}
+                      ? <input className="h-6 min-w-0 flex-1 rounded-md bg-box px-1.5 text-[13.5px] text-ink shadow-[inset_0_0_0_1px_var(--a-line)] outline-none focus:shadow-[inset_0_0_0_1px_var(--a-off)]" data-wf-ren autoFocus value={ren.name} onChange={(e) => setRen({ ...ren, name: e.target.value })} onFocus={(e) => { const v = e.target.value, d = r.dir ? -1 : v.lastIndexOf('.'); e.target.setSelectionRange(0, d > 0 ? d : v.length); }}
                         onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); rename(); } if (e.key === 'Escape') { setRen(null); listRef.current.focus(); } e.stopPropagation(); }} onBlur={rename} />
-                      : <span className="aw-ellipsis" title={r.name}>{r.name}</span>}
+                      : <span data-k="aw-ellipsis" className="truncate">{r.name}</span>}
                   </span>
-                  {big.on && <span className="wf-dim">{when(r.mtime)}</span>}
-                  <span className="wf-dim">{r.dir ? '' : fmtSize(r.size)}</span>
-                  {big.on && <span className="wf-dim">{kindLabel(r)}</span>}
+                  {big.on && <span data-k="wf-dim" className={DIM}>{when(r.mtime)}</span>}
+                  <span data-k="wf-dim" className={DIM}>{r.dir ? '' : fmtSize(r.size)}</span>
+                  {big.on && <span data-k="wf-dim" className={DIM}>{kindLabel(r)}</span>}
                 </div>
               );
             })}
@@ -355,7 +369,7 @@ export default function WorkFolder({ id, ME, flash }) {
           {side}
         </div>
       )}
-      {big.on && !missing && <div className="wf-foot"><span>{picked.length ? t('workFolder.foot.selectedCount', { n: picked.length }) : t('workFolder.side.itemsHeading', { n: (kids[cwd] || []).length })}</span>{clip && <span>{t('workFolder.foot.clipboard', { v: clip.mode === 'cut' ? t('workFolder.foot.cut') : t('workFolder.foot.copied'), n: clip.paths.length, kbd: kbd('Ctrl+V') })}</span>}</div>}
+      {big.on && !missing && <div className="flex h-7 shrink-0 items-center justify-between gap-2 px-3 text-[11.5px] text-faint"><span>{picked.length ? t('workFolder.foot.selectedCount', { n: picked.length }) : t('workFolder.side.itemsHeading', { n: (kids[cwd] || []).length })}</span>{clip && <span>{t('workFolder.foot.clipboard', { v: clip.mode === 'cut' ? t('workFolder.foot.cut') : t('workFolder.foot.copied'), n: clip.paths.length, kbd: kbd('Ctrl+V') })}</span>}</div>}
       {vShown && <FileViewer url={fileUrl(id, ME, vShown.rel)} file={vShown} where={whereOf(vShown.rel)} leaving={vLeaving} desk={desk}
         pos={{ i: Math.max(0, sibs.indexOf(vShown.rel)), n: Math.max(1, sibs.length) }} onStep={step} onClose={closeView}
         onCopy={() => copy('copy', [vShown.rel])} onAttach={() => attach([vShown.rel])} onOpen={() => openApp(vShown.rel)} onReveal={() => reveal(vShown.rel)} />}

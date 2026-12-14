@@ -1,7 +1,8 @@
 import React, { useId, useMemo } from 'react';
-import { layoutPlan } from '../../shared/plan.mjs';
+import { layoutPlan, reachable } from '../../shared/plan.mjs';
 import { planOrder } from '../../shared/planOrder.mjs';
 import { edgeRoute } from './edgePath.js';
+import { cn } from 'cn';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
@@ -28,24 +29,24 @@ export default function WorkflowMini({ plan, names = false, className = '' }) {
       const sx = a.x + (kind.get(e.from[0]) === 'start' ? R * 2 : W);
       return edgeRoute({ sx, sy: a.y + H / 2 + (e.from[1] === 'no' ? 18 : e.from[1] === 'yes' ? -18 : 0), tx: b.x, ty: b.y + H / 2, boxes, bend: e.bend });
     });
-    const { num } = planOrder(p);
+    const order = planOrder(p).num, reach = reachable(p), num = Object.fromEntries(Object.entries(order).filter(([id]) => reach.has(id))); // 편집기와 같은 규칙: 끊긴 단계 = 번호 없음
     const low = Math.max(Math.max(...ys) - y0 + H, ...routes.filter((r) => r?.back).map((r) => r.y - pad + 6)); // 되돌아가는 길이 아래로 나가면 그림 높이도 늘림
     return { p, at, num, paths: routes.map((r) => r?.d), w: Math.max(...xs) - x0 + W + pad * 2, h: low + pad * 2 };
   }, [plan]);
   if (!g) return null;
   const { p, at, num, paths } = g;
   return (
-    <svg className={`wf-mini ${className}`} data-wf-mini viewBox={`0 0 ${g.w} ${g.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={t('workflowMini.stepsLabel', { n: p.nodes.filter((n) => n.kind !== 'start').length })}>
+    <svg className={cn('block', className)} data-wf-mini viewBox={`0 0 ${g.w} ${g.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={t('workflowMini.stepsLabel', { n: p.nodes.filter((n) => n.kind !== 'start').length })}>
       <defs>
         <marker id={mk} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
-          <path className="wf-mini-a" d="M1,1 L9,5 L1,9 Z" />
+          <path className="fill-faint" d="M1,1 L9,5 L1,9 Z" />
         </marker>
       </defs>
-      {paths.map((d, i) => d && <path key={i} className="wf-mini-e" d={d} markerEnd={`url(#${mk})`} />)}
-      {p.nodes.map((n) => { const { x, y } = at.get(n.id); if (n.kind === 'start') return <g key={n.id} data-wf-mini-start={n.id}><circle className="wf-mini-s" cx={x + R} cy={y + H / 2} r={R} /><polygon className="wf-mini-p" points={`${x + R - 8},${y + H / 2 - 12} ${x + R + 13},${y + H / 2} ${x + R - 8},${y + H / 2 + 12}`} /></g>; return (
+      {paths.map((d, i) => d && <path key={i} data-k="wf-mini-e" className="fill-none stroke-faint stroke-[6]" d={d} markerEnd={`url(#${mk})`} />)}
+      {p.nodes.map((n) => { const { x, y } = at.get(n.id); if (n.kind === 'start') return <g key={n.id} data-wf-mini-start={n.id}><circle className="fill-ink" cx={x + R} cy={y + H / 2} r={R} /><polygon className="fill-box" points={`${x + R - 8},${y + H / 2 - 12} ${x + R + 13},${y + H / 2} ${x + R - 8},${y + H / 2 + 12}`} /></g>; return (
         <g key={n.id} data-wf-mini-node={n.id}>
-          <rect className={`wf-mini-n ${n.kind === 'branch' ? 'br' : ''} ${n.pause ? 'chk' : ''}`} x={x} y={y} width={W} height={H} rx="14" />
-          {names && <text className="wf-mini-t" x={x + 20} y={y + H / 2 + 9}>{`${num[n.id] ? num[n.id] + '  ' : ''}${(n.name || (n.kind === 'branch' ? t('workflowMini.branch') : t('workflowMini.step'))).slice(0, 14)}`}</text>}
+          <rect data-k={`wf-mini-n ${n.kind === 'branch' ? 'br' : ''} ${n.pause ? 'chk' : ''}`} className={cn('fill-tint stroke-[4]', n.pause ? 'stroke-warn' : 'stroke-faint', n.kind === 'branch' && '[stroke-dasharray:14_10]')} x={x} y={y} width={W} height={H} rx="14" />
+          {names && <text className="fill-ink text-[26px] font-semibold" x={x + 20} y={y + H / 2 + 9}>{`${num[n.id] ? num[n.id] + '  ' : ''}${(n.name || (n.kind === 'branch' ? t('workflowMini.branch') : t('workflowMini.step'))).slice(0, 14)}`}</text>}
         </g>); })}
     </svg>
   );

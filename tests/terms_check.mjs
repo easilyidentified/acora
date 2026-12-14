@@ -80,7 +80,7 @@ const f9 = await rpc9('automation_create', { name: 'x', flow: { steps: [] }, sch
 const p9 = await rpc9('workflow_draft', { title: 'x', plan: { nodes: [], edges: [] } });
 const t9 = await rpc9('automation_create', { plan: plan9, when: { every: 'day', at: '08:00' } });
 const txt = (x) => x.content[0].text, pr = props9[0];
-log('T9 변형 받기 · 모르는 칸 · 오류에 기대 형식 · workflow 그대로', !s9.isError && pr?.args.title === '문자열 시험' && pr.lines[0] === '언제: 매일 07:30' && pr.args.plan.nodes.find((x) => x.id === 'b').pause === true
+log('T9 변형 받기 · 모르는 칸 · 오류에 기대 형식 · workflow 그대로', !s9.isError && pr?.args.title === '문자열 시험' && pr.lines[0] === '언제: 매일 7:30' && pr.args.plan.nodes.find((x) => x.id === 'b').pause === true
   && w9.isError && txt(w9).includes(WHEN_GUIDE) && f9.isError && txt(f9).startsWith('모르는 칸: name, flow, schedule / 받는 칸: title, plan, when, agentId') && txt(f9).includes(WHEN_GUIDE) && txt(f9).includes(PLAN_GUIDE)
   && p9.isError && txt(p9).includes(PLAN_GUIDE) && t9.isError && /title 필요/.test(txt(t9)) && /기대 형식/.test(txt(t9))
   && ac.description.includes(AUTO_AS_IS) && TERMS_RULE.includes(AUTO_AS_IS) && APP_TOOLS_PERSONA.includes(AUTO_AS_IS), [txt(s9), txt(w9), txt(f9)].map((x) => x.slice(0, 50)).join(' | '));

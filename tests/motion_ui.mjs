@@ -27,7 +27,7 @@ const pages = await (await fetch(`http://127.0.0.1:${CDP}/json`)).json();
 const A = await connect(pages.find((p) => p.type === 'page').webSocketDebuggerUrl);
 await reduceMotionOn(A.call); // 다른 화면 시험과 같은 '움직임 줄이기' (tests/reduce-motion.mjs)
 const conv = (await api('POST', '/api/convs', { as: ME })).conv;
-const cplan = { id: 'PLAN-claude', by: 'claude', createdAt: new Date().toISOString(), edges: [],
+const cplan = { id: 'PLAN-claude', by: 'claude', turn: 'MSG-m', createdAt: new Date().toISOString(), edges: [],
   nodes: [{ id: 't0', kind: 'step', name: '자료 찾기', items: [], status: 'completed' }, { id: 't1', kind: 'step', name: '표 만들기', items: [], status: 'in_progress' }, { id: 't2', kind: 'step', name: '정리하기', items: [], status: 'pending' }] };
 const pane = `[data-pane="conv:${conv.id}"]`;
 // 화면 열고 대화 + 도는 단계(AI 할 일 in_progress = .cur) 하나
@@ -38,14 +38,15 @@ const open = async (P) => {
   await P.fire('mmp:open-conv', { id: conv.id });
   await P.until(`document.querySelector('${pane}')?.style.display === 'flex'`);
   await sleep(400);
-  await P.fire('acora:test-conv', { convId: conv.id, conv: { plans: [cplan], barPlan: 'PLAN-claude', run: { status: 'done' } } });
-  return P.until(`!!document.querySelector('${pane} [data-plan-bar] .pl-chip.cur')`);
+  await P.fire('acora:test-conv', { convId: conv.id, conv: { plans: [cplan], run: { status: 'done' } } });
+  await P.fire('acora:test-msg', { convId: conv.id, msg: { id: 'MSG-m', authorType: 'human', author: ME, text: '표 만들어 줘', createdAt: cplan.createdAt } }); // AI 할 일 = 그 턴의 글이 보일 때 칩 줄 (S3)
+  return P.until(`!!document.querySelector('${pane} [data-plan-bar] [data-strip-node][data-st=cur]')`);
 };
 const tok = (P) => P.ev(`(() => { const s = getComputedStyle(document.documentElement); return ['--d-fast', '--d-mid', '--d-slow'].map((k) => s.getPropertyValue(k).trim()).join(','); })()`);
-const btnDur = (P) => P.ev(`getComputedStyle(document.querySelector('.aw-newbtn')).transitionDuration`);
-const glow = (P) => P.ev(`(() => { const c = document.querySelector('${pane} [data-plan-bar] .pl-chip.cur'); if (!c) return null; const s = getComputedStyle(c, '::after'); return { name: s.animationName, dur: s.animationDuration, op: s.opacity, border: getComputedStyle(c).borderTopColor }; })()`);
+const btnDur = (P) => P.ev(`getComputedStyle(document.querySelector('[data-k~=aw-newbtn]')).transitionDuration`);
+const glow = (P) => P.ev(`(() => { const c = document.querySelector('${pane} [data-plan-bar] [data-strip-node][data-st=cur]'); if (!c) return null; const s = getComputedStyle(c, '::after'); return { name: s.animationName, dur: s.animationDuration, op: s.opacity, ring: getComputedStyle(c).boxShadow }; })()`);
 const setM = (P, m) => P.ev(`document.documentElement.style.setProperty('--m', '${m}'), true`);
-const menuDur = (P) => P.ev(`(() => { const m = document.querySelector('.aw-new-menu'); return m ? getComputedStyle(m).animationDuration : null; })()`);
+const menuDur = (P) => P.ev(`(() => { const m = document.querySelector('[data-k~=aw-new-menu]'); return m ? getComputedStyle(m).animationDuration : null; })()`);
 
 // ---- 1. 움직임 줄이기 (run.mjs가 켠 그대로)
 const chipA = await open(A);
@@ -54,11 +55,11 @@ r.줄이기_토큰0 = (await tok(A)) === '0s,0s,0s' && (await btnDur(A)) === '0s
 await setM(A, 1.5);
 r.줄이기가_슬라이더보다_앞섬 = (await tok(A)) === '0s,0s,0s';
 await A.ev(`document.querySelector('[data-new-btn]').click(), true`);
-const md = await A.until(`!!document.querySelector('.aw-new-menu') && getComputedStyle(document.querySelector('.aw-new-menu')).animationDuration`);
+const md = await A.until(`!!document.querySelector('[data-k~=aw-new-menu]') && getComputedStyle(document.querySelector('[data-k~=aw-new-menu]')).animationDuration`);
 await A.ev(`document.querySelector('[data-new-btn]').click(), true`);
-r.줄이기_메뉴_바로닫힘 = /^0s(, 0s)*$/.test(md || '') && !!(await A.until(`!document.querySelector('.aw-new-menu')`, 300));
+r.줄이기_메뉴_바로닫힘 = /^0s(, 0s)*$/.test(md || '') && !!(await A.until(`!document.querySelector('[data-k~=aw-new-menu]')`, 300));
 const gA = await glow(A);
-r.줄이기_도는단계_빛없음 = !!chipA && gA?.name === 'm-orbit' && gA.dur === '0s' && gA.op === '0' && gA.border !== 'rgba(0, 0, 0, 0)';
+r.줄이기_도는단계_빛없음 = !!chipA && gA?.name === 'm-orbit' && gA.dur === '0s' && gA.op === '0' && gA.ring !== 'none';
 await setM(A, '');
 if (!r.줄이기_토큰0 || !r.줄이기_도는단계_빛없음) console.log({ tok: await tok(A), btn: await btnDur(A), md, gA });
 
@@ -68,22 +69,22 @@ const tB = await (async () => { for (let i = 0; i < 40; i++) { const t = (await 
 const B = await connect(tB.webSocketDebuggerUrl);
 await B.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
 const chipB = await open(B);
-r.끔_기본시간 = !(await B.ev(`matchMedia('(prefers-reduced-motion: reduce)').matches`)) && (await tok(B)) === '0.12s,0.2s,0.28s' && (await btnDur(B)) === '0.12s';
+r.끔_기본시간 = !(await B.ev(`matchMedia('(prefers-reduced-motion: reduce)').matches`)) && (await tok(B)) === '0.12s,0.2s,0.28s' && (await btnDur(B)) === '0.25s'; // New 단추 = 움직임 하나 snap (D5)
 await setM(B, 1.5);
-r.슬라이더_곱해짐 = (await tok(B)) === '0.18s,0.3s,0.42s' && (await btnDur(B)) === '0.18s';
-// 공통 '끝난 뒤 지우기': 닫으면 바로 지우지 않고 [data-leaving]으로 남았다가 움직임이 끝나면 지움
+r.슬라이더_곱해짐 = (await tok(B)) === '0.18s,0.3s,0.42s' && (await btnDur(B)) === '0.375s';
+// 닫는 움직임 뒤 지움: New 메뉴 = shadcn(Radix)라 닫히는 동안 data-state=closed로 남았다가 움직임이 끝나면 지움
 await B.ev(`document.querySelector('[data-new-btn]').click(), true`);
-const mdB = await B.until(`!!document.querySelector('.aw-new-menu') && getComputedStyle(document.querySelector('.aw-new-menu')).animationDuration`);
+const mdB = await B.until(`!!document.querySelector('[data-k~=aw-new-menu]') && getComputedStyle(document.querySelector('[data-k~=aw-new-menu]')).animationDuration`);
 await sleep(400);
-const leaving = await B.ev(`(() => { document.querySelector('[data-new-btn]').click(); return new Promise((ok) => setTimeout(() => { const m = document.querySelector('.aw-new-menu'); ok(!!m && m.hasAttribute('data-leaving') && getComputedStyle(m).pointerEvents === 'none'); }, 30)); })()`);
-const gone = await B.until(`!document.querySelector('.aw-new-menu')`, 1500);
-r.메뉴_열림움직임_토큰 = mdB === '0.3s, 0.18s';
+const leaving = await B.ev(`(() => { document.querySelector('[data-new-btn]').click(); return new Promise((ok) => setTimeout(() => { const m = document.querySelector('[data-k~=aw-new-menu]'); ok(!!m && m.getAttribute('data-state') === 'closed'); }, 30)); })()`);
+const gone = await B.until(`!document.querySelector('[data-k~=aw-new-menu]')`, 1500);
+r.메뉴_열림움직임_토큰 = mdB === '0.375s'; // snap 하나 × --m 1.5
 r.메뉴_끝난뒤_지움 = leaving === true && !!gone;
 const gB = await glow(B);
 r.도는단계_빛돎 = !!chipB && gB?.name === 'm-orbit' && gB.dur === '4.8s' && gB.op === '1';
 await setM(B, 0);
 const gB0 = await glow(B);
-r.움직임0_빛없음_테두리만 = (await tok(B)) === '0s,0s,0s' && gB0?.dur === '0s' && gB0.op === '0' && gB0.border !== 'rgba(0, 0, 0, 0)';
+r.움직임0_빛없음_테두리만 = (await tok(B)) === '0s,0s,0s' && gB0?.dur === '0s' && gB0.op === '0' && gB0.ring !== 'none';
 if (!r.끔_기본시간 || !r.슬라이더_곱해짐 || !r.메뉴_열림움직임_토큰 || !r.도는단계_빛돎) console.log({ tok: await tok(B), btn: await btnDur(B), mdB, leaving, gB, gB0 });
 await A.call('Target.closeTarget', { targetId });
 B.ws.close();

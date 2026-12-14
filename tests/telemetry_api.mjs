@@ -91,7 +91,7 @@ try {
 } catch (e) {
   log('예외', false, e.stack);
 } finally {
-  osx.killTree(srv); recv.close();
+  osx.killTree(srv, { wait: true }); recv.close();
   await sleep(500);
   try { fs.rmSync(DIR, { recursive: true, force: true }); } catch {}
 }

@@ -181,7 +181,7 @@ async function runTurn(text) {
   if (text.includes('ATODO:')) { await mcpCall('todo_set', todoArgs(['in_progress', 'pending', 'pending'])); await new Promise((r) => setTimeout(r, 300)); await mcpCall('todo_set', todoArgs(['completed', 'in_progress', 'pending'])); return done('가짜 답: 할 일 진행'); }
   if (text.includes('HOOK:')) return done('훅 없음');
   const mc = text.match(/MCP:(\w+)/);
-  if (mc) { const mid = text.match(/MCPID:([\w-]+)/)?.[1], r = await mcpCall(MCP_TOOL[mc[1]] || mc[1], mid ? { ...MCP_ARGS[mc[1]], id: mid } : MCP_ARGS[mc[1]] || {}); return done(r.denied ? r.text : '앱 도구 결과: ' + r.text.slice(0, 600)); }
+  if (mc) { const mid = text.match(/MCPID:([\w-]+)/)?.[1], r = await mcpCall(MCP_TOOL[mc[1]] || mc[1], mid ? { ...MCP_ARGS[mc[1]], id: mid } : MCP_ARGS[mc[1]] || {}); return done(r.denied ? r.text : '앱 도구 결과: ' + r.text.slice(0, text.includes('MCPFULL') ? 60000 : 600)); }
   const t = text.match(/TOOL:(\w+)/);
   if (!t) return done('가짜 답: ' + text.slice(-60));
   const name = t[1], input = TOOLS[name] || {}, id = `it-${++seq}`, auto = th.reviewer === 'auto_review' || th.policy === 'never';
@@ -225,7 +225,7 @@ async function handle(m) {
     if (m.method === 'skills/extraRoots/set') return ok({});
     if (m.method === 'model/list') return ok({ data: MODELS, nextCursor: null });
     if (m.method === 'account/read') return ok({ account: { type: 'chatgpt', email: 'x@y', planType: 'plus' }, requiresOpenaiAuth: true });
-    if (m.method === 'account/rateLimits/read') return ok({ rateLimits: RATE });
+    if (m.method === 'account/rateLimits/read') return ok({ rateLimits: RATE, rateLimitsByLimitId: { codex: RATE, 'gpt-5.5-bucket': { limitId: 'gpt-5.5-bucket', primary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1790500000 } } } }); // C2: 모델별 버킷 = 목록에
     if (m.method === 'mcpServerStatus/list') return ok({ data: [ // 12-01 A (v2/mcp.rs McpServerStatus 모양). 이름 = tests/fixtures/codex-cli/mcp-list.json
       { name: 'files', runtimeStatus: 'connected', authStatus: 'unsupported', tools: { read_file: { name: 'read_file', description: '파일 읽기', inputSchema: {} }, list_dir: { name: 'list_dir', inputSchema: {} } }, resources: [], resourceTemplates: [] },
       { name: 'gone', runtimeStatus: 'connected', authStatus: 'unsupported', tools: { x: { name: 'x', inputSchema: {} } }, resources: [], resourceTemplates: [] },

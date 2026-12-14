@@ -5,8 +5,9 @@ import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import osx from '../../../shared/os.cjs';
 import { spawnClaude, onLines } from './bin.mjs';
-import { buildArgv, alwaysLoad, claudeMcp, optionArgs, mcpArgs } from './args.mjs';
+import { buildArgv, alwaysLoad, claudeMcp, optionArgs, mcpArgs, mcpRule } from './args.mjs';
 import { resolveMode } from '../engine.mjs';
+import { appOfResult } from '../../../shared/mcpapp.mjs';
 import { AGENT_TEXT_MAX, agentText, agentTool, agentResult } from '../tools.mjs';
 import { mcpTarget } from '../invutil.mjs';
 import { t } from '../../../shared/i18n/index.mjs';
@@ -76,12 +77,14 @@ const RL_WINDOW = { five_hour: 'session', seven_day: 'weekly' }; // Claude 한�
 // stream-json 한 줄 → 공통 이벤트 (순수 번역, 시험 engine_claude). st = 세션 상태 {cur(지금 턴 id), echo, mine, started, inputs(요청 id → 입력), statusId(물어본 mcp_status 요청 id), sides(btw 요청 id)}
 //   emit(이름, 값) · reply(request_id, response) = control_response · mcp(msg) = 앱 도구 처리기 · status() = mcp_status를 묻고 요청 id를 돌려줌 (턴 끝마다) · side(요청 id, 답) = btw 답
 export function translate(m, st, { emit, reply, mcp, status, side, stopped }) {
-  if (m.type === 'system' && m.subtype === 'init') { st.started = true; emit('session_start', {}); return; }
+  if (m.type === 'system' && m.subtype === 'init') { st.started = true; emit('session_start', { sid: m.session_id }); return; } // sid = 엔진이 쓰는 세션 id (갈래로 잘라 이어 가면 새 id)
   if (m.type === 'system' && /^task_/.test(m.subtype || '')) { agentTask(m, st, emit); return; }
   if (m.type === 'system' && m.subtype === 'background_tasks_changed') { emit('background', { tasks: bgTasks(m.tasks) }); return; }
   if ((m.type === 'assistant' || m.type === 'user') && m.parent_tool_use_id && !m.isReplay) { agentMsg(m, st, emit); return; } // 하위 agent 대화 (최상위 번역은 그대로)
   if (m.type === 'user' && !m.isReplay && !m.parent_tool_use_id && Array.isArray(m.message?.content)) { // 도구 결과 (tool_use id와 짝)
-    for (const c of m.message.content) if (c?.type === 'tool_result') emit('tool_result', { id: c.tool_use_id, isError: !!c.is_error, text: resultText(c.content) });
+    // MCP 앱 (P0 확인): tool_use_result = 그 줄 도구 결과 원본 {_meta.ui.resourceUri, structuredContent} → 짝 tool_result(tool_result_meta id, 없으면 하나뿐인 것)에 app
+    const rs = m.message.content.filter((c) => c?.type === 'tool_result'), app = appOfResult(m.tool_use_result), appId = app && (m.tool_result_meta?.[0]?.id || (rs.length === 1 ? rs[0].tool_use_id : ''));
+    for (const c of rs) emit('tool_result', { id: c.tool_use_id, isError: !!c.is_error, text: resultText(c.content), ...(app && c.tool_use_id === appId && !c.is_error ? { app } : {}) });
     return;
   }
   if (m.type === 'user' && m.isReplay && !m.parent_tool_use_id) {
@@ -98,6 +101,7 @@ export function translate(m, st, { emit, reply, mcp, status, side, stopped }) {
   }
   if (m.type === 'assistant') {
     if (m.parent_tool_use_id) return;
+    if (typeof m.uuid === 'string') st.ref = m.uuid; // 이 턴의 마지막 답 글 id (C4 갈래: --resume-session-at 자리)
     const t = topText(m); if (t) emit('text', { text: t });
     for (const b of m.message.content.filter((x) => x.type === 'tool_use')) {
       emit('tool_use', { id: b.id, name: b.name, input: b.input, background: b.input?.run_in_background === true, ...claudeMcp(b.name) });
@@ -136,11 +140,14 @@ export function translate(m, st, { emit, reply, mcp, status, side, stopped }) {
     if (i.status === 'rejected') emit('limit', { resetsAt: at }); // 한도 거절 = 지금 턴이 막힘 → 공통 limit (v5 S3)
     return;
   }
+  // 다음 말 추천 (C5, --prompt-suggestions true): 턴 뒤 prompt_suggestion 줄 → 공통 suggestion {text}
+  // shortcut: 줄 모양은 진짜로 못 봄 (12-13 한도로 안 옴 · CLI 도움말만 'prompt_suggestion message'), 글 칸 이름은 SDK 문서의 suggestion을 먼저 · 진짜 줄을 보면 한 칸으로 줄임
+  if (m.type === 'prompt_suggestion') { const x = [m.suggestion, m.prompt, m.text].find((v) => typeof v === 'string' && v.trim()); if (x) emit('suggestion', { text: x.trim() }); return; }
   if (m.type === 'result') {
     const foreign = st.echo && !st.mine; if (!foreign) st.mine = false;
     const ok = m.subtype === 'success';
     emit('usage', { costUsd: m.total_cost_usd, usage: m.usage });
-    emit('turn_end', { ok, error: ok ? '' : String(m.result || m.subtype), ms: m.duration_ms, cost: m.total_cost_usd, foreign });
+    emit('turn_end', { ok, error: ok ? '' : String(m.result || m.subtype), ms: m.duration_ms, cost: m.total_cost_usd, foreign, ...(st.ref ? { ref: st.ref } : {}) }); st.ref = null;
     if (status) st.statusId = status(); // 턴이 끝나면 서버가 붙어 있음 (막 시작했을 때는 pending). 앞 질문의 답이 늦게 오면 id가 달라 버림
   }
 }
@@ -149,7 +156,7 @@ export function translate(m, st, { emit, reply, mcp, status, side, stopped }) {
 export function startSession(o, ctx) {
   if (!o.caps) throw new Error('Claude 세션에는 caps(규칙 묶음)가 꼭 있어야 함'); // 닫힌 쪽: 규칙 없이(앱 자체 금지 없이) 띄우지 않음
   const resumed = !!o.resume?.started, state = resumed ? { ...o.resume } : { sid: crypto.randomUUID(), started: false };
-  const { argv, env, skillsRoot, mcpNames } = buildArgv(o, { sid: state.sid, resumed, port: ctx.port() });
+  const { argv, env, skillsRoot, mcpNames } = buildArgv(o, { sid: state.sid, at: resumed ? state.at : null, resumed, port: ctx.port() });
   const child = spawnClaude(argv, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], memory: !!o.memoryDir });
   const ev = new EventEmitter();
   const st = { cur: null, echo: false, mine: false, started: false, inputs: new Map(), sides: new Set(), stops: new Set() };
@@ -187,7 +194,8 @@ export function startSession(o, ctx) {
     translate(m, st, { emit: (n, v) => {
       if (n === 'mcp_status') { emit(n, { servers: v.servers.filter((x) => !mcpNames.includes(x.name)) }); return; } // Acora가 넣은 서버(앱 도구·Acora에서 추가한 MCP)는 엔진 것이 아님
       if (n !== 'session_start') { emit(n, v); return; }
-      if (!s.state.started) { s.state = { ...s.state, started: true }; emit('session_start', { state: s.state }); } // 상태가 바뀔 때만 (이어 간 세션의 init마다 다시 쓰지 않음)
+      if (s.state.at) { s.state = { sid: typeof v.sid === 'string' && v.sid ? v.sid : s.state.sid, started: true }; emit('session_start', { state: s.state }); } // 갈래 자리에서 잘라 이어 감 = 엔진이 준 새 세션 id (옛 세션은 그대로, 12-13 진짜 확인)
+      else if (!s.state.started) { s.state = { ...s.state, started: true }; emit('session_start', { state: s.state }); } // 상태가 바뀔 때만 (이어 간 세션의 init마다 다시 쓰지 않음)
     }, reply, mcp: o.appTools, status: () => control('mcp_status_', { subtype: 'mcp_status' }), side: (id, a) => { sideWait.get(id)?.(a); sideWait.delete(id); }, stopped: (id, ok) => { stopWait.get(id)?.(ok); stopWait.delete(id); } });
   });
   child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-1500); });
@@ -232,8 +240,8 @@ export function probeMcpStatus({ waitPending = 20_000, every = 1000, timeoutMs =
 //   인자 = 조회 세션과 같은 것(probeArgv) + 그 agent의 MCP (args.mjs mcpArgs, 대화 세션과 같은 만들기)
 //   payload = structuredContent가 있으면 그것, 없으면 content (글 블록 배열)
 export const toolArgv = (o) => [...probeArgv(o.engineOpts), ...mcpArgs(o.caps, { appTools: false }).args];
-// 서버 이름 → 도구 이름 머리 (3-0 확인): 영문·숫자·_·- 밖 글자는 _ · 계정 커넥터('claude.ai …')는 이어진 _ 를 하나로, 앞뒤 _ 를 뗌 ('claude.ai Higgsfield (2)' → claude_ai_Higgsfield_2)
-export const mcpToolName = (server, tool) => { const n = server.replace(/[^A-Za-z0-9_-]/g, '_'); return `mcp__${server.startsWith('claude.ai ') ? n.replace(/_+/g, '_').replace(/^_|_$/g, '') : n}__${tool}`; };
+// 서버 이름 → 도구 이름 (머리 = 커넥터 끄기 규칙과 같은 args.mjs mcpRule 하나)
+export const mcpToolName = (server, tool) => `${mcpRule(server)}__${tool}`;
 const toolFail = (code, msg) => ({ isError: true, code, payload: String(msg || code).slice(0, 2000) });
 // serverOf(mcp_status 서버들, 표시 이름) → 엔진 서버 이름 (inventory.mjs splitMcp의 connectors 표, index.mjs가 넘김) · 시계(setTimer·clearTimer)는 시험이 가짜로 바꿈
 //   열쇠 = agent id + (인자·폴더) 해시: 설정이 바뀌면 새 세션, 옛 것은 닫음 · idleMs 쉬면 닫음 · closeAll = 앱 끌 때 · 요청마다 request_id로 답 맞춤, timeoutMs 넘으면 timeout

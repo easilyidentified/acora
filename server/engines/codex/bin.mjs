@@ -22,7 +22,7 @@ export const installed = () => fs.existsSync(codexBin());
 
 // 시험 전용: CODEX_BIN이 node(.exe)일 때만 앞에 붙일 인자 (JSON 배열, 예 ["tests/fake-codex.mjs"]). 실제 사용자는 안 씀
 const testArgs = () => { if (!/^node(\.exe)?$/i.test(path.basename(codexBin()))) return []; try { const a = JSON.parse(process.env.ACORA_TEST_CODEX_ARGS || '[]'); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } };
-export const spawnCodex = (args, opts = {}) => spawn(codexBin(), [...testArgs(), ...args], { windowsHide: true, ...opts, env: { ...childEnv(), ...(opts.env || {}) } }); // 화면 비밀값은 절대 안 넘김 (server/uisecret.mjs)
+export const spawnCodex = (args, opts = {}) => spawn(codexBin(), [...testArgs(), ...args], { windowsHide: true, detached: process.platform !== 'win32', ...opts, env: { ...childEnv(), ...(opts.env || {}) } }); // 화면 비밀값은 절대 안 넘김 (server/uisecret.mjs)
 // 프로세스 트리째 끝냄 (래퍼만 죽으면 app-server가 남음)
 export const killTree = (child) => osx.killTree(child); // 운영체제별 (shared/os.cjs: Windows = taskkill /T /F)
 

@@ -8,10 +8,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BASE_RULES, userRulesSeed, mergeRules, checkRules, checkMcp, checkHooks, hookDecision, createCapabilities, rulePath, osPath } from '../server/capabilities.mjs';
-import { claudeSettings, expandRule, hookAnswer, HOOK_ENV, capsArgs, sessionArgv, REPLACED_BUILTINS } from '../server/engines/claude/args.mjs'; // P3: Claude 번역은 번역기로 옮김
+import { BASE_RULES, userRulesSeed, mergeRules, checkRules, checkMcp, checkHooks, hookDecision, createCapabilities, rulePath, osPath, mcpRuleHit } from '../server/capabilities.mjs';
+import { claudeSettings, expandRule, hookAnswer, HOOK_ENV, capsArgs, sessionArgv, REPLACED_BUILTINS, mcpRule as claudeMcpRule } from '../server/engines/claude/args.mjs'; // P3: Claude 번역은 번역기로 옮김
 import { fetchSource, discover, sourceKind, fetchGithubOnly, resolveRemotes, relOk, createPlugins } from '../server/plugins.mjs';
-import { readRegistry } from '../server/mcpregistry.mjs';
+import { readRegistry, createRegistry } from '../server/mcpregistry.mjs';
 import { READONLY_TOOLS } from '../server/agents/apptools.mjs';
 import { mergeInUse } from '../server/pluginlist.mjs';
 import { splitMcp, catalogSource, readCatalog } from '../server/engines/claude/inventory.mjs'; // K20 사용 중 합치기 (Q1) · K21 MCP 상태 → 줄
@@ -29,19 +29,18 @@ const dataDir = path.join(tmp, 'data'), home = path.join(tmp, 'home');
 // Claude 절대 경로 = '//' + 루트부터: Windows C:\x → //c/x · Mac /var/x → //var/x (12-01 M2: 옛 식은 Mac에서 ///var/… 로 틀림)
 const claudeAbs = (p) => '//' + path.resolve(p).replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => d.toLowerCase()).replace(/^\//, '');
 const OLD_FILES = [...['~/AppData/Roaming/Acora/data', '**/Acora/data', claudeAbs(dataDir)].map((d) => `${d}/**`),
-  ...['**/Acora', claudeAbs(home)].flatMap((h) => [`${h}/agents/*/agent.json`, `${h}/agents/*/지침.md`, `${h}/agents/*/workflows/**`, `${h}/workflows/**`])];
-const OLD_DENY = [...['*127.0.0.1*/api/*', '*localhost*/api/*'].flatMap((c) => [...new Set([c, c.toLowerCase()])].flatMap((x) => [`Bash(${x})`, `PowerShell(${x})`])),
-  ...OLD_FILES.flatMap((f) => [`Write(${f})`, `Edit(${f})`])].filter((x) => !x.includes(','));
+  ...['**/Acora', claudeAbs(home)].flatMap((h) => [`${h}/agents/*/agent.json`, `${h}/agents/*/지침.md`, `${h}/agents/*/automations/**`, `${h}/automations/**`])];
+const OLD_DENY = OLD_FILES.flatMap((f) => [`Write(${f})`, `Edit(${f})`]).filter((x) => !x.includes(',')); // 명령 글자 차단(*localhost*/api/*) 없음 (v19 A4): 금지 = 설정 파일 쓰기만
 const OLD_ALLOW = ['list_org', 'workflow_draft', 'workflow_resume', 'automation_list', 'artifact_list', 'artifact_read', 'artifact_save', 'artifact_check', 'artifact_data_read', 'artifact_data_write', 'artifact_guide', 'app_help', 'agent_create', 'agent_update', 'automation_create', 'automation_update'].map((t) => 'mcp__acora__' + t);
 const seed = mergeRules(userRulesSeed());
 const gold = claudeSettings({ rules: seed, dataDir, home });
 const added = gold.permissions.allow.filter((x) => !OLD_ALLOW.includes(x));
-log('K1 앱 자체 규칙 = 옛 목록 (금지 같음 · 허용 = 옛 + ask_user·todo_set · workflow_start v5 · workflow_upload_draft v9 · artifact_declare v15) · rules.json 처음 = 빈 사용자 몫', same(gold.permissions.deny, OLD_DENY) && OLD_ALLOW.every((x) => gold.permissions.allow.includes(x)) && same(added, ['mcp__acora__workflow_upload_draft', 'mcp__acora__ask_user', 'mcp__acora__todo_set', 'mcp__acora__workflow_start', 'mcp__acora__artifact_declare'])
+log('K1 앱 자체 규칙 = 옛 목록 (금지 같음 · 허용 = 옛 + ask_user·todo_set · workflow_start v5 · workflow_upload_draft v9 · artifact_declare v15) · rules.json 처음 = 빈 사용자 몫', same(gold.permissions.deny, OLD_DENY) && !gold.permissions.deny.some((x) => /^(Bash|PowerShell)/.test(x)) && OLD_ALLOW.every((x) => gold.permissions.allow.includes(x)) && same(added, ['mcp__acora__workflow_upload_draft', 'mcp__acora__ask_user', 'mcp__acora__todo_set', 'mcp__acora__workflow_status', 'mcp__acora__workflow_stop', 'mcp__acora__workflow_continue', 'mcp__acora__workflow_start', 'mcp__acora__artifact_declare'])
   && same(gold.permissions.ask, []) && seed.mode === 'claude' && !('hooks' in gold) && same(userRulesSeed('manual'), { mode: 'manual', allow: [], ask: [], deny: [] }) && Object.isFrozen(BASE_RULES), `deny ${gold.permissions.deny.length}/${OLD_DENY.length} 더한 허용 ${added}`);
 
 // K2
-const c2 = checkRules({ mode: 'bypass', allow: ['Bash(npm test *)', 3, 'WebFetch(domain:example.com)', 'bad rule!'], deny: 'x' });
-log('K2 rules 검사: 모르는 모드 = claude · 틀린 규칙만 빠짐 · 목록 아님 = 오류', c2.value.mode === 'claude' && same(c2.value.allow, ['Bash(npm test *)', 'WebFetch(domain:example.com)']) && same(c2.value.deny, []) && c2.errors.length === 4, JSON.stringify(c2));
+const c2 = checkRules({ mode: 'bypass', allow: ['Bash(npm test *)', 3, 'WebFetch(domain:example.com)', 'mcp__github__*', 'Bash(a)\nBash(b)', '  '], deny: 'x' });
+log('K2 rules 검사: 모르는 모드 = claude · 한 줄 글자열이면 통과(MCP 별표, v19 A6) · 글자 아님·줄바꿈·빈 글만 빠짐 · 목록 아님 = 오류', c2.value.mode === 'claude' && same(c2.value.allow, ['Bash(npm test *)', 'WebFetch(domain:example.com)', 'mcp__github__*']) && same(c2.value.deny, []) && c2.errors.length === 5, JSON.stringify(c2));
 
 // K3
 const c3 = checkMcp({ servers: { acora: { command: 'x' }, ok1: { type: 'http', url: 'https://a.example/mcp', headers: { Authorization: 'Bearer t' } }, ok2: { command: 'npx', args: ['-y', 'pkg'] }, bad1: { type: 'stdio' }, 'bad name': { command: 'x' }, bad2: { type: 'ws', url: 'wss://x' } } });
@@ -84,8 +83,9 @@ const rj = JSON.parse(fs.readFileSync(path.join(caps.dir, 'rules.json'), 'utf8')
 const files7 = ['rules.json', 'mcp.json', 'hooks.json', 'plugins.json'].every((f) => JSON.parse(fs.readFileSync(path.join(caps.dir, f), 'utf8')).schema === 1);
 const APP = { type: 'sdk', name: 'acora', alwaysLoad: true };
 const argOf = (args, k) => args[args.indexOf(k) + 1];
+const mcpOf = (args) => { const f = argOf(args, '--mcp-config'); if (f.trim().startsWith('{')) throw new Error('--mcp-config가 명령줄에 바로 (토큰 노출, 점검 G3)'); return JSON.parse(fs.readFileSync(f, 'utf8')); }; // mcp = 늘 파일
 const x7 = claudeOf({ convId: 'CONV-1', appMcp: APP });
-const set7 = JSON.parse(argOf(x7.args, '--settings')), mcp7 = JSON.parse(argOf(x7.args, '--mcp-config')).mcpServers;
+const set7 = JSON.parse(argOf(x7.args, '--settings')), mcp7 = mcpOf(x7.args).mcpServers;
 log('K7 rules.json = 사용자 몫만(옛 모드 manual) · 인자: --settings = 골든 · --mcp-config acora만 · 이행기 플래그 없음(P3 진짜 시험 1 뒤 뺌) · 스킬·훅 없음', same(rj, { schema: 1, mode: 'manual', allow: [], ask: [], deny: [] }) && files7 && caps.rules().mode === 'manual'
   && same(set7, { ...gold, permissions: { ...gold.permissions, deny: [...gold.permissions.deny, ...REPLACED_BUILTINS] } }) && same(mcp7, { acora: APP }) // P3: 앱 도구 세션 = 내장 질문·할 일 끔
   && !x7.args.includes('--allowedTools') && !('deny' in x7) && !x7.args.includes('--add-dir') && same(x7.env, {}) && x7.skillsRoot === null,
@@ -98,12 +98,12 @@ fs.writeFileSync(path.join(caps.dir, 'mcp.json'), JSON.stringify({ schema: 1, se
 fs.writeFileSync(path.join(caps.dir, 'plugins.json'), JSON.stringify({ schema: 1, items: [{ name: 'p1', enabled: false, mcp: ['pl'], skills: ['s1'] }] }));
 for (const s of ['s1', 's2']) { fs.mkdirSync(path.join(caps.skillsDir, s), { recursive: true }); fs.writeFileSync(path.join(caps.skillsDir, s, 'SKILL.md'), `---\nname: ${s}\ndescription: 설명 ${s}\n---\n본문`); }
 fs.writeFileSync(path.join(caps.skillsDir, 's2', 'ref.md'), '참고');
-const x8 = claudeOf({ convId: 'CONV-1', appMcp: APP }), m8 = JSON.parse(argOf(x8.args, '--mcp-config')).mcpServers, root8 = argOf(x8.args, '--add-dir');
+const x8 = claudeOf({ convId: 'CONV-1', appMcp: APP }), m8 = mcpOf(x8.args).mcpServers, root8 = argOf(x8.args, '--add-dir');
 const got8 = (root) => { try { return fs.readdirSync(path.join(root, '.claude', 'skills')).sort(); } catch { return []; } };
 const sk8 = got8(root8), ref8 = fs.existsSync(path.join(root8, '.claude', 'skills', 's2', 'ref.md'));
 fs.writeFileSync(path.join(caps.dir, 'plugins.json'), JSON.stringify({ schema: 1, items: [{ name: 'p1', enabled: true, mcp: ['pl'], skills: ['s1'] }] }));
 caps.useLive(() => [root8]); // root8을 쓰는 대화가 아직 돎
-const x8b = claudeOf({ convId: 'CONV-2', appMcp: APP }), m8b = JSON.parse(argOf(x8b.args, '--mcp-config')).mcpServers, root8b = argOf(x8b.args, '--add-dir');
+const x8b = claudeOf({ convId: 'CONV-2', appMcp: APP }), m8b = mcpOf(x8b.args).mcpServers, root8b = argOf(x8b.args, '--add-dir');
 log('K8 켜진 사용자 MCP만 (acora 이름 못 씀, 꺼진 것·꺼진 플러그인 것 빠짐) · 스킬 판 = 켜진 것만 · 플러그인 켜면 새 판', rj2.mode === 'auto' && same(Object.keys(m8).sort(), ['acora', 'mine']) && m8.acora.type === 'sdk' && m8.mine.url === 'https://mcp.example/x' && !('enabled' in m8.mine)
   && same(sk8, ['s2']) && ref8 && same(Object.keys(m8b).sort(), ['acora', 'mine', 'pl']) && !('plugin' in m8b.pl) && same(got8(root8b), ['s1', 's2']) && root8b !== root8 && x8b.skillsRoot === root8b
   && caps.skills().find((s) => s.dir === 's1')?.plugin === 'p1', `${JSON.stringify(Object.keys(m8))} ${sk8} ${JSON.stringify(Object.keys(m8b))}`);
@@ -131,7 +131,7 @@ fs.writeFileSync(path.join(caps.dir, 'rules.json'), JSON.stringify(rules9)); fs.
 
 // K10 읽기 전용 (옛 Workflow 전용 대화)
 const x10 = claudeOf({ readOnly: true, convId: 'CONV-1', appMcp: APP }), s10 = JSON.parse(argOf(x10.args, '--settings'));
-log('K10 읽기 전용: 앱 도구만 (사용자 MCP·스킬 없음) · 허용 = 읽기 도구', same(Object.keys(JSON.parse(argOf(x10.args, '--mcp-config')).mcpServers), ['acora']) && !x10.args.includes('--add-dir')
+log('K10 읽기 전용: 앱 도구만 (사용자 MCP·스킬 없음) · 허용 = 읽기 도구', same(Object.keys(mcpOf(x10.args).mcpServers), ['acora']) && !x10.args.includes('--add-dir')
   && s10.permissions.allow.length === READONLY_TOOLS.length && same([...s10.permissions.allow].sort(), READONLY_TOOLS.map((t) => 'mcp__acora__' + t).sort()));
 
 // K11 깨진 rules.json → 앱 자체 규칙 그대로 · 모드 바꾸면 .bad 남김
@@ -244,6 +244,21 @@ log('K13 sessionArgv: 모드 manual = --permission-mode · claude = 없음 · �
     && same(kk, [{ name: 'a', url: 'https://a', tools: T, status: 'auth' }, { name: 'b', status: 'ok', tools: [] }])
     && fetched === 0 && same(onDisk.servers, [{ name: 'a', status: 'ok', tools: T }]) && typeof onDisk.at === 'string' && r1.running === false && same(r2.servers, onDisk.servers) && r2.at === onDisk.at && r2.running === false, JSON.stringify({ sp, kk, onDisk, r1, r2, fetched }));
 }
+// K27 (v19 U5) 목록 받기 실패 = 빈 목록으로 숨기지 않음: lastResult = 마지막 결과 그대로 + error (성공하면 지움) · MCP 레지스트리 = 받아 둔 목록 그대로 + error, 받은 적 없으면 빈 목록 + error (빈 목록을 '받은 것'으로 남기지 않음)
+{
+  const f27 = path.join(tmp, 'k27', 'catalog.json'); let fail27 = true;
+  const lr = lastResult({ file: () => f27, ttl: 0, valid: (j) => Array.isArray(j.items), fallback: { items: [] }, fetch: async () => { if (fail27) throw new Error('인터넷 끊김'); return { items: [1] }; } });
+  lr(); await new Promise((r) => setTimeout(r, 30)); const a = lr({ fresh: false });
+  fail27 = false; await new Promise((r) => setTimeout(r, 30)); lr({ fresh: true }); await new Promise((r) => setTimeout(r, 30)); const b = lr();
+  const d27 = path.join(tmp, 'k27reg'); fs.mkdirSync(d27, { recursive: true });
+  const reg = createRegistry({ dataDir: d27, url: 'http://127.0.0.1:9/v0/servers' }); reg.list(); for (let i = 0; i < 100 && reg.list().refreshing; i++) await new Promise((r) => setTimeout(r, 100));
+  const r0 = reg.list(), saved0 = fs.existsSync(path.join(d27, 'plugins_registry.json'));
+  fs.writeFileSync(path.join(d27, 'plugins_registry.json'), JSON.stringify({ at: new Date(0).toISOString(), items: [{ id: 'old' }] }));
+  const reg2 = createRegistry({ dataDir: d27, url: 'http://127.0.0.1:9/v0/servers' }); reg2.list(); for (let i = 0; i < 100 && reg2.list().refreshing; i++) await new Promise((r) => setTimeout(r, 100));
+  const r1 = reg2.list();
+  log('K27 목록 받기 실패 = error 한 줄 + 마지막 결과 그대로 (빈 목록으로 안 바꿈) · 성공하면 error 없음', a.error === '인터넷 끊김' && b.error === '' && same(b.items, [1])
+    && r0.items.length === 0 && !!r0.error && r0.at === null && !saved0 && same(r1.items, [{ id: 'old' }]) && !!r1.error && r1.refreshing === false, JSON.stringify({ a, b, r0, r1, saved0 }));
+}
 // K22 둘러보기에서 플러그인 추가 → 새 판 표시 → 올리기 (Q2): 가짜 엔진 목록 + 가짜 GitHub 받기 (바깥으로 안 나감). 출처가 GitHub가 아니면 받으러 가지 않음
 {
   const d22 = path.join(tmp, 'k22'), caps22 = createCapabilities({ dataDir: d22, home: path.join(tmp, 'k22home') });
@@ -309,6 +324,25 @@ log('K13 sessionArgv: 모드 manual = --permission-mode · claude = 없음 · �
     root0 === rootPlain && saved.schema === 1 && saved.items.length === 3 && same(saved.items[0], { kind: 'skill', path: src, engines: ['gpt'] }) && !fs.existsSync(path.join(c24.skillsDir, 'solo'))
     && /원본 글/.test(gSolo || '') && gRef === '딸린 파일' && /Acora mine/.test(gMine || '') && gGone === null && rootC === rootPlain && cSolo === null && rootG !== rootPlain
     && rootG2 !== rootG && /고친 글/.test(g2 || '') && rootG3 === rootPlain && c24.links().length === 0, JSON.stringify({ root0, rootPlain, rootG, rootC, rootG2, rootG3, gSolo, gMine, saved }));
+}
+
+// K26 (v19 U2) 능력 묶음 하나: 커넥터 끄기 = 그 서버 통째 금지 규칙 (rules.json deny) → 세션 --settings deny · 목록 on=false + 스위치 적는 곳 · 켜기 칸 줄(그 칸이 붙인 서버 줄은 따로 없음) · 지문 = 바뀌면 달라지고 되돌리면 같음
+{
+  const d26 = path.join(tmp, 'k26'), c26 = createCapabilities({ dataDir: d26, home: path.join(tmp, 'k26home') }); c26.ensure();
+  const rule = claudeMcpRule('claude.ai Gmail (2)'), f0 = c26.fingerprint('claude');
+  c26.setServerOff(rule, true); const f1 = c26.fingerprint('claude'), deny1 = JSON.parse(capsArgs(c26.forSession({ convId: 'c' }), { appTools: true, port: 4399 }).args.find((x, i, l) => l[i - 1] === '--settings')).permissions.deny;
+  const inv = { plugins: [], skills: [], connectors: [{ name: 'Gmail (2)', service: 'Gmail', status: 'auth', server: 'claude.ai Gmail (2)' }, { name: 'NoSrv', service: 'NoSrv', status: 'ok' }], mcp: [{ name: 'claude-in-chrome', server: 'claude-in-chrome', status: 'ok', origin: 'user', tools: [{ name: 't', description: '' }] }, { name: 'mine', server: 'mine', status: 'ok', origin: 'user' }] };
+  const E = (opts) => ({ id: 'claude', label: 'Claude', installed: true, account: { label: 'claude.ai', url: 'https://a' }, caps: { mcp: true, skills: true }, inv, options: [{ key: 'chrome', label: 'Claude in Chrome', server: 'claude-in-chrome' }], opts, rule: claudeMcpRule });
+  const none = { plugins: [], mcp: [], skills: [] }, by = (m, k) => m.items.find((x) => x.key === k);
+  const on = mergeInUse({ acora: none, engines: [E({ chrome: true })], off: c26.serverOff }), off = mergeInUse({ acora: none, engines: [E({})], off: c26.serverOff });
+  c26.setServerOff(rule, false); const f2 = c26.fingerprint('claude'); c26.touch(); const f3 = c26.fingerprint('claude');
+  let bad = ''; try { c26.setServerOff('mcp__acora', true); } catch (e) { bad = e.message; } let bad2 = ''; try { c26.setServerOff('Bash(*)', true); } catch (e) { bad2 = e.message; }
+  log('K26 능력 묶음: 커넥터 끄기 = rules.json deny 한 줄 → --settings deny · 목록 꺼짐 + 스위치 · 서버 이름 모르는 줄 = 스위치 없음 · 켜기 칸 줄 하나(서버 상태 같이, 서버 줄 따로 없음) · 지문 바뀜·되돌리면 같음·엔진 쪽 바꿈(touch) = 달라짐 · 앱 도구·딴 규칙 거절',
+    rule === 'mcp__claude_ai_Gmail_2' && mcpRuleHit(rule, 'mcp__claude_ai_Gmail_2__list_labels') /* 점검 G2: 실제 도구 이름과 맞아야 꺼짐 */ && f0 !== f1 && f2 === f0 && f3 !== f0 && deny1.includes(rule) && same(JSON.parse(fs.readFileSync(path.join(c26.dir, 'rules.json'), 'utf8')).deny, [])
+    && by(on, 'conn:claude:gmail (2)').on === false && same(by(on, 'conn:claude:gmail (2)').toggle, [{ target: 'claude', kind: 'connector', id: 'claude.ai Gmail (2)' }]) && by(on, 'conn:claude:nosrv').toggle === null && by(on, 'conn:claude:nosrv').on === true
+    && by(on, 'opt:claude:chrome').on === true && by(on, 'opt:claude:chrome').status === 'ok' && by(on, 'opt:claude:chrome').tools.length === 1 && same(by(on, 'opt:claude:chrome').toggle, [{ target: 'claude', kind: 'option', id: 'chrome' }]) && !by(on, 'mcp:claude:claude-in-chrome')
+    && by(off, 'opt:claude:chrome').on === false && by(off, 'opt:claude:chrome').status === null && on.items[0].key === 'opt:claude:chrome' && by(on, 'mcp:claude:mine').on === true && !!by(on, 'mcp:claude:mine').toggle
+    && bad === 'INVALID_TARGET' && bad2 === 'INVALID_TARGET', JSON.stringify({ rule, f: [f0, f1, f2, f3], deny1: deny1.slice(-2), on: on.items.map((x) => [x.key, x.on, x.toggle]), bad, bad2 }));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

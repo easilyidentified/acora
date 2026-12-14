@@ -176,12 +176,12 @@ try {
   const w5 = await tcall(ag1, 'artifact_data_write', { id: ux.id, op: 'add', rows: [{ t: '글자 1', k: '1' }, { t: '칸 없음' }, { t: '넷', k: 4 }], key: 'k' });
   log('D9b 기준 칸 정규화·없는 칸 건너뜀', !w5.err && /더함 1, 건너뜀 2/.test(w5.text), w5.text);
 
-  // D11 data.json이 깨졌으면: 읽기·쓰기 500 DATA_BROKEN, 파일 그대로 (빈 것으로 덮어쓰지 않음) · raw는 빈 사본으로 열림
+  // D11 data.json이 깨졌으면: 읽기·쓰기 500 DATA_BROKEN, 파일 그대로 (빈 것으로 덮어쓰지 않음) · raw(읽기 전용 사본)도 같은 오류 (v19 A8-2: 빈 목록으로 숨기지 않음)
   const good = fs.readFileSync(dfile, 'utf8');
   fs.writeFileSync(dfile, '{깨짐');
   const brG = await api('GET', `${dp}?as=${me}`), brP = await api('POST', dp, { as: '@나', op: 'add', row: { a: 1 } });
-  const brRaw = await api('GET', `/api/dashboards/${D.id}/raw?as=${me}`), hb = await runHelper(brRaw.text);
-  log('D11 깨진 파일 보호', brG.status === 500 && brG.body.error === 'DATA_BROKEN' && brP.status === 500 && fs.readFileSync(dfile, 'utf8') === '{깨짐' && brRaw.status === 200 && hb?.got.length === 0,
+  const brRaw = await api('GET', `/api/dashboards/${D.id}/raw?as=${me}`), brLive = await api('GET', `/api/dashboards/${D.id}/raw?as=${me}&data=live`);
+  log('D11 깨진 파일 보호', brG.status === 500 && brG.body.error === 'DATA_BROKEN' && brP.status === 500 && fs.readFileSync(dfile, 'utf8') === '{깨짐' && brRaw.status === 500 && brRaw.body?.error === 'DATA_BROKEN' && brLive.status === 200,
     `${brG.status} ${brG.body.error} ${brP.status} ${brRaw.status}`);
   fs.writeFileSync(dfile, good);
 

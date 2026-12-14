@@ -2,7 +2,8 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { BaseEdge, EdgeLabelRenderer, useNodes, useReactFlow } from '@xyflow/react';
 import { edgeRoute } from './edgePath.js';
 import { PlanCtx } from './planShared.jsx';
-import { IconPlus } from './icons.jsx';
+import { Plus } from 'lucide-react';
+import { Tip } from '@/components/Tip';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
@@ -16,7 +17,7 @@ const LIM = 5000;
 const OFF = 20; // '+'를 선에서 띄우는 거리
 const clamp = (v) => Math.max(-LIM, Math.min(LIM, Math.round(v)));
 
-export default function PlanEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, style, label, selected, data }) {
+export default function PlanEdge({ id, source, target, sourceX, sourceY, targetX, targetY, style, selected, data }) {
   const rf = useReactFlow();
   const ed = useContext(PlanCtx);
   const nodes = useNodes();
@@ -24,7 +25,7 @@ export default function PlanEdge({ id, sourceX, sourceY, targetX, targetY, marke
   const [hov, setHov] = useState(null); // 선 위 '+' 자리 (그리드 좌표)
   useEffect(() => () => clearTimeout(hideT.current), []);
   const boxes = nodes.map((n) => ({ x: n.position.x, y: n.position.y, w: n.measured?.width || 260, h: n.measured?.height || 100 }));
-  const bend = data?.bend;
+  const bend = ed?.cards ? null : data?.bend; // 꺾는 점 = 아이콘 자리 기준 (내용 보기엔 안 씀)
   const r = edgeRoute({ sx: sourceX, sy: sourceY, tx: targetX, ty: targetY, boxes, bend });
   const setBend = (b) => ed.setBend(id, b);
   const down = (e) => {
@@ -55,20 +56,22 @@ export default function PlanEdge({ id, sourceX, sourceY, targetX, targetY, marke
   };
   const hideSoon = () => { clearTimeout(hideT.current); hideT.current = setTimeout(() => setHov(null), 220); };
   const on = !!hov && can;
+  // 실행 상태 (S2 U2, 시안 C11): 지금 노드로 들어가는 선 = 진한 흐르는 점선 · 안 간 길(건너뛴 노드에서 나옴 포함·아직) = 흐린 점선
+  const st = ed?.st, flow = st && st[target] === 'cur' && st[source] === 'done', dim = st && !flow && (st[source] === 'skip' || st[target] === 'skip' || st[target] === 'wait');
+  const look = flow ? { stroke: 'var(--a-text)', strokeWidth: 1.8, strokeDasharray: '6 6' } : dim ? { strokeDasharray: '4 4', opacity: 0.4 } : on ? { stroke: 'var(--a-text)' } : null;
   return (
     <>
-      <BaseEdge id={id} path={r.d} markerEnd={markerEnd} style={on ? { ...style, stroke: 'var(--text)' } : style} interactionWidth={0}
-        label={label} labelX={r.x} labelY={r.y - 16} labelBgPadding={[6, 3]} labelBgBorderRadius={6} />
-      <path ref={path} d={r.d} className="react-flow__edge-interaction pl-ehit" fill="none" stroke="transparent" strokeWidth={26} onMouseMove={follow} onMouseLeave={hideSoon} />
+      <BaseEdge id={id} path={r.d} markerEnd={ed?.mid ? `url(#${ed.mid}${flow || on || selected ? 'b' : 'a'})` : undefined} style={look ? { ...style, ...look } : style} className={flow ? 'edge-flow' : undefined} interactionWidth={0} {...(flow ? { 'data-flow-on': '' } : dim ? { 'data-dim': '' } : {})} />
+      <path ref={path} d={r.d} className="react-flow__edge-interaction cursor-pointer [pointer-events:stroke]" fill="none" stroke="transparent" strokeWidth={26} onMouseMove={follow} onMouseLeave={hideSoon} />
       {(selected || on) && (
         <EdgeLabelRenderer>
-          {selected && <div className="pl-bend nodrag nopan" data-plan-bend={id} {...(bend ? { 'data-bent': '' } : {})} title={t('planEdge.bend.title')}
+          {selected && <Tip label={t('planEdge.bend.title')}><div className="nodrag nopan absolute size-4 cursor-grab touch-none rounded-full border-[3px] border-ink bg-box [pointer-events:all] after:absolute after:-inset-[9px] after:rounded-full after:content-[''] active:cursor-grabbing" data-plan-bend={id} {...(bend ? { 'data-bent': '' } : {})} aria-label={t('planEdge.bend.title')}
             style={{ transform: `translate(-50%, -50%) translate(${r.x}px, ${r.y}px)` }}
-            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={(e) => { e.stopPropagation(); ed.dragStart(); setBend(undefined); ed.dragEnd(); }} />}
-          {on && <button type="button" className="pl-eplus nodrag nopan" data-plan-eplus={id} title={t('planEdge.insertBetween')} aria-label={t('planEdge.insertBetween')}
+            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={(e) => { e.stopPropagation(); ed.dragStart(); setBend(undefined); ed.dragEnd(); }} /></Tip>}
+          {on && <button type="button" className="nodrag nopan absolute grid size-[22px] place-items-center rounded-full bg-raise text-ink shadow-pop transition-colors [pointer-events:all] hover:bg-ink hover:text-box" data-plan-eplus={id} aria-label={t('planEdge.insertBetween')}
             style={{ transform: `translate(${hov.x}px, ${hov.y}px) scale(${1 / hov.z}) translate(-50%, -50%)`, transformOrigin: '0 0' }}
             onMouseEnter={() => clearTimeout(hideT.current)} onMouseLeave={hideSoon} onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => { e.stopPropagation(); setHov(null); ed.openInsert(id, e.clientX, e.clientY); }}><IconPlus size={13} /></button>}
+            onClick={(e) => { e.stopPropagation(); setHov(null); ed.openInsert(id, e.clientX, e.clientY); }}><Plus className="size-[13px]" strokeWidth={2} /></button>}
         </EdgeLabelRenderer>
       )}
     </>

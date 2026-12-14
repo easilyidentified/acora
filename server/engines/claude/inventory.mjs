@@ -90,7 +90,7 @@ export function createClaudeInventory({ dataDir = () => null, engineOpts = async
     const { connectors, mcp } = splitMcp(st.servers || [], ps);
     // 플러그인이 준 MCP 가운데 연결 상태를 아직 모르는 것 (확인 전 · 꺼진 플러그인)
     for (const p of ps) for (const s of p.mcp) if (!mcp.some((m) => m.origin === `plugin:${p.id}` && m.name === s.name)) mcp.push({ ...s, status: 'unknown', origin: `plugin:${p.id}` });
-    return { plugins: ps, mcp, skills: [...personal, ...synced.values(), ...read.flatMap((r) => r.skills)], connectors, checkedAt: st.at, checking: st.running };
+    return { plugins: ps, mcp, skills: [...personal, ...synced.values(), ...read.flatMap((r) => r.skills)], connectors, checkedAt: st.at, checking: st.running, error: st.error || '' }; // error = 연결 상태 확인이 실패한 이유 (목록은 마지막 결과 그대로)
   }
   async function setEnabled(kind, id, on) {
     if (kind !== 'plugin' || !PLUGIN_ID.test(String(id))) throw fail(400, 'UNSUPPORTED_ITEM', t('claudeInventory.err.cannotToggle'));
@@ -107,6 +107,6 @@ export function createClaudeInventory({ dataDir = () => null, engineOpts = async
       const j = lastJson(a); if (!Array.isArray(j?.available)) throw new Error('목록 형식 오류');
       return { items: readCatalog(j.available, lastJson(m)) };
     } });
-  const catalog = async (o) => { const c = cat(o); return { items: c.items || [], at: c.at, refreshing: c.running }; };
+  const catalog = async (o) => { const c = cat(o); return { items: c.items || [], at: c.at, refreshing: c.running, error: c.error || '' }; };
   return { inventory, setEnabled, catalog, noteMcpStatus };
 }

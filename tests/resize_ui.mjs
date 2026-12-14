@@ -1,6 +1,6 @@
 // 패널 폭 끌기 화면 시험 (v10 B, ResizeEdge.jsx · CDP headless Edge · run.mjs 화면 서버)
-// R1 채팅 옆 패널: 손잡이 끌면 넓어짐 · 최소 = 기본 400 아래로 안 줄어듦 · 최대 = 대화 칸 480 이상 남음 · 다시 열어도 그 폭(localStorage acora.panelW) · 두 번 누르면 기본
-// R2 왼쪽 메뉴: 끌면 --side-w가 .app-agent에 (맨 위 줄도 같은 값) · 최소 252
+// R1 채팅 옆 패널 (오른쪽 상자 RightBox, K1): 기본 = clamp(380, 대화 칸 46%, 620) · 손잡이 끌면 넓어짐(--pw가 그 탭 [data-pane]에) · 최소 380 · 최대 = 대화 칸 480 이상 남음 · 다시 열어도 그 폭(localStorage acora.panelW) · 두 번 누르면 기본
+// R2 왼쪽 메뉴: 끌면 --side-w가 .app-agent에 (맨 위 줄도 같은 값) · 최소 256
 import { reduceMotionOn } from './reduce-motion.mjs';
 const BASE = process.env.BASE || `http://localhost:${process.env.TEST_PORT || 4315}`;
 if (/:4200\b/.test(BASE)) throw new Error('실서버(4200)에는 실행하지 않음');
@@ -33,28 +33,30 @@ const drag = async (sel, dx) => {
 await go(`${BASE}/?mode=agent`);
 await ev(`localStorage.removeItem('acora.tabs.v2'); localStorage.removeItem('acora.panelW'); localStorage.setItem('acora.chatSidePanel', '1'); localStorage.setItem('acora.test', '1'); true`);
 await go(`${BASE}/?mode=agent`); await open();
-if (!(await until(`!!document.querySelector('${panel}')`))) { await click(btn); await until(`!!document.querySelector('${panel}')`); }
+const shown = `!!document.querySelector('${panel}') && !document.querySelector('${panel}').closest('[inert]')`;
+if (!(await until(shown))) { await click(btn); await until(shown); }
 const h = `${panel} > [data-resize="csp"]`;
-r.R1_기본400 = Math.abs((await W(panel)) - 400) <= 2;
-await drag(h, -200);
-r.R1_넓어짐 = Math.abs((await W(panel)) - 600) <= 4;
-r.R1_저장 = await ev(`JSON.parse(localStorage.getItem('acora.panelW') || '{}').csp >= 596`);
-await drag(h, 600);
-r.R1_최소400 = Math.abs((await W(panel)) - 400) <= 2;
+const def = await until(`(() => { const w = document.querySelector('${pane}').getBoundingClientRect().width; return Math.round(Math.min(620, Math.max(380, w * 0.46))); })()`);
+r.R1_기본_46 = Math.abs((await W(panel)) - def) <= 2;
+await drag(h, -100);
+r.R1_넓어짐 = Math.abs((await W(panel)) - (def + 100)) <= 4 && await ev(`document.querySelector('${pane}').style.getPropertyValue('--pw') !== ''`);
+r.R1_저장 = await ev(`JSON.parse(localStorage.getItem('acora.panelW') || '{}').csp >= ${def + 96}`);
+await drag(h, 900);
+r.R1_최소380 = Math.abs((await W(panel)) - 380) <= 2;
 await drag(h, -3000);
-r.R1_최대_대화480 = (await W(`${pane} .aw-chat`)) >= 478 && (await W(panel)) > 600;
+r.R1_최대_대화480 = (await W(`${pane} [data-k~=aw-chat]`)) >= 478 && (await W(panel)) > 600;
 await drag(h, 300);
 const kept = await W(panel);
-await go(`${BASE}/?mode=agent`); await open(); await until(`!!document.querySelector('${panel}')`);
+await go(`${BASE}/?mode=agent`); await open(); await until(shown);
 r.R1_다시열어도 = Math.abs((await W(panel)) - kept) <= 4;
 const c = await ev(`(() => { const r = document.querySelector(${JSON.stringify(h)}).getBoundingClientRect(); return [r.left + 3, r.top + 200]; })()`);
 await mouse('mousePressed', c[0], c[1], 1); await mouse('mouseReleased', c[0], c[1], 1); await mouse('mousePressed', c[0], c[1], 2); await mouse('mouseReleased', c[0], c[1], 2); await sleep(150);
-r.R1_두번누르면기본 = Math.abs((await W(panel)) - 400) <= 2 && await ev(`JSON.parse(localStorage.getItem('acora.panelW') || '{}').csp === undefined`);
+r.R1_두번누르면기본 = Math.abs((await W(panel)) - def) <= 2 && await ev(`JSON.parse(localStorage.getItem('acora.panelW') || '{}').csp === undefined`);
 
 const sh = `[data-side-menu] > [data-resize="side"]`;
 const sw0 = await W('[data-side-menu]');
 await drag(sh, 100);
-r.R2_메뉴넓어짐 = Math.abs((await W('[data-side-menu]')) - (sw0 + 100)) <= 4 && await ev(`document.querySelector('.app-agent').style.getPropertyValue('--side-w') !== ''`);
+r.R2_메뉴넓어짐 = Math.abs((await W('[data-side-menu]')) - (sw0 + 100)) <= 4 && await ev(`document.querySelector('[data-k~=app-agent]').style.getPropertyValue('--side-w') !== ''`);
 await drag(sh, -500);
 r.R2_최소 = Math.abs((await W('[data-side-menu]')) - sw0) <= 2;
 

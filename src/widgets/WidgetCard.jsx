@@ -1,42 +1,25 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useContext, useMemo } from 'react';
 import { parseWidget } from './parse.js';
-import WidgetView, { WIDGET_META } from './Widget.jsx';
-import { IconCode } from '../slots/icons.jsx';
-import { t } from '../../shared/i18n/index.mjs';
+import WidgetView from './Widget.jsx';
+import { VizBox, Broken } from '../genui/Box.jsx';
+import { useVizSave } from '../genui/vizSave.js';
+import { UiState } from '../genui/uiState.js';
+const UiBlock = lazy(() => import('../genui/UiBlock.jsx')); // 생성형 UI (처음 쓸 때만 불러옴)
 
 /**
- * 채팅 속 ```widget 카드: 머리(종류 아이콘·제목 · '코드') + 본문(WidgetView)
+ * 채팅 속 옛 ```widget 블록 (옛 대화를 그릴 때. 새 차트 통로는 ```ui chart 묶음): 대화 속 요소 상자(VizBox) + 본문(WidgetView)
+ * - type ui = ```ui 블록 그대로 → UiBlock이 자기 상자를 고름
+ * - JSON 오류·모르는 종류 → 한 줄만 (data-widget-error, 까닭은 툴팁). '코드' 단추 없음 (12-13 주인)
  * - '보드에 올리기'는 보드와 함께 2026-11-28 제거
- * - JSON 오류·모르는 종류 → 코드 그대로 + 한 줄 오류 (data-widget-error)
+ * - 아티팩트로 저장 (T5 V6, src/genui/vizSave.js): src {convId, msgId, index}를 받은 대화 화면만. 옛 image 위젯은 저장 없음 (앱 안 파일 = 아티팩트가 못 읽음). 실패 = 상자 아래 한 줄
  */
-// bare (H1): 생성형 UI 블록용 — 테두리·머리 없이 내용만, 버튼 줄(코드)은 마우스를 올릴 때만
-// 도구 줄 자리 (v4 R3): 늘 위젯 칸 안 = 앞 메시지 위로 뜨지 않음. 카드 = 위 머리(아티팩트 블록과 같음) · bare = 칸 안 아래 (메시지 아래 줄 자리)
-export default function WidgetCard({ raw, as, bare = false }) {
+export default function WidgetCard({ raw, as, stateKey, src = null, agentId, onOpen }) { // stateKey = 주인이 누르는 요소의 상태 열쇠 (UiBlock, T5 V5)
   const parsed = useMemo(() => parseWidget(raw), [raw]);
-  const [code, setCode] = useState(false);
-
-  if (parsed.error) {
-    return (
-      <div className="cm-wg cm-wg-bad" data-widget-error>
-        <div className="cm-art-err">{t('widgetCard.renderFail', { error: parsed.error })}</div>
-        <pre className="cm-art-code"><code>{raw}</code></pre>
-      </div>
-    );
-  }
-  const w = parsed.widget, [label, Icon] = WIDGET_META[w.type], title = w.title || label;
-
-  const bar = (
-    <div className="cm-art-bar" data-wg-bar>
-      <Icon size={14} />
-      <b className="cm-art-title" title={title}>{title}</b>
-      <button className={`cm-tb ${code ? 'on' : ''}`} data-wg-code aria-pressed={code} title={t('widgetCard.codeTip')} onClick={() => setCode((c) => !c)}><IconCode size={13} />{t('widgetCard.code')}</button>
-    </div>
-  );
-  return (
-    <div className={`cm-wg ${bare ? 'bare' : ''}`} data-widget={w.type}>
-      {!bare && bar}
-      {code ? <pre className="cm-art-code"><code>{raw}</code></pre> : <WidgetView widget={w} as={as} />}
-      {bare && bar}
-    </div>
-  );
+  const store = useContext(UiState);
+  const sv = useVizSave({ raw, src, agentId, as, onOpen, state: () => (stateKey ? store?.get(stateKey) : undefined) }); // 저장 = 지금 보이는 값 그대로 (12-14 주인)
+  if (parsed.error) return <Broken why={parsed.error} data-widget-error />;
+  const w = parsed.widget;
+  const err = sv?.err && <p className="m-0 text-[12px] text-err" data-viz-save-err>{sv.err}</p>;
+  if (w.type === 'ui') return <><Suspense fallback={null}><UiBlock raw={w.data.raw} boxed stateKey={stateKey} saved={sv?.saved} onSave={sv?.act} /></Suspense>{err}</>;
+  return <><VizBox title={w.title} box="save" saved={sv?.saved} onSave={sv && w.type !== 'image' ? () => sv.act(w.title) : undefined} data-widget={w.type}>{(big) => <WidgetView widget={w} as={as} big={big} />}</VizBox>{err}</>;
 }

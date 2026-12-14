@@ -3,7 +3,9 @@
 //   같은 플러그인(이름@마켓) · 같은 원본 폴더를 가리키는 스킬 → 한 줄, 엔진 라벨 여럿
 //   이름만 같음 → 따로
 // 커넥터 줄 = 엔진이 알려 준 것 그대로 (읽기만, 12-01 단순화): 엔진마다 · 항목마다 한 줄 (계정 커넥터 · 내 MCP · 플러그인이 준 MCP). 같은 서비스·같은 주소여도 묶거나 숨기지 않음
-//   스위치 없음 (toggle null). 관리는 엔진 앱에서: manage = {label(엔진), url, title} (계정 커넥터 = 계정 화면 account.url · MCP = 그 엔진의 안내 mcpManage.url, 번역기가 알려 줌). 상태 = 엔진이 알려 준 값
+//   스위치 (v19 U2) = 엔진이 서버 이름을 알려 준 줄만: toggle [{target: 엔진, kind:'connector', id: 서버 이름}] → 끄기 = 그 서버 통째 금지 규칙 (capabilities setServerOff, 엔진 자체 설정은 안 바꿈). on = 그 규칙이 없음
+//   엔진 켜기 칸 (번역기 options, 예 Claude in Chrome) = origin 'option' 줄: toggle kind 'option' (값 = 앱 설정 engineOpts, 설정 화면 스위치와 같은 값). 그 칸이 붙이는 서버(o.server) 줄은 따로 안 보이고 상태만 이 줄에
+//   관리는 엔진 앱에서: manage = {label(엔진), url, title} (계정 커넥터 = 계정 화면 account.url · MCP = 그 엔진의 안내 mcpManage.url, 번역기가 알려 줌). 상태 = 엔진이 알려 준 값
 //   전에 Acora에서 추가한 MCP(capabilities mcp.json에 남은 것) = origin 'acora' 줄, remove = {action:'mcp-remove', name} (지우기만. 지울 때까지 대화에는 전처럼 들어감)
 // 켜고 끄기 적는 곳 (원본 하나) = toggle:[{target, kind, id}]  (플러그인 묶음만)
 //   엔진 쪽에서 받은 것 → target = 엔진 id (번역기 setEnabled = 엔진 자체 설정) · Acora에서 추가한 것 → target 'acora' (capabilities, 모든 엔진에 같이)
@@ -15,7 +17,8 @@
 // 엔진에 든 것(source 'builtin')은 목록에 넣지 않음 (보여 줄 내용이 없음)
 //
 // mergeInUse({ acora, engines, updates, curated, links }) → { engines, items, plugins }
-//   acora = server/plugins.mjs list() · engines = [{ id, label, installed, account, mcpManage, caps:{mcp, skills}, inv(번역기 inventory 결과)|null, error }]
+//   acora = server/plugins.mjs list() · engines = [{ id, label, installed, account, mcpManage, caps:{mcp, skills}, inv(번역기 inventory 결과)|null, error, options?(번역기 켜기 칸), opts?(그 값 {key: true}), rule?(서버 이름 → 금지 규칙 이름) }]
+//   off(rule) = 그 규칙으로 꺼 둔 서버인지 (capabilities serverOff)
 //   커넥터 줄 tools = 엔진이 그 줄에 준 도구 그대로 (번역기의 '마지막 결과 파일', 12-02 C3) · 플러그인이 준 커넥터 줄 description = 그 플러그인 설명
 //   curated = 추천 커넥터 목록 (shared/connectors.json items): 계정 커넥터 줄의 설명은 여기서 (엔진은 이름·상태만 알려 줌)
 //   links = capabilities links() [{kind:'skill', path, engines}] ·
@@ -26,10 +29,10 @@
 import { t } from '../shared/i18n/index.mjs';
 const norm = (p) => String(p || '').replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
 const uniq = (xs) => [...new Set(xs)];
-const ORDER = { account: 0, user: 1, personal: 1, acora: 2, plugin: 3 };
+const ORDER = { option: -1, account: 0, user: 1, personal: 1, acora: 2, plugin: 3 };
 const byOrder = (a, b) => (ORDER[a.origin] - ORDER[b.origin]) || a.name.localeCompare(b.name);
 
-export function mergeInUse({ acora, engines = [], updates = new Set(), curated = [], links = [] }) {
+export function mergeInUse({ acora, engines = [], updates = new Set(), curated = [], links = [], off = () => false }) {
   const about = new Map(curated.map((c) => [String(c.name).toLowerCase(), c.description || '']));
   const items = new Map(), plugins = new Map();
   const live = engines.filter((e) => e.installed);
@@ -50,17 +53,25 @@ export function mergeInUse({ acora, engines = [], updates = new Set(), curated =
       (cur) => { cur.engines = uniq([...cur.engines, e.id]); cur.enabled = cur.enabled && p.enabled; if (cur.toggle) cur.toggle.push(...tg); });
     }
     const pref = (origin) => { const id = String(origin).startsWith('plugin:') ? origin.slice(7) : null; return id ? shown.get(id) || { id, name: id.split('@')[0], enabled: true, source: 'user' } : null; };
+    // 커넥터 스위치 (v19 U2): 서버 이름을 아는 줄만. 꺼짐 = 그 서버 금지 규칙이 있음
+    const rule = e.rule || ((s) => `mcp__${s}`), sw = (server) => (server ? { toggle: [{ target: e.id, kind: 'connector', id: server }], off: off(rule(server)) } : { toggle: null, off: false });
+    const optServers = new Map((e.options || []).filter((o) => o.server).map((o) => [o.server, o]));
+    for (const o of e.options || []) { // 엔진 켜기 칸 = 줄 하나 (그 칸이 붙이는 서버의 상태를 같이)
+      const key = `opt:${e.id}:${o.key}`, on = e.opts?.[o.key] === true, line = on && o.server ? (inv.mcp || []).find((m) => m.server === o.server) : null;
+      items.set(key, { ...base, key, kind: 'connector', name: o.label, origin: 'option', engines: [e.id], enabled: on, on, status: line?.status || null, error: line?.error || '', toggle: [{ target: e.id, kind: 'option', id: o.key }], tools: line?.tools || [] });
+    }
     for (const c of inv.connectors || []) {
-      const key = `conn:${e.id}:${c.name.toLowerCase()}`;
-      items.set(key, { ...base, key, kind: 'connector', name: c.name, service: c.service, description: about.get(c.service.toLowerCase()) || '', origin: 'account', engines: [e.id], enabled: true, on: true, status: c.status, error: c.error || '', manage: inAccount, tools: c.tools || [] });
+      const key = `conn:${e.id}:${c.name.toLowerCase()}`, s = sw(c.server);
+      items.set(key, { ...base, key, kind: 'connector', name: c.name, service: c.service, description: about.get(c.service.toLowerCase()) || '', origin: 'account', engines: [e.id], enabled: !s.off, on: !s.off, status: c.status, error: c.error || '', manage: inAccount, toggle: s.toggle, tools: c.tools || [] });
     }
     for (const m of inv.mcp || []) {
+      if (m.server && optServers.has(m.server)) continue; // 켜기 칸이 붙인 서버 = 위 켜기 칸 줄
       const p = pref(m.origin);
       if (p && !shown.has(p.id) && (inv.plugins || []).some((x) => x.id === p.id)) continue; // 엔진에 든 플러그인의 서버
-      const key = `mcp:${e.id}:${p ? `plugin:${p.id}:` : ''}${m.name}`;
-      const on = p ? p.enabled : m.enabled !== false; // 내 MCP = 엔진 설정에서 꺼 둔 서버는 꺼짐으로 (엔진이 알려 줄 때만)
+      const key = `mcp:${e.id}:${p ? `plugin:${p.id}:` : ''}${m.name}`, s = sw(m.server);
+      const on = (p ? p.enabled : m.enabled !== false) && !s.off; // 내 MCP = 엔진 설정에서 꺼 둔 서버는 꺼짐으로 (엔진이 알려 줄 때만)
       items.set(key, { ...base, key, kind: 'connector', name: m.name, description: p?.description || '', origin: p ? 'plugin' : 'user', plugin: p ? { key: `plugin:${p.id}`, name: p.name } : null, engines: [e.id], enabled: on, on,
-        status: m.status || 'unknown', error: m.error || '', url: m.url || '', command: m.command || '', local: !m.url && !!m.command, manage: p?.source === 'synced' ? inAccount : inEngine, tools: m.tools || [] });
+        status: m.status || 'unknown', error: m.error || '', url: m.url || '', command: m.command || '', local: !m.url && !!m.command, manage: p?.source === 'synced' ? inAccount : inEngine, toggle: (p ? p.enabled : m.enabled !== false) ? s.toggle : null, tools: m.tools || [] });
     }
     for (const s of inv.skills || []) {
       const p = pref(s.origin), key = `skill:${norm(s.path)}`;

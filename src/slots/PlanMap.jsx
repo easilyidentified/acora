@@ -3,11 +3,11 @@ import { sizeOf, isStartNode } from './planOps.js';
 import { edgeRoute, GAP } from './edgePath.js';
 import { mapRows } from './planRows.js';
 import { withStart } from '../../shared/plan.mjs';
-import './planEdit.css';
+import { cn } from 'cn';
 import { t } from '../../shared/i18n/index.mjs';
 
 /**
- * 지도 (11-29 Track I): 편집기 오른쪽 아래 작은 그림. 캔버스·목록 보기가 같은 부품을 씀
+ * 지도 (11-29 Track I): 편집기 왼쪽 아래 작은 그림 (시안 장면 9: 노드 = 점 · 시작점 조금 크게 · 갈래 마름모, 크기 = size 너비 × .65). 캔버스·목록 보기가 같은 부품을 씀
  * - 옆 보기와 같은 원본으로 그림 (12-01 D)
  *     - 캔버스: 자리 = 캔버스 자리 그대로, 화살표 = 편집기와 같은 길 edgePath.js edgeRoute (되돌아가는 길 = 노드 아래로 · 꺾는 점 포함)
  *     - vertical (목록 보기): 자리 = 목록과 같은 위→아래 순서 planRows.js mapRows (병렬·갈래는 옆으로), 노드는 목록처럼 동그라미·갈래는 마름모
@@ -30,9 +30,11 @@ function boxesOf(nodes, edges, vertical, card) {
   return nodes.map((n) => { const p = at.get(n.id); return { n, x: p.row * PU, y: (p.col - (p.n - 1) / 2) * PV - S / 2, w: S, h: S }; });
 }
 
-export default function PlanMap({ nodes, edges, bright, view, onJump, small = false, vertical = false, card = false }) {
+// 색: 밝음 = 글 색 · 흐림 = faint (선은 옅게). 카드 = 회색 하나, 시작점만 조금 진하게
+const FILL = (on, st, card) => (card ? (st ? 'var(--a-sub)' : 'var(--a-faint)') : on ? 'var(--a-text)' : 'var(--a-faint)');
+export default function PlanMap({ nodes, edges, bright, view, onJump, size, vertical = false, card = false }) {
   const ref = useRef(), drag = useRef(false);
-  const w = small || card ? 150 : W, h = card ? 24 : small ? 96 : H, m = card ? 1 : M;
+  const w = card ? 150 : size || W, h = card ? 24 : size ? Math.round(size * 0.65) : H, m = card ? 1 : M;
   if (!nodes.length) return null;
   const box = boxesOf(nodes, edges, vertical, card), at = new Map(box.map((b) => [b.n.id, b]));
   const nx0 = Math.min(...box.map((b) => b.x)), ny0 = Math.min(...box.map((b) => b.y)), nx1 = Math.max(...box.map((b) => b.x + b.w)), ny1 = Math.max(...box.map((b) => b.y + b.h));
@@ -55,22 +57,24 @@ export default function PlanMap({ nodes, edges, bright, view, onJump, small = fa
   const on = (id) => !bright || bright.has(id);
   const mark = (b) => ({ 'data-map-node': b.n.id, ...(on(b.n.id) ? { 'data-on': '' } : {}) });
   return (
-    <div className={`pl-map ${card ? 'card' : 'nodrag nopan nowheel'}`} data-plan-map {...(card ? { 'data-card': '', 'aria-hidden': true } : { title: t('planMap.map.title') })} style={{ width: w, height: h }}>
-      <svg ref={ref} width={w} height={h} {...(card ? {} : { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up })}>
+    <div className={cn('overflow-hidden', !card && 'nodrag nopan nowheel cursor-pointer rounded-xl bg-tint')} data-plan-map {...(card ? { 'data-card': '', 'aria-hidden': true } : { 'aria-label': t('planMap.map.title') })} style={{ width: w, height: h }}>
+      <svg ref={ref} width={w} height={h} className="block touch-none" {...(card ? {} : { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up })}>
         <g transform={tf}>
           {edges.map((e) => {
             const a = at.get(e.source), b = at.get(e.target); if (!a || !b) return null;
             const r = edgeRoute({ sx: a.x + a.w, sy: a.y + a.h / 2, tx: b.x, ty: b.y + b.h / 2, boxes: box, bend: vertical ? null : e.data?.bend });
-            return <path key={e.id} d={r.d} className={`pl-map-e ${on(e.source) && on(e.target) ? 'on' : ''}`} data-map-edge={e.id} {...(r.back ? { 'data-back': '' } : {})} />;
+            const lit = card || (on(e.source) && on(e.target));
+            return <path key={e.id} d={r.d} data-k={`${lit && !card ? 'on' : ''}`} fill="none" stroke={card ? 'var(--a-faint)' : lit ? 'var(--a-sub)' : 'var(--a-faint)'} strokeOpacity={lit ? 1 : 0.55} strokeWidth={1.4} vectorEffect="non-scaling-stroke" data-map-edge={e.id} {...(r.back ? { 'data-back': '' } : {})} />;
           })}
         </g>
-        {vertical && box.map((b) => { const [cx, cy] = P(b.x + b.w / 2, b.y + b.h / 2), r = 4, cls = `pl-map-n ${isStartNode(b.n) ? 'st' : ''} ${b.n.data.node?.kind === 'branch' ? 'br' : ''} ${on(b.n.id) ? 'on' : ''}`;
-          return b.n.data.node?.kind === 'branch' ? <rect key={b.n.id} {...mark(b)} className={cls} x={cx - r} y={cy - r} width={2 * r} height={2 * r} transform={`rotate(45 ${cx} ${cy})`} /> : <circle key={b.n.id} {...mark(b)} className={cls} cx={cx} cy={cy} r={r} />; })}
-        {!vertical && box.map((b) => { const [x, y] = P(b.x, b.y);
-          return isStartNode(b.n)
-            ? <circle key={b.n.id} {...mark(b)} cx={x + (b.w * k) / 2} cy={y + (b.h * k) / 2} r={Math.max(3, (b.w * k) / 2)} className={`pl-map-n st ${on(b.n.id) ? 'on' : ''}`} />
-            : <rect key={b.n.id} {...mark(b)} x={x} y={y} width={Math.max(4, b.w * k)} height={Math.max(3, b.h * k)} rx={2} className={`pl-map-n ${b.n.data.node.kind === 'branch' ? 'br' : ''} ${on(b.n.id) ? 'on' : ''}`} />; })}
-        {!vertical && view && !(view.x <= nx0 && view.y <= ny0 && view.x + view.w >= nx1 && view.y + view.h >= ny1) && <rect className="pl-map-view" data-map-view x={P(view.x, view.y)[0]} y={P(view.x, view.y)[1]} width={view.w * k} height={view.h * k} rx={3} />}
+        {!card && box.map((b) => { const [cx, cy] = P(b.x + b.w / 2, b.y + b.h / 2), st = isStartNode(b.n), f = FILL(on(b.n.id), st), r = 3.5;
+          return b.n.data.node?.kind === 'branch' ? <rect key={b.n.id} {...mark(b)} data-k={`${on(b.n.id) ? 'on' : ''}`} fill={f} x={cx - r} y={cy - r} width={2 * r} height={2 * r} rx={1.5} transform={`rotate(45 ${cx} ${cy})`} />
+            : <circle key={b.n.id} {...mark(b)} data-k={`${on(b.n.id) ? 'on' : ''}`} fill={f} cx={cx} cy={cy} r={st ? 4.6 : 3.8} />; })}
+        {card && box.map((b) => { const [x, y] = P(b.x, b.y), st = isStartNode(b.n), f = FILL(true, st, true);
+          return st ? <circle key={b.n.id} {...mark(b)} data-k="st" fill={f} cx={x + (b.w * k) / 2} cy={y + (b.h * k) / 2} r={Math.max(3, (b.w * k) / 2)} />
+            : b.n.data.node.kind === 'branch' ? <rect key={b.n.id} {...mark(b)} x={x} y={y} width={Math.max(4, b.w * k)} height={Math.max(3, b.h * k)} rx={2} fill="none" stroke={f} strokeDasharray="2 1.5" />
+              : <rect key={b.n.id} {...mark(b)} x={x} y={y} width={Math.max(4, b.w * k)} height={Math.max(3, b.h * k)} rx={2} fill={f} />; })}
+        {!vertical && view && !(view.x <= nx0 && view.y <= ny0 && view.x + view.w >= nx1 && view.y + view.h >= ny1) && <rect className="pointer-events-none" fill="none" stroke="var(--a-sub)" strokeWidth={1.2} data-map-view x={P(view.x, view.y)[0]} y={P(view.x, view.y)[1]} width={view.w * k} height={view.h * k} rx={5} />}
       </svg>
     </div>
   );

@@ -90,7 +90,7 @@ await frameEv(`(() => { const t = document.getElementById('input'); t.value = ''
 
 // C4 새 대화
 await frameEv(`document.getElementById('new').click(), true`);
-const empty = await until(() => frameEv(`!document.querySelector('[data-msg]') && !document.querySelector('[data-conv].on')`));
+const empty = await until(() => frameEv(`!document.querySelector('[data-msg]') && ![...document.querySelectorAll('[data-conv]')].some((x) => x.classList.contains('on'))`));
 await typeAndEnter('두번째 대화');
 const b3 = await until(async () => { const b = await bubbles(); return b && b.h.length === 1 && b.h[0] === '두번째 대화' && b.a >= 1 && !b.typing && b.convs.length === 2 && b; }, 20000);
 const c2 = b3?.convs?.find((c) => c.on)?.id;

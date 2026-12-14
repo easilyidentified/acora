@@ -1,6 +1,6 @@
 import React from 'react';
-import './status.css';
 import { t } from '../shared/i18n/index.mjs';
+import { Tip } from '@/components/Tip';
 
 // 상태 4종 (P6, docs/specs/storage-engine-v0.md 4-4) — 원본 한 곳. 대화 목록·agent 페이지·Automation·workflow 칩이 모두 이것만 씀
 //   working  작업 중 (돌기, 색 없음)
@@ -41,11 +41,17 @@ export const runState = (r) => ({ s: RUN_S[r.status] ?? 'failed', why: r.status 
 // workflow 칩 상태(Plan.jsx chipStates) → 같은 4종 (색이 같게)
 export const CHIP_STATE = { cur: 'working', pause: 'needs', halt: 'failed', done: 'done' };
 
-// 표시 하나: 작업 중 = 도는 고리 · 나머지 = 색 점. 없으면 아무것도 안 그림
+// 표시 하나: 작업 중 = 도는 고리 · 나머지 = 색 점. 없으면 아무것도 안 그림. 설명 = 툴팁
+const MARK = {
+  working: 'size-[11px] rounded-full border-[1.6px] border-off border-t-ink animate-spin [animation-duration:calc(.9s*var(--m-loop,1))]',
+  needs: 'size-2 rounded-full bg-warn-fill shadow-[0_0_0_3px_color-mix(in_srgb,var(--a-warn-fill)_22%,transparent)]',
+  done: 'size-2 rounded-full bg-ok',
+  failed: 'size-2 rounded-full bg-err',
+};
 export function StatusMark({ st, tip }) {
   const s = st?.s; if (!s) return null;
   const t = tip || tipOf(st);
-  return <span className={`st-mark st-${s}`} data-status={s} title={t} aria-label={t} role="img" />;
+  return <Tip label={t}><span data-k="st-mark" className={`inline-block flex-none ${MARK[s]}`} data-status={s} aria-label={t} role="img" /></Tip>;
 }
 
 // ---------- 본 시각 (이 PC, localStorage) ----------
@@ -94,7 +100,7 @@ export const notifyOn = () => { try { return localStorage.getItem(NOTIFY_KEY) !=
 export const setNotifyOn = (on) => { try { localStorage.setItem(NOTIFY_KEY, on ? '1' : '0'); } catch {} };
 const testMode = () => { try { return localStorage.getItem('acora.test') === '1'; } catch { return false; } };
 // '이 대화 열기' 길 하나 (알림 누름·배지): 먼저 Agent 화면으로 (App.jsx 'acora:show-agent' → 다른 앱·Bots를 보고 있어도), 그다음 그 대화
-//   planId (12-07 실행 기록 줄): 대화가 열린 뒤 그 계획의 첫 단계 카드로 (같은 이벤트에 실음, Plan.jsx PlanBar가 받음)
+//   planId (12-07 실행 기록 줄): 대화가 열린 뒤 그 계획의 첫 실행 글로 (같은 이벤트에 실음, Plan.jsx PlanStrip이 받음)
 export const openConv = (id, { planId } = {}) => { if (!id) return; window.dispatchEvent(new CustomEvent('acora:show-agent')); window.dispatchEvent(new CustomEvent('mmp:open-conv', { detail: { id, ...(planId ? { planId } : {}) } })); };
 // 바탕화면 앱: 알림 누르면 창이 앞으로 오고 그 대화를 엶
 window.acoraDesktop?.onNotifyClick?.((id) => typeof id === 'string' && openConv(id));
@@ -111,16 +117,16 @@ export function notify({ title, body, convId }) {
 }
 // 브라우저: 설정에서 'OS 알림'을 켤 때만 권한을 물음 (바탕화면 앱은 필요 없음)
 export const askNotifyPermission = () => { if (!window.acoraDesktop?.notify && typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); };
-// 상태판이 바뀔 때: 새로 '나를 기다림'·'실패'가 된 것만, 창을 안 보고 있거나 그 대화가 안 보일 때 알림
-export const NOTIFY_BODY = { needs: t('status.notifyBody.needs'), failed: t('status.notifyBody.failed') };
+// 상태판이 바뀔 때: 새로 '나를 기다림'·'실패'·'끝남'(답 완료, v19 U11)이 된 것만, 창을 안 보고 있거나 그 대화가 안 보일 때 알림
+export const NOTIFY_BODY = { needs: t('status.notifyBody.needs'), failed: t('status.notifyBody.failed'), done: t('status.notifyBody.done') };
 // 같은 일(대화 id + 상태 + 생긴 시각)은 한 번만 (늦게 온 옛 응답·다시 읽기로 상태가 오락가락해도)
 const notified = new Set();
 const noteKey = (id, st) => `${id}|${st.s}|${st.why || ''}|${st.at || ''}`;
 export function notifyChanges(prev, next, titleOf) {
-  if (!prev) { for (const [id, st] of next) if (st.s === 'needs' || st.s === 'failed') notified.add(noteKey(id, st)); return []; } // 첫 상태판 = 이미 있던 것은 알린 것으로
+  if (!prev) { for (const [id, st] of next) if (NOTIFY_BODY[st.s]) notified.add(noteKey(id, st)); return []; } // 첫 상태판 = 이미 있던 것은 알린 것으로
   const out = [], vis = winFocused() ? visibleConvs() : new Set();
   for (const [id, st] of next) {
-    if (st.s !== 'needs' && st.s !== 'failed') continue;
+    if (!NOTIFY_BODY[st.s]) continue;
     const k = noteKey(id, st); if (notified.has(k)) continue;
     notified.add(k);
     if (vis.has(id)) continue;

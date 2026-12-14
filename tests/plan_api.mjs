@@ -1,11 +1,11 @@
 // 계획(프롬프팅 시각화 C1) 서버 시험 (docs/specs/prompt-viz.md). 진짜 claude는 부르지 않음: 가짜 claude(tests/fake-claude.mjs)
 // P1 계획 저장(conv.plans·run) · P2 단계 차례대로 한 턴씩 + 단계 글 모양 + 갈래는 '맞음'으로 · P3 보낼 글 없음 400 · 도는 중 409
-// P10 판단 첫 줄 한 단어 · GET /plans · P11 계획 수 상한 · P21 반복 상한(설정 GET/PUT·검사·N번 뒤 멈춤)
+// P10 판단 첫 줄 한 단어 · GET /plans · P11 계획 수 상한 없음 (12-14) · P21 반복 상한(설정 GET/PUT·검사·N번 뒤 멈춤)
 // P6 갈래 아님 · P7 판단 못 읽음 → 중단 · P8 여기서 확인(paused·멈춤 중 말 바로 + 머리 줄·말 턴 중 계속 = 턴 뒤 다음 단계, v6 U7d) · P9 TodoWrite → Claude 계획
 // P4 계획 중 보낸 일반 말 = 대기열, 계획이 끝난 뒤 처리 · P5 중단 = 지금 단계 멈춤 + status 'stopped', 다음 단계 안 감, 대기열은 이어 처리
 // P18~P20 (11-28 C1): 시작점 병렬 → 합류 · 갈래 출구 여러 화살표(g·h·i) 모두 실행 → 합류 · 닿지 않는 노드 = 400 + 이유, 옛 계획에 시작점
 // P17 (v5 S2) 백그라운드 셸만 남긴 단계 = 세지 않음 → 멈춤 없이 다음 단계 · P22 (v5 S1) AI가 workflow_start {id} = [실행]과 같은 결과 · 도는 중 거절 한 줄 · 모르는 id 거절
-// P23·P24 (v6 U7c) 깃발 단계만 묻기 · 깃발 없는 단계·갈래 판단·병렬 = 거절 · P25 (v6 U7g) 빈칸(필수) 빔 → 빈칸 카드 · P21 보충 파일 = 실행마다 폴더·회차 (v6 U2)
+// P23·P24 (v6 U7c) 깃발 단계만 묻기 · 깃발 없는 단계·갈래 판단·병렬 = 거절 · P25 (v6 U7g) 빈칸(필수) 빔 → 빈칸 카드 · P21 반복 상한·회차 (보충 파일 없음, 12-14)
 // 사용: node tests/plan_api.mjs   (PORT=4315 기본, TEST_DIR로 임시 폴더 지정)
 import { spawn } from 'node:child_process';
 import osx from '../shared/os.cjs';
@@ -15,7 +15,7 @@ import { CAPS as ENGINE_CAPS } from './engine-view.mjs'; // 시험 대화의 엔
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseChoice, capPlans, cleanPlan, planMap, stepNo, planPick, LOOP_MAX } from '../server/agents/workspace.mjs';
+import { parseChoice, cleanPlan, planMap, stepNo, planPick, LOOP_MAX } from '../server/agents/workspace.mjs';
 import { planOrder } from '../shared/planOrder.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -58,7 +58,7 @@ try {
     `${r1.status} ${JSON.stringify(v1.conv.run)}`);
   const v2 = await poll(async () => { const v = await view(c1.id); return v.conv.run?.status === 'done' && !v.working && v; });
   const ms = v2?.messages || [];
-  const expA = '[계획 단계 1/2 · 조사]\n- 할 일: 시장 조사', expC = '[계획 단계 2/2]\n- 자료: 보고서.md\n- 규칙: 추측\n- 형식: 표';
+  const expA = '[계획 단계 1/2 · 조사]\n- 할 일: 시장 조사', expC = '[계획 단계 2/2]\n- 형식: 표\n- 규칙: 추측\n- 자료: 보고서.md'; // 줄 순서 = 결과 → 입력 → 규칙 → 참고 → 요청 (노드 v2 N1)
   const order = ms.map(kind).join('');
   log('P2 단계 차례대로 한 턴씩 · 갈래 판단 턴(맞음)', order === 'SAJjSA' && ms[0].text === expA && ms[4].text === expC && ms[0].planStep.nodeId === 'a' && ms[4].planStep.n === 2 && ms[4].planStep.N === 2 && ms[4].planStep.items.length === 3
     && ms[2].text === '[계획 갈래] 조건: 충분한가 — 지금까지 결과로 판단해 첫 줄에 맞음 또는 아님 한 단어만 답' && ms[3].planJudge?.choice === 'yes' && ms[3].planJudge.nodeId === 'b' && ms[3].planJudge.planId === r1.body.plan.id
@@ -115,7 +115,8 @@ try {
   const v7 = await poll(async () => { const v = await view(c7.id); return v.conv.run?.status === 'stopped' && !v.working && v; });
   log('P7 판단 못 읽음 → 중단 + 오류 한 줄', !!v7 && /읽지 못해/.test(v7.conv.run.error || '') && !v7.messages.some((m) => /(맞음|아님) 길/.test(m.text)) && v7.conv.run.at === 'b', `${v7?.conv.run.status} ${v7?.conv.run.error} · ${brief(v7?.messages || [])}`);
 
-  // P8 여기서 확인 (v6 U7d): paused = 사람 차례 → 멈춤 중 말은 바로 감 (세션에만 '[계획 단계 n/N · 이름] 확인 중 — 주인 말' + 그 단계 보충 파일 줄, 저장 글은 그대로)
+  // P8 여기서 확인 (v6 U7d): paused = 사람 차례 → 멈춤 중 말은 바로 감 (세션에만 '[계획 단계 n/N · 이름] 확인 중 — 주인 말', 저장 글은 그대로)
+  //   짧게 단계도 보충 파일 없음 (12-14 장치 지움)
   //   옛 '고쳐서 다시'(…/plan/retry) 없음 · 말 턴 중 [계속] → 그 턴이 끝난 뒤 다음 단계 · 멈춤 아닐 때 계속 409
   const c8 = await newConv();
   const r8 = await api('POST', `/api/convs/${c8.id}/plan`, { as: ME, plan: { nodes: [{ ...step('p1', '초안', [{ type: 'query', text: '초안 쓰기' }]), pause: true, answer: 'short' }, step('p2', '', [{ type: 'query', text: '마무리' }])], edges: [edge('p1', 'out', 'p2')] } });
@@ -128,14 +129,14 @@ try {
   const q8 = (await api('POST', `/api/convs/${c8.id}/messages`, { as: ME, text: 'ECHO: 멈춘 동안 말' })).body.message;
   const e8 = await poll(async () => { const v = await view(c8.id); return !v.working && v.messages.filter((m) => m.authorType === 'agent').length === 2 && v; });
   const echo8 = e8?.messages.at(-1)?.text || '', file8 = card8?.file || '';
-  const head8 = echo8.startsWith('받은 글:\n[계획 단계 1/2 · 초안] 확인 중 — 주인 말\n- ') && echo8.includes(file8.split('/').at(-1)) && echo8.endsWith('\nECHO: 멈춘 동안 말');
+  const head8 = echo8 === '받은 글:\n[계획 단계 1/2 · 초안] 확인 중 — 주인 말\nECHO: 멈춘 동안 말'; // 보충 파일 없음 = 파일 줄 없음
   await api('POST', `/api/convs/${c8.id}/messages`, { as: ME, text: 'SLOW:1200 고친 결과 다시' });
   await poll(async () => (await view(c8.id)).working, 3000);
   const ct = await api('POST', `/api/convs/${c8.id}/plan/continue`, { as: ME });
   const v8c = await poll(async () => { const v = await view(c8.id); return v.conv.run?.status === 'done' && !v.working && v; });
   const ct2 = await api('POST', `/api/convs/${c8.id}/plan/continue`, { as: ME });
   log('P8 여기서 확인 · 멈춤 중 말 바로 + 머리 줄 · 말 턴 중 계속 = 턴 뒤 다음 단계', r8.status === 201 && v8a?.conv.run.paused === 'p1' && v8a.conv.run.at === 'p2' && early.status === 409 && rt.status !== 200
-    && q8?.text === 'ECHO: 멈춘 동안 말' && head8 && /^\.acora\/CONV-[\w-]+\/workflow\/PLAN-[\w-]+\/1-초안\.md$/.test(file8) && ct.status === 200
+    && q8?.text === 'ECHO: 멈춘 동안 말' && head8 && file8 === '' && ct.status === 200
     && (v8c?.messages || []).map(kind).join('') === 'SAHAHASA' && v8c.messages[6].planStep?.nodeId === 'p2' && ct2.status === 409 && ct2.body.error === 'NOT_PAUSED',
     `${rt.status} · ${file8} · ${echo8.replace(/\n/g, '/')} · ${ct.status} ${ct2.status} · ${brief(v8c?.messages || (await view(c8.id)).messages)}`);
 
@@ -215,11 +216,14 @@ try {
   log('P10 판단 첫 줄 우선 · 계획 전체 목록', pc.every(Boolean) && all.status === 200 && all.body.plans?.length === 2 && all.body.plans.every((x) => x.by === 'user') && nope.status === 403,
     `${pc.join(',')} · ${all.status} ${all.body.plans?.length} · ${nope.status}`);
 
-  // P11 계획 수 상한: 직접 20 · AI 할 일 10 따로, 도는 계획·bar 계획은 남김
-  const cc = { plans: [...Array.from({ length: 25 }, (_, i) => ({ id: 'u' + i, by: 'user' })), ...Array.from({ length: 12 }, (_, i) => ({ id: 'a' + i, by: 'claude' }))], run: { planId: 'u0' }, barPlan: 'a0' };
-  capPlans(cc);
-  log('P11 계획 수 상한 따로 · 도는 계획 남김', cc.plans.filter((x) => x.by === 'user').length === 21 && cc.plans.filter((x) => x.by === 'claude').length === 11 && cc.plans.some((x) => x.id === 'u0') && cc.plans.some((x) => x.id === 'a0'),
-    `${cc.plans.filter((x) => x.by === 'user').length} / ${cc.plans.filter((x) => x.by === 'claude').length}`);
+  // P11 계획 수 상한 없음 (12-14): 직접 쓴 workflow 22개 = GET /plans에 전부 (옛 상한 = 직접 20)
+  const c11 = await newConv(), ids11 = [];
+  for (let i = 0; i < 22; i++) {
+    ids11.push((await api('POST', `/api/convs/${c11.id}/plan`, { as: ME, plan: { nodes: [step('n', '', [{ type: 'query', text: '할 일 ' + i }])], edges: [] } })).body.plan?.id);
+    await poll(async () => { const v = await view(c11.id); return v.conv.run?.status === 'done' && !v.working; });
+  }
+  const all11 = (await api('GET', `/api/convs/${c11.id}/plans?${Q}`)).body.plans || [];
+  log('P11 계획 수 상한 없음 (22개 모두 남음)', all11.length === 22 && ids11.every((id) => id && all11.some((x) => x.id === id)), `${all11.length} ${ids11.filter(Boolean).length}`);
 
   // P15 병렬 (11-25): a → {b, c} → d. b·c는 한 턴(병렬 묶음 카드, 서브 agent 안내) · d는 b·c가 끝난 뒤 · 지도 next="b,c"
   //   한 턴에 여럿을 못 돌리는 엔진(parallelSubagents 아님) = 같은 계획을 b → c 차례로 (묶음 카드 없음), 합치는 단계는 둘 다 끝난 뒤 그대로
@@ -328,7 +332,7 @@ try {
   await poll(async () => { const v = await view(c21.id); return v.conv.run?.status === 'stopped' && !v.working; });
   log('P21 반복 상한 3 = 3번 뒤 멈춤 + 오류 한 줄(3번) · 재개 = 다시 셈', v21?.conv.run.error === '반복이 3번을 넘어 멈췄어요' && v21.conv.run.at === 'r' && v21.conv.run.loops?.q === N
     && m21.filter((m) => m.planJudge && m.authorType === 'human').length === N + 1 && m21.filter((m) => m.planStep?.nodeId === 'r').length === N + 1 && !m21.some((m) => /끝 길/.test(m.text))
-    && m21.filter((m) => m.planStep?.nodeId === 'r').every((m, i) => m.planStep.file === `.acora/${c21.id}/workflow/${v21.conv.run.planId}/2-단계${i ? '-' + (i + 1) : ''}.md` && (i ? m.planStep.retry === i : !m.planStep.retry))
+    && m21.filter((m) => m.planStep?.nodeId === 'r').every((m, i) => !m.planStep.file && (i ? m.planStep.retry === i : !m.planStep.retry))
     && re21.status === 200 && !!v21b && !v21b.conv.run.error && (v21b.conv.run.loops?.q || 0) < N, `${v21?.conv.run.status} ${v21?.conv.run.error} · ${JSON.stringify(v21?.conv.run.loops)} · 재개 ${re21.status} ${JSON.stringify(v21b?.conv.run.loops)}`);
 } catch (e) {
   log('ERROR', false, e.stack);

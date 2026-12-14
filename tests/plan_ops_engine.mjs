@@ -20,7 +20,7 @@ const d1 = D([N('s', 'start', 0, 0), N('a', 'step', 120, 0), N('b', 'step', 450,
 const o1 = ops.insertOnEdge(d1, 'e-a.out-b', 'step'), x1 = added(d1, o1);
 const o1b = ops.insertOnEdge(d1, 'e-a.out-b', 'branch'), x1b = added(d1, o1b);
 log('O1 화살표 사이 끼우기', x1 && ek(o1) === `a.out>${x1.id} b.out>c s.out>a ${x1.id}.out>b`.split(' ').sort().join(' ') && x1.selected && x1.position.x > 120
-  && o1.nodes.find((n) => n.id === 'b').position.x >= x1.position.x + 260 && o1.nodes.find((n) => n.id === 'c').position.x > 780 && o1.nodes.find((n) => n.id === 'a').position.x === 120
+  && o1.nodes.find((n) => n.id === 'b').position.x >= x1.position.x + 160 /* 노드 상자 160 (N2) */ && o1.nodes.find((n) => n.id === 'c').position.x > 780 && o1.nodes.find((n) => n.id === 'a').position.x === 120
   && ek(o1b).includes(`${x1b.id}.yes>b`) && x1b.data.node.kind === 'branch' && ops.insertOnEdge(d1, 'nope') === d1, ek(o1));
 
 // O2
@@ -112,7 +112,18 @@ const tall = { ...N('t', 'step', 0, 0), measured: { width: 260, height: 400 } };
 const d9 = D([N('s', 'start', -450, 150), N('x', 'step', -330, 150), tall], [['s', 'out', 'x']]);
 const o9 = ops.addAfter(d9, 'x'), x9 = added(d9, o9);
 const o9b = ops.addAfter(D([N('s', 'start', -450, 0), N('x', 'step', -330, 0)], [['s', 'out', 'x']]), 'x'), x9b = o9b.nodes.at(-1);
-log('O9 키 큰 노드와 안 겹침 (그 밑으로) · 빈 자리면 오른쪽 그대로', x9 && x9.position.x === 0 && x9.position.y >= 400 && x9b.position.x === 0 && x9b.position.y === 0, JSON.stringify(x9?.position));
+log('O9 키 큰 노드와 안 겹침 (그 밑으로) · 빈 자리면 오른쪽 그대로', x9 && x9.position.x === -120 && x9.position.y >= 400 && x9b.position.x === -120 && x9b.position.y === 0 /* -330 + 상자 140 (U2) + 띄움 70 */, JSON.stringify(x9?.position));
+
+// O10 (N2) 시작점 여럿: 메뉴 '시작점' = 새 시작점 (type start · 항목 없음) · 시작점은 하나 남을 때까지만 지움
+const d10 = ops.addNode(D([N('s', 'start', 0, 0), N('a', 'step', 230, 0)], [['s', 'out', 'a']]), 'start', { x: 0, y: 200 }), s10 = added({ nodes: [N('s'), N('a')] }, d10);
+const o10 = ops.remove(d10, ['s']), o10b = ops.remove(d10, ['s', s10.id]);
+log('O10 시작점 더하기·하나 남을 때까지 지우기', s10.type === 'start' && s10.data.node.kind === 'start' && s10.data.node.items.length === 0 && s10.selected
+  && o10.nodes.map((n) => n.id).join() === `a,${s10.id}` && o10b.nodes.filter(ops.isStartNode).length === 1 && ops.dup(d10, ['s']).nodes.at(-1).type === 'start', JSON.stringify(o10b.nodes.map((n) => n.id)));
+// A8 고정: 하나만 (다른 것 고정 = 앞 것 풂) · 다시 = 풂 · 복제·병렬 복제는 고정을 안 가져감
+const d11 = D([N('s', 'start'), N('a', 'step', 230, 0), N('b', 'step', 460, 0)], [['s', 'out', 'a'], ['a', 'out', 'b']]);
+const o11 = ops.pin(d11, 'a'), o11b = ops.pin(o11, 'b'), o11c = ops.pin(o11b, 'b'), pins = (d) => d.nodes.filter((n) => n.data.node.pinned).map((n) => n.id).join();
+log('O11 고정 하나·풀기·복제는 안 가져감', pins(o11) === 'a' && pins(o11b) === 'b' && pins(o11c) === '' && ops.pin(d11, 'zz') === d11
+  && pins(ops.dup(o11, ['a'])) === 'a' && pins(ops.addParallel(o11, 'a', { copy: true })) === 'a', `${pins(o11)} ${pins(o11b)} ${pins(o11c)}`);
 
 const n = Object.values(r).filter(Boolean).length, all = Object.keys(r).length;
 console.log(`\n${n}/${all} 통과`);

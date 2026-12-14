@@ -94,7 +94,7 @@ if (!r.악성앱_모두_막힘) console.log({ res });
 
 // S2 호스트 그대로: 주소·창 개수, iframe은 allow-scripts만
 await sleep(1000); // 악성 앱의 마지막 시도(최상위 이동)가 끝날 시간
-const host = await ev(`(() => { const f = document.querySelector('.appf iframe[data-app-frame]'); return { href: location.href, sandbox: f?.getAttribute('sandbox'), csp: !!f?.getAttribute('csp'), title: document.title }; })()`);
+const host = await ev(`(() => { const f = document.querySelector('[data-k~=appf] iframe[data-app-frame]'); return { href: location.href, sandbox: f?.getAttribute('sandbox'), csp: !!f?.getAttribute('csp'), title: document.title }; })()`);
 const tg = (await call('Target.getTargets')).result?.targetInfos?.filter((t) => t.type === 'page') || [];
 r.호스트_그대로 = host?.href === `${BASE}/?apptest=${MAL}` && host.sandbox === 'allow-scripts' && host.csp && tg.filter((t) => t.url.startsWith(`${BASE}/?apptest=`)).length === 1 && !tg.some((t) => /example\.com/.test(t.url));
 if (!r.호스트_그대로) console.log({ host, tg: tg.map((t) => t.url) });
@@ -114,7 +114,7 @@ if (!r.hello_왕복) console.log({ ready, got, hc, msgs: msgs.map((m) => [m.auth
 // S4 승인 카드는 호스트가 앱 위에: 앱은 '승인 대기'만
 await sleep(1000);
 await ev(`window.dispatchEvent(new CustomEvent('acora:test-app-approvals', { detail: { approvals: [{ id: 'APV-app1', status: 'pending', tool: 'Bash', what: '빌드 폴더 지우기', convId: ${JSON.stringify(hc?.id || '')} }] } })), true`);
-const card = await until(() => ev(`(() => { const c = document.querySelector('.appf [data-app-approvals] .apv[data-approval="APV-app1"]'); return c && { what: c.querySelector('[data-apv-what]')?.textContent, allow: !!c.querySelector('[data-apv-allow]') }; })()`));
+const card = await until(() => ev(`(() => { const c = document.querySelector('[data-k~=appf] [data-app-approvals] [data-k~=apv][data-approval="APV-app1"]'); return c && { what: c.querySelector('[data-apv-what]')?.textContent, allow: !!c.querySelector('[data-apv-allow]') }; })()`));
 const st = await until(() => frameEv(`document.getElementById('st').textContent === '승인 대기' && !document.querySelector('[data-apv-allow]')`));
 r.승인카드_호스트가 = card?.what === '빌드 폴더 지우기' && card.allow && st === true;
 if (!r.승인카드_호스트가) console.log({ card, st });

@@ -34,6 +34,7 @@ import { cleanRel, MIME, extOf, STATIC_EXT } from './blockimport.mjs';
 import { uiCaller, humanOnly, APP_HEADER } from './uisecret.mjs';
 import { fetchGithub, readZipPackage, readLocalFolder, checkPackage } from './appinstall.mjs';
 import { t } from '../shared/i18n/index.mjs';
+import { convMsgs } from './agents/workspace.mjs'; // 대화 글 = 보는 갈래의 길 (C4)
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const OFFICIAL_DIR = path.join(ROOT, 'apps', 'built');
@@ -249,7 +250,7 @@ export function createApps({ loadDomainStore, dataDir, workspace }) {
     // 글·승인 대기 여부만 (승인 내용은 호스트 화면에만)
     'conv.messages': (a, p, { d, as }) => {
       const c = appConv(d, a, as, p.convId);
-      const messages = (d.messages || []).filter((m) => m.channelId === 'conv:' + c.id).map((m) => ({ id: m.id, authorType: m.authorType === 'human' ? 'human' : 'agent', author: m.author, text: m.text, createdAt: m.createdAt, ...(m.viaApp ? { viaApp: m.viaApp } : {}) }));
+      const messages = convMsgs(d, c).map((m) => ({ id: m.id, authorType: m.authorType === 'human' ? 'human' : 'agent', author: m.author, text: m.text, createdAt: m.createdAt, ...(m.viaApp ? { viaApp: m.viaApp } : {}) }));
       return { conv: convOut(c), messages, waiting: (d.approvals || []).some((x) => x.convId === c.id && x.status === 'pending') };
     },
     // 답하는 중인 턴 멈춤 (이 앱이 만든 이 사람의 대화만, 화면 멈추기와 같은 경로). stopped: 1=멈춤 0=할 일 없음

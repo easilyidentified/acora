@@ -1,0 +1,8 @@
+/* 저장한 요소 아티팩트 (src/genui/artifact.jsx). 글꼴 = 앱 내장 /lib/fonts (아티팩트 CSP가 허용하는 곳), 바탕 = 대화 상자와 같은 box */
+@font-face { font-family: 'Pretendard'; font-weight: 400; font-display: swap; src: url(/lib/fonts/Pretendard-Regular.subset.woff2) format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 500 600; font-display: swap; src: url(/lib/fonts/Pretendard-SemiBold.subset.woff2) format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 700 900; font-display: swap; src: url(/lib/fonts/Pretendard-Bold.subset.woff2) format('woff2'); }
+html, body { height: auto; overflow: auto; display: block; }
+body { padding: 16px; }
+/* 대화로 보내는 단추: 아티팩트에는 받을 대화가 없음 */
+[data-el-send] { display: none !important; }

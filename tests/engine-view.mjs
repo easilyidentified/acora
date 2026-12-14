@@ -1,7 +1,7 @@
 // 엔진이 받은 것을 읽는 공통 창 (R4): 가짜 엔진의 기록을 그 엔진의 번역으로 되읽어 같은 모양(세션)으로 줌 → api 시험이 엔진을 바꿔도 같은 뜻을 봄
 //   Claude = 실행 인자 (--permission-mode · --settings · --mcp-config · --add-dir …, 번역 = server/engines/claude/args.mjs)
 //   Codex  = thread/start·resume · skills/extraRoots/set · turn/start 칸 (번역 = server/engines/codex/config.mjs MODE_TABLE·PROFILE)
-// 엔진 고르기: ENGINES=claude(기본) | codex | claude,codex (tests/seed.mjs fakeEngineEnv). 시험 대화의 엔진 = 설치된 첫 엔진 (등록 순서 Claude → Codex)
+// 엔진 고르기: ENGINES=claude(기본) | codex | claude,codex (tests/seed.mjs fakeEngineEnv). 시험 대화의 엔진 = 준비된 첫 엔진 (등록 순서 Claude → Codex, fakeEngineEnv가 준비됨도 넘김)
 // 세션 = { engine, resumed, mode(Acora 모드 | null = 엔진 기본), model, effort, system(지시문), mcp{이름 → {url|command, headers}}, appTools(앱 도구 서버가 있음),
 //          servers{이름 → 그 엔진 형식 그대로}, skillDirs[스킬 폴더들의 부모], protects(폴더) 쓰기 금지가 엔진 설정에 있음, allows(도구)·blocks(도구) = 규칙이 1겹으로 번역된 것 (MCP 도구 이름 mcp__서버__도구), raw }
 // live() = 도는 세션에 반영된 바꾸기 ['plan', 'effort:high', 'model:x' …]. Claude = 바로 (제어 요청) · Codex = 다음 턴 칸 (onTurn = true → 시험이 한 턴 더 보내고 봄)
@@ -28,7 +28,7 @@ function claudeSession(a) {
   const perms = jsonArg(a, '--settings').permissions || {}, servers = jsonArg(a, '--mcp-config').mcpServers || {};
   const roots = a.flatMap((x, i) => (x === '--add-dir' ? [a[i + 1]] : []));
   const dirRule = (dir) => `${rulePath(dir)}/**`.toLowerCase(); // 규칙 경로 표기 원본 (Windows //c/x · Mac //var/x, 전에는 Mac에서 ///var/x로 어긋남)
-  return { engine: 'claude', resumed: a.includes('--resume'), mode: argOf(a, '--permission-mode'), model: argOf(a, '--model'), effort: argOf(a, '--effort'), system: argOf(a, '--append-system-prompt') || '',
+  return { engine: 'claude', resumed: a.includes('--resume'), mode: argOf(a, '--permission-mode'), model: argOf(a, '--model'), effort: argOf(a, '--effort'), system: (() => { const f = argOf(a, '--append-system-prompt-file'); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } })(),
     mcp: Object.fromEntries(Object.entries(servers).map(([n, s]) => [n, { ...(s.url ? { url: s.url } : {}), ...(s.command ? { command: s.command } : {}), headers: s.headers || {} }])),
     appTools: servers.acora?.type === 'sdk', servers,
     skillDirs: roots.map((r) => path.join(r, '.claude', 'skills')).filter((d) => fs.existsSync(d)),

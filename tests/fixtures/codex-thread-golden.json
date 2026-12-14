@@ -13,7 +13,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny"
+       "<TMP>\\home\\automations": "deny"
       }
      },
      "permissions.acora_ws": {
@@ -21,7 +21,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny"
+       "<TMP>\\home\\automations": "deny"
       }
      },
      "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
@@ -46,6 +46,15 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_status": {
+       "approval_mode": "approve"
+      },
+      "workflow_stop": {
+       "approval_mode": "approve"
+      },
+      "workflow_continue": {
        "approval_mode": "approve"
       },
       "workflow_start": {
@@ -111,7 +120,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny"
+       "<TMP>\\home\\automations": "deny"
       }
      },
      "permissions.acora_ws": {
@@ -119,7 +128,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny"
+       "<TMP>\\home\\automations": "deny"
       }
      },
      "mcp_servers.acora.url": "http://127.0.0.1:4399/mcp/acora",
@@ -144,6 +153,15 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_status": {
+       "approval_mode": "approve"
+      },
+      "workflow_stop": {
+       "approval_mode": "approve"
+      },
+      "workflow_continue": {
        "approval_mode": "approve"
       },
       "workflow_start": {
@@ -203,26 +221,22 @@
    },
    "skillRoots": [],
    "soft": [
-    "Bash(*127.0.0.1*/api/*)",
-    "PowerShell(*127.0.0.1*/api/*)",
-    "Bash(*localhost*/api/*)",
-    "PowerShell(*localhost*/api/*)",
     "Write(**/Acora/data/**)",
     "Edit(**/Acora/data/**)",
     "Write(**/Acora/agents/*/agent.json)",
     "Edit(**/Acora/agents/*/agent.json)",
     "Write(**/Acora/agents/*/지침.md)",
     "Edit(**/Acora/agents/*/지침.md)",
-    "Write(**/Acora/agents/*/workflows/**)",
-    "Edit(**/Acora/agents/*/workflows/**)",
-    "Write(**/Acora/workflows/**)",
-    "Edit(**/Acora/workflows/**)",
+    "Write(**/Acora/agents/*/automations/**)",
+    "Edit(**/Acora/agents/*/automations/**)",
+    "Write(**/Acora/automations/**)",
+    "Edit(**/Acora/automations/**)",
     "Write({HOME}/agents/*/agent.json)",
     "Edit({HOME}/agents/*/agent.json)",
     "Write({HOME}/agents/*/지침.md)",
     "Edit({HOME}/agents/*/지침.md)",
-    "Write({HOME}/agents/*/workflows/**)",
-    "Edit({HOME}/agents/*/workflows/**)"
+    "Write({HOME}/agents/*/automations/**)",
+    "Edit({HOME}/agents/*/automations/**)"
    ]
   },
   "C": {
@@ -234,7 +248,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny"
+       "<TMP>\\home\\automations": "deny"
       }
      },
      "permissions.acora_ws": {
@@ -242,7 +256,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny"
+       "<TMP>\\home\\automations": "deny"
       }
      }
     },
@@ -259,7 +273,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny"
+       "<TMP>\\home\\automations": "deny"
       }
      },
      "permissions.acora_ws": {
@@ -267,7 +281,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny"
+       "<TMP>\\home\\automations": "deny"
       }
      }
     }
@@ -281,26 +295,22 @@
    },
    "skillRoots": [],
    "soft": [
-    "Bash(*127.0.0.1*/api/*)",
-    "PowerShell(*127.0.0.1*/api/*)",
-    "Bash(*localhost*/api/*)",
-    "PowerShell(*localhost*/api/*)",
     "Write(**/Acora/data/**)",
     "Edit(**/Acora/data/**)",
     "Write(**/Acora/agents/*/agent.json)",
     "Edit(**/Acora/agents/*/agent.json)",
     "Write(**/Acora/agents/*/지침.md)",
     "Edit(**/Acora/agents/*/지침.md)",
-    "Write(**/Acora/agents/*/workflows/**)",
-    "Edit(**/Acora/agents/*/workflows/**)",
-    "Write(**/Acora/workflows/**)",
-    "Edit(**/Acora/workflows/**)",
+    "Write(**/Acora/agents/*/automations/**)",
+    "Edit(**/Acora/agents/*/automations/**)",
+    "Write(**/Acora/automations/**)",
+    "Edit(**/Acora/automations/**)",
     "Write({HOME}/agents/*/agent.json)",
     "Edit({HOME}/agents/*/agent.json)",
     "Write({HOME}/agents/*/지침.md)",
     "Edit({HOME}/agents/*/지침.md)",
-    "Write({HOME}/agents/*/workflows/**)",
-    "Edit({HOME}/agents/*/workflows/**)"
+    "Write({HOME}/agents/*/automations/**)",
+    "Edit({HOME}/agents/*/automations/**)"
    ]
   },
   "B": {
@@ -315,7 +325,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny",
        "<TMP>\\data\\run\\skills\\<VER>": "read"
       }
@@ -325,7 +335,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny",
        "<TMP>\\data\\run\\skills\\<VER>": "read"
       }
@@ -373,6 +383,15 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_status": {
+       "approval_mode": "approve"
+      },
+      "workflow_stop": {
+       "approval_mode": "approve"
+      },
+      "workflow_continue": {
        "approval_mode": "approve"
       },
       "workflow_start": {
@@ -439,7 +458,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny",
        "<TMP>\\data\\run\\skills\\<VER>": "read"
       }
@@ -449,7 +468,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny",
        "<TMP>\\data\\run\\skills\\<VER>": "read"
       }
@@ -497,6 +516,15 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_status": {
+       "approval_mode": "approve"
+      },
+      "workflow_stop": {
+       "approval_mode": "approve"
+      },
+      "workflow_continue": {
        "approval_mode": "approve"
       },
       "workflow_start": {
@@ -559,27 +587,25 @@
     "<TMP>\\data\\run\\skills\\<VER>\\skills"
    ],
    "soft": [
-    "Bash(*127.0.0.1*/api/*)",
-    "PowerShell(*127.0.0.1*/api/*)",
-    "Bash(*localhost*/api/*)",
-    "PowerShell(*localhost*/api/*)",
     "Write(**/Acora/data/**)",
     "Edit(**/Acora/data/**)",
     "Write(**/Acora/agents/*/agent.json)",
     "Edit(**/Acora/agents/*/agent.json)",
     "Write(**/Acora/agents/*/지침.md)",
     "Edit(**/Acora/agents/*/지침.md)",
-    "Write(**/Acora/agents/*/workflows/**)",
-    "Edit(**/Acora/agents/*/workflows/**)",
-    "Write(**/Acora/workflows/**)",
-    "Edit(**/Acora/workflows/**)",
+    "Write(**/Acora/agents/*/automations/**)",
+    "Edit(**/Acora/agents/*/automations/**)",
+    "Write(**/Acora/automations/**)",
+    "Edit(**/Acora/automations/**)",
     "Write({HOME}/agents/*/agent.json)",
     "Edit({HOME}/agents/*/agent.json)",
     "Write({HOME}/agents/*/지침.md)",
     "Edit({HOME}/agents/*/지침.md)",
-    "Write({HOME}/agents/*/workflows/**)",
-    "Edit({HOME}/agents/*/workflows/**)",
-    "Bash(a,b)"
+    "Write({HOME}/agents/*/automations/**)",
+    "Edit({HOME}/agents/*/automations/**)",
+    "Bash(a,b)",
+    "Bash(*blocked.example*)",
+    "PowerShell(*blocked.example*)"
    ]
   },
   "D": {
@@ -594,7 +620,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny"
       }
      },
@@ -603,7 +629,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny"
       }
      },
@@ -652,7 +678,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny"
       }
      },
@@ -661,7 +687,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny"
       }
      },
@@ -721,27 +747,25 @@
    },
    "skillRoots": [],
    "soft": [
-    "Bash(*127.0.0.1*/api/*)",
-    "PowerShell(*127.0.0.1*/api/*)",
-    "Bash(*localhost*/api/*)",
-    "PowerShell(*localhost*/api/*)",
     "Write(**/Acora/data/**)",
     "Edit(**/Acora/data/**)",
     "Write(**/Acora/agents/*/agent.json)",
     "Edit(**/Acora/agents/*/agent.json)",
     "Write(**/Acora/agents/*/지침.md)",
     "Edit(**/Acora/agents/*/지침.md)",
-    "Write(**/Acora/agents/*/workflows/**)",
-    "Edit(**/Acora/agents/*/workflows/**)",
-    "Write(**/Acora/workflows/**)",
-    "Edit(**/Acora/workflows/**)",
+    "Write(**/Acora/agents/*/automations/**)",
+    "Edit(**/Acora/agents/*/automations/**)",
+    "Write(**/Acora/automations/**)",
+    "Edit(**/Acora/automations/**)",
     "Write({HOME}/agents/*/agent.json)",
     "Edit({HOME}/agents/*/agent.json)",
     "Write({HOME}/agents/*/지침.md)",
     "Edit({HOME}/agents/*/지침.md)",
-    "Write({HOME}/agents/*/workflows/**)",
-    "Edit({HOME}/agents/*/workflows/**)",
-    "Bash(a,b)"
+    "Write({HOME}/agents/*/automations/**)",
+    "Edit({HOME}/agents/*/automations/**)",
+    "Bash(a,b)",
+    "Bash(*blocked.example*)",
+    "PowerShell(*blocked.example*)"
    ]
   },
   "E": {
@@ -756,7 +780,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny",
        "<TMP>\\data\\run\\skills\\<VER>": "read"
       }
@@ -766,7 +790,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny",
        "<TMP>\\data\\run\\skills\\<VER>": "read"
       }
@@ -814,6 +838,15 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_status": {
+       "approval_mode": "approve"
+      },
+      "workflow_stop": {
+       "approval_mode": "approve"
+      },
+      "workflow_continue": {
        "approval_mode": "approve"
       },
       "workflow_start": {
@@ -879,7 +912,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny",
        "<TMP>\\data\\run\\skills\\<VER>": "read"
       }
@@ -889,7 +922,7 @@
       "filesystem": {
        "<USER>\\AppData\\Roaming\\Acora\\data": "deny",
        "<TMP>\\data": "deny",
-       "<TMP>\\home\\workflows": "deny",
+       "<TMP>\\home\\automations": "deny",
        "C:\\secret": "deny",
        "<TMP>\\data\\run\\skills\\<VER>": "read"
       }
@@ -937,6 +970,15 @@
        "approval_mode": "approve"
       },
       "workflow_resume": {
+       "approval_mode": "approve"
+      },
+      "workflow_status": {
+       "approval_mode": "approve"
+      },
+      "workflow_stop": {
+       "approval_mode": "approve"
+      },
+      "workflow_continue": {
        "approval_mode": "approve"
       },
       "workflow_start": {
@@ -998,27 +1040,25 @@
     "<TMP>\\data\\run\\skills\\<VER>\\skills"
    ],
    "soft": [
-    "Bash(*127.0.0.1*/api/*)",
-    "PowerShell(*127.0.0.1*/api/*)",
-    "Bash(*localhost*/api/*)",
-    "PowerShell(*localhost*/api/*)",
     "Write(**/Acora/data/**)",
     "Edit(**/Acora/data/**)",
     "Write(**/Acora/agents/*/agent.json)",
     "Edit(**/Acora/agents/*/agent.json)",
     "Write(**/Acora/agents/*/지침.md)",
     "Edit(**/Acora/agents/*/지침.md)",
-    "Write(**/Acora/agents/*/workflows/**)",
-    "Edit(**/Acora/agents/*/workflows/**)",
-    "Write(**/Acora/workflows/**)",
-    "Edit(**/Acora/workflows/**)",
+    "Write(**/Acora/agents/*/automations/**)",
+    "Edit(**/Acora/agents/*/automations/**)",
+    "Write(**/Acora/automations/**)",
+    "Edit(**/Acora/automations/**)",
     "Write({HOME}/agents/*/agent.json)",
     "Edit({HOME}/agents/*/agent.json)",
     "Write({HOME}/agents/*/지침.md)",
     "Edit({HOME}/agents/*/지침.md)",
-    "Write({HOME}/agents/*/workflows/**)",
-    "Edit({HOME}/agents/*/workflows/**)",
-    "Bash(a,b)"
+    "Write({HOME}/agents/*/automations/**)",
+    "Edit({HOME}/agents/*/automations/**)",
+    "Bash(a,b)",
+    "Bash(*blocked.example*)",
+    "PowerShell(*blocked.example*)"
    ]
   }
  }
